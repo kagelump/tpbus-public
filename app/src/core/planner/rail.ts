@@ -31,6 +31,11 @@ export const RAIL_MAX_FIRST_WAIT_S = 45 * 60;
 export const LAST_NEAR_MS = 30 * 60_000;
 /** … and in amber, bold, within this. */
 export const LAST_SOON_MS = 15 * 60_000;
+/**
+ * An all-rail option (allRail) stays beside one that uses a bus and has as many changes or more unless that one arrives this much sooner:
+ * trains run to a timetable, while a bus's ride time is a straight-line estimate and its wait often a headway guess.
+ */
+export const RAIL_KEEP_S = 10 * 60;
 /** The location id prefix of rail stations in the planner's network (bus stops have none). */
 export const RAIL_PREFIX = 'metro:';
 

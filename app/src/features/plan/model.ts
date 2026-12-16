@@ -8,7 +8,7 @@ import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
-import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
+import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import type { PlanEndpoint } from '../../core/navigation';
@@ -34,7 +34,8 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
  * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
- * `unknown` frequency, or `at` an estimated clock time: a later bus whose prediction is live, or a coach's timetabled departure).
+ * `unknown` frequency, `sched` a coach's timetabled departure in N min on the trip's first ride, or `at` an estimated clock time: a
+ * later bus whose prediction is live, or a later coach's timetabled departure).
  */
 export type RideWhen =
   | { kind: 'live'; min: number; tight: boolean }
@@ -42,6 +43,8 @@ export type RideWhen =
   | { kind: 'first' }
   | { kind: 'unknown' }
   | { kind: 'at'; clock: string }
+  /** A scheduled coach's published departure, `min` minutes after the trip starts: by the timetable, never a live countdown. */
+  | { kind: 'sched'; min: number }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
   | { kind: 'last'; clock: string; soon: boolean };
 
@@ -176,8 +179,12 @@ export function rideOf(
     when = first
       ? { kind: 'live', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), tight: !!l.tight }
       : { kind: 'at', clock: taipeiClock(l.departAt) };
-  // A scheduled coach's published departure: its clock time, an estimate (never a countdown).
-  else if (l.wait === 'timetable') when = { kind: 'at', clock: taipeiClock(l.departAt) };
+  // A scheduled coach's published departure: minutes from the trip's start on the first ride (as the route page counts them), else
+  // its clock time. An estimate either way, never a live countdown.
+  else if (l.wait === 'timetable')
+    when = first
+      ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)) }
+      : { kind: 'at', clock: taipeiClock(l.departAt) };
   else if (l.wait === 'headway')
     when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
   else when = { kind: 'unknown' };
@@ -230,7 +237,11 @@ export function rideSpoken(r: Ride, lang: Lang): string {
             ? tr(lang, '，班距未公布，候車時間為估計', ', frequency not published; the wait is a guess')
             : w.kind === 'last'
               ? tr(lang, `，末班車 ${w.clock}`, `, last train ${w.clock}`)
-              : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+              : w.kind === 'sched'
+                ? w.min < 1
+                  ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
+                  : tr(lang, `，時刻表 ${w.min} 分後發車`, `, scheduled in ${w.min} min`)
+                : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
 
@@ -308,9 +319,18 @@ export function presentPlan(
     Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b) ? guesses(a) - guesses(b) : a.arriveAt - b.arriveAt,
   );
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
-  // The best all-rail option keeps a place when the faster ones fill the list.
+  // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
+  // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
   const train = kept.find(allRail);
-  if (train && !shown.some(allRail)) shown[shown.length - 1] = train;
+  if (train && !shown.some(allRail) && shown.length && train.arriveAt - Math.min(...shown.map(it => it.arriveAt)) <= RAIL_KEEP_S * 1000) {
+    let i = shown.length - 1;
+    while (i >= 0 && shown[i]!.transfers < train.transfers) i--;
+    // The train comes after every shown option in the sort, so it goes last.
+    if (i >= 0) {
+      shown.splice(i, 1);
+      shown.push(train);
+    }
+  }
   const labels = optionLabels(shown);
   return {
     options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),

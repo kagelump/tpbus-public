@@ -20,6 +20,7 @@ import {
   optionSteps,
   presentPlan,
   rideOf,
+  rideSpoken,
 } from '../src/features/plan/model';
 import { startTrip, stopsLeft, tripFix, tripTarget } from '../src/core/trip/trip';
 import { tripView } from '../src/features/trip/model';
@@ -781,7 +782,13 @@ describe('a scheduled coach beside the MRT', () => {
     const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
     const leg = p.itineraries.flatMap(it => it.legs).find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
     expect(leg.wait).toBe('timetable');
-    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, WED_10).when).toEqual({ kind: 'at', clock: '10:02' });
+    // The trip's first ride: minutes to the departure, as the route page shows them; a later ride: the clock time.
+    const first = rideOf(leg, coachIndex(), 'zh-Hant', 0, true, WED_10);
+    expect(first.when).toEqual({ kind: 'sched', min: 2 });
+    expect(rideSpoken(first, 'zh-Hant')).toBe('搭 K，時刻表 2 分後發車');
+    expect(rideSpoken(rideOf(leg, coachIndex(), 'en', 0, true, WED_10), 'en')).toBe('Take K, scheduled in 2 min');
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 20_000).when).toEqual({ kind: 'sched', min: 0 });
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, false, WED_10).when).toEqual({ kind: 'at', clock: '10:02' });
   });
 
   it('keeps the all-rail option with as many changes beside a coach a little faster', () => {
@@ -795,6 +802,39 @@ describe('a scheduled coach beside the MRT', () => {
     expect(train.arriveAt - fastest.arriveAt).toBeLessThan(RAIL_KEEP_S * 1000);
     // And the plan sheet shows it, not hidden as a near-duplicate.
     expect(presentPlan(p, coachIndex(), 'zh-Hant').options.some(o => allRail(o.itinerary))).toBe(true);
+  });
+
+  it('gives the train a place on a full sheet only when it arrives close to the soonest option', () => {
+    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const bus = p.itineraries[0]!;
+    const train = p.itineraries.find(allRail)!;
+    // Three bus options 2 min apart, each walking 500 m less than the one before (so none hides as a near-duplicate), all faster than the train.
+    const wi = bus.legs.findIndex(l => l.kind === 'walk');
+    const buses = [0, 2, 4].map(m => ({
+      ...bus,
+      arriveAt: bus.arriveAt + m * 60_000,
+      legs: bus.legs.map((l, k) =>
+        k === wi && l.kind === 'walk'
+          ? { ...l, straightM: l.straightM + (4 - m) * 250, ...(l.walk ? { walk: { ...l.walk, m: l.walk.m + (4 - m) * 250 } } : {}) }
+          : l,
+      ),
+    }));
+    const shown = (trainMin: number, its = buses) =>
+      presentPlan(
+        { ...p, itineraries: [...its, { ...train, arriveAt: bus.arriveAt + trainMin * 60_000 }] },
+        coachIndex(),
+        'zh-Hant',
+      ).options.map(o => o.itinerary);
+    // 30 min slower: the three faster buses stay.
+    expect(shown(30)).toEqual(buses);
+    // Within RAIL_KEEP_S: it takes the slowest bus's place.
+    const close = shown(8);
+    expect(close).toHaveLength(3);
+    expect(allRail(close[2]!)).toBe(true);
+    expect(close.slice(0, 2)).toEqual(buses.slice(0, 2));
+    // Never in place of an option with fewer changes.
+    const direct = buses.map(it => ({ ...it, transfers: train.transfers - 1 }));
+    expect(shown(8, direct)).toEqual(direct);
   });
 
   it('a faster option with fewer changes still drops the train trip', () => {

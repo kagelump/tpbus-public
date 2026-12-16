@@ -14,7 +14,7 @@ import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
 import { stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
-import { allRail, railPath } from './rail';
+import { allRail, RAIL_KEEP_S, railPath } from './rail';
 
 type RailExitPoint = { label: string; lat: number; lon: number; station?: string };
 
@@ -441,11 +441,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
 const itineraryKey = (it: Itinerary) =>
   it.legs.map(l => (l.kind !== 'walk' ? `${l.routeId}:${l.direction}:${l.boarding}-${l.alighting}` : 'w')).join('|');
 
-/**
- * An all-rail option (allRail) stays beside one that uses a bus and has as many changes or more unless that one arrives this much sooner:
- * trains run to a timetable, while a bus's ride time is a straight-line estimate and its wait often a headway guess.
- */
-export const RAIL_KEEP_S = 10 * 60;
+export { RAIL_KEEP_S };
 
 /**
  * Options no other beats on arrival, changes and walking at once; duplicates dropped. Against an all-rail option, an option using a

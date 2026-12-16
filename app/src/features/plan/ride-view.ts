@@ -54,6 +54,9 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
       return `<span class="pl-rwhen is-est">${ICON.every}${size === 'row' ? esc(tr(lang, '班距未公布', 'no timetable')) : '?'}</span>`;
     case 'last':
       return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
+    case 'sched':
+      // A coach's timetabled departure on the first ride: minutes as the route page shows them, an estimate (no live dot).
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `${w.min} 分`, `${w.min} min`))}</span>`;
     case 'at':
       return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
   }

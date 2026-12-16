@@ -30,6 +30,19 @@ describe('the ride primitive', () => {
     expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first bus');
     expect(text(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row'))).toBe('約 20:12');
   });
+  it("shows a coach's timetabled first departure as minutes, an estimate with no live dot", () => {
+    for (const size of ['compact', 'row'] as const) {
+      const zh = whenHtml({ kind: 'sched', min: 12 }, 'zh-Hant', size);
+      expect(zh).toContain('is-est');
+      expect(zh).not.toContain('pl-dot');
+      expect(zh).toContain('<svg');
+      expect(text(zh)).toBe('12 分');
+      expect(text(whenHtml({ kind: 'sched', min: 12 }, 'en', size))).toBe('12 min');
+      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'zh-Hant', size))).toBe('即將');
+      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'en', size))).toBe('Soon');
+    }
+    expect(rideCompactHtml({ routes: ['1916'], colorIndex: 0, when: { kind: 'sched', min: 4 } }, 'zh-Hant')).toContain('pl-rp is-est');
+  });
   it('puts interchangeable routes in one chip, then +n', () => {
     const r: Ride = { routes: ['307', '299', '綠1'], colorIndex: 0, when: null };
     expect(text(routeChipHtml(r, 4))).toBe('307299綠1');
