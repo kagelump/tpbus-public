@@ -15,7 +15,7 @@ import {
 import { aaaBundle, bbbBundle, cityIndex as twoCities, klBundle } from './fixtures/sched-regions';
 import { clockTimeNear, scheduledAt, taipeiClock, taipeiDay } from '../src/core/intercity-schedule';
 import { KlSnapshots, parseKlDirection } from '../src/core/kl-eta';
-import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
+import { intercityArrivals, KL_ETA_LEAD_S, type IntercityLive } from '../src/core/intercity-arrivals';
 import { etaLabel, tierSuffix } from '../src/core/status';
 import { nextDelay, PENDING_RETRY_MS } from '../src/data/poller';
 import type { StaticIndex } from '../src/core/types';
@@ -226,11 +226,30 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
       routeId: 'kl:R1813',
       stopId: 'kl:S1',
       status: 'eta',
-      etaSeconds: 300,
+      etaSeconds: 300 - KL_ETA_LEAD_S,
       tier: 'mid',
       key: 'kl|kl:R1813|kl:S1',
     });
     expect(rows[0]!.destination).toBe('台北');
+  });
+
+  it('a Keelung eBus countdown on a kl: route is shown 90 s sooner (it runs long), never below 0; another feed is left as it is', () => {
+    expect(KL_ETA_LEAD_S).toBe(90);
+    expect(at(ok(600, '10分鐘'))).toMatchObject({ etaSeconds: 510, tier: 'mid' });
+    expect(at(ok(60, '1分鐘'))).toMatchObject({ etaSeconds: 0, tier: 'mid' });
+    const other: IntercityLive = { state: 'ok', rows: [[{ code: 600, info: '10分', plate: null, clock: now - 30_000, feed: 'tb' }]] };
+    expect(at(other)).toMatchObject({ etaSeconds: 600 });
+    // the soonest bus is still picked on the feed's own numbers
+    const two: IntercityLive = {
+      state: 'ok',
+      rows: [
+        [
+          { code: 900, info: '15分鐘', plate: null, clock: now - 30_000 },
+          { code: 400, info: '7分鐘', plate: null, clock: now - 30_000 },
+        ],
+      ],
+    };
+    expect(at(two)).toMatchObject({ etaSeconds: 310 });
   });
 
   it('"not departed" with a time is that scheduled time; without one, the timetable', () => {
@@ -277,7 +296,7 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
         ],
       ],
     };
-    expect(at(live)).toMatchObject({ tier: 'mid', etaSeconds: 400 });
+    expect(at(live)).toMatchObject({ tier: 'mid', etaSeconds: 400 - KL_ETA_LEAD_S });
   });
 
   it("a dev build's switch forces one source", () => {
@@ -285,7 +304,7 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
     const rows = intercityArrivals(idx, ['tpe:L1'], () => (asked++, ok(300, '5分鐘')), now, { mode: 'schedule' });
     expect(asked).toBe(0);
     expect(rows[0]).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30) });
-    expect(at(ok(300, '5分鐘', now - 10 * 60_000), 'live')).toMatchObject({ tier: 'mid', etaSeconds: 300 });
+    expect(at(ok(300, '5分鐘', now - 10 * 60_000), 'live')).toMatchObject({ tier: 'mid', etaSeconds: 300 - KL_ETA_LEAD_S });
     expect(at({ state: 'failed' }, 'live')).toMatchObject({ tier: 'mid', status: 'no_data' });
   });
 });
