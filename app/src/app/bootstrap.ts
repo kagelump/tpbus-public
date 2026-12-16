@@ -85,6 +85,7 @@ import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
 import { ArrivalsService } from '../services/arrivals';
 import { IntercityService, type KlTransport } from '../services/intercity';
+import { failureReports, feedDown, rethrow, wireAppFailures } from './failure-reports';
 import { liveKlTransport } from '../platform/kl-transport';
 import { intercityMode } from '../ui/intercity-mode';
 import { bindSlots, Channel, ClaimChannel } from '../shell/events';
@@ -267,11 +268,11 @@ export function bootstrap(env: AppEnv): void {
           onChange: () => {
             if (route && routeNextBusText(route) !== shownNextBusText) repaintRouteArrivals();
           },
-          onError: (city, e) => console.warn(`[tpbus] ${city} crowding feed unavailable:`, String(e)),
+          onError: (city, e) => (console.warn(`[tpbus] ${city} crowding feed down:`, String(e)), failed('feed', 'crowding')(e)),
         });
-  /** A bundle held back for a reason the person cannot be told is reported (`ota_failed`, to PostHog error tracking in a release
-   *  build); `telemetry` and `measurement` are read only once the OTA check runs, after boot starts. */
-  const reportOta = (cause: OtaProblem) => (telemetry?.observability ?? measurement.observability).error('ota_failed', cause);
+  /** Named failures (app/failure-reports), to PostHog error tracking in a release build; observability is read when one happens. */
+  const { fail, failed } = failureReports(() => telemetry?.observability ?? measurement.observability);
+  const reportOta = (cause: OtaProblem) => fail('ota_failed', cause);
   const OTA: OtaRuntime | null = ota(reportOta);
   /** The dev data once started: the diagnostics surface and the Developer options page read the replay and the recording from it. */
   let devDataReady: DevData | null = null;
@@ -368,7 +369,7 @@ export function bootstrap(env: AppEnv): void {
       prefetch: locationIds => data.prefetch(locationIds),
       connectionRestored: () => data.connectionRestored(),
       loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>
-        new Poller(fetch, onResult, onError, onState, minimumDelayMs, LIVE_POLLER_PORTS, city),
+        new Poller(fetch, onResult, feedDown(onError, failed, city), onState, minimumDelayMs, LIVE_POLLER_PORTS, city),
       routeFloorMs: MIN_DELAY_MS,
       log: liveLog,
     }),
@@ -1226,6 +1227,7 @@ export function bootstrap(env: AppEnv): void {
         lang: uiLang() === 'en' ? 'en' : 'zh',
         lowPower: settings.get().lowPowerRide,
         favorites: homeStore.favorites().length,
+        clock: deviceClock.estimate(),
       }),
     });
   const refreshAbout = () => {
@@ -1704,7 +1706,7 @@ export function bootstrap(env: AppEnv): void {
       host: document.body,
       lang: () => uiLang(),
       retry: () => staticCatalog.retry(),
-      onError: e => console.error(`[tpbus] boot: stop data failed to load: ${String(e)}`),
+      onError: e => (console.error(`[tpbus] boot: stop data failed to load: ${String(e)}`), failed('data', 'stops')(e)),
     });
     const source = staticCatalog.state.get().source;
     tlog('boot: data.init returned', tBoot, { source });
@@ -2109,7 +2111,7 @@ export function bootstrap(env: AppEnv): void {
         waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
         // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
-        walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')),
+        walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')).catch(rethrow(failed('data', 'walk'))),
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
         metro: metroMap.network,
@@ -2945,6 +2947,7 @@ export function bootstrap(env: AppEnv): void {
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
   /** Place search's data, shipped in the app and loaded on the first place search (app/place-source.ts). */
   const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
+  wireAppFailures({ data, intercity, placeSource }, { fail, failed }); // a held-back OTA bundle is reported as `ota_failed` (reportOta)
   const searchScreen = new SearchScreenController({
     $,
     analytics: postHogSearchQa?.analytics ?? usage ?? measurement.analytics,

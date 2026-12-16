@@ -5,6 +5,7 @@
 // place, a route, a stop, a query or a time of day.
 import type { Analytics, AnalyticsEvent } from '../analytics';
 import type { LocateAvailability } from '../core/location/locate-cycle';
+import { deviceClockAhead, deviceClockBehind, type DeviceClockEstimate } from '../core/device-clock';
 
 type Props = Extract<AnalyticsEvent, { name: 'app_session' }>['properties'];
 type Stall = Extract<AnalyticsEvent, { name: 'ui_stall' }>['properties'];
@@ -18,9 +19,32 @@ export interface SessionSummaryDeps {
   analytics: Analytics;
   /** Milliseconds on a steady clock (performance.now). */
   now(): number;
-  /** Settings and state read once, when the session is sent. */
-  state(): { location: LocateAvailability | 'unknown'; lang: 'zh' | 'en'; lowPower: boolean; favorites: number };
+  /** Settings and state read when the session is sent (and for the copy kept while it runs). `clock`: the device clock estimate, if any. */
+  state(): {
+    location: LocateAvailability | 'unknown';
+    lang: 'zh' | 'en';
+    lowPower: boolean;
+    favorites: number;
+    clock?: DeviceClockEstimate | null;
+  };
+  /** The screen's shorter side (CSS px) and the reduced-motion setting; the page's own by default. */
+  display?(): { shortSide: number; reducedMotion: boolean };
+  /**
+   * Where the open session's copy is kept, so a session the app never got to send (killed or crashed in the foreground) is sent at the
+   * next launch. `read` gives what the previous page load left; `write(null)` drops it.
+   */
+  store?: { read(): string | null; write(value: string | null): void };
 }
+
+type State = ReturnType<SessionSummaryDeps['state']>;
+const NO_STATE: State = { location: 'unknown', lang: 'zh', lowPower: false, favorites: 0 };
+
+const pageDisplay = () => ({
+  shortSide: typeof screen === 'object' ? Math.min(screen.width, screen.height) : NaN,
+  reducedMotion: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches,
+});
+export const formFactor = (shortSide: number): Props['form_factor'] =>
+  !(shortSide > 0) ? 'unknown' : shortSide < 480 ? 'phone' : shortSide < 600 ? 'large' : 'tablet';
 
 const STALL_ORDER: readonly Stall['duration'][] = ['200_500ms', '500ms_1s', '1s_plus'];
 
@@ -45,9 +69,39 @@ export class SessionSummary implements Analytics {
   private worst: Stall | null = null;
   private taps = 0;
   private open = true;
+  /** The summary a previous page load kept but never sent, until `sendRestored`. */
+  private restored: AnalyticsEvent | null = null;
 
   constructor(private readonly d: SessionSummaryDeps) {
     this.startedAt = d.now();
+    try {
+      const kept = d.store?.read();
+      // Sent through analytics, whose cleanEvent drops a copy this bundle cannot read whole (an older bundle's, a damaged one).
+      const properties: unknown = kept ? JSON.parse(kept) : null;
+      this.restored =
+        properties && typeof properties === 'object'
+          ? { name: 'app_session', properties: { ...(properties as Props), ended: 'restored' } }
+          : null;
+    } catch {
+      this.restored = null;
+    }
+  }
+
+  /** Send the session a previous page load kept but never sent (once analytics has started; dropped if it is off). */
+  sendRestored(): void {
+    const event = this.restored;
+    this.restored = null;
+    if (event) this.send(event);
+  }
+
+  /** Keep a copy of the open session (its summary as of now), so it outlives a kill. Called on each change and now and then. */
+  checkpoint(): void {
+    if (!this.open || !this.d.store) return;
+    try {
+      this.d.store.write(JSON.stringify(this.summary('restored')));
+    } catch {
+      // telemetry only
+    }
   }
 
   track(event: AnalyticsEvent): void {
@@ -55,25 +109,30 @@ export class SessionSummary implements Analytics {
       this.stalls++;
       if (!this.worst || STALL_ORDER.indexOf(event.properties.duration) > STALL_ORDER.indexOf(this.worst.duration))
         this.worst = event.properties;
-      return;
+      return this.checkpoint();
     }
     if (event.name === 'search_tap_unresponsive') {
       this.taps++;
-      return;
+      return this.checkpoint();
     }
     if (event.name === 'search_ended') this.searches++;
     if (event.name === 'reminder_ride' || event.name === 'reminder_start_failed') this.used.add('reminder');
     this.d.analytics.track(event);
+    this.checkpoint();
   }
 
   /** A part of the app was used in this session. */
   use(feature: SessionFeature | string): void {
-    if ((FEATURES as readonly string[]).includes(feature)) this.used.add(feature as SessionFeature);
+    if (!(FEATURES as readonly string[]).includes(feature) || this.used.has(feature as SessionFeature)) return;
+    this.used.add(feature as SessionFeature);
+    this.checkpoint();
   }
 
   /** The cold launch reached the map, `ms` after the page started. Later calls (a renderer fallback) keep the first. */
   launched(ms: number): void {
-    this.launchMs ??= ms;
+    if (this.launchMs !== undefined) return;
+    this.launchMs = ms;
+    this.checkpoint();
   }
 
   /** The app came to the foreground: a new (warm) session starts, unless one is already open. */
@@ -81,20 +140,54 @@ export class SessionSummary implements Analytics {
     if (this.open) return;
     this.open = true;
     this.startedAt = this.d.now();
+    this.checkpoint();
   }
 
-  /** The app went to the background or the page is going away: send this session's summary once, and start counting afresh. */
-  end(): void {
+  /**
+   * The app went to the background (`hidden`) or the page is going away (`left`): send this session's summary once, and start counting
+   * afresh. A session kept by a previous page load goes first.
+   */
+  end(how: 'hidden' | 'left' = 'hidden'): void {
     if (!this.open) return;
+    this.sendRestored();
+    const properties = this.summary(how);
     this.open = false;
-    let state: ReturnType<SessionSummaryDeps['state']>;
+    this.cold = false;
+    this.used = new Set();
+    this.searches = this.stalls = this.taps = 0;
+    this.worst = null;
+    try {
+      this.d.store?.write(null);
+    } catch {
+      // telemetry only
+    }
+    this.send({ name: 'app_session', properties });
+  }
+
+  private send(event: AnalyticsEvent): void {
+    try {
+      this.d.analytics.track(event);
+    } catch {
+      // telemetry only
+    }
+  }
+
+  /** The open session's summary as of now. */
+  private summary(ended: Props['ended']): Props {
+    let state: State;
     try {
       state = this.d.state();
     } catch {
-      state = { location: 'unknown', lang: 'zh', lowPower: false, favorites: 0 };
+      state = NO_STATE;
+    }
+    let display: { shortSide: number; reducedMotion: boolean };
+    try {
+      display = (this.d.display ?? pageDisplay)();
+    } catch {
+      display = { shortSide: NaN, reducedMotion: false };
     }
     const flag = (f: SessionFeature) => (this.used.has(f) ? 'yes' : 'no');
-    const properties: Props = {
+    return {
       start: this.cold ? 'cold' : 'warm',
       duration: durationBucket(this.d.now() - this.startedAt),
       launch: this.cold ? launchBucket(this.launchMs) : 'none',
@@ -121,15 +214,29 @@ export class SessionSummary implements Analytics {
       lang: state.lang,
       low_power: state.lowPower ? 'yes' : 'no',
       favorites: favoritesBucket(state.favorites),
+      ended,
+      form_factor: formFactor(display.shortSide),
+      reduced_motion: display.reducedMotion ? 'yes' : 'no',
+      clock_off: state.clock == null ? 'unknown' : deviceClockAhead(state.clock) || deviceClockBehind(state.clock) ? 'yes' : 'no',
     };
-    this.cold = false;
-    this.used = new Set();
-    this.searches = this.stalls = this.taps = 0;
-    this.worst = null;
-    try {
-      this.d.analytics.track({ name: 'app_session', properties });
-    } catch {
-      // telemetry only
-    }
   }
+}
+
+/** Where the open session's copy is kept between page loads (`SessionSummaryDeps.store`). */
+export const OPEN_SESSION_KEY = 'tpbus.analytics.open-session';
+/** The kept session of a previous page load is sent this long after start, when the sharing switch has been read (up to 3 s). */
+export const RESTORED_SEND_MS = 10_000;
+/** How often the open session's copy is refreshed while the app is in view, so a killed session's duration stays close. */
+export const CHECKPOINT_MS = 60_000;
+
+/** The page's own storage for the open session's copy. */
+export const pageStore: NonNullable<SessionSummaryDeps['store']> = {
+  read: () => localStorage.getItem(OPEN_SESSION_KEY),
+  write: v => (v === null ? localStorage.removeItem(OPEN_SESSION_KEY) : localStorage.setItem(OPEN_SESSION_KEY, v)),
+};
+
+/** On the page: send a previous page load's kept session once analytics has started, and refresh the open one's copy while in view. */
+export function keepSession(s: Pick<SessionSummary, 'sendRestored' | 'checkpoint'>): void {
+  setTimeout(() => s.sendRestored(), RESTORED_SEND_MS);
+  setInterval(() => document.visibilityState === 'visible' && s.checkpoint(), CHECKPOINT_MS);
 }

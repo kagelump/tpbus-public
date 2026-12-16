@@ -30,10 +30,17 @@ export function rendererStateOf(
 }
 
 /** The map host's start-up probe (renderer-host/renderer-map-host.ts `StartupProbe`), wired by app/platform.ts. */
+let rendererDown = false;
 export const rendererStartup = {
   state(started: boolean, status: Parameters<typeof rendererStateOf>[0], failed?: boolean): void {
     noteRendererState(failed ? 'failed' : rendererStateOf(status, started));
+    // Each time the map renderer goes down (the host then replaces it, or falls back): reported as `renderer_failed`.
+    const down = !!failed || status?.phase === 'failed';
+    if (down && !rendererDown) rendererStartup.onFailed?.();
+    rendererDown = down;
   },
+  /** Called when the renderer fails (set by the app root, which reports it). */
+  onFailed: null as (() => void) | null,
   resumed: () => workTurn('map_init'),
 };
 

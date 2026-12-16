@@ -4,7 +4,14 @@
 import { describe, expect, it } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
 import { KL_ETA_LEAD_S, type IntercityMode } from '../src/core/intercity-arrivals';
-import { FAIL_BACKOFF_MS, IntercityService, REUSE_MS, type KlTransport } from '../src/services/intercity';
+import {
+  FAIL_BACKOFF_MS,
+  FAIL_BACKOFF_MAX_MS,
+  FEED_DOWN_AFTER,
+  IntercityService,
+  REUSE_MS,
+  type KlTransport,
+} from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 
 const T0 = Date.UTC(2026, 11, 10, 0, 0); // 08:00 Taipei, a Thursday
@@ -41,7 +48,7 @@ const empty = (): ArrivalsResult => ({ provider: 'tpe', simulated: false, arriva
 /** Let the started downloads land. */
 const settle = () => new Promise(r => setTimeout(r, 0));
 
-function setup(o: { fail?: boolean; mode?: IntercityMode; transport?: 'none' } = {}) {
+function setup(o: { fail?: boolean; mode?: IntercityMode; transport?: 'none'; down?: (feed: string) => void } = {}) {
   let now = T0;
   const calls: number[] = [];
   const transport: KlTransport = {
@@ -56,6 +63,7 @@ function setup(o: { fail?: boolean; mode?: IntercityMode; transport?: 'none' } =
     clock: { now: () => now },
     mode: () => o.mode ?? 'auto',
   });
+  svc.onFeedDown = feed => o.down?.(feed);
   return { svc, calls, advance: (ms: number) => (now += ms), idx: index() };
 }
 
@@ -91,6 +99,18 @@ describe('IntercityService', () => {
     advance(2000);
     await svc.augment(empty(), idx, ['tpe:L1']);
     expect(calls).toHaveLength(2);
+  });
+
+  it('reports the feed down once, on the third failure in a row', async () => {
+    const down: string[] = [];
+    const { svc, calls, advance, idx } = setup({ fail: true, down: f => void down.push(f) });
+    for (let i = 0; i < FEED_DOWN_AFTER + 2; i++) {
+      await svc.augment(empty(), idx, ['tpe:L1']);
+      await settle();
+      advance(FAIL_BACKOFF_MAX_MS + 1000);
+    }
+    expect(calls.length).toBe(FEED_DOWN_AFTER + 2);
+    expect(down).toEqual(['kl']);
   });
 
   it('leaves a stop with no intercity route alone, and asks nothing when forced to the timetable or unable to reach the feed', async () => {

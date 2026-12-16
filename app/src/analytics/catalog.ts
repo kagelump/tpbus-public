@@ -65,6 +65,14 @@ export const CATALOG_FIELDS = {
     lang: ['zh', 'en'],
     low_power: ['yes', 'no'],
     favorites: ['0', '1_5', '6_plus'],
+    // How the summary was sent: as the app went to the background, as the page was left, or at the next launch from the copy kept
+    // while the session ran (the app was killed or crashed in the foreground; its duration then runs to the last copy).
+    ended: ['hidden', 'left', 'restored'],
+    // The screen's shorter side in CSS pixels: under 480 (phone), 480 to 600 (large phone, folded-out foldable), 600 and up (tablet).
+    form_factor: ['phone', 'large', 'tablet', 'unknown'],
+    reduced_motion: ['yes', 'no'],
+    // The device clock was clearly wrong (#263): riders saw "check the device clock" instead of times.
+    clock_off: ['yes', 'no', 'unknown'],
   },
   // One event per search attempt (replaced search_started, _results_shown, _no_results, _abandoned and _unavailable on 2026-12-15; never reuse those names): how it ended, what kind
   // of result was chosen and how far down, and what the list showed last. "No results" is `abandoned` with `last: empty`.

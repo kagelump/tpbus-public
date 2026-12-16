@@ -18,6 +18,8 @@ export class PlaceSource {
   private refining = new Set<number>();
   /** How each recent query was ranked, so refine loads the house numbers of the streets that search showed. */
   private rankOf = new Map<string, AddressRank & { limit: number }>();
+  /** A place file failed to load (the app reports it as `static_data_failed`). */
+  onFailed: (err: unknown) => void = () => {};
 
   constructor(
     private readonly d: {
@@ -42,6 +44,7 @@ export class PlaceSource {
       err => {
         this.failed = true;
         console.warn('[tpbus] place data failed to load', err);
+        this.onFailed(err);
         this.d.changed();
       },
     ));
@@ -100,6 +103,7 @@ export class PlaceSource {
         loaded = true;
       } catch (err) {
         console.warn('[tpbus] house numbers failed to load', s.layer, s.region, err);
+        this.onFailed(err);
       } finally {
         this.refining.delete(src);
       }

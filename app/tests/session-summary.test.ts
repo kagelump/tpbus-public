@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AnalyticsEvent } from '../src/analytics';
 import { cleanEvent } from '../src/analytics/catalog';
-import { SessionSummary, durationBucket, launchBucket } from '../src/measurement/session-summary';
+import { SessionSummary, durationBucket, formFactor, launchBucket } from '../src/measurement/session-summary';
 
 function setup() {
   const events: AnalyticsEvent[] = [];
@@ -90,6 +90,10 @@ describe('session summary', () => {
       lang: 'zh',
       low_power: 'no',
       favorites: '1_5',
+      ended: 'hidden',
+      form_factor: 'unknown',
+      reduced_motion: 'no',
+      clock_off: 'unknown',
     });
     expect(cleanEvent(session)).toEqual(session);
   });
@@ -111,5 +115,74 @@ describe('session summary', () => {
       { start: 'cold', launch: 'unknown', used_stop: 'yes', stalls: '1' },
       { start: 'warm', launch: 'none', duration: 'under_10s', used_stop: 'no', used_reminder: 'yes', stalls: '0', worst_stall: 'none' },
     ]);
+  });
+
+  it('buckets the screen and reads the display and device clock', () => {
+    expect([NaN, 0, 390, 479, 480, 599, 600, 1024].map(formFactor)).toEqual([
+      'unknown',
+      'unknown',
+      'phone',
+      'phone',
+      'large',
+      'large',
+      'tablet',
+      'tablet',
+    ]);
+    const events: AnalyticsEvent[] = [];
+    const clock = { offsetMs: 5 * 60_000, errorMs: 1000, at: 0 };
+    const summary = new SessionSummary({
+      analytics: { track: e => void events.push(e) },
+      now: () => 0,
+      state: () => ({ location: 'ok', lang: 'en', lowPower: false, favorites: 0, clock }),
+      display: () => ({ shortSide: 700, reducedMotion: true }),
+    });
+    summary.end('left');
+    expect(events[0]!.properties).toMatchObject({ ended: 'left', form_factor: 'tablet', reduced_motion: 'yes', clock_off: 'yes' });
+  });
+
+  it('keeps a copy of the open session and sends it at the next launch when the app was killed in the foreground', () => {
+    let kept: string | null = null;
+    const store = { read: () => kept, write: (v: string | null) => void (kept = v) };
+    const first: AnalyticsEvent[] = [];
+    let t = 0;
+    const state = () => ({ location: 'ok' as const, lang: 'zh' as const, lowPower: false, favorites: 0 });
+    const killed = new SessionSummary({ analytics: { track: e => void first.push(e) }, now: () => t, state, store });
+    killed.launched(800);
+    t = 120_000;
+    killed.use('plan');
+    expect(kept).not.toBeNull(); // nothing sent: the process dies here
+    expect(first).toEqual([]);
+
+    const events: AnalyticsEvent[] = [];
+    const next = new SessionSummary({ analytics: { track: e => void events.push(e) }, now: () => t, state, store });
+    next.sendRestored();
+    next.sendRestored(); // once
+    expect(events).toHaveLength(1);
+    expect(events[0]!.properties).toMatchObject({
+      ended: 'restored',
+      start: 'cold',
+      launch: 'under_1s',
+      used_plan: 'yes',
+      duration: '1_5m',
+    });
+    expect(cleanEvent(events[0]!)).toEqual(events[0]);
+    // The new session sends normally and drops its copy.
+    next.end();
+    expect(events.map(e => e.properties)).toMatchObject([{ ended: 'restored' }, { ended: 'hidden', used_plan: 'no' }]);
+    expect(kept).toBeNull();
+  });
+
+  it('sends a kept session first if the new one ends before the restore timer; a damaged copy is dropped on the way out', () => {
+    for (const damaged of [JSON.stringify({ start: 'cold' }), '{not json', '3']) {
+      let kept: string | null = damaged;
+      const store = { read: () => kept, write: (v: string | null) => void (kept = v) };
+      const events: AnalyticsEvent[] = [];
+      const state = () => ({ location: 'ok' as const, lang: 'zh' as const, lowPower: false, favorites: 0 });
+      // The release build's analytics port cleans every event (analytics/index.ts): a partial summary does not pass.
+      const analytics = { track: (e: AnalyticsEvent) => void (cleanEvent(e) && events.push(e)) };
+      new SessionSummary({ analytics, now: () => 0, state, store }).end();
+      expect(events.map(e => e.properties)).toMatchObject([{ ended: 'hidden' }]);
+      expect(kept).toBeNull();
+    }
   });
 });
