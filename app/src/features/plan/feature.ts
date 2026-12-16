@@ -4,7 +4,7 @@ import './plan.css';
 import '../trip/trip.css';
 export { PlanController } from './controller';
 export { PlanScreen } from './screen';
-export { PlanSheetView, planStartNote } from './view';
+export { PlanSheetView, mapsTarget } from './view';
 export { PlanPicker } from './picker';
 export { TripController } from '../trip/controller';
 export { TripSheetView } from '../trip/view';

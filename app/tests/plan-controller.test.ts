@@ -2,7 +2,7 @@
 // features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
 import { describe, expect, it, vi } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
-import { planSheetHtml, planStartNote, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
+import { planSheetHtml, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, pickOption, type OptionRow } from '../src/features/plan/model';
 import { fareRegistry } from '../src/core/fares/engine';
 import type { PlanEndpoint } from '../src/core/navigation';
@@ -610,13 +610,13 @@ describe('planSheetHtml', () => {
     expect(html).toMatch(/<\/div><div class="pl-foot"><button type="button" class="pl-start"/);
     expect(html).toMatch(/class="pl-top"[^>]*><b class="pl-dur">[^<]*<\/b>.*?<\/span><span class="pl-sub"[^>]*><span class="pl-arrive">/s);
   });
-  it('shows Start on a plan from elsewhere too, and its tap always hands over a bus to open when there is one', async () => {
+  it('shows Start on a plan from elsewhere too, and hands over the first ride (a train too)', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
     await c.start(TRIP);
     const v = c.view.get();
     const elsewhere: PlanView = { ...v, from: { ...v.from!, you: false } };
     expect(planSheetHtml(elsewhere, 'zh-Hant', UI)).toContain('<span>開始</span>');
-    // A plan that starts by train: Start hands over the first bus after it, or none (the app then says why nothing is tracked).
+    // A plan that starts by train: Start hands over the train (the trip arms at its station).
     const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };
     const firstRide = elsewhere.steps.findIndex(s => s.kind === 'ride');
     const trainFirst: PlanView = {
@@ -625,24 +625,22 @@ describe('planSheetHtml', () => {
         i === firstRide && s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: ['BL'], rail } } : s,
       ),
     };
-    const calls: [string, string | undefined][] = [];
+    const calls: string[] = [];
     const el = document.createElement('div');
     const view = new PlanSheetView(
       el,
-      { start: (s, bus) => void calls.push([s.ride.routes[0]!, bus?.ride.routes[0]]) } as Partial<PlanSheetActions> as PlanSheetActions,
+      { start: s => void calls.push(s.ride.routes[0]!) } as Partial<PlanSheetActions> as PlanSheetActions,
       { maps: () => UI.maps, now: () => T0 },
     );
     view.render(trainFirst, 'zh-Hant');
     el.querySelector<HTMLElement>('.pl-start')!.click();
-    const buses = trainFirst.steps.filter(s => s.kind === 'ride' && !s.ride.rail);
-    expect(calls).toEqual([['BL', buses[0]?.kind === 'ride' ? buses[0].ride.routes[0] : undefined]]);
-    expect(planStartNote('en')).toBe('Live guidance needs a trip from your location, leaving now');
+    expect(calls).toEqual(['BL']);
   });
-  it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
+  it('shows Start for a leave-at trip too (it arms), and says its waits are frequencies', async () => {
     const c = controller();
     await c.start({ ...TRIP, departAt: T0 + 86_400_000 });
     const html = planSheetHtml(c.view.get(), 'zh-Hant', UI);
-    expect(html).not.toContain('class="pl-start"');
+    expect(html).toContain('class="pl-start"');
     expect(html).toContain('明天 週四 10:00 出發');
     expect(html).toContain('pl-time-chip is-set');
   });

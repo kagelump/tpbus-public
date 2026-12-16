@@ -70,6 +70,7 @@ describe('plan telemetry', () => {
     const e = t.end(20 * 60_000);
     expect(e.properties).toEqual({
       outcome: 'ended',
+      start: 'now',
       furthest: 'final_walk',
       boarded: 'yes',
       replans: '1',
