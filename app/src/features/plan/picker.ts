@@ -6,6 +6,9 @@ import { tr, type Lang } from '../../core/i18n';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
 import type { PlaceRow, PlaceState } from '../search/places';
+import type { AnalyticsEvent } from '../../analytics';
+
+type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties'];
 
 /** Recent trip ends kept for the picker. */
 export const MAX_RECENTS = 5;
@@ -162,6 +165,32 @@ export class PlanPicker {
   private list!: HTMLElement;
   private tm: ReturnType<typeof setTimeout> | undefined;
   private composing = false;
+  /** One search in the box, from its first typed text to a choice or leaving (`search_ended`, mode `plan_place`). */
+  private search: { sawEmpty: boolean; last: SearchEnded['last'] } | null = null;
+  /** Each search in the box, as it ends (features/plan/telemetry). */
+  onSearchEnded: ((p: SearchEnded) => void) | null = null;
+
+  /** The open search ends: `row`, the chosen row's index (the rows are the typed query's), or null for none. */
+  private endSearch(row: number | null, outcome: SearchEnded['outcome'] = row === null ? 'abandoned' : 'chose'): void {
+    const s = this.search;
+    this.search = null;
+    if (!s) return;
+    const r = row === null ? undefined : this.rows[row];
+    const chosen: SearchEnded['chosen'] = r?.kind !== 'end' ? 'none' : r.chip === 'stop' ? 'stop' : 'place';
+    const rank: SearchEnded['rank'] = chosen === 'none' ? 'none' : row! < 1 ? '1' : row! < 3 ? '2_3' : '4_plus';
+    try {
+      this.onSearchEnded?.({
+        mode: 'plan_place',
+        outcome: chosen === 'none' && outcome === 'chose' ? 'other' : outcome,
+        chosen,
+        rank,
+        last: s.last,
+        saw_empty: s.sawEmpty ? 'yes' : 'no',
+      });
+    } catch {
+      // telemetry only
+    }
+  }
 
   constructor(
     private readonly el: HTMLElement,
@@ -169,8 +198,9 @@ export class PlanPicker {
   ) {
     el.addEventListener('click', e => {
       const t = e.target as HTMLElement;
-      if (t.closest('.pk-back, .mp-cancel')) return this.mapOpen ? this.closeMap() : d.cancel();
+      if (t.closest('.pk-back, .mp-cancel')) return this.mapOpen ? this.closeMap() : (this.endSearch(null), d.cancel());
       if (t.closest('.mp-set') && this.mapAt) {
+        this.endSearch(null, 'other'); // typed, then chose on the map
         const pin: PlanPoint = { kind: 'pin', name: this.mapAt.name, lat: this.mapAt.lat, lon: this.mapAt.lon };
         rememberRecent(d.storage, pin);
         this.stopPoll();
@@ -182,6 +212,7 @@ export class PlanPicker {
       const r = this.rows[Number(b.dataset.r)];
       if (!r) return;
       if (r.kind === 'map') return this.showMap(this.end);
+      this.endSearch(Number(b.dataset.r));
       const e2: PlanEndpoint = r.kind === 'you' ? { kind: 'you' } : r.end;
       rememberRecent(d.storage, e2);
       d.pick(this.end, e2);
@@ -192,7 +223,10 @@ export class PlanPicker {
         // Handled here: the app's Escape (goBack) must not also run and leave the planner.
         e.stopPropagation();
         if (this.mapOpen) this.closeMap();
-        else d.cancel();
+        else {
+          this.endSearch(null);
+          d.cancel();
+        }
       }
     });
   }
@@ -202,6 +236,7 @@ export class PlanPicker {
   }
 
   show(end: 'from' | 'to', offerYou: boolean): void {
+    this.endSearch(null);
     this.end = end;
     this.offerYou = offerYou;
     const lang = this.d.lang();
@@ -230,6 +265,7 @@ export class PlanPicker {
 
   /** `silent`: the plan is leaving (unmount), so the sheet is the next screen's and map mode is not undone on it. */
   hide(silent = false): void {
+    this.endSearch(null);
     clearTimeout(this.tm);
     if (this.mapOpen) {
       this.stopPoll();
@@ -325,5 +361,11 @@ export class PlanPicker {
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);
+    if (q) {
+      // A search starts with the first typed text; it settles empty when nothing matched and place data is not still loading.
+      const loading = !!places && (placeState === 'idle' || placeState === 'loading');
+      const last: SearchEnded['last'] = this.rows.length ? 'results' : loading ? 'loading' : 'empty';
+      this.search = { sawEmpty: (this.search?.sawEmpty ?? false) || last === 'empty', last };
+    } else if (this.search) this.search.last = 'none';
   }
 }

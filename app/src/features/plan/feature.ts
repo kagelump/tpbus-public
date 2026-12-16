@@ -8,3 +8,4 @@ export { PlanSheetView } from './view';
 export { PlanPicker } from './picker';
 export { TripController } from '../trip/controller';
 export { TripSheetView } from '../trip/view';
+export { wirePlanTelemetry } from './telemetry';

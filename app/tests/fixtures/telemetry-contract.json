@@ -196,6 +196,47 @@
       "unknown"
     ]
   },
+  "plan_ended": {
+    "outcome": [
+      "started",
+      "left",
+      "other"
+    ],
+    "result": [
+      "options",
+      "no_stops_near_start",
+      "no_stops_near_end",
+      "no_route",
+      "blocked",
+      "not_planned"
+    ],
+    "problem": [
+      "no_origin",
+      "no_destination",
+      "no_location",
+      "location_denied",
+      "same",
+      "none"
+    ],
+    "options": [
+      "0",
+      "1",
+      "2_4",
+      "5_plus"
+    ],
+    "changed_option": [
+      "yes",
+      "no"
+    ],
+    "live": [
+      "yes",
+      "no"
+    ],
+    "metro": [
+      "yes",
+      "no"
+    ]
+  },
   "reminder_ride": {
     "mode": [
       "road",
@@ -315,7 +356,8 @@
   "search_ended": {
     "mode": [
       "text",
-      "route_keypad"
+      "route_keypad",
+      "plan_place"
     ],
     "outcome": [
       "chose",
@@ -345,6 +387,46 @@
     "saw_empty": [
       "yes",
       "no"
+    ]
+  },
+  "trip_ended": {
+    "outcome": [
+      "arrived",
+      "ended",
+      "other"
+    ],
+    "furthest": [
+      "walk",
+      "wait",
+      "ride",
+      "get_off",
+      "final_walk",
+      "arrived"
+    ],
+    "boarded": [
+      "yes",
+      "no"
+    ],
+    "replans": [
+      "0",
+      "1",
+      "2_plus"
+    ],
+    "rides": [
+      "0",
+      "1",
+      "2_plus"
+    ],
+    "rail": [
+      "yes",
+      "no"
+    ],
+    "duration": [
+      "under_5m",
+      "5_15m",
+      "15_30m",
+      "30_60m",
+      "60m_plus"
     ]
   }
 }

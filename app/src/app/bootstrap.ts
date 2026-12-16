@@ -2245,6 +2245,7 @@ export function bootstrap(env: AppEnv): void {
         nameAt: (lat, lon) => pointName(lat, lon),
       });
       plan = { controller: planController, screen: planScreen, picker, trip: tripController };
+      feature.wirePlanTelemetry(plan, usage, router.state);
       return plan;
     }));
   }
