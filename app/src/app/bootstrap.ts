@@ -2174,8 +2174,9 @@ export function bootstrap(env: AppEnv): void {
               location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
             },
             replan: () => planScreen.replan(),
-            // Start from the rider's location now: the active trip. A plan from elsewhere or for later: the first ride's route, as before.
-            start: s => planScreen.startTrip() || s.ride.rail || openPlanRide(s), // a train has no bus route to open
+            // Start (only from the rider's location, now): the active trip; failing that the bus route, or a train's replan, never nothing.
+            start: s => planScreen.startTrip() || (s.ride.rail ? planScreen.replan() : openPlanRide(s)),
+            fromYou: () => planScreen.setEnd('from', { kind: 'you' }),
           },
           {
             maps: () => {

@@ -3,7 +3,8 @@
 // a plan from your location with location off says so, and its Turn on location plans from where you are; the options list with the
 // first selected and its steps (a ride, a fare line); ⇅ swaps the ends and plans again; a ride opens its route and Back returns to the
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
-// pill's ✕ ends it and leaves the planner for the map. No page errors throughout.
+// pill's ✕ ends it and leaves the planner for the map; a plan from a stop offers View route and a line that plans from your location.
+// No page errors throughout.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -105,6 +106,23 @@ try {
   assert.equal(await page.locator('#trip-sheet').isHidden(), true);
   assert.equal(await page.locator('#trip-pill').isHidden(), true);
   assert.equal(await page.locator('#plan-sheet').isHidden(), true);
+
+  // ---- A plan from a stop (not your location) can't be followed: its button says it opens the route, and the line under it plans
+  // the same trip from your location, which brings Start back.
+  await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), ends);
+  await planned();
+  const view = page.locator('#plan-sheet .pl-start.is-view');
+  assert.match((await view.textContent()) ?? '', /^View /);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  if (process.env.SHOT) {
+    await page.locator('#plan-sheet .pl-from-you').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: process.env.SHOT.replace(/\.png$/, '-scrolled.png') });
+  }
+  await page.locator('#plan-sheet .pl-from-you').click();
+  await page.waitForFunction(() => window.__tpbus.planView?.trip.from?.kind === 'you', null, { timeout: 30000 });
+  await planned();
+  await page.locator('#plan-sheet .pl-start:not(.is-view)').waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('#plan-sheet .pl-from-you').count(), 0);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
