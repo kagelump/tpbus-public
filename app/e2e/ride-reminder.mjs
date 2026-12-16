@@ -78,21 +78,25 @@ try {
   await row.click();
   await bell(2).waitFor();
   assert.equal(await sheet.locator('.rr-bell').count(), 1, 'only the opened stop has a bell');
-  const bellCenter = await bell(2).evaluate(button => {
-    const target = button.getBoundingClientRect(),
-      list = button.closest('.rd-stops').getBoundingClientRect(),
-      x = (target.left + target.right) / 2,
-      y = (target.top + target.bottom) / 2;
-    return target.height >= 44 &&
-      target.width >= 44 &&
-      target.left >= list.left &&
-      target.right <= list.right &&
-      target.top >= list.top &&
-      target.bottom <= list.bottom &&
-      button.contains(document.elementFromPoint(x, y))
-      ? { x, y }
-      : null;
-  });
+  // The row reveals its bell a frame after it opens (the list restores its offset as it repaints first): wait for that frame.
+  const fits = () =>
+    bell(2).evaluate(button => {
+      const target = button.getBoundingClientRect(),
+        list = button.closest('.rd-stops').getBoundingClientRect(),
+        x = (target.left + target.right) / 2,
+        y = (target.top + target.bottom) / 2;
+      return target.height >= 44 &&
+        target.width >= 44 &&
+        target.left >= list.left &&
+        target.right <= list.right &&
+        target.top >= list.top &&
+        target.bottom <= list.bottom &&
+        button.contains(document.elementFromPoint(x, y))
+        ? { x, y }
+        : null;
+    });
+  let bellCenter = await fits();
+  for (let i = 0; !bellCenter && i < 20; i++) bellCenter = (await page.waitForTimeout(50), await fits());
   assert.ok(
     bellCenter,
     `the bell fits and can be tapped inside a short route panel after selecting a stop: ${await bell(2).evaluate(button => {
