@@ -1,0 +1,9 @@
+/* The home sheet's rows (ui/home-sheet.ts), beside style.css's .hr rules. */
+
+/* A long route name with no badge before it (ui/home-sheet `routeRow`): the row's title, up to two lines. */
+.hr.route .sr-only + .hr-text b {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}

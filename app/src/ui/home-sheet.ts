@@ -15,6 +15,7 @@ import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
 import { buttonNameHtml } from './button-name';
 import { mascotSvg } from './mascot';
+import './home-sheet.css';
 
 export type HomeTab = 'nearby' | 'starred' | 'recent';
 export const HOME_TABS: readonly HomeTab[] = ['nearby', 'starred', 'recent'];

@@ -4913,13 +4913,6 @@ body.jb-bottom #home {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A long route name with no badge before it (ui/home-sheet `routeRow`): the row's title, up to two lines. */
-.hr.route .sr-only + .hr-text b {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-}
 .hr-eta {
   flex: none;
   display: flex;
