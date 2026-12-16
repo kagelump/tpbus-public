@@ -170,6 +170,13 @@ export class RouteListController {
     if (rowVisible) focusControl(row, true);
     else if (pending.key) focusControl(this.d.scope().querySelector<HTMLElement>('#rd-title'), true);
   }
+  /** Move the list from code (`move`): the arrivals don't take it for the rider's scroll, and the route keeps the new offset. */
+  moveList(move: () => void) {
+    this.d.noteProgrammaticScroll();
+    move();
+    const list = this.list();
+    if (list) this.syncScroll(list.scrollTop);
+  }
   /** Persist a programmatic route-list scroll immediately so Back/refresh cannot resurrect a stale offset. */
   syncScroll(top: number) {
     if (this.d.navRoute() === null) return;

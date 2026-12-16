@@ -4,36 +4,41 @@
 import { tr, type Lang } from './i18n';
 import { needsRideServiceOrder, type RideReason, type RideRouteSnapshot, type RideServiceResult } from './ride-reminder';
 import type { RouteDetail } from './route-detail';
+import type { Direction } from './types';
 import { isRideServiceFailure } from './ride-service-order';
 
 /**
  * Why the bell answered instead of starting. A `RideReason` from the planning or the native start, or one of the GPS-only cases, told
  * apart by what stopped stop-by-stop tracking:
- * - `stop-order-unchecked`: the route has several services and their official stop orders could not be checked (not loaded, or not
- *   matching the stops shown), so ordered tracking is not trusted. The stops themselves are fine: Retry may help.
+ * - `stop-order-unchecked`: the route has several services and their official stop orders could not be fetched just now
+ *   (`service-unavailable`), so ordered tracking is not trusted. The stops themselves are fine: Retry may help.
+ * - `stop-order-unconfirmed`: the official stop orders came but do not confirm the order (incomplete, or not matching the stops shown),
+ *   or no check was made (a simulated bridge). Lasting: no Retry.
  * - `services-split`: the services part ways before this stop (it is beyond the stretch they all share), so only GPS near the stop works.
- * - `no-stop-data`: the route has no usable stop-by-stop data (stop locations or the stop order are missing or don't line up).
+ * - `no-stop-data`: the route's stop-by-stop data is incomplete (stop locations or the stop order are missing, repeated or don't line up).
  * - `no-location`: this stop has no usable location, so no alert can ever work for it (the caller knows: the bell is dimmed before a tap).
  */
-export type BellReply = RideReason | 'stop-order-unchecked' | 'services-split' | 'no-stop-data' | 'no-location';
+export type BellReply = RideReason | 'stop-order-unchecked' | 'stop-order-unconfirmed' | 'services-split' | 'no-stop-data' | 'no-location';
 
 /** What a refused tap found: the problem under the stop, from the plan (core/plan-reminder `reminderOutcome`). */
 export interface BellProblem {
   occurrence: number;
   reason?: RideReason;
   draft?: Pick<RideRouteSnapshot, 'mode'>;
-  plan?: { verdict?: RideServiceResult; detail?: RouteDetail };
+  plan?: { verdict?: RideServiceResult; detail?: RouteDetail; direction?: Direction };
 }
 
 /** The reason code of a problem, or undefined when it is a service choice (the rider picks a bus; nothing was refused). */
 export function bellReply(problem: BellProblem): BellReply | undefined {
-  const { draft, reason, occurrence } = problem;
+  const { draft, reason, occurrence, plan } = problem;
   if (draft?.mode === 'proximity') {
-    const verdict = problem.plan?.verdict;
-    // No verdict on a route with several services: the check was not made (a simulated bridge), so the order is just as unchecked.
-    if (isRideServiceFailure(verdict) || (!verdict && problem.plan?.detail && needsRideServiceOrder(problem.plan.detail)))
-      return 'stop-order-unchecked';
-    return verdict && verdict.sharedThrough < occurrence ? 'services-split' : 'no-stop-data';
+    const verdict = plan?.verdict;
+    if (isRideServiceFailure(verdict)) return verdict.reason === 'service-unavailable' ? 'stop-order-unchecked' : 'stop-order-unconfirmed';
+    if (verdict) return verdict.sharedThrough < occurrence ? 'services-split' : 'no-stop-data';
+    // No verdict: a direction that repeats a sequence number is never checked (core/plan-reminder `reminderNeeds`), its stop order is
+    // what is broken; on another route with several services the check was not made (a simulated bridge).
+    if (!plan?.detail || (plan.direction !== undefined && plan.detail.directions[plan.direction]?.duplicateSeq)) return 'no-stop-data';
+    return needsRideServiceOrder(plan.detail) ? 'stop-order-unconfirmed' : 'no-stop-data';
   }
   if (reason === 'missing-stops' || reason === 'unsupported-geometry' || reason === 'stop-alignment' || reason === 'unsupported-snapshot')
     return 'no-stop-data';
@@ -48,29 +53,50 @@ export const SETTINGS_REPLIES: readonly BellReply[] = [
   'location-disabled',
 ];
 
-/** One line per reason, in the rider's words. The GPS-only ones end on the way forward; the reply's button takes it. */
-export function bellReplyText(reply: BellReply | undefined, lang: Lang): string {
+/** A GPS-only line: why stop-by-stop tracking is out, ending on the way forward when a GPS alert is offered (`gps`). */
+const gpsLine = (lang: Lang, gps: boolean, zh: string, en: string) =>
+  tr(lang, `${zh}${gps ? '，可改用 GPS 提醒' : ''}。`, `${en}.${gps ? ' Use a GPS alert instead.' : ''}`);
+
+/**
+ * One line per reason, in the rider's words. `gps`: the reply offers a GPS alert (its button takes it), so the GPS-only lines say so;
+ * without one they only say why.
+ */
+export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = false): string {
   switch (reply) {
     case 'stop-order-unchecked':
-      return tr(
+      return gpsLine(
         lang,
-        '目前無法確認這條路線各班次的停靠順序，可改用 GPS 提醒',
-        'We couldn’t check the stop order of this route’s services right now. Use a GPS alert instead.',
+        gps,
+        '目前無法確認這條路線每班車的停靠順序',
+        'We couldn’t confirm the stop order for every bus on this route just now',
+      );
+    case 'stop-order-unconfirmed':
+      return gpsLine(
+        lang,
+        gps,
+        '官方資料無法確認這條路線各班車的停靠順序',
+        'Official data doesn’t confirm the stop order of this route’s buses',
       );
     case 'services-split':
-      return tr(
+      return gpsLine(
         lang,
-        '這條路線的班次在這站之前分開行駛，無法逐站追蹤，可改用 GPS 提醒',
-        'This route’s services split before this stop, so it can’t be tracked stop by stop. Use a GPS alert instead.',
+        gps,
+        '這條路線的車在這站之前會走不同的路，無法逐站追蹤',
+        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop',
       );
     case 'no-stop-data':
-      return tr(lang, '這條路線沒有逐站資料，可改用 GPS 提醒', 'This route has no stop-by-stop data. Use a GPS alert instead.');
+      return gpsLine(
+        lang,
+        gps,
+        '這條路線的路線資料不完整，無法逐站追蹤',
+        'This route’s map data is incomplete, so we can’t follow the bus stop by stop',
+      );
     case 'no-location':
-      return tr(lang, '這站沒有位置資料，無法設定到站提醒', 'This stop has no location data, so an alert can’t be set here.');
+      return tr(lang, '這站沒有位置資料，無法設定到站通知。', 'This stop has no location data, so an alert can’t be set here.');
     case 'invalid-destination':
-      return tr(lang, '這站無法設定到站提醒，請選擇前方的站點', 'An alert can’t be set for this stop. Choose a stop ahead.');
+      return tr(lang, '這站無法設定到站通知，請選擇前方的站點。', 'An alert can’t be set for this stop. Choose a stop ahead.');
     case 'destination-passed':
-      return tr(lang, '這站已經過了', 'Your bus has already passed this stop.');
+      return tr(lang, '這站已經過了。', 'Your bus has already passed this stop.');
     case 'permission-location':
       return tr(lang, '請在設定中允許此 App 使用位置。', 'Allow location for this app in Settings.');
     case 'permission-precise':
@@ -118,7 +144,6 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang): string 
   }
 }
 
-/** The service evidence failed only for want of a connection: Retry can help. */
-export const bellReplyRetries = (reply: BellReply | undefined, verdict: RideServiceResult | undefined): boolean =>
-  reply === 'service-unavailable' ||
-  (reply === 'stop-order-unchecked' && isRideServiceFailure(verdict) && verdict.reason === 'service-unavailable');
+/** The stop-order evidence failed only for want of a connection: Retry can help. */
+export const bellReplyRetries = (reply: BellReply | undefined): boolean =>
+  reply === 'service-unavailable' || reply === 'stop-order-unchecked';

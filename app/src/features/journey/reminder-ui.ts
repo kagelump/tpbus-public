@@ -57,6 +57,10 @@ export interface JourneyHost {
   language: () => Lang;
   /** The journey bar appeared, went, or changed size or side: re-run the layout that keeps clear of it. */
   layout: () => void;
+  /** Move the route list from code (`move`), so the app takes it for its own scroll, not the rider's, and keeps the new offset. */
+  scrollList?: (move: () => void) => void;
+  /** Say `text` in the app's live region (a new reply under a stop). */
+  announce?: (text: string) => void;
   simulated?: boolean;
 }
 
@@ -66,6 +70,9 @@ export class RideReminderUi {
   private barSide = '';
   private reply: Reply | undefined;
   private replyLoading = false;
+  /** The reply module failed to load: no more loads at each paint, only the one scheduled retry and the rider's Retry. */
+  private replyFailed = false;
+  private replyRetried = false;
 
   constructor(
     private readonly journey: JourneyRuntime,
@@ -223,6 +230,7 @@ export class RideReminderUi {
 
     const reply = this.reply;
     let reveal: HTMLElement | undefined;
+    let announce = '';
     for (const li of stopList.querySelectorAll<HTMLElement>(':scope > .rd-li[data-occurrence]')) {
       const occurrence = Number(li.dataset.occurrence);
       const stop = stops.find(s => s.occurrence === occurrence);
@@ -233,12 +241,13 @@ export class RideReminderUi {
       const busy = starting === key;
       const actions = li.querySelector<HTMLElement>('.rd-expand-actions');
       const showBell = bellable(occurrence) && (placement === 'list' || (occurrence === selected && !!actions));
-      if (showBell && !reply) this.loadReply();
+      if (showBell && !reply && !this.replyFailed) this.loadReply();
       const mine = shownProblem?.occurrence === occurrence && shownProblem.key === key ? shownProblem : undefined;
-      // A refused tap, or a stop no alert can ever work for: the bell is dimmed and struck, and names the reason line under the stop.
+      // A refused tap, or a stop no alert can ever work for: the bell is dimmed and struck, and names the reason line under the stop
+      // (not while Retry checks again: that line is not drawn then).
       const never = !!reply && !validRideStopLocation(detail, direction, occurrence);
       const refused =
-        !on && (never || (!!reply && !!mine && !mine.checking && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
+        !on && !mine?.checking && (never || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
       const caption =
         showBell && !refused && (placement === 'row' || on || busy)
           ? `<small class="rr-caption">${
@@ -252,12 +261,15 @@ export class RideReminderUi {
             }</small>`
           : '';
       const bell = showBell
-        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused ? ` aria-describedby="${reply!.replyId(occurrence)}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : ''}><span class="sr-only">${esc(
+        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused ? ` aria-describedby="${reply!.replyId(occurrence)}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
             tr(lang, `到站前通知我 · ${stop.name}`, `Notify me before this stop · ${stop.name}`),
           )}</span>${bellIcon(on)}</button>`
         : '';
+      // Without the reply module (its load failed) a problem still answers the tap: a short line from this bundle and Retry.
       const problem = !reply
-        ? ''
+        ? this.replyFailed && mine && !mine.checking
+          ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p><button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
+          : ''
         : mine
           ? reply.replyMarkup(mine, lang, never)
           : never && showBell
@@ -279,8 +291,9 @@ export class RideReminderUi {
           if (list && hidden > 0) list.scrollTop += hidden + 4;
         });
       const inline = this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
-      // The reply belongs where the tap was: bring a new one into view under its stop.
+      // The reply belongs where the tap was: bring a new one into view under its stop, and say it.
       if (inline && mine) reveal = inline;
+      if (inline && mine) announce = inline.querySelector('.rr-why')?.textContent ?? '';
 
       // A small filled bell marks the get-off stop when its own bell isn't showing; "Next stop" and "Passed" follow fresh progress.
       const mark = on
@@ -312,19 +325,39 @@ export class RideReminderUi {
     }
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;
     if (shift) scroller!.scrollTop += shift;
-    reveal?.scrollIntoView?.({ block: 'nearest' });
+    const revealed = reveal;
+    if (revealed) {
+      const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
+      if (this.host.scrollList) this.host.scrollList(move);
+      else move();
+    }
+    // The reason line is not a live region (it is drawn afresh with the reply): the app's own region says it once it is painted.
+    // Emptied first, so the same reply after a Retry is said again.
+    if (announce) this.host.announce?.('');
+    if (announce) setTimeout(() => this.host.announce?.(announce), 50);
   }
 
-  /** Load the bell's reply once a bell shows; repaint the list when it is in (a failed load tries again at the next paint). */
+  /**
+   * Load the bell's reply once a bell shows; repaint the list when it is in. A failed load repaints (a problem then shows the short
+   * fallback with Retry) and tries once more a little later; after that only the rider's Retry loads it again.
+   */
   private loadReply() {
-    if (this.replyLoading) return;
+    if (this.replyLoading || this.reply) return;
     this.replyLoading = true;
     import('./bell-reply').then(
       module => {
         this.reply = module;
+        this.replyFailed = this.replyLoading = false;
         this.paintRoute();
       },
-      () => (this.replyLoading = false),
+      () => {
+        this.replyLoading = false;
+        this.replyFailed = true;
+        this.paintRoute();
+        if (this.replyRetried) return;
+        this.replyRetried = true;
+        setTimeout(() => this.loadReply(), 2000);
+      },
     );
   }
 
@@ -365,6 +398,7 @@ export class RideReminderUi {
     if (action === 'bell') void this.journey.bell(Number(button.dataset.occurrence));
     if (action === 'confirm') void this.journey.confirm();
     if (action === 'settings' && problem?.reason) this.journey.openSettings(problem.reason);
+    if (action === 'retry') this.loadReply();
     if (action === 'retry' && problem) void this.journey.bell(problem.occurrence, true);
   }
 

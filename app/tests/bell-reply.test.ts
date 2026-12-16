@@ -3,32 +3,39 @@
 // each, and the reply placed under the tapped stop with the bell dimmed and pointing at it (features/journey/reminder-ui).
 import { describe, expect, it, vi } from 'vitest';
 import { bellReply, bellReplyRetries, bellReplyText, type BellReply } from '../src/core/bell-reply';
-import type { JourneyProblem, JourneyState } from '../src/core/journey-controller';
-import { idleJourney, stopKey } from '../src/core/journey-controller';
+import type { JourneyProblem } from '../src/core/journey-controller';
+import { stopKey } from '../src/core/journey-controller';
 import type { RideRouteSnapshot } from '../src/core/ride-reminder';
 import type { RideServiceVerdict } from '../src/core/ride-service-order';
-import { buildRouteDetail, type RouteDetail } from '../src/core/route-detail';
-import { store } from '../src/core/store';
-import type { StaticIndex, StopLocation } from '../src/core/types';
+import type { RouteDetail } from '../src/core/route-detail';
 import { replyMarkup } from '../src/features/journey/bell-reply';
-import { RideReminderUi } from '../src/features/journey/reminder-ui';
-import type { JourneyRuntime } from '../src/services/journey';
+import { mount, settle } from './support/bell-reply-route';
 
 const proximity = { mode: 'proximity' } as RideRouteSnapshot;
 const verdict = (sharedThrough: number) => ({ sharedThrough }) as RideServiceVerdict;
 
 describe('bellReply', () => {
   it('tells the GPS-only cases apart by what stopped stop-by-stop tracking', () => {
-    // A route with several services whose official stop orders could not be checked (route 307 at a stop near its start in QA).
+    // A route with several services whose official stop orders could not be fetched (route 307 at a stop near its start in QA).
     expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } })).toBe(
       'stop-order-unchecked',
     );
-    expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: { reason: 'service-mismatch' } } })).toBe('stop-order-unchecked');
+    // The orders came but do not confirm the stops shown: that lasts, so it is not "right now".
+    expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: { reason: 'service-mismatch' } } })).toBe(
+      'stop-order-unconfirmed',
+    );
+    expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: { reason: 'service-incomplete' } } })).toBe(
+      'stop-order-unconfirmed',
+    );
     expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: verdict(5) } })).toBe('services-split');
     expect(bellReply({ occurrence: 7, draft: proximity, plan: { verdict: verdict(20) } })).toBe('no-stop-data');
     expect(bellReply({ occurrence: 7, draft: proximity })).toBe('no-stop-data');
-    const branched = { variants: ['a', 'b'] } as RouteDetail;
-    expect(bellReply({ occurrence: 7, draft: proximity, plan: { detail: branched } })).toBe('stop-order-unchecked');
+    // Several services and no check made (a simulated bridge): unconfirmed, with no Retry.
+    const branched = { variants: ['a', 'b'], directions: [{ duplicateSeq: false }] } as unknown as RouteDetail;
+    expect(bellReply({ occurrence: 7, draft: proximity, plan: { detail: branched, direction: 0 } })).toBe('stop-order-unconfirmed');
+    // A direction that repeats a sequence number is never checked: its stop order is what is broken.
+    const repeated = { variants: ['a', 'b'], directions: [{ duplicateSeq: true }] } as unknown as RouteDetail;
+    expect(bellReply({ occurrence: 7, draft: proximity, plan: { detail: repeated, direction: 0 } })).toBe('no-stop-data');
   });
 
   it('passes other reasons through, folding the missing-data ones into one', () => {
@@ -38,33 +45,77 @@ describe('bellReply', () => {
       expect(bellReply({ occurrence: 3, reason })).toBe('no-stop-data');
   });
 
-  it('has one line per reason in both languages, never the old contradicting one', () => {
-    const lines: [BellReply, string, string][] = [
-      ['no-stop-data', '這條路線沒有逐站資料，可改用 GPS 提醒', 'This route has no stop-by-stop data. Use a GPS alert instead.'],
-      ['destination-passed', '這站已經過了', 'Your bus has already passed this stop.'],
+  it('has one line per reason in both languages, offering GPS only when a GPS alert is offered', () => {
+    const lines: [BellReply, boolean, string, string][] = [
+      [
+        'no-stop-data',
+        true,
+        '這條路線的路線資料不完整，無法逐站追蹤，可改用 GPS 提醒。',
+        'This route’s map data is incomplete, so we can’t follow the bus stop by stop. Use a GPS alert instead.',
+      ],
+      [
+        'no-stop-data',
+        false,
+        '這條路線的路線資料不完整，無法逐站追蹤。',
+        'This route’s map data is incomplete, so we can’t follow the bus stop by stop.',
+      ],
       [
         'stop-order-unchecked',
-        '目前無法確認這條路線各班次的停靠順序，可改用 GPS 提醒',
-        'We couldn’t check the stop order of this route’s services right now. Use a GPS alert instead.',
+        true,
+        '目前無法確認這條路線每班車的停靠順序，可改用 GPS 提醒。',
+        'We couldn’t confirm the stop order for every bus on this route just now. Use a GPS alert instead.',
+      ],
+      [
+        'stop-order-unconfirmed',
+        true,
+        '官方資料無法確認這條路線各班車的停靠順序，可改用 GPS 提醒。',
+        'Official data doesn’t confirm the stop order of this route’s buses. Use a GPS alert instead.',
+      ],
+      [
+        'stop-order-unconfirmed',
+        false,
+        '官方資料無法確認這條路線各班車的停靠順序。',
+        'Official data doesn’t confirm the stop order of this route’s buses.',
       ],
       [
         'services-split',
-        '這條路線的班次在這站之前分開行駛，無法逐站追蹤，可改用 GPS 提醒',
-        'This route’s services split before this stop, so it can’t be tracked stop by stop. Use a GPS alert instead.',
+        true,
+        '這條路線的車在這站之前會走不同的路，無法逐站追蹤，可改用 GPS 提醒。',
+        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop. Use a GPS alert instead.',
       ],
-      ['no-location', '這站沒有位置資料，無法設定到站提醒', 'This stop has no location data, so an alert can’t be set here.'],
+      [
+        'services-split',
+        false,
+        '這條路線的車在這站之前會走不同的路，無法逐站追蹤。',
+        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop.',
+      ],
+      ['destination-passed', false, '這站已經過了。', 'Your bus has already passed this stop.'],
+      ['no-location', false, '這站沒有位置資料，無法設定到站通知。', 'This stop has no location data, so an alert can’t be set here.'],
+      [
+        'invalid-destination',
+        false,
+        '這站無法設定到站通知，請選擇前方的站點。',
+        'An alert can’t be set for this stop. Choose a stop ahead.',
+      ],
     ];
-    for (const [reply, zh, en] of lines) {
-      expect(bellReplyText(reply, 'zh-Hant')).toBe(zh);
-      expect(bellReplyText(reply, 'en')).toBe(en);
+    for (const [reply, gps, zh, en] of lines) {
+      expect(bellReplyText(reply, 'zh-Hant', gps)).toBe(zh);
+      expect(bellReplyText(reply, 'en', gps)).toBe(en);
     }
   });
 
+  it('ends every Chinese line with a full stop', () => {
+    const replies: BellReply[] = ['stop-order-unchecked', 'stop-order-unconfirmed', 'services-split', 'no-stop-data', 'no-location'];
+    for (const reply of [...replies, 'invalid-destination', 'destination-passed', 'service-unavailable', undefined] as BellReply[])
+      for (const gps of [false, true]) expect(bellReplyText(reply, 'zh-Hant', gps)).toMatch(/。$/);
+  });
+
   it('offers Retry only when the evidence failed for want of a connection', () => {
-    expect(bellReplyRetries('stop-order-unchecked', { reason: 'service-unavailable' })).toBe(true);
-    expect(bellReplyRetries('stop-order-unchecked', { reason: 'service-mismatch' })).toBe(false);
-    expect(bellReplyRetries('service-unavailable', undefined)).toBe(true);
-    expect(bellReplyRetries('no-stop-data', undefined)).toBe(false);
+    expect(bellReplyRetries('stop-order-unchecked')).toBe(true);
+    expect(bellReplyRetries('stop-order-unconfirmed')).toBe(false);
+    expect(bellReplyRetries('service-unavailable')).toBe(true);
+    expect(bellReplyRetries('service-mismatch')).toBe(false);
+    expect(bellReplyRetries('no-stop-data')).toBe(false);
   });
 });
 
@@ -75,81 +126,56 @@ describe('replyMarkup', () => {
     const html = replyMarkup(problem({ draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never }), 'en');
     const box = document.createElement('div');
     box.innerHTML = html;
-    expect(box.querySelector('#rr-why-2')?.textContent).toBe(bellReplyText('stop-order-unchecked', 'en'));
+    expect(box.querySelector('#rr-why-2')?.textContent).toBe(bellReplyText('stop-order-unchecked', 'en', true));
     expect([...box.querySelectorAll('button')].map(b => [b.dataset.rideAction, b.textContent])).toEqual([
       ['confirm', 'Use a GPS alert'],
       ['retry', 'Retry'],
     ]);
   });
 
+  it('gives a lasting reason no Retry, and Retry the secondary look', () => {
+    const box = document.createElement('div');
+    box.innerHTML = replyMarkup(problem({ draft: proximity, plan: { verdict: { reason: 'service-incomplete' } } as never }), 'en');
+    expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('stop-order-unconfirmed', 'en', true));
+    expect([...box.querySelectorAll('button')].map(b => b.dataset.rideAction)).toEqual(['confirm']);
+  });
+
+  it('does not offer a GPS alert in words when there is no GPS button', () => {
+    // The native binary has no location alert (or its start failed): the reason reaches the rider without a draft.
+    const box = document.createElement('div');
+    box.innerHTML = replyMarkup(problem({ reason: 'unsupported-geometry' }), 'en');
+    expect(box.querySelector('#rr-why-2')?.textContent).toBe(
+      'This route’s map data is incomplete, so we can’t follow the bus stop by stop.',
+    );
+    expect(box.textContent).not.toContain('GPS');
+    expect(box.querySelectorAll('button')).toHaveLength(0);
+    box.innerHTML = replyMarkup(problem({ reason: 'missing-stops' }), 'zh-Hant');
+    expect(box.textContent).not.toContain('GPS');
+  });
+
   it('says a stop with no location can never have an alert, whatever the plan said', () => {
     const box = document.createElement('div');
     box.innerHTML = replyMarkup(problem({ reason: 'invalid-destination' }), 'zh-Hant', true);
-    expect(box.querySelector('#rr-why-2')?.textContent).toBe('這站沒有位置資料，無法設定到站提醒');
+    expect(box.querySelector('#rr-why-2')?.textContent).toBe('這站沒有位置資料，無法設定到站通知。');
     expect(box.querySelectorAll('button')).toHaveLength(0);
   });
 });
-
-// ---- the reply in the route list
-const loc = (id: string, lat: number): StopLocation => ({ id, name: id, address: '', lat, lon: 121.5, bearing: 'N' });
-const LOCS = [loc('tpe:L1', 25.0), loc('tpe:L2', 25.01), loc('tpe:L3', 25.02), loc('tpe:L4', 25.03)];
-function index(withLocation = true): StaticIndex {
-  const sequence = LOCS.map((l, seq) => ({
-    routeId: 'tpe:R1',
-    stopId: `tpe:S${seq}`,
-    direction: 0,
-    seq,
-    locationId: !withLocation && seq === 3 ? null : l.id,
-    name: `Stop ${seq}`,
-  }));
-  return {
-    builtAt: 1,
-    locations: Object.fromEntries(LOCS.map(l => [l.id, l])),
-    routes: { 'tpe:R1': { id: 'tpe:R1', name: '1', departure: 'A', destination: 'B' } },
-    sequences: { 'tpe:R1:0': sequence },
-    visitsByLocation: {},
-  } as unknown as StaticIndex;
-}
-
-function mount(state: Partial<JourneyState>, withLocation = true, selected = 2) {
-  const detail = buildRouteDetail(index(withLocation), 'tpe:R1', 'en')!;
-  document.body.innerHTML = `<div id="bar"></div><section id="scope"><div class="rd-panel" data-route-id="tpe:R1" data-direction="0"><div class="rd-stops"><ol class="rd-stop-list">${detail.directions[0].stops
-    .map(
-      s =>
-        `<li class="rd-li" data-occurrence="${s.occurrence}"><button class="rd-stop" data-occurrence="${s.occurrence}"><span class="sr-only">${s.name}</span><span class="rd-name">${s.name}</span></button>${
-          s.occurrence === selected
-            ? '<div class="rd-expand"><div class="rd-expand-actions"><button class="rd-open">Open</button></div></div>'
-            : ''
-        }</li>`,
-    )
-    .join('')}</ol></div></div></section><div id="after-list"></div>`;
-  const journeyState = store<JourneyState>({ ...idleJourney(0), view: { routeId: 'tpe:R1', direction: 0, lang: 'en' }, ...state });
-  const runtime = {
-    state: journeyState,
-    session: { ready: true, expireUndo() {}, undo: undefined, holdPlate() {} },
-    view: () => journeyState.set({ ...journeyState.get() }),
-    prefetch: () => Promise.resolve(),
-    destination: () => undefined,
-    language: () => {},
-  } as unknown as JourneyRuntime;
-  const ui = new RideReminderUi(runtime, { bar: document.getElementById('bar')!, language: () => 'en', layout: () => {} });
-  const scope = document.getElementById('scope')!;
-  ui.route({ scope, detail, direction: 0, selected, expanded: true });
-  return { scope, row: (occurrence: number) => scope.querySelector<HTMLElement>(`.rd-li[data-occurrence="${occurrence}"]`)! };
-}
-/** The reply module is loaded once a bell shows; the list repaints when it is in. */
-const settle = (selector: string) => vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
 
 describe('the reply under the tapped stop', () => {
   it('sits in the tapped row, is scrolled into view, and the bell stays off, dimmed and described by it', async () => {
     const reveal = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
     const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 2);
-    const { row, scope } = mount({
-      problem: { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never },
-    });
+    const scrollList = vi.fn((move: () => void) => move());
+    const announce = vi.fn();
+    const { row, scope } = mount(
+      { problem: { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never } },
+      true,
+      2,
+      { scrollList, announce },
+    );
     await settle('#rr-why-2');
     const why = row(2).querySelector<HTMLElement>('.rd-expand-actions > .rr-inline #rr-why-2')!;
-    expect(why.textContent).toBe(bellReplyText('stop-order-unchecked', 'en'));
+    expect(why.textContent).toBe(bellReplyText('stop-order-unchecked', 'en', true));
     expect(scope.querySelectorAll('.rr-problem')).toHaveLength(1);
     const bell = row(2).querySelector<HTMLElement>('.rr-bell')!;
     expect(bell.getAttribute('aria-pressed')).toBe('false');
@@ -157,6 +183,10 @@ describe('the reply under the tapped stop', () => {
     expect(bell.getAttribute('aria-describedby')).toBe('rr-why-2');
     expect(row(2).querySelector('[data-ride-action="confirm"]')?.textContent).toBe('Use a GPS alert');
     expect(reveal.mock.contexts.some(el => el === why.closest('.rr-inline'))).toBe(true);
+    // The reveal is the app's own scroll (the route list's programmatic path), and the reply is said once painted.
+    expect(scrollList).toHaveBeenCalled();
+    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(bellReplyText('stop-order-unchecked', 'en', true)));
+    expect(why.hasAttribute('role')).toBe(false);
     // The rows below the tapped one carry nothing.
     expect(row(3).querySelector('.rr-inline')).toBeNull();
     reveal.mockRestore();
@@ -169,6 +199,7 @@ describe('the reply under the tapped stop', () => {
     expect(bell.classList.contains('rr-off')).toBe(true);
     expect(bell.getAttribute('aria-pressed')).toBe('false');
     expect(bell.getAttribute('aria-describedby')).toBe('rr-why-3');
+    expect(bell.getAttribute('aria-disabled')).toBe('true');
     expect(row(3).querySelector('#rr-why-3')?.textContent).toBe(bellReplyText('no-location', 'en'));
     expect(row(3).querySelector('.rr-caption')).toBeNull();
   });
@@ -181,5 +212,14 @@ describe('the reply under the tapped stop', () => {
     expect(bell.classList.contains('rr-off')).toBe(false);
     expect(bell.hasAttribute('aria-describedby')).toBe(false);
     expect(row(2).querySelector('.rr-caption')).not.toBeNull();
+  });
+
+  it('points the bell at no line while Retry checks again', async () => {
+    const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 3);
+    const { row } = mount({ problem: { key, occurrence: 3, checking: true } }, false, 3);
+    await settle('.rr-problem[role="status"]');
+    const bell = row(3).querySelector<HTMLElement>('.rr-bell')!;
+    expect(bell.hasAttribute('aria-describedby')).toBe(false);
+    expect(bell.classList.contains('rr-off')).toBe(false);
   });
 });

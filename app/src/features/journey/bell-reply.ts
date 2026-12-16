@@ -12,7 +12,8 @@ import { serviceSelectionMarkup } from '../../ui/ride-service-select';
 /** The id of a stop's reason line: the bell's `aria-describedby` after a refused tap, or before one when it can never work. */
 export const replyId = (occurrence: number) => `rr-why-${occurrence}`;
 
-const reasonLine = (occurrence: number, text: string) => `<p id="${replyId(occurrence)}" role="status">${esc(text)}</p>`;
+// Not a live region itself: features/journey/reminder-ui announces a new reply once it is painted.
+const reasonLine = (occurrence: number, text: string) => `<p id="${replyId(occurrence)}" class="rr-why">${esc(text)}</p>`;
 
 /** The line under a bell that can never work for its stop (no usable location), shown in place of the bell's caption. */
 export const neverMarkup = (occurrence: number, lang: Lang) =>
@@ -57,7 +58,7 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false):
   }
   const reply = never ? 'no-location' : bellReply(problem);
   const gps = !never && problem.draft?.mode === 'proximity';
-  if (gps || !problem.draft) parts.push(reasonLine(occurrence, bellReplyText(reply, lang)));
+  if (gps || !problem.draft) parts.push(reasonLine(occurrence, bellReplyText(reply, lang, gps)));
   if (gps)
     parts.push(
       `<p class="rr-note">${tr(lang, 'GPS 提醒在您接近這站時通知您，請先確認您搭乘的車會停靠此站。', 'A GPS alert tells you when you are near this stop. First check that your bus stops here.')}</p>`,
@@ -66,6 +67,6 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false):
   if (gps) parts.push(button('confirm', '使用 GPS 提醒', 'Use a GPS alert', lang));
   else if (problem.draft) parts.push(button('confirm', '在此站通知我', 'Notify me here', lang));
   if (!never && SETTINGS_REPLIES.includes(reply!)) parts.push(button('settings', '開啟設定', 'Open Settings', lang));
-  if (!never && bellReplyRetries(reply, verdict)) parts.push(button('retry', '重試', 'Retry', lang));
+  if (!never && bellReplyRetries(reply)) parts.push(button('retry', '重試', 'Retry', lang));
   return `<span class="rr-problem">${parts.join('')}</span>`;
 }

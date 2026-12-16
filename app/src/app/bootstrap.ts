@@ -3766,11 +3766,7 @@ export function bootstrap(env: AppEnv): void {
       const reminderAction = list?.querySelector('.rd-li.sel .rr-bell-slot');
       if (list && reminderAction) {
         const hiddenHeight = reminderAction.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-        if (hiddenHeight > 0) {
-          routeArrivals.noteProgrammaticScroll();
-          list.scrollTop += hiddenHeight + 4;
-          routeList.syncScroll(list.scrollTop);
-        }
+        if (hiddenHeight > 0) routeList.moveList(() => (list.scrollTop += hiddenHeight + 4));
       }
       applySelectedRouteCamera(detail, route.direction, occurrence, sync.cameraCmd?.kind === 'selected');
     }
@@ -4837,6 +4833,8 @@ export function bootstrap(env: AppEnv): void {
       language: () => uiLang(),
       // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
       layout: () => layout(),
+      scrollList: move => routeList.moveList(move),
+      announce: text => ($('a11ystatus').textContent = text),
       simulated: !!rideFixture,
     });
     void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
