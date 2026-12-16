@@ -155,15 +155,14 @@ describe('MRT map layer style (contract §21)', () => {
     expect(metroShortName('台北車站')).toBe('台北車站');
   });
 
-  it('goes in above the roads, rail, bridges and buildings (3D too: under them a line broke up), under the labels (not after the relief raster)', () => {
+  it('goes in above the roads, rail, bridges and flat buildings, under the 3D buildings and the labels (not after the relief raster)', () => {
     const s = baseStyle();
     injectMetroStyle(s as never, ms);
     const order = s.layers.map(l => l.id);
     const at = (id: string) => order.indexOf(id);
     expect(at('metro-edge')).toBeGreaterThan(at('bridge_transit_rail_hatching'));
     expect(at('metro-edge')).toBeGreaterThan(at('building'));
-    expect(at('metro-line')).toBeGreaterThan(at('building-3d'));
-    expect(at('metro-dim-name-xfer')).toBeLessThan(at('waterway_line_label'));
+    expect(at('metro-dim-name-xfer')).toBeLessThan(at('building-3d'));
     expect(at('metro-edge')).toBeGreaterThan(at('natural_earth'));
     expect((s.sources as Record<string, unknown>)[METRO_SOURCE]).toBe(ms.source);
   });
@@ -196,7 +195,7 @@ describe('MRT map layer style (contract §21)', () => {
     }
   });
 
-  it("goes above the 3D buildings and below the first base label or a layer of the app's own, whichever comes first; never by a raster", () => {
+  it("goes below the 3D buildings, the first base label, or a layer of the app's own, whichever comes first; never by a raster", () => {
     const base = (id: string, type: string) => ({ id, type, source: 'openmaptiles' });
     expect(
       metroBeforeId([
@@ -210,7 +209,7 @@ describe('MRT map layer style (contract §21)', () => {
     expect(
       metroBeforeId([{ id: 'natural_earth', type: 'raster', source: 'ne2_shaded' }, base('road', 'line'), base('label', 'symbol')]),
     ).toBe('label');
-    expect(metroBeforeId([base('road', 'line'), base('building-3d', 'fill-extrusion'), base('label', 'symbol')])).toBe('label');
+    expect(metroBeforeId([base('road', 'line'), base('building-3d', 'fill-extrusion'), base('label', 'symbol')])).toBe('building-3d');
   });
 
   it('comes in the native base style only through the injector', () => {
@@ -312,6 +311,11 @@ describe("the native map's MRT style between starts", () => {
     expect(
       on.layers.filter(l => l.id.startsWith(METRO_BASE_PREFIX)).every(l => (l.layout as { visibility?: string }).visibility === 'none'),
     ).toBe(true);
+    // switched off again before the next compile (a theme change, a resume): the kept fragment goes in hidden again
+    provideNativeMetro({ version: '1', wanted: () => ({ on: false, lang: 'en' }), build: async () => frag, store });
+    const again = baseStyle();
+    (await nativeMetroInjector())!(again as never);
+    expect((again.layers.find(l => l.id === 'metro-line')?.layout as { visibility?: string } | undefined)?.visibility).toBe('none');
     // switched on with nothing kept: the map does not wait past the budget for a first build
     provideNativeMetro({ version: '1', wanted: () => ({ on: true, lang: 'en' }), build: () => new Promise(() => {}), store: memory() });
     expect(await nativeMetroInjector(5)).toBeNull();
