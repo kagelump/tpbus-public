@@ -89,6 +89,9 @@ export interface JourneyDeps {
   debug?(message: string, ...fields: unknown[]): void;
 }
 
+/** The session whose final state the rider closed (or that ended long ago), kept across starts: native hands an ended session back at each. */
+export const DISMISSED_KEY = 'tpbus.journeyDismissed.v1';
+
 /** How long a failed preflight holds back repaint-driven prefetches of the same stop. */
 export const PREFLIGHT_BACKOFF_MS = 45_000;
 
@@ -104,7 +107,13 @@ export class JourneyRuntime {
   private cancelTick?: Cancel;
 
   constructor(private readonly d: JourneyDeps) {
-    this.store = store<JourneyState>(idleJourney(d.clock.now()));
+    let dismissed: string | undefined;
+    try {
+      dismissed = d.kv.getItem(DISMISSED_KEY) || undefined;
+    } catch {
+      dismissed = undefined;
+    }
+    this.store = store<JourneyState>({ ...idleJourney(d.clock.now()), ...(dismissed ? { dismissed } : {}) });
     this.session = new ReminderSession({
       bridge: d.bridge,
       clock: d.clock,
@@ -135,10 +144,21 @@ export class JourneyRuntime {
 
   /** Run one event through the reducer, then its effects; each effect's promise settles when its answer has been dispatched. */
   dispatch(e: JourneyEvent): Promise<unknown>[] {
-    const { state, effects } = reduceJourney(this.store.get(), e, this.d.clock.now());
+    const before = this.store.get();
+    const { state, effects } = reduceJourney(before, e, this.d.clock.now());
+    if (state.dismissed !== before.dismissed) this.keepDismissed(state.dismissed);
     this.store.set(state);
     this.arm();
     return effects.map(effect => this.run(effect));
+  }
+
+  private keepDismissed(id: string | undefined) {
+    try {
+      if (id) this.d.kv.setItem(DISMISSED_KEY, id);
+      else this.d.kv.removeItem(DISMISSED_KEY);
+    } catch {
+      // Storage full or blocked: the card comes back at the next start, as before.
+    }
   }
 
   private reminderChanged() {
