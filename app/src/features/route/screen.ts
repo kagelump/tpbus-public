@@ -21,7 +21,7 @@ import { routeSync, type RouteSyncResult } from '../../core/route-sync';
 import { exactRouteContext, selectionAcrossDirections, type routeDirectionContext } from '../../core/route-direction';
 import { stopArrivalEvidence } from '../../core/route-arrivals';
 import type { Direction, StaticIndex, StopLocation } from '../../core/types';
-import { nameFor, tr, type Lang } from '../../core/i18n';
+import { routeNameText, tr, type Lang } from '../../core/i18n';
 import { formatDestination, renderRouteLoadingHtml, routeDirectionNotice } from '../../ui/route-detail';
 import { byFocusKey, focusControl } from '../../ui/focus';
 import { NO_SUSPEND, suspendOnRouteMount, type FollowSuspend } from '../follow';
@@ -434,7 +434,7 @@ export class RouteScreenController {
     const sheet = $('sheet'),
       scope = $('route-sheet');
     const badge = this.pendingEntry.entry.badge;
-    scope.innerHTML = renderRouteLoadingHtml(badge ? nameFor(d.uiLang(), badge.name, badge.nameEn) : undefined, d.uiLang());
+    scope.innerHTML = renderRouteLoadingHtml(badge ? routeNameText(d.uiLang(), badge.name, badge.nameEn) : undefined, d.uiLang());
     sheet.classList.add('is-route', 'is-route-loading');
     sheet.setAttribute('aria-label', tr(d.uiLang(), '載入路線…', 'Loading route…'));
     sheet.hidden = false;

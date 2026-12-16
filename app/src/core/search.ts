@@ -1,5 +1,5 @@
 import type { Place, Route, StaticIndex } from './types';
-import { type Lang, nameFor, DEFAULT_LANG } from './i18n';
+import { type Lang, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 import { labelParts, type LabelParts } from './route-label';
 import { formerNote, formerNumber } from './former-routes';
 
@@ -314,7 +314,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       routeName: r.name,
       routeNameEn: r.nameEn,
       routeIds: [r.id],
-      label: nameFor(lang, r.name, r.nameEn),
+      label: routeNameText(lang, r.name, r.nameEn),
       labelEn: r.nameEn,
       sub: lang === 'en' ? r.subEn : r.sub,
       subEn: r.subEn,

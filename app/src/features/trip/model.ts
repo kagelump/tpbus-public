@@ -2,7 +2,7 @@
 // a distance and a place while walking, route badges and times while waiting, a stop count and the get-off stop while riding. No step
 // counter, no history, no buttons to report what the rider did. Pure: state → view.
 import { taipeiClock } from '../../core/intercity-schedule';
-import { nameFor, tr, type Lang } from '../../core/i18n';
+import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import { distM } from '../../core/geo';
@@ -84,7 +84,7 @@ export interface TripView {
 
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
   const r = index.routes[id];
-  return r ? nameFor(lang, r.name, r.nameEn) : id;
+  return r ? routeNameText(lang, r.name, r.nameEn) : id;
 };
 const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang) => {
   const l = index.locations[id];

@@ -58,6 +58,11 @@ export interface EtaLabel {
   /** A `now` label that says 公車在附近 rather than 進站中: an overdue estimate whose bus live GPS puts just before the stop (core/bus-nearby). */
   nearby?: true;
 }
+/**
+ * Which timed bus a row shows first: a live estimate outranks a timetable one (tier `scheduled`) unless the timetable bus comes more than
+ * five minutes sooner, so a timetable "Soon" never hides a live "Arriving".
+ */
+export const pickKey = (e: Pick<EtaLabel, 'sortKey' | 'tier'>): number => e.sortKey + (e.tier === 'scheduled' ? 300 : 0);
 /** The tier of an arrival; a row without one is a city feed's. */
 export const tierOf = (a: Pick<Arrival, 'tier'>): EtaTier => a.tier ?? 'high';
 /** How a tier is spoken (accessible names): the mark itself is an icon. */

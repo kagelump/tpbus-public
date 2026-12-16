@@ -7,7 +7,7 @@
 //   "no buses within 30 minutes" claim.
 import type { PresentRow, Presentation } from '../core/present';
 import type { Arrival } from '../core/types';
-import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
+import { type Lang, tr, nameFor, routeNameText, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
 import { tierSuffix, type EtaLabel } from '../core/status';
 import { isScheduledId } from '../core/intercity';
@@ -23,7 +23,7 @@ export const disp = (n: string, routeId?: string) => plainLabel(n, routeId !== u
 const nameSize = (len: number): ShortName['size'] => (len <= 4 ? 4 : len === 5 ? 5 : len === 6 ? 6 : 7);
 export const short = (s: string | null | undefined) => (s ?? '').replace(/\(.*?\)/g, '').trim();
 export const mins = (s: number) => Math.floor(s / 60);
-export const routeNameFor = (a: Pick<Arrival, 'routeName' | 'routeNameEn'>, lang: Lang) => nameFor(lang, a.routeName, a.routeNameEn);
+export const routeNameFor = (a: Pick<Arrival, 'routeName' | 'routeNameEn'>, lang: Lang) => routeNameText(lang, a.routeName, a.routeNameEn);
 export const destinationFor = (a: Pick<Arrival, 'destination' | 'destinationEn'>, lang: Lang) =>
   nameFor(lang, a.destination, a.destinationEn);
 

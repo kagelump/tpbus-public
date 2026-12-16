@@ -111,6 +111,41 @@ describe('zero-state sheet times', () => {
   });
 });
 
+describe('zero-state sheet rows in English', () => {
+  it('shows a live arrival before a timetable one that is only a few minutes sooner', () => {
+    const r = result([
+      a({ routeId: 'tt', routeName: '1813E', tier: 'scheduled', scheduledAt: t0 + 30_000, etaSeconds: null }),
+      a({ routeId: 'live', routeName: '204', etaSeconds: 150 }),
+    ]);
+    expect(homeEtas('L1', r, t0, 'en', 1)!.map(x => x.route)).toEqual(['204']);
+    // A timetable bus well ahead of every live one still comes first.
+    const later = result([
+      a({ routeId: 'tt', routeName: '1813E', tier: 'scheduled', scheduledAt: t0 + 30_000, etaSeconds: null }),
+      a({ routeId: 'live', routeName: '204', etaSeconds: 900 }),
+    ]);
+    expect(homeEtas('L1', later, t0, 'en', 1)!.map(x => x.route)).toEqual(['1813E']);
+  });
+
+  it('sets the branch off the number, and a long branch gives way to the number in the pill', () => {
+    const r = result([
+      a({ routeName: '307西藏三民', routeNameEn: '307Xizang Sanmin', etaSeconds: 2400 }),
+      a({ routeId: 'b', routeName: '265區', routeNameEn: '265Shuttle', locationId: 'L2' }),
+    ]);
+    expect(homeEtas('L1', r, t0, 'en')![0]!.route).toBe('307 Xizang Sanmin');
+    expect(homeEtas('L2', r, t0, 'en')![0]!.route).toBe('265 Shuttle');
+    const row = homeRow(side({ direction: 'Westbound to Zhonghua Rd. N.' }), { result: r, now: t0, lang: 'en' });
+    expect(row).toContain('<span class="r">307</span><b>40</b><i>min</i>');
+    expect(row).toContain('307 Xizang Sanmin 40 min'); // the spoken name keeps the whole route
+    const shuttle = homeRow(side({ locationId: 'L2' }), { result: r, now: t0, lang: 'en' });
+    expect(shuttle).toContain('<span class="r">265 Shuttle</span>');
+  });
+
+  it('puts the walk first on the second line, so a long direction is what gets cut', () => {
+    const row = homeRow(side({ direction: 'Westbound to Zhonghua Rd. N.' }), { result: null, now: t0, lang: 'en' });
+    expect(row).toMatch(/<small><span class="walk"[^>]*>.*2 min<\/span> · Westbound to Zhonghua Rd\. N\.<\/small>/);
+  });
+});
+
 describe('zero-state sheet markup', () => {
   it('renders a card that opens its side and reads out the walk and times', () => {
     const html = homeCard(side({ starred: true, name: 'A&B <x>' }), {

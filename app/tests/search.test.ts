@@ -258,3 +258,12 @@ describe('MRT stations named with or without 捷運 and 站', () => {
     expect(labels('101')).not.toContain('號碼'); // a terminal named 101 is not found by the number
   });
 });
+
+describe('English route rows', () => {
+  it('label a branch apart from its number, and still match the feed spelling', () => {
+    const r = { id: 'b307', name: '307西藏三民', nameEn: '307Xizang Sanmin', departure: '', destination: '', operator: '' };
+    const index = buildSearchIndex({ routes: { b307: r }, visitsByLocation: {} } as unknown as StaticIndex, []);
+    for (const q of ['307', '307xizang', 'xizang sanmin'])
+      expect(search(index, q, 5, 'en')[0]).toMatchObject({ label: '307 Xizang Sanmin' });
+  });
+});

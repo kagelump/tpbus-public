@@ -6,7 +6,7 @@ import type { DeviceClockEstimate } from '../core/device-clock';
 import type { ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
-import { etaLabel, tierSuffix, type EtaLabel } from '../core/status';
+import { etaLabel, pickKey, tierSuffix, type EtaLabel } from '../core/status';
 import { type Lang, tr } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
 import { howFarHtml, howFarWords } from './walk-label';
@@ -47,7 +47,7 @@ export function homeEtas(
   const rows = result.arrivals
     .filter(a => a.locationId === locationId)
     .map(a => ({ a, e: etaLabel(a, result.sourceUpdatedAt, now, lang, deviceClock) }));
-  const timed = rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes').sort((x, y) => x.e.sortKey - y.e.sortKey);
+  const timed = rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes').sort((x, y) => pickKey(x.e) - pickKey(y.e));
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
       route: disp(routeNameFor(a, lang), a.routeId),
@@ -61,12 +61,14 @@ export function homeEtas(
     .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang), a.routeId), minutes: null, text: e.text }));
 }
 
+/** A pill's route: a long English branch gives way to its number ("307 Xizang Sanmin" → "307"); the spoken name keeps it whole. */
+const pillRoute = (r: string) => esc(r.replace(/^([A-Z]{0,2}\d+) .{8,}$/, '$1'));
 const etaChip = (e: HomeEta) => {
   const mark = e.label ? tierMark(e.label.tier, e.label.pending) : '';
   const p = e.label?.kind === 'minutes' ? e.label.parts : undefined;
   if (p)
-    return `<span class="he"><span class="r">${esc(e.route)}</span>${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}</span>`;
-  return `<span class="he st"><span class="r">${esc(e.route)}</span><i>${esc(e.text ?? '')}</i>${mark}</span>`;
+    return `<span class="he"><span class="r">${pillRoute(e.route)}</span>${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}</span>`;
+  return `<span class="he st"><span class="r">${pillRoute(e.route)}</span><i>${esc(e.text ?? '')}</i>${mark}</span>`;
 };
 const etaText = (e: HomeEta, lang: Lang) => {
   const tier = e.label ? tierSuffix(e.label.tier, lang, e.label.pending) : '';
@@ -76,10 +78,10 @@ const etaText = (e: HomeEta, lang: Lang) => {
 };
 /** Straight-line metres from you to a side: walk times are always from you, whatever the sheet ranks from (a stop, the map centre). */
 const fromYou = (s: HomeSide, c: EtaContext) => (c.fromYou ? c.fromYou(s) : s.distanceM);
-/** The side's direction, then how far it is on foot (ui/walk-label, as search shows it). HTML. */
+/** How far the side is on foot (ui/walk-label, as search shows it), then its direction: a long direction is what the ellipsis cuts. HTML. */
 const subLine = (s: HomeSide, c: EtaContext) => {
   const far = howFarHtml(fromYou(s, c), c.lang);
-  return esc(s.direction) + (s.direction && far ? ' · ' : '') + far;
+  return far + (s.direction && far ? ' · ' : '') + esc(s.direction);
 };
 const spoken = (s: HomeSide, etas: HomeEta[] | null, c: EtaContext, failed = false) =>
   [

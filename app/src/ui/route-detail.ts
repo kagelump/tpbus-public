@@ -25,7 +25,7 @@ import {
   type RouteStopVisit,
 } from '../core/route-detail';
 import { esc } from './cards';
-import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
+import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
@@ -435,7 +435,7 @@ const cityFares = (detail: RouteDetail, dir: RouteDirectionDetail): string =>
 const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
   const variants =
     detail.variants.length > 0
-      ? `<p class="rd-variants"><b>${detail.mergedBranches ? tr(lang, '來源分支', 'Source branches') : tr(lang, '來源序列', 'Source sequence')}</b> ${detail.variants.map((v, i) => esc(nameFor(lang, v, detail.variantsEn[i]))).join(tr(lang, '、', ', '))}</p>`
+      ? `<p class="rd-variants"><b>${detail.mergedBranches ? tr(lang, '來源分支', 'Source branches') : tr(lang, '來源序列', 'Source sequence')}</b> ${detail.variants.map((v, i) => esc(routeNameText(lang, v, detail.variantsEn[i]))).join(tr(lang, '、', ', '))}</p>`
       : '';
   return `<div class="rd-info-wrap"><details class="rd-info" data-route-info>
     <summary data-focus-key="rd:info">${tr(lang, '路線資訊', 'Route info')}</summary>
