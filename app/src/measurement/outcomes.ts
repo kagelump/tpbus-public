@@ -139,9 +139,10 @@ export const SCENE_REJECTION_CAUSE: Readonly<Record<SceneRejectionReason, ErrorC
  * Why a location request failed: ui/nearby's NearbyFailure (lint keeps measurement/ from importing ui/, so tests/outcomes.test.ts
  * checks that the two unions are equal), and the location service's `problem` once it lands.
  */
-export type LocationFailure = 'denied' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
+export type LocationFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
 export const LOCATION_CAUSE: Readonly<Record<LocationFailure, ErrorCause<'location_failed'>>> = {
   denied: 'denied',
+  off: 'unavailable', // location services switched off: the catalog's unavailable
   unavailable: 'unavailable',
   timeout: 'timeout',
   unsupported: 'unsupported',

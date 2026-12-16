@@ -205,6 +205,34 @@ describe('map hint (no modal, no list)', () => {
     expect(nearbyHint({ kind: 'error', reason: 'timeout', repeat: 2 }).text).toContain('再試一次仍然失敗');
     expect(nearbyHint({ kind: 'error', reason: 'unsupported' }).action?.id).toBe('search');
   });
+  it('denied per platform and state: Android while it can still ask says so briefly with Try again; Settings only once denied', () => {
+    const android = (permission?: 'denied' | 'prompt', repeat = 0) =>
+      nearbyHint(
+        { kind: 'error', reason: 'denied', repeat, native: true, platform: 'android', ...(permission ? { permission } : {}) },
+        'en',
+      );
+    expect(android('prompt')).toMatchObject({ text: 'Location not allowed.', action: { id: 'locate' } });
+    expect(android()).toMatchObject({ text: 'Location not allowed.', action: { id: 'locate' } }); // no state read: never claim it won't ask
+    expect(android('prompt', 1).text).toBe('Location still not allowed.');
+    expect(nearbyHint({ kind: 'error', reason: 'denied', native: true, platform: 'android', permission: 'prompt' }).text).toBe(
+      '未允許定位。',
+    );
+    expect(android('denied')).toMatchObject({ action: { id: 'settings' } });
+    expect(android('denied').text).toContain('will not ask again');
+    // iOS keeps its Settings wording whatever the state.
+    const ios = nearbyHint({ kind: 'error', reason: 'denied', native: true, platform: 'ios', permission: 'prompt' }, 'en');
+    expect(ios.action?.id).toBe('settings');
+    expect(ios.text).toContain('While Using the App');
+    // The web is unchanged.
+    expect(nearbyHint({ kind: 'error', reason: 'denied', permission: 'prompt' }, 'en').action?.id).toBe('search');
+  });
+  it('location services off: one short line and Try again', () => {
+    expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'android' })).toMatchObject({
+      text: '位置服務已關閉。',
+      action: { id: 'locate' },
+    });
+    expect(nearbyHint({ kind: 'error', reason: 'off' }, 'en').text).toBe('Location is off.');
+  });
 });
 
 describe('nearby map helpers', () => {

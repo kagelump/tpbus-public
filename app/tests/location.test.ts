@@ -7,7 +7,8 @@ const plugin = vi.hoisted(() => ({
 }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { isNativePlatform: () => true } }));
 vi.mock('@capacitor/geolocation', () => ({ Geolocation: plugin }));
-import { locateOnce, LocateError } from '../src/data/location';
+import { isLocationOff, locateOnce, LocateError, LocationOffError, NotAllowedError } from '../src/data/location';
+import { locateFailure, refusedPermission } from '../src/ui/nearby';
 
 const pos = { coords: { latitude: 25.03, longitude: 121.56, accuracy: 35 } };
 beforeEach(() => {
@@ -47,11 +48,41 @@ describe('native location (iOS app shell)', () => {
     await expect(locateOnce()).rejects.toBeInstanceOf(LocateError);
     expect(plugin.getCurrentPosition).not.toHaveBeenCalled();
   });
+  it('a refusal carries the state after the request: Android can ask again (prompt-with-rationale) until it says denied', async () => {
+    plugin.checkPermissions.mockResolvedValue({ location: 'prompt-with-rationale' });
+    plugin.requestPermissions.mockResolvedValue({ location: 'prompt-with-rationale' });
+    const again = await locateOnce().catch((e: unknown) => e);
+    expect(again).toBeInstanceOf(NotAllowedError);
+    expect(again).toMatchObject({ code: 1, permission: 'prompt' });
+    expect([locateFailure(again), refusedPermission(again)]).toEqual(['denied', 'prompt']);
+    expect(plugin.requestPermissions).toHaveBeenCalledTimes(1);
+    plugin.requestPermissions.mockResolvedValue({ location: 'denied' });
+    expect(refusedPermission(await locateOnce().catch((e: unknown) => e))).toBe('denied');
+    expect(refusedPermission(new LocateError(1, 'x'))).toBeUndefined();
+  });
+  it('location services switched off is its own failure, off (code 2 for code readers)', async () => {
+    plugin.checkPermissions.mockResolvedValue({ location: 'granted' });
+    for (const err of [
+      Object.assign(new Error('Location services are not enabled.'), { code: 'OS-PLUG-GLOC-0007' }),
+      Object.assign(new Error('Request to enable location was denied.'), { code: 'OS-PLUG-GLOC-0009' }),
+      { message: 'Unable to retrieve location because device has both Network and Location turned off.', code: 'OS-PLUG-GLOC-0017' },
+    ]) {
+      plugin.getCurrentPosition.mockRejectedValueOnce(err);
+      const e = await locateOnce().catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(LocationOffError);
+      expect([(e as LocateError).code, locateFailure(e)]).toEqual([2, 'off']);
+    }
+    plugin.getCurrentPosition.mockRejectedValueOnce(Object.assign(new Error('There was en error'), { code: 'OS-PLUG-GLOC-0002' }));
+    expect(locateFailure(await locateOnce().catch((x: unknown) => x))).toBe('unavailable');
+    // The Android TPBusLocation one-shot says "Location unavailable" when no provider is on; read so only for that plugin.
+    expect(isLocationOff(new Error('Location unavailable'), true)).toBe(true);
+    expect(isLocationOff(new Error('Location unavailable'))).toBe(false);
+  });
   it('maps plugin failures to timeout / unavailable codes and drops a missing accuracy', async () => {
     plugin.checkPermissions.mockResolvedValue({ location: 'granted' });
     plugin.getCurrentPosition.mockRejectedValue(new Error('Timeout expired'));
     await expect(locateOnce()).rejects.toMatchObject({ code: 3 });
-    plugin.getCurrentPosition.mockRejectedValue(new Error('Location services are not enabled'));
+    plugin.getCurrentPosition.mockRejectedValue(new Error('Location provider failed'));
     await expect(locateOnce()).rejects.toMatchObject({ code: 2 });
     plugin.getCurrentPosition.mockResolvedValue({ coords: { latitude: 1, longitude: 2 } });
     expect((await locateOnce()).accuracy).toBeNull();

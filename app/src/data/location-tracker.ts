@@ -10,6 +10,7 @@ import { acceptFix, fixMeets, LAST_FIX_KEY, readLastFix, serializeLastFix, type 
 import { isValidCoordinate } from '../core/nearby';
 import {
   InvalidFixError,
+  isLocationOff,
   LocateError,
   locateOnce,
   locationPermission,
@@ -151,7 +152,14 @@ export class LocationTracker {
             this.offer(f, 'once');
             invalid(f);
           },
-          () => {}, // the watch, or the timeout's fallback, still answers
+          (e: unknown) => {
+            // Location services are off: no fix is coming, and an old one must not answer as if it were where you are now.
+            if (!isLocationOff(e) || !this.waiters.has(w)) return; // otherwise the watch, or the timeout's fallback, still answers
+            this.log('location: services off');
+            clearTimeout(timer);
+            this.waiters.delete(w);
+            reject(e);
+          },
         );
         return;
       }

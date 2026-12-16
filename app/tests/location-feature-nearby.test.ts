@@ -4,7 +4,7 @@ import { FIX_STALE_MS, failureRepeat, nearbyWithin, youDot } from '../src/featur
 import { NEARBY_WATCHDOG_MS, NearbyController, type NearbyDeps } from '../src/features/location/nearby';
 import type { HintView } from '../src/ui/nearby';
 import type { DeviceFix } from '../src/ports/location';
-import { InvalidFixError } from '../src/data/location';
+import { InvalidFixError, LocationOffError, NotAllowedError } from '../src/data/location';
 
 const res = (o: Partial<NearbyResult>): NearbyResult => ({
   status: 'ok',
@@ -69,7 +69,7 @@ function setup(over: Partial<NearbyDeps> = {}) {
       focusAction: () => calls.push('focus action'),
     },
     lang: () => 'en',
-    native: () => false,
+    native: () => null,
     supported: () => true,
     request: purpose => (calls.push(`request ${purpose}`), new Promise((ok, fail) => (answer = { ok, fail }))),
     find: () => res({ items: [item] }),
@@ -225,6 +225,62 @@ describe('NearbyController', () => {
     await flush();
     expect(calls.at(-1)).toMatch(/^toast /);
     expect(ctl.hint).toBeNull();
+  });
+
+  it('on a route the watchdog frees ◎ when the request never answers; a late answer is ignored', async () => {
+    const { ctl, calls, answer, timers } = setup({ inRoute: () => true });
+    ctl.locate();
+    expect(timers).toHaveLength(1);
+    calls.length = 0;
+    timers[0]!();
+    expect(calls).toEqual(['busy false', 'you', 'toast Location timed out.']);
+    expect(ctl.pending).toBe(false);
+    answer().ok(fix());
+    await flush();
+    expect(calls.filter(c => c.startsWith('route located'))).toHaveLength(0);
+    // An answer in time cancels the watchdog, which then does nothing.
+    ctl.locateInRoute();
+    answer().ok(fix());
+    await flush();
+    expect(calls.slice(-3)).toEqual(['cancel', 'busy false', 'route located 25.04']);
+    calls.length = 0;
+    timers[1]!();
+    expect(calls).toEqual([]);
+  });
+
+  it('location off is its own failure, on the free map and on a route', async () => {
+    const d = setup();
+    d.ctl.locate();
+    d.answer().fail(new LocationOffError());
+    await flush();
+    expect(d.calls.at(-1)).toBe('hint error off 0');
+    expect(d.ctl.lastFailure).toBe('off');
+    const r = setup({ inRoute: () => true });
+    r.ctl.locate();
+    r.answer().fail(new LocationOffError());
+    await flush();
+    expect(r.calls.at(-1)).toBe('toast Location is off.');
+  });
+
+  it('a refusal reaches the hint with the platform and the permission state after the request', async () => {
+    const shown: HintView[] = [];
+    const view = { show: (v: HintView | null) => void (v && shown.push(v)), busy: () => {}, hasFocus: () => false, focusAction: () => {} };
+    const d = setup({ native: () => 'android', view });
+    const ctl = d.ctl;
+    ctl.locate();
+    d.answer().fail(new NotAllowedError('prompt'));
+    await flush();
+    expect(shown.at(-1)).toEqual({ kind: 'error', reason: 'denied', repeat: 0, native: true, platform: 'android', permission: 'prompt' });
+    ctl.locate();
+    d.answer().fail(new NotAllowedError('denied'));
+    await flush();
+    expect(shown.at(-1)).toMatchObject({ reason: 'denied', repeat: 1, permission: 'denied' });
+    // On a route the toast takes the same wording: Android that can still ask is the short line.
+    const r = setup({ inRoute: () => true, native: () => 'android' });
+    r.ctl.locate();
+    r.answer().fail(new NotAllowedError('prompt'));
+    await flush();
+    expect(r.calls.at(-1)).toBe('toast Location not allowed.');
   });
 
   it('the hint ✕ and a language change', async () => {

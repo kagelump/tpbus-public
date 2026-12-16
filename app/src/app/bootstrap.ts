@@ -79,7 +79,7 @@ import { HomeStore, homeAlreadyOpen } from '../core/home-store';
 import { SettingsStore, type Settings } from '../core/settings';
 import { type ViewThemes } from '../core/theme';
 import { findNearby, inCoverage, isValidCoordinate, rankLocsFor } from '../core/nearby';
-import { isNativeApp, locationSupported } from '../data/location';
+import { isNativeApp, locationSupported, nativePlatform } from '../data/location';
 import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
@@ -713,7 +713,7 @@ export function bootstrap(env: AppEnv): void {
       placeCompass: () => placeCompass(),
     }),
     lang: () => uiLang(),
-    native: () => isNativeApp(),
+    native: () => nativePlatform(),
     supported: () => locationSupported(),
     request: purpose => locationService.request({ ...LOCATE_NOW, purpose }),
     find: (origin, radiusM) => findNearby({ index: catIndex(), places: catMapPlaces(), origin, radiusM, lang: uiLang() }),
@@ -1382,6 +1382,7 @@ export function bootstrap(env: AppEnv): void {
    *  A fix on its way (the watch, or ◎'s own request) is not off. */
   function locateAvailability(): LocateAvailability {
     if (!locationSupported()) return 'unsupported';
+    if (nearby.lastFailure === 'off' && !nearby.pending) return 'off'; // location services switched off: a fix of before is not you now
     const st = locationService.state.get();
     // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
     if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
