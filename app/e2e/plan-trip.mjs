@@ -63,6 +63,17 @@ try {
   // ---- A plan from your location before location is on: the planner says so and offers to turn it on; that plans from where you are.
   await page.evaluate(to => window.__tpbus.openPlan(to), ends.to);
   await page.waitForFunction(() => window.__tpbus.planView?.problem === 'noLocation', null, { timeout: 30000 });
+  // With only the destination known, the map goes to it at street zoom, above the sheet.
+  await page.waitForFunction(
+    p => {
+      const view = window.__tpbus.view;
+      const top = document.getElementById('sheet').getBoundingClientRect().top;
+      const { x, y } = view.project([p.lon, p.lat]);
+      return Math.abs(view.camera().zoom - 15.5) < 0.05 && x >= 0 && x <= innerWidth && y >= 0 && y <= top;
+    },
+    ends.to,
+    { timeout: 15000 },
+  );
   await page.locator('#plan-sheet .pl-state-btn[data-act="locate"]').click();
   await planned();
   assert.equal(await title(), `Routes to ${ends.to.name}`);

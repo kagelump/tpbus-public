@@ -73,6 +73,7 @@ export class PlanScreen {
   private replanWith(trip: PlanTrip): void {
     this.framedKey = null;
     this.endsKey = null;
+    this.opening = null; // the rider has the sheet where they want it by now
     this.d.updateFrame(f => ({ ...f, origin: trip.from, destination: trip.to, departAt: trip.departAt, selectedKey: null }));
     void this.d.controller.start(trip);
   }
@@ -144,6 +145,7 @@ export class PlanScreen {
   private showTrip(detent: Detent): void {
     const d = this.d;
     this.tripFramed = null;
+    this.opening = null;
     d.view.hidden = true;
     d.tripView.hidden = false;
     d.showSheet(detent);
@@ -232,10 +234,13 @@ export class PlanScreen {
 
   /**
    * No plan yet: one end set (a just-placed pin, a chosen place), the map goes to it at street zoom, so it stays in view; both set
-   * while planning, the map fits the two. Once per change of the ends, so the rider can move the map meanwhile.
+   * while planning, the map fits the two. Once per change of the ends, so the rider can move the map meanwhile; never after an option
+   * was framed (a refresh plans again with the same ends, and must not move the map under the rider's thumb).
    */
   private frameEnds(v: PlanView): void {
-    const ends = [v.from, v.to].filter(e => e !== null);
+    if (this.framedKey !== null) return;
+    // The resolved ends (your location included) once both are known; before that, the trip's ends that have a point of their own.
+    const ends = v.from && v.to ? [v.from, v.to] : [v.trip.from, v.trip.to].flatMap(e => (e && e.kind !== 'you' ? [e] : []));
     const key = ends.map(e => `${e.lat.toFixed(5)},${e.lon.toFixed(5)}`).join('|');
     if (!ends.length || key === this.endsKey) return;
     this.endsKey = key;
