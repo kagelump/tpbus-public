@@ -245,7 +245,7 @@ try {
   await routeRowStopClose();
   console.log('Stop → route → Stop: ✕ clears the route: passed');
   await favoritesMenuOverStop();
-  console.log('⋯ → 收藏站牌 over a stop closes it: passed');
+  console.log('⋯ → 已加星號的站牌 over a stop closes it: passed');
   await searchOverRouteBack();
   console.log('route at peek → search → another route → Back restores the first route with the search overlay: passed');
   await systemBackReleasesAtRoot();

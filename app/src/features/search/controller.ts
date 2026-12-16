@@ -76,6 +76,8 @@ export interface SearchControllerDeps {
   onClose?(): void;
   /** Minutes on foot to each hit (from the search session's fix), or null for none. */
   walkMinutes?: WalkMinutesFor;
+  /** Other cities' routes are still loading (services/sched-regions): a query with no result says only that. */
+  regionsLoading?(): boolean;
   /** Elements beside the input whose focus keeps search engaged (the search box's buttons, the bus route keypad). */
   focusScope?: readonly HTMLElement[];
   /** ✕ in the search box: empties the query and keeps typing. */
@@ -331,18 +333,25 @@ export class SearchController {
     const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
     // MRT stations: their own section, first when a station's name is (or starts with) the query, else after the buses.
     const metro = this.d.metro?.section(q) ?? null;
+    const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
     this.metroTop = !!metro?.top;
     // No bus result: show the places and stations alone (or the places' loading line) rather than "no match".
     const busHtml =
       !this.hits.length && (this.placeRows.length || placeState === 'loading' || this.metroCount)
         ? ''
-        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes);
+        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none);
     results.innerHTML = metro?.top ? metro.html + busHtml + placeHtml : busHtml + (metro?.html ?? '') + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
-      searchResultsStatus(this.hits, lang, placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0, this.metroCount),
+      searchResultsStatus(
+        this.hits,
+        lang,
+        placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0,
+        this.metroCount,
+        none,
+      ),
     );
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
     // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).

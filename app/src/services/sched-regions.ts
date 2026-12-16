@@ -58,6 +58,11 @@ export class SchedRegions {
     }));
   }
 
+  /** An ask is in flight: regions may still arrive. */
+  get loading(): boolean {
+    return this.asking > 0;
+  }
+
   /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
   viewChanged(bounds: Bounds | null, zoom: number): void {
     this.view = { bounds, zoom };

@@ -187,7 +187,9 @@ try {
   console.log('on route:', JSON.stringify(before));
   assert.equal(before.features, 1);
   assert.notEqual(before.muted, true, 'on the route the line is the road ahead');
-  assert.ok(before.sub.startsWith(`你的站 ${pick.name}：`), before.sub);
+  // The selected stop is named with its distance: on the one line when it is the next stop, else below.
+  const namesPick = l => (l.title.startsWith(`下一站下車：${pick.name} · `) ? l.sub === '' : l.sub.startsWith(`你的站 ${pick.name}：`));
+  assert.ok(namesPick(before), JSON.stringify(before));
   await shot('1-on-route');
 
   const playbackDelay = await page.evaluate(() => Date.now() - window.__tpbus.view.fleetView().playTime);
@@ -268,7 +270,7 @@ try {
   const after = await rideLine();
   console.log('back on route:', JSON.stringify(after));
   assert.notEqual(after.muted, true, 'back on the route the line is the road ahead again');
-  assert.ok(after.sub.startsWith(`你的站 ${pick.name}：`), after.sub);
+  assert.ok(namesPick(after), JSON.stringify(after));
   await shot('3-back-on-route');
 
   // ending the ride (the follow button at the ride's own zoom) clears the ride's line

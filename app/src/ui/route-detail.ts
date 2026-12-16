@@ -372,7 +372,7 @@ const stopRow = (
       ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : ''}
       <div class="rd-expand-actions">
         <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
-        <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除收藏', '★ Remove from favorites') : tr(lang, '☆ 加入收藏', '☆ Add to favorites')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
+        <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除星號', '★ Remove star') : tr(lang, '☆ 加星號', '☆ Star')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
       </div>
     </div>`
     : '';

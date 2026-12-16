@@ -152,9 +152,9 @@ describe('accessibility contracts', () => {
       for (const hit of labelNotInName(renderSearchResultsHtml(hits, lang, () => 4))) expect(hit.missing, hit.name).toEqual([]);
     expect(html).not.toContain('cursor');
     expect(html.indexOf('class="search-hit"')).toBeLessThan(html.indexOf('class="scope-label"'));
-    expect(renderSearchResultsHtml([], 'en')).toContain('No matching stops or routes in the current source');
+    expect(renderSearchResultsHtml([], 'en', undefined, { q: '9' })).toContain('No results for &quot;9&quot;');
     expect(searchResultsStatus(hits, 'en')).toBe('1 result found');
-    expect(searchResultsStatus(hits.slice(0, 0), 'zh-Hant')).toBe('目前資料來源中沒有符合的站牌或路線');
+    expect(searchResultsStatus(hits.slice(0, 0), 'zh-Hant', 0, 0, { q: '9' })).toBe('找不到「9」');
   });
 
   it('exposes boarding sides as a labelled pressed-button group, not a partial tablist', () => {
@@ -174,9 +174,7 @@ describe('accessibility contracts', () => {
     expect(html).toContain('id="savestop"');
     expect(html).toContain('aria-pressed="false"');
     // Named by its text, not aria-label: Android's WebView drops a pressed toggle's aria-label (#449).
-    expect(html).toMatch(
-      /<button id="savestop" type="button" aria-pressed="false" title="加入收藏">\s*<span class="sr-only">加入收藏<\/span>/,
-    );
+    expect(html).toMatch(/<button id="savestop" type="button" aria-pressed="false" title="加星號">\s*<span class="sr-only">加星號<\/span>/);
     expect(html).not.toContain('data-home-open');
     expect(html).not.toContain('data-home-action');
   });

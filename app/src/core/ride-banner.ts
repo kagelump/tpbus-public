@@ -1,6 +1,6 @@
 // The follow-a-bus view's banner words (app/docs/bus-follow-view-design.md): pure, so every state of the banner is tested without a map.
-// The first line names the next stop with a coarse distance; the second the rider's selected stop, or a state cue (GPS quiet, stopped
-// reporting, paused). Nothing here is derived from position that the route model cannot back: off the modelled route the banner names
+// The first line names the next stop with a coarse distance (and says when it is the rider's); the second the rider's selected stop
+// further on, or a state cue (GPS quiet, stopped reporting, paused). Nothing here is derived from position that the route model cannot back: off the modelled route the banner names
 // no next stop, no count and no time.
 import { FRESHNESS } from './freshness';
 import { tr, type Lang } from './i18n';
@@ -110,7 +110,8 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     b = bus ?? i.last;
   let title = '',
     sub = '',
-    next: number | null = null;
+    next: number | null = null,
+    mine = false;
   const otherLeg = !!b && rideOtherLeg(b, i.pattern),
     s = b && !otherLeg ? rideProgressS(b) : null,
     offRoute = !!b && !otherLeg && (rideOffRoute(b) || (i.offRoute && s === null));
@@ -123,11 +124,19 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     if (n >= names.length || n >= shape.stopS.length) title = tr(lang, '已到終點', 'Reached the last stop');
     else {
       const d = shape.stopS[n]! - s,
-        far =
-          d < RIDE_APPROACH_M ? tr(lang, '即將到站', 'Approaching') : tr(lang, `約 ${rideDistanceText(d)}`, `About ${rideDistanceText(d)}`);
-      title = tr(lang, `下一站 ${names[n]} · ${far}`, `Next: ${names[n]} · ${far}`);
+        near = d < RIDE_APPROACH_M,
+        far = near ? tr(lang, '即將到站', 'Approaching') : tr(lang, `約 ${rideDistanceText(d)}`, `About ${rideDistanceText(d)}`);
+      // The next stop is the rider's: one line, one distance (a second line would repeat it, rounded another way).
+      mine = sel === n;
+      title = mine
+        ? tr(
+            lang,
+            `下一站下車：${names[n]} · ${far}`,
+            `Next stop is yours: ${names[n]} · ${near ? 'approaching' : `about ${rideDistanceText(d)}`}`,
+          )
+        : tr(lang, `下一站 ${names[n]} · ${far}`, `Next: ${names[n]} · ${far}`);
     }
-    if (sel !== null && sel >= n && sel < names.length) {
+    if (sel !== null && sel >= n && !mine && sel < names.length) {
       const nb = i.nextBus();
       // the rider is on a bus already: its distance to the stop, not what kind of bus it is
       const far = nb && nextBusText({ stopsAway: nb.stopsAway, distanceM: nb.distanceM }, lang);

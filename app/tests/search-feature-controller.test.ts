@@ -63,6 +63,20 @@ describe('SearchController', () => {
     expect(d.status.textContent).not.toBe('');
   });
 
+  it('names a query with no result, or says only that other cities are still loading', () => {
+    let loading = false;
+    const { d } = setup({ regionsLoading: () => loading });
+    type(d.input, 'zzqq');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.querySelector('.none')!.textContent).toBe('找不到「zzqq」試試路線號碼或站名的一部分。');
+    expect(d.status.textContent).toBe('找不到「zzqq」');
+    loading = true;
+    type(d.input, 'zzqqq');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toBe('其他縣市的路線還在載入…');
+    expect(d.status.textContent).toBe('其他縣市的路線還在載入…');
+  });
+
   it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {
     const { ctl, d } = setup();
     d.input.value = '信義敦化';

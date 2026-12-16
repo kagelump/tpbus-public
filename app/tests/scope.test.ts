@@ -8,14 +8,7 @@ import { renderSearchResultsHtml, searchResultsStatus } from '../src/ui/search';
 import { nearbyHint } from '../src/ui/nearby';
 import { renderRouteDetailHtml } from '../src/ui/route-detail';
 import { renderAboutHtml } from '../src/ui/about';
-import {
-  aboutScopeNote,
-  nearbyResultsScopeNote,
-  resultSourceLabel,
-  routeSequenceScopeNote,
-  searchScopeNote,
-  sourceScopeNote,
-} from '../src/core/scope';
+import { aboutScopeNote, nearbyResultsScopeNote, resultSourceLabel, routeSequenceScopeNote, sourceScopeNote } from '../src/core/scope';
 
 const langs = ['zh-Hant', 'en'] as const;
 const loc = (id: string, name: string, lat = 25, lon = 121.5): StopLocation => ({ id, name, address: '', lat, lon, bearing: '' });
@@ -58,7 +51,7 @@ describe('source scope in search', () => {
       expect(html).toContain('data-focus-key="search:place:tpe:L1:0"');
       expect(html).toContain('class="scope-label"');
       expect(html).toContain(resultSourceLabel(lang));
-      expect(html).not.toContain(searchScopeNote(lang));
+      expect(html).not.toContain('class="none"');
       expect(html.indexOf('class="search-hit"')).toBeLessThan(html.indexOf('class="scope-label"'));
       expect(html.indexOf('class="scope-label"')).toBeGreaterThan(html.lastIndexOf('</button>'));
     }
@@ -91,16 +84,24 @@ describe('source scope in search', () => {
     expect(none).not.toContain('search-walk');
     expect(none).not.toContain('步行時間');
   });
-  it('says an empty result means no match in the current source, not that no service exists', () => {
+  it('says an empty result in one line and one hint, with no source caveat', () => {
     for (const lang of langs) {
-      const html = renderSearchResultsHtml([], lang);
+      const html = renderSearchResultsHtml([], lang, undefined, { q: 'zz' });
       expect(html).not.toContain('<button');
       expect(html).not.toContain('class="scope-label"');
-      expect(html).toContain(searchScopeNote(lang));
-      expect(html).toContain(lang === 'en' ? 'No matching stops or routes in the current source' : '目前資料來源中沒有符合的站牌或路線');
-      expect(searchResultsStatus([], lang)).toBe(
-        lang === 'en' ? 'No matching stops or routes in the current source' : '目前資料來源中沒有符合的站牌或路線',
-      );
+      expect((html.match(/<li/g) ?? []).length).toBe(1);
+      expect(html).toContain(lang === 'en' ? 'No results for &quot;zz&quot;' : '找不到「zz」');
+      expect(html).toContain(lang === 'en' ? 'Try a route number or part of a stop name.' : '試試路線號碼或站名的一部分。');
+      expect(html).not.toMatch(/source|來源/i);
+      expect(searchResultsStatus([], lang, 0, 0, { q: 'zz' })).toBe(lang === 'en' ? 'No results for "zz"' : '找不到「zz」');
+    }
+  });
+  it('while other cities are still loading, says only that', () => {
+    for (const lang of langs) {
+      const none = { q: 'zz', loading: true };
+      const loading = lang === 'en' ? 'Other cities are still loading…' : '其他縣市的路線還在載入…';
+      expect(renderSearchResultsHtml([], lang, undefined, none)).toBe(`<li class="none">${loading}</li>`);
+      expect(searchResultsStatus([], lang, 0, 0, none)).toBe(loading);
     }
   });
 });

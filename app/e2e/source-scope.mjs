@@ -1,6 +1,7 @@
 // Issue #11: the UI discloses the data scope (Taipei City and New Taipei City open data, not a jurisdiction boundary) where it
-// matters: search results and the empty state, route detail, About, and nearby success, radius miss and distant index, in
-// Traditional Chinese and English. Also checks that keyboard search still works and route detail does not fabricate stops.
+// matters: search results (a search with no match says so in one line, with no caveat), route detail, About, and nearby success,
+// radius miss and distant index, in Traditional Chinese and English. Also checks that keyboard search still works and route detail
+// does not fabricate stops.
 // The wording itself is unit-tested in tests/scope.test.ts; this flow checks that each surface really shows it.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
 //   node e2e/source-scope.mjs http://127.0.0.1:5199
@@ -94,16 +95,21 @@ async function journey(locale, lang) {
     await page.locator('#closeplace').click();
     await page.waitForFunction(() => !window.__tpbus.place && !document.querySelector('#top').hidden);
 
-    // Search with no match: "no match in the current source", the full caveat, and nothing invented.
+    // Search with no match: one line naming the query and one hint, with no source caveat, and nothing invented.
+    const q = 'zzzz-no-such-stop-or-route';
+    const noMatch = en ? `No results for "${q}"` : `找不到「${q}」`;
     await page.locator('#q').focus();
-    await page.locator('#q').fill('zzzz-no-such-stop-or-route');
+    await page.locator('#q').fill(q);
     await page.waitForFunction(() => document.querySelector('#results .none'));
     assert.equal(await page.locator('#results .search-hit').count(), 0);
     assert.equal(await page.locator('#results .scope-label').count(), 0);
-    assert.match(await text('#results .scope-note'), scope);
-    assert.match(await text('#results .scope-note'), notProof);
-    assert.match(await text('#results .none'), en ? /current source/i : /目前資料來源/);
-    assert.match(await text('#searchstatus'), en ? /current source/i : /目前資料來源/);
+    assert.equal(await page.locator('#results > li').count(), 1, 'one line, no caveat paragraph');
+    assert.equal(
+      await text('#results .none'),
+      `${noMatch}\n${en ? 'Try a route number or part of a stop name.' : '試試路線號碼或站名的一部分。'}`,
+    );
+    assert.doesNotMatch(await text('#results'), en ? /source/i : /來源/);
+    assert.equal(await text('#searchstatus'), noMatch);
     await page.keyboard.press('Escape');
 
     // Route detail: the full sheet carries the source-sequence note, and only source occurrences are listed.

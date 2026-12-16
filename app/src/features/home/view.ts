@@ -9,6 +9,7 @@ import type { DeviceClockEstimate } from '../../core/device-clock';
 import type { ArrivalsResult, City, Id, Place, StaticIndex } from '../../core/types';
 import type { Lang } from '../../core/i18n';
 import { tr } from '../../core/i18n';
+import type { LocateAvailability } from '../../core/location/locate-cycle';
 import { HOME_AWAY, type DrawerSizes, type HomeStop } from '../../core/drawer';
 import type { RecentsStore } from '../../core/recents';
 import {
@@ -112,6 +113,8 @@ export class HomePanel {
   private model: HomeModel | null = null;
   origin: HomeOrigin | null = null;
   location: HomeLocation = 'locating';
+  /** Whether ◎ can find the person (the availability ◎'s look reads): the stop note points at ◎ only when it can. */
+  locate: LocateAvailability = 'ok';
   tab: HomeTab = 'nearby';
   private holding = false;
   private scrolling = 0;
@@ -352,9 +355,10 @@ export class HomePanel {
   }
 
   // ---- origin and location
-  setLocation(state: HomeLocation) {
-    if (state === this.location) return;
+  setLocation(state: HomeLocation, locate: LocateAvailability = 'ok') {
+    if (state === this.location && locate === this.locate) return;
     this.location = state;
+    this.locate = locate;
     this.paint();
   }
   /** A fix from the location watch: re-rank only when the policy says so, and never under a finger. */
@@ -536,6 +540,7 @@ export class HomePanel {
       staleData: this.deps.staleData?.() ?? null,
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,
+      locate: this.locate,
       tab: this.tab,
       recents,
       failed: this.failed,
@@ -584,7 +589,7 @@ export class HomePanel {
         panel = patchHtml(this.panel, renderHomePanel(v));
       patched = glance && bar && panel && !reranked && !want && v.model.carousel === carousel; // a wanted card is scrolled to below
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
-      this.el.setAttribute('aria-label', tr(v.lang, '附近與收藏站牌', 'Nearby and starred stops'));
+      this.el.setAttribute('aria-label', tr(v.lang, '附近與已加星號的站牌', 'Nearby and starred stops'));
     }
     const track = this.track();
     if (!patched) {
@@ -668,7 +673,7 @@ export class HomePanel {
     if (!btn || !this.el.contains(btn)) return;
     if (btn.dataset.unstar) {
       this.deps.unstar(btn.dataset.unstar);
-      this.deps.announce(tr(this.deps.lang(), '已移除收藏', 'Removed from favorites'));
+      this.deps.announce(tr(this.deps.lang(), '已移除星號', 'Star removed'));
       return;
     }
     if (btn.dataset.tab) {

@@ -37,7 +37,7 @@ try {
   await page.locator('#favbtn').click();
   await page.waitForFunction(() => window.__tpbus.homeState.detent === -1 && window.__tpbus.homeState.tab === 'starred');
   assert.equal(await page.locator('#home-tab-starred').getAttribute('aria-selected'), 'true');
-  assert.match(await page.locator('#home-panel').innerText(), /還沒有收藏|no favorite/i);
+  assert.match(await page.locator('#home-panel').innerText(), /還沒有加星號|no starred/i);
   await page.locator('#home-handle').click(); // full → peek
   await page.waitForFunction(() => window.__tpbus.homeState.detent === 1);
   assert.equal(await page.locator('#sheet').isHidden(), true);

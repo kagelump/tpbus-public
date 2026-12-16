@@ -53,6 +53,17 @@ describe('SchedRegions', () => {
     expect(s.asked).toHaveLength(1);
   });
 
+  it('is loading while an ask is in flight, and not once it has answered', async () => {
+    let answer: (v: { loaded: string[] }) => void = () => {};
+    const s = setup({ ensure: () => new Promise(r => (answer = r)) });
+    expect(s.svc.loading).toBe(false);
+    await s.rest(inAaa);
+    expect(s.svc.loading).toBe(true);
+    answer({ loaded: ['aaa'] });
+    await flushMicrotasks();
+    expect(s.svc.loading).toBe(false);
+  });
+
   it('names the pinned regions (a favourite, the open route) in every ask, so panning away never drops them', async () => {
     const s = setup();
     s.pinned.push('aaa:L1', 'tpe:L1');

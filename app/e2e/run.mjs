@@ -50,7 +50,7 @@ import { shardOf } from './shard.mjs';
 const FLOWS = [
   ['smoke', 'e2e/smoke.mjs', '/?fixture'], // search -> stop -> sheet detents -> tabs -> route sheet
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
-  ['saved-stop-refresh', 'e2e/saved-stop-refresh.mjs', '/'], // a saved side reopens from 收藏 with its source clock; ↻ keeps rows while loading, a lasting result state, focus on ↻
+  ['saved-stop-refresh', 'e2e/saved-stop-refresh.mjs', '/'], // a saved side reopens from 已加星號 with its source clock; ↻ keeps rows while loading, a lasting result state, focus on ↻
   ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // launch ranking, carousel pan, search this area, heights, tabs, Back, put away and back (#465)
   ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
   ['route-keypad', 'e2e/route-keypad.mjs', '/'], // bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
@@ -58,7 +58,7 @@ const FLOWS = [
   ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages
   ['a11y-axe', 'e2e/a11y-axe.mjs', '/?fixture'], // #10: axe-core (no serious/critical) on home, search, stop, route, ⋯, favourites, About, reminder in both languages; keyboard walk with focus rings
   ['stop-route-back', 'e2e/stop-route-back.mjs', '/'], // #52: Stop → Route → Stop → Back → Back restores route and stop as left
-  ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 收藏站牌 clear it; system Back releases at the root
+  ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 已加星號的站牌 clear it; system Back releases at the root
   ['back-escape-parity', 'e2e/back-escape-parity.mjs', '/'], // #639: Escape and system Back close the same layer (route loading, dropdown, ⋯ menu, home sheet); Escape on the free map is a no-op
   ['back-restore', 'e2e/back-restore.mjs', '/'], // #52: camera, detent, card/list scroll and focus restored by Back
   ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome

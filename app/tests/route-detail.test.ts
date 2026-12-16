@@ -682,7 +682,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
     );
     expect(saved).toContain('data-home-location-id="tpe:L2"');
     expect(saved).toContain('aria-pressed="true"');
-    expect(saved).toContain('★ 移除收藏');
+    expect(saved).toContain('★ 移除星號');
     expect(saved).not.toContain('disabled'); // membership keeps the row tappable (toggle off), unlike the legacy one-slot row
     const unsaved = homeRow(
       renderRouteSheetHtml(
@@ -698,7 +698,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
       ),
     );
     expect(unsaved).toContain('aria-pressed="false"');
-    expect(unsaved).toContain('☆ 加入收藏');
+    expect(unsaved).toContain('☆ 加星號');
     const en = homeRow(
       renderRouteSheetHtml(
         favDetail(),
@@ -712,7 +712,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
         'en',
       ),
     );
-    expect(en).toContain('★ Remove from favorites');
+    expect(en).toContain('★ Remove star');
   });
 
   it('multi-favorites regression: saving A then B in route mode keeps both; toggling B off leaves A', () => {
@@ -754,7 +754,7 @@ describe('route sheet favorites use membership and toggle semantics', () => {
       ),
     );
     expect(after).toContain('aria-pressed="false"');
-    expect(after).toContain('☆ 加入收藏');
+    expect(after).toContain('☆ 加星號');
   });
 });
 

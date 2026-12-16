@@ -46,6 +46,8 @@ export interface SearchScreenDeps {
   /** The stop data is in (bootstrap.ts `dataLoaded`), and its promise. */
   dataLoaded(): boolean;
   dataReady: Promise<unknown>;
+  /** Other cities' routes are still loading (services/sched-regions). */
+  regionsLoading?(): boolean;
   routeKeyCatalog(): RouteKeyCatalog | null;
   catIndex(): StaticIndex;
   placeOf(placeId: string): Place | undefined;
@@ -168,6 +170,7 @@ export class SearchScreenController {
       options: () => ({ routesFirst: keypad.mode === 'keys', routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)) }),
       onClose: () => keypad.collapse(),
       walkMinutes: h => this.walkMinutes(h),
+      regionsLoading: () => !!d.regionsLoading?.(),
       places: d.places && {
         wants: q => wantsPlaces(q, d.routeKeyCatalog()?.prefixSet ?? null),
         state: () => d.places!.state,

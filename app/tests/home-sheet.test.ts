@@ -189,7 +189,7 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('data-loc="L1"');
     expect(html).toContain('class="hc starred"');
     expect(html).toContain('A&amp;B &lt;x&gt;');
-    expect(html).toMatch(/<span class="sr-only">已收藏，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分<\/span>/);
+    expect(html).toMatch(/<span class="sr-only">已加星號，A&amp;B &lt;x&gt;，往 麟光，步行約 2 分鐘，52 5 分<\/span>/);
     expect(html).toContain('<b>5</b>');
     // The hidden name says every word the card and its list row show (WCAG 2.5.3).
     for (const lang of ['zh-Hant', 'en'] as const) {
@@ -226,10 +226,10 @@ describe('zero-state sheet markup', () => {
     expect(down).toContain('Arrivals unavailable for now');
   });
 
-  it('gives starred rows a remove button in the 收藏 tab', () => {
+  it('gives starred rows a remove button in the 已加星號 tab', () => {
     const html = homeRow(side({ starred: true }), { result: null, now: t0, lang: 'zh-Hant' }, true);
     expect(html).toContain('data-unstar="L1"');
-    expect(html).toContain('移除收藏：信義敦化路口 往 麟光');
+    expect(html).toContain('移除星號：信義敦化路口 往 麟光');
   });
 
   it('has no location-off note: only locating is said, while a fix is on its way', () => {
@@ -282,6 +282,20 @@ describe('zero-state sheet markup', () => {
     expect(html).not.toContain('<button');
   });
 
+  it('ranks around the stop without pointing at ◎ when ◎ cannot find you', () => {
+    const pinned = side({ locationId: 'L9', name: '民權敦化路口' });
+    const m = model({ origin: { lat: 25, lon: 121.5, accuracyM: null, source: 'stop', pin: 'L9' }, nearby: [pinned], carousel: [pinned] });
+    for (const locate of ['off', 'denied', 'unsupported'] as const) {
+      const zh = homeNote(m, 'ok', 'zh-Hant', locate),
+        en = homeNote(m, 'ok', 'en', locate);
+      expect(zh).toContain('<small>依這個站牌排序</small>');
+      expect(en).toContain('<small>Ranked around this stop</small>');
+      expect(zh + en).not.toContain('定位按鈕');
+      expect(zh + en).not.toContain('the locate button');
+    }
+    expect(homeNote(m, 'ok', 'en', 'ok')).toContain('ranks from you');
+  });
+
   it('measures walk times from the person, not from where the sheet ranks', () => {
     const s = side({ distanceM: 0 }); // the stop the sheet ranks around: 0 m from its origin
     const strip = (h: string) => h.replace(/<[^>]+>/g, '');
@@ -308,7 +322,7 @@ describe('zero-state sheet markup', () => {
     expect(html.indexOf('home-peek-end')).toBeLessThan(html.indexOf('附近'));
     expect(html.match(/class="hc-slot"/g)).toHaveLength(2);
     expect(html).toContain('class="hc-dots"');
-    expect(html).toContain('點 ☆ 收藏');
+    expect(html).toContain('點 ☆ 加星號');
     expect(html).toContain('步行時間與距離依直線距離估算');
   });
 
@@ -395,7 +409,7 @@ describe('zero-state sheet tabs', () => {
   });
 
   it('explains how to star when there are no stars', () => {
-    expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有收藏的站牌');
+    expect(renderHomePanel(view({ tab: 'starred' }))).toContain('還沒有加星號的站牌');
     expect(renderHomePanel(view({ tab: 'starred' }))).toMatch(/class="mascot-note"><svg class="mascot mascot-default"/);
   });
 

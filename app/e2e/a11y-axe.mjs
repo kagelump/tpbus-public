@@ -182,7 +182,7 @@ async function journey(locale, lang) {
     await page.locator('#menubtn').focus();
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('menu').hidden);
-    assert.equal(await activeId(), 'planbtn'); // 規劃路線 is first, then 收藏站牌
+    assert.equal(await activeId(), 'planbtn'); // 規劃路線 is first, then 已加星號的站牌
     await scan('⋯ menu');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('menu').hidden);

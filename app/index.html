@@ -89,7 +89,7 @@
     </button>
     <div id="menu" role="menu" aria-label="選單" hidden>
       <button id="planbtn" type="button" role="menuitem">規劃路線</button
-      ><button id="favbtn" type="button" role="menuitem">收藏站牌</button>
+      ><button id="favbtn" type="button" role="menuitem">已加星號的站牌</button>
       <div class="menu-sep" role="separator"></div>
       <button id="settingsbtn" type="button" role="menuitem">設定</button><button id="aboutbtn" type="button" role="menuitem">關於</button>
       <button class="report-entry" data-report-entry="settings" type="button" role="menuitem"></button>
@@ -176,11 +176,11 @@
       <div id="ride-title"></div>
       <div id="ride-sub" hidden></div>
     </div>
-    <div id="home" role="region" aria-label="附近與收藏站牌" hidden>
+    <div id="home" role="region" aria-label="附近與已加星號的站牌" hidden>
       <button id="home-handle" type="button" aria-label="展開附近站牌面板"><i></i></button>
       <div id="home-glance"></div>
       <div id="home-tabs" inert>
-        <div id="home-tabbar" role="tablist" aria-label="附近、收藏、最近"></div>
+        <div id="home-tabbar" role="tablist" aria-label="附近、已加星號、最近"></div>
         <div id="home-panel" role="tabpanel" tabindex="-1"></div>
       </div>
     </div>
@@ -208,8 +208,8 @@
         ><button id="stoprefresh" type="button" aria-busy="false" title="重新整理到站時間">
           <span class="sr-only">重新整理到站時間</span><span class="refresh-icon" aria-hidden="true">↻</span
           ><small id="refreshage" aria-hidden="true"></small></button
-        ><button id="savestop" type="button" aria-pressed="false" title="加入收藏">
-          <span class="sr-only">加入收藏</span><span class="star" aria-hidden="true">☆</span></button
+        ><button id="savestop" type="button" aria-pressed="false" title="加星號">
+          <span class="sr-only">加星號</span><span class="star" aria-hidden="true">☆</span></button
         ><button id="peek-switch" type="button" hidden>
           <span id="peek-switch-label"></span><span id="peek-switch-count"></span
           ><span class="peek-switch-icon" aria-hidden="true">⇄</span></button

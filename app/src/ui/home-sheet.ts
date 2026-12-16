@@ -10,6 +10,7 @@ import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr } from '../core/i18n';
 import { accuracyWarning, nearbyHint } from './nearby';
+import type { LocateAvailability } from '../core/location/locate-cycle';
 import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
 import { buttonNameHtml } from './button-name';
@@ -95,7 +96,7 @@ const subLine = (s: HomeSide, c: EtaContext) => {
 };
 const spoken = (s: HomeSide, etas: HomeEta[] | null, c: EtaContext, failed = false) =>
   [
-    s.starred ? tr(c.lang, '已收藏', 'Starred') : '',
+    s.starred ? tr(c.lang, '已加星號', 'Starred') : '',
     s.name,
     s.direction,
     howFarWords(fromYou(s, c), c.lang),
@@ -156,7 +157,7 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
         ? `<span class="hr-eta" aria-hidden="true">${etaChip(first)}</span>`
         : '<span class="hr-eta wait" aria-hidden="true">–</span>';
   const remove = unstar
-    ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除收藏：${s.name} ${s.direction}`, `Remove from favorites: ${s.name} ${s.direction}`))}">★</button>`
+    ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除星號：${s.name} ${s.direction}`, `Remove star: ${s.name} ${s.direction}`))}">★</button>`
     : '';
   return `<li class="hr-item"><button type="button" class="hr" data-loc="${esc(s.locationId)}" data-focus-key="home:row:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}${s.starred && !unstar ? '<span class="star" aria-hidden="true">★</span>' : ''}<span class="hr-text" aria-hidden="true"><b>${esc(s.name)}</b><small>${subLine(s, c)}</small></span>${eta}</button>${remove}</li>`;
 }
@@ -169,16 +170,18 @@ function routeRow(r: Extract<HomeRecent, { kind: 'route' }>, lang: Lang): string
 
 /** The note above the carousel, if any: locating, a stop the person left, or a coarse fix. Location off, denied or missing has no note
  * : ◎ shows it (slashed) and a tap explains or asks; an empty sheet says so quietly (`noOriginHint`). */
-export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang): string {
+export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang, locate: LocateAvailability = 'ok'): string {
   const note = (title: string, sub: string) =>
     `<div class="home-note" role="note"><span class="hn-text"><b>${esc(title)}</b>${sub ? `<small>${esc(sub).replace('◎', inlineLocateIcon(esc(tr(lang, '定位按鈕', 'the locate button'))))}</small>` : ''}</span></div>`;
   if (model.origin?.source === 'stop') {
-    // The stop the person left (docs/stop-sheet-peek-design.md): its neighbourhood until ◎ or a pan. ◎ ranks from them again, or, with
-    // location off, asks for it.
+    // The stop the person left (docs/stop-sheet-peek-design.md): its neighbourhood until ◎ or a pan. ◎ ranks from them again; when
+    // ◎ cannot find them (its `locate` availability, off, denied or unsupported), the note does not point at it.
     const pin = model.nearby.find(s => s.locationId === model.origin!.pin)?.name;
     return note(
       pin ? tr(lang, `${pin}附近`, `Near ${pin}`) : tr(lang, '這個站牌附近', 'Near this stop'),
-      tr(lang, '依這個站牌排序，按 ◎ 改回你的位置', 'Ranked around this stop; ◎ ranks from you'),
+      locate === 'ok'
+        ? tr(lang, '依這個站牌排序，按 ◎ 改回你的位置', 'Ranked around this stop; ◎ ranks from you')
+        : tr(lang, '依這個站牌排序', 'Ranked around this stop'),
     );
   }
   // A map-centre origin needs no note: the map above is the context.
@@ -240,7 +243,7 @@ function emptyNearby(model: HomeModel, lang: Lang): string {
   );
   return `<p class="home-empty">${esc(h.text)}</p>`;
 }
-/** An empty favorites or recents tab: the bus buddy beside the hint (decorative; the text carries the meaning). */
+/** An empty starred or recents tab: the bus buddy beside the hint (decorative; the text carries the meaning). */
 const mascotNote = (text: string) => `<div class="mascot-note">${mascotSvg()}<p class="home-empty">${text}</p></div>`;
 const straightNote = (lang: Lang) =>
   `<p class="home-foot">${tr(lang, '步行時間與距離依直線距離估算，非步行路線。', 'Walking times and distances are from straight-line distance, not walking routes.')}</p>`;
@@ -248,6 +251,8 @@ const straightNote = (lang: Lang) =>
 export interface HomeView extends EtaContext {
   model: HomeModel;
   location: HomeLocation;
+  /** Whether ◎ can find the person (core/location/locate-cycle `fabLook`'s availability); left out, it can. */
+  locate?: LocateAvailability;
   tab: HomeTab;
   recents: HomeRecent[];
   /** The stop data could not be updated: when the data in use was built. */
@@ -282,7 +287,7 @@ export function renderHomeGlance(v: HomeView): string {
   const { model, lang } = v;
   const starHint =
     !model.starred.length && model.carousel.length
-      ? `<p class="home-hint">${tr(lang, '在站牌頁點 ☆ 收藏，常用的站位就會排在最前面。', 'Tap ☆ on a stop to keep it first here.')}</p>`
+      ? `<p class="home-hint">${tr(lang, '在站牌頁點 ☆ 加星號，常用的站位就會排在最前面。', 'Tap ☆ on a stop to keep it first here.')}</p>`
       : '';
   const slots = model.carousel.map((s, i) => `<div role="listitem" class="hc-slot" data-i="${i}">${homeCard(s, v)}</div>`).join('');
   const dots =
@@ -290,7 +295,7 @@ export function renderHomeGlance(v: HomeView): string {
       ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i data-i="${i}"${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>`
       : '';
   const carousel = slots
-    ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '收藏與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}`
+    ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}`
     : model.origin
       ? emptyNearby(model, lang)
       : noOriginHint(model, v.location, lang);
@@ -299,12 +304,12 @@ export function renderHomeGlance(v: HomeView): string {
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
   nearby: ['附近', 'Nearby'],
-  starred: ['收藏', 'Starred'],
+  starred: ['已加星號', 'Starred'],
   recent: ['最近', 'Recent'],
 };
 
@@ -323,15 +328,15 @@ export function renderHomePanel(v: HomeView): string {
     const missing = model.missingStarred
       .map(
         id =>
-          `<li class="hr-item"><span class="hr missing"><span class="hr-text"><b>${tr(lang, '站牌已不在目前資料中', 'Stop no longer in the current data')}</b><small>${esc(id)}</small></span></span><button type="button" class="hr-unstar" data-unstar="${esc(id)}" data-focus-key="home:unstar:${esc(id)}" aria-label="${esc(tr(lang, '移除收藏', 'Remove from favorites'))}">★</button></li>`,
+          `<li class="hr-item"><span class="hr missing"><span class="hr-text"><b>${tr(lang, '站牌已不在目前資料中', 'Stop no longer in the current data')}</b><small>${esc(id)}</small></span></span><button type="button" class="hr-unstar" data-unstar="${esc(id)}" data-focus-key="home:unstar:${esc(id)}" aria-label="${esc(tr(lang, '移除星號', 'Remove star'))}">★</button></li>`,
       )
       .join('');
     if (!model.starred.length && !missing)
       return mascotNote(
         tr(
           lang,
-          '還沒有收藏的站牌。開啟任一站牌後，點右上角的 ☆ 就能加入收藏。',
-          'No favorite stops yet. Open a stop and tap the ☆ in its header to save it.',
+          '還沒有加星號的站牌。開啟任一站牌後，點右上角的 ☆ 加星號。',
+          'No starred stops yet. Open a stop and tap the ☆ in its header to star it.',
         ),
       );
     return `<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
@@ -341,7 +346,7 @@ export function renderHomePanel(v: HomeView): string {
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
-  const note = homeNote(model, v.location, lang);
+  const note = homeNote(model, v.location, lang, v.locate);
   if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(model, lang) : noOriginHint(model, v.location, lang)}`;
   return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
