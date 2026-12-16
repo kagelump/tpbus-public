@@ -292,8 +292,8 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         tr(lang, '你的位置不在服務範圍內', 'Your location is outside the service area'),
         tr(
           lang,
-          '搭巴啦規劃大台北地區的公車和捷運。選一個出發地，就能看到路線。',
-          'Dabala plans buses and the MRT in the Taipei area. Choose a start to see routes.',
+          `搭巴啦規劃大台北地區的公車${m ? '和捷運' : ''}。選一個出發地，就能看到路線。`,
+          `Dabala plans buses${m ? ' and the MRT' : ''} in the Taipei area. Choose a start to see routes.`,
         ),
         [['pick-from', tr(lang, '更改出發地', 'Change start')]],
       );
