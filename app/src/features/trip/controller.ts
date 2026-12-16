@@ -16,6 +16,7 @@ import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
 import {
   ARMED_EXPIRE_MS,
+  nextBus,
   armedFrom,
   armedReady,
   armTrip,
@@ -40,7 +41,7 @@ export interface ArmOptions {
   departAt: number | null;
 }
 /** The step timeline of the itinerary the trip follows now (a quiet re-plan changes it), in a language. */
-export type TripSteps = (itinerary: Itinerary, lang: Lang) => PlanStep[];
+export type TripSteps = (itinerary: Itinerary, lang: Lang, fromYou: boolean) => PlanStep[];
 
 export interface TripControllerDeps {
   index(): StaticIndex;
@@ -89,6 +90,8 @@ export class TripController {
   private run = 0;
   /** The plan's step timeline (the trip detail), shown before boarding. */
   private steps: TripSteps | null = null;
+  /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
+  private planned: Itinerary | null = null;
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -110,6 +113,7 @@ export class TripController {
     const run = ++this.run;
     const dest = { name: destination.name, lat: destination.lat, lon: destination.lon };
     this.steps = opts.steps ?? null;
+    this.planned = itinerary;
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
     if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
@@ -131,7 +135,7 @@ export class TripController {
   private activate(): void {
     const s = this.state;
     if (!s) return;
-    this.state = tripActivate(s);
+    this.state = tripActivate(s, this.d.now());
     this.stopKey = ''; // the first stop's detector and rows again, now for boarding
     this.sync();
     void this.poll(this.run);
@@ -249,13 +253,14 @@ export class TripController {
   private publish(): void {
     const s = this.state;
     const lang = this.d.lang();
-    const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
+    // The plan's timeline until the first ride (not again while walking or waiting for a later one).
+    const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     this.s.set(
       s
         ? tripView(s, this.rows, this.d.index(), lang, {
             now: this.d.now(),
             location: locationOf(this.d.here?.()),
-            steps: before && this.steps ? this.steps(s.itinerary, lang) : [],
+            steps: before && this.steps ? this.steps(s.itinerary, lang, s.itinerary !== this.planned) : [],
           })
         : null,
     );

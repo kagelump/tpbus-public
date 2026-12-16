@@ -127,8 +127,12 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   // The first ride's times are already in "now" above (its rows or its train): not twice.
   const n = v.now;
   const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.length > 0 || !!n.train);
+  // Armed with no live rows (the rider is away, or leaves later): no live countdown for a bus that is not theirs either.
+  const away = n.kind === 'armed' && !shown;
   const first = v.steps.findIndex(s => s.kind === 'ride');
-  const steps = shown ? v.steps.map((s, i) => (i === first && s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: null } } : s)) : v.steps;
+  const steps = v.steps.map((s, i) =>
+    i === first && s.kind === 'ride' && (shown || (away && s.ride.when?.kind === 'live')) ? { ...s, ride: { ...s.ride, when: null } } : s,
+  );
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),
   )}</h2>${planStepsHtml(steps, lang, ui, true)}</section>`;

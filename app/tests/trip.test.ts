@@ -329,8 +329,11 @@ describe('armed trip (trip detail)', () => {
     expect(near.armed?.inPlace).toBe(true);
     expect(near.stage).toBe('armed'); // the fix alone never activates: the controller checks the time too
     expect(armedReady(near, T0)).toBe(true);
-    // Setting off from there toward the stop: still in position (on the way).
-    expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(true);
+    // Set off from the start toward the stop: still in position (on the way). Gone elsewhere since: not.
+    const atStart = tripFix(s, fix(-890, T0), NET);
+    expect(tripFix(atStart, fix(-500, T0 + 60_000), NET).armed?.inPlace).toBe(true);
+    expect(tripFix(atStart, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
+    expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
   });
   it('waits for a later departure until shortly before its first ride', () => {
     const later = T0 + 2 * 3_600_000;
@@ -347,15 +350,17 @@ describe('armed trip (trip detail)', () => {
     expect(armedReady(s, from)).toBe(true);
   });
   it('activates into the walk (or straight to waiting at the stop), from its last fix', () => {
-    const away = tripActivate(tripFix(armed(), fix(-890, T0), NET));
+    const away = tripActivate(tripFix(armed(), fix(-890, T0), NET), T0);
     expect(away.stage).toBe('walk');
     expect(away.armed).toBeUndefined();
-    const there = tripActivate(tripFix(armed(), fix(5, T0), NET));
+    const there = tripActivate(tripFix(armed(), fix(5, T0), NET), T0);
     expect(there.stage).toBe('wait');
+    // A fix this old no longer says where the rider is: walking, from wherever they are now.
+    expect(tripActivate(tripFix(armed(), fix(5, T0), NET), T0 + TRIP.armFixMaxAgeMs + 1).stage).toBe('walk');
     // No fix at all ("Start now" with poor location): walking to the first stop.
-    expect(tripActivate(armed()).stage).toBe('walk');
+    expect(tripActivate(armed(), T0).stage).toBe('walk');
     // Only an armed trip activates.
     const active = tripTo(2100);
-    expect(tripActivate(active)).toBe(active);
+    expect(tripActivate(active, T0)).toBe(active);
   });
 });

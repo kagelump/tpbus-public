@@ -556,11 +556,14 @@ export class PlanController {
     });
   }
 
-  /** An itinerary's step timeline, named for this plan's ends (the started trip's detail uses it too). */
-  stepsOf(it: Itinerary, lang: Lang, v: PlanView = this.s.get()): PlanStep[] {
+  /**
+   * An itinerary's step timeline, named for this plan's ends (the started trip's detail uses it too). `fromYou`: the itinerary starts
+   * at the rider's fix (a trip planned again from where the rider is), whatever the plan's start was.
+   */
+  stepsOf(it: Itinerary, lang: Lang, v: PlanView = this.s.get(), fromYou = false): PlanStep[] {
     return optionSteps(it, this.d.index(), lang, {
-      origin: v.from?.name ?? '',
-      originYou: !!v.from?.you && v.from.lastAt === undefined,
+      origin: fromYou ? tr(lang, '你的位置', 'Your location') : (v.from?.name ?? ''),
+      originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
       destinationStation: !!stationEnd(v.trip.to).station,
     });

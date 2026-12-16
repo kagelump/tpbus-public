@@ -121,6 +121,9 @@ describe('TripController armed', () => {
     // The poll comes back every 20 s; the time arrives with the rider still standing there (no new fix).
     for (let i = 0; i < 200 && t.c.armed; i++) await t.tick(20_000);
     expect(t.c.armed).toBe(false);
+    // Its fix is an hour old by then: walking until a fresh one places the rider at the stop.
+    expect(t.c.trip?.stage).toBe('walk');
+    t.move(-20);
     expect(t.c.trip?.stage).toBe('wait');
   });
   it('ends by itself long after its time when nobody went', async () => {

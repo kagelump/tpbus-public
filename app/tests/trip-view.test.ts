@@ -223,9 +223,11 @@ describe('armed trip (trip detail)', () => {
     ) as PlanStep[];
     const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps }), 'en', UI);
     expect(html).not.toContain('pl-rwhen');
-    // With no live rows above (the rider is away), the timeline keeps it.
+    // With no live rows above (the rider is away): no live countdown on the timeline either, but a frequency stays.
     const away: TripState = { ...armed, last: { lat: 24.98, lon: 121.5, at: T } };
-    expect(tripSheetHtml(tripView(away, ROWS, INDEX, 'en', { now: T, steps }), 'en', UI)).toContain('pl-rwhen');
+    expect(tripSheetHtml(tripView(away, ROWS, INDEX, 'en', { now: T, steps }), 'en', UI)).not.toContain('pl-rwhen');
+    const every = steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: { kind: 'every' as const, min: 8 } } } : s));
+    expect(tripSheetHtml(tripView(away, ROWS, INDEX, 'en', { now: T, steps: every }), 'en', UI)).toContain('every 8 min');
   });
   it('the timeline stays while walking and waiting, and goes once riding', () => {
     expect(tripView(base, ROWS, INDEX, 'en', { steps: STEPS }).steps).toBe(STEPS);

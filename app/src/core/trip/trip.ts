@@ -116,6 +116,8 @@ export const TRIP = {
   railAwayAccuracyM: 50,
   /** Armed: at the plan's chosen start within this. */
   armOriginM: 60,
+  /** Armed: a fix older than this does not say where the rider is when guidance starts. */
+  armFixMaxAgeMs: 2 * 60_000,
   /** Armed: guidance starts no sooner than this before the first ride leaves (a later departure). */
   armLeadMs: 15 * 60_000,
 } as const;
@@ -181,10 +183,14 @@ export function armedReady(s: TripState, now: number): boolean {
   return s.stage === 'armed' && !!a?.inPlace && (a.departAt === null || now >= armedFrom(s));
 }
 
-/** Armed → active: walking to the first stop (or waiting at it, or the place for a walk), from the last fix if there is one. */
-export function tripActivate(s: TripState): TripState {
+/**
+ * Armed → active: walking to the first stop (or waiting at it, or the place for a walk), from the last fix if it is recent (an old one
+ * may place the rider where they no longer are).
+ */
+export function tripActivate(s: TripState, now: number): TripState {
   if (s.stage !== 'armed') return s;
-  return startTrip(s.destination, s.itinerary, s.last);
+  const fresh = s.last && now - s.last.at <= TRIP.armFixMaxAgeMs ? s.last : null;
+  return startTrip(s.destination, s.itinerary, fresh);
 }
 
 /** The current or next ride (bus or train). */
@@ -294,9 +300,16 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const b = currentBus(n);
   if (n.stage === 'armed') {
     const a = n.armed;
-    // Once in position, kept: a rider who set off from the start toward the stop is still on their way.
+    // Once in position, kept while the rider is on the way: no farther from the stop than the start is (a rider who set off from the
+    // start toward the stop), not one who has since gone elsewhere.
+    const stop = b ? street(b.from) : null;
+    const onWay =
+      !!a?.inPlace &&
+      !!a.origin &&
+      !!stop &&
+      distM(f.lat, f.lon, stop.lat, stop.lon) <= distM(a.origin.lat, a.origin.lon, stop.lat, stop.lon) + TRIP.armOriginM;
     const inPlace =
-      !!a?.inPlace ||
+      onWay ||
       (b ? near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM) : false) ||
       (!!a?.origin && near(f, a.origin, TRIP.armOriginM));
     return a ? { ...n, armed: { ...a, inPlace } } : n;
