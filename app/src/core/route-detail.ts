@@ -4,7 +4,7 @@
 // location twice). The one link between directions is `loop`: a loop after the last stop that the source lists at the start of
 // the other direction (core/route-loop), carried separately so occurrences, arrivals and road shapes stay per direction.
 import type { Direction, Id, Route, RouteService, StaticIndex, StopLocation } from './types';
-import { type Lang, tr, nameFor, DEFAULT_LANG } from './i18n';
+import { type Lang, tr, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 import { loopAfterLastStop } from './route-loop';
 
 export const ROUTE_GEOMETRY_NOTE = '有道路資料時，路線沿道路繪製；缺少資料的路段以站點連線表示。';
@@ -261,7 +261,7 @@ export function buildRouteDetail(index: StaticIndex, routeId: Id, lang: Lang = D
   const mergedBranches = variants.length > 1 || directions.some(d => d.duplicateSeq);
   return {
     routeId,
-    name: nameFor(lang, text(route.name) ?? tr(lang, '未命名路線', 'Unnamed route'), route.nameEn),
+    name: routeNameText(lang, text(route.name) ?? tr(lang, '未命名路線', 'Unnamed route'), route.nameEn),
     nameZh: text(route.name) ?? tr(lang, '未命名路線', 'Unnamed route'),
     nameEn: text(route.nameEn),
     operator: text(route.operator),

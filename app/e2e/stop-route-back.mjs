@@ -42,7 +42,7 @@ try {
     // Focus a card fully inside the scrolled list (focusing a half-hidden one would rightly scroll it into view).
     const card = await page.evaluate(() => {
       const box = document.getElementById('cards').getBoundingClientRect();
-      const el = [...document.querySelectorAll('#card-content .bus')].find(c => {
+      const el = [...document.querySelectorAll('#card-content .bus:not(.ph)')].find(c => {
         const r = c.getBoundingClientRect();
         return r.top >= box.top && r.bottom <= box.bottom;
       });
@@ -58,7 +58,7 @@ try {
     });
     assert.ok(stopA.cardsScrollTop > 0, `Stop A's cards must overflow at full for the scroll check: ${stopA.cardsScrollTop}`);
     // Programmatic activation keeps Playwright from scrolling the card into view (the saved scroll is under test).
-    await page.evaluate(k => document.querySelector(`#card-content .bus[data-focus-key="${CSS.escape(k)}"]`).click(), cardKey);
+    await page.evaluate(k => document.querySelector(`#card-content .bus:not(.ph)[data-focus-key="${CSS.escape(k)}"]`).click(), cardKey);
     await page.locator('#route-sheet').waitFor({ state: 'visible' });
     await page.waitForFunction(() => window.__tpbus.screen === 'route');
     const entered = await frame(page);

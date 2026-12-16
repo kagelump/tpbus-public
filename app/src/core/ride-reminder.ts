@@ -1,4 +1,4 @@
-import { DEFAULT_LANG, nameFor, type Lang } from './i18n';
+import { DEFAULT_LANG, routeNameText, type Lang } from './i18n';
 import { Frame } from './geometry/frame';
 import { decodePattern, hashIds, type EncodedPattern } from './geometry/roadshapes';
 import { RouteShape } from './geometry/route-shape';
@@ -277,7 +277,7 @@ export function buildRideRoadSnapshot(
       routeName: detail.name,
       routeLabel: rideRouteLabel(detail.name),
       directionName: destination ?? origin ?? detail.name,
-      ...(detail.variants.length === 1 ? { variantName: nameFor(language, detail.variants[0]!, detail.variantsEn[0]) } : {}),
+      ...(detail.variants.length === 1 ? { variantName: routeNameText(language, detail.variants[0]!, detail.variantsEn[0]) } : {}),
       coordinates: pts.map(({ lon, lat }) => [lon, lat]),
       stops: stops.map((stop, i) => ({
         occurrence: i,
@@ -357,7 +357,7 @@ export function buildAdaptiveRideSnapshot(
       routeName: detail.name,
       routeLabel: rideRouteLabel(detail.name),
       directionName: destination ?? origin ?? detail.name,
-      ...(detail.variants.length === 1 ? { variantName: nameFor(language, detail.variants[0]!, detail.variantsEn[0]) } : {}),
+      ...(detail.variants.length === 1 ? { variantName: routeNameText(language, detail.variants[0]!, detail.variantsEn[0]) } : {}),
       coordinates: points.map(({ lon, lat }) => [lon, lat]),
       stops: stops.map((stop, i) => ({ occurrence: i, stopId: stop.stopId, name: stop.name, vertex: i, distanceM: shape.stopS[i]! })),
     },

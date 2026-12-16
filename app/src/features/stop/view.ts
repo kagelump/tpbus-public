@@ -27,8 +27,8 @@ import { renderTabsHtml } from '../../ui/tabs';
 import { patchHtml } from '../../ui/patch-html';
 import { byFocusKey, firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
 import type { StopController } from './controller';
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+import type { StopTiles } from './tiles';
+import { $ } from '../../ui/dom';
 
 /** Back's saved card focus, applied once the arrivals render (#52). */
 export type PendingStopFocus = { placeId: string; key: string; fallbackKey?: string; epoch: number };
@@ -88,6 +88,8 @@ export class StopSheetView {
   /** The notice strip's markup as last written (renderAlerts). */
   private alertsHtml = '';
   private alertsLocation: string | null = null;
+  /** The cards' order while arrivals come in and after (features/stop/tiles), once its chunk is in. */
+  private tiles: StopTiles | null = null;
 
   constructor(private readonly d: StopSheetViewDeps) {}
 
@@ -110,6 +112,13 @@ export class StopSheetView {
     });
     $('stoprefresh').addEventListener('click', () => a.refreshStop());
     $('closeplace').addEventListener('click', () => a.closePlace());
+    // Once the chunk is in, the cards are painted again through it (the placeholders take over from the loading line).
+    void import('./tiles')
+      .then(m => {
+        this.tiles = new m.StopTiles($('cards'), () => this.renderCards());
+        this.renderCards();
+      })
+      .catch(() => {});
   }
 
   /** Decide column count against the main-state space; overflow remains available in the full state. */
@@ -394,16 +403,25 @@ export class StopSheetView {
       refreshButton,
       age.text ? tr(d.uiLang(), `${refreshLabel}（${age.text}）`, `${refreshLabel} (${age.text})`) : refreshLabel,
     );
+    const tiles = this.tiles;
     let patched: boolean;
-    if (!result)
+    if (result) {
       patched = patchHtml(
         content,
-        `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`,
+        renderCardsHtml(view, d.uiLang(), alerts.visits, tiles?.order(place.id + selLoc, result, view, lastError)),
+        {
+          keepClasses: ['dense'],
+        },
       );
-    else {
-      patched = patchHtml(content, renderCardsHtml(view, d.uiLang(), alerts.visits), { keepClasses: ['dense'] });
       this.renderTabs();
-    }
+    } else
+      patched = patchHtml(
+        content,
+        // Before the first answer, the side's routes as placeholders (features/stop/tiles), which starts the order over; the loading
+        // words until its chunk is in, and nothing after a failure.
+        tiles?.placeholders(d.catIndex(), selLoc, d.uiLang(), lastError) ??
+          `<div class="empty">${lastError ? '' : esc(tr(d.uiLang(), '載入到站時間…', 'Loading arrival times…'))}</div>`,
+      );
     d.paintCardRouteLoading();
     // Laying the cards out at the main-state height is a forced layout of every card: only for new cards, or a new side or size, or
     // when a card's name gained or lost its compact form (dense is chosen only when every card has it).
@@ -421,7 +439,7 @@ export class StopSheetView {
         cardSnap,
         () =>
           firstVisible(
-            content.querySelector<HTMLElement>('.bus'),
+            content.querySelector<HTMLElement>('button.bus') /* a card, not a placeholder */,
             $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
             $('peek-switch'),
             $('stoprefresh'),

@@ -1,0 +1,42 @@
+/* The bell after a refused tap, or before one when it can never work for its stop (features/journey/reminder-ui `rr-off`): dimmed and
+   struck through, so it does not read as an alert that is on. Loaded with the reply (features/journey/bell-reply), off the launch path. */
+.rr-bell.rr-off {
+  opacity: 0.75;
+  border-style: dashed;
+  background: linear-gradient(
+      to top right,
+      transparent calc(50% - 1px),
+      currentColor calc(50% - 1px) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    )
+    #fff;
+}
+.rd-li.rr-has-bell > .rr-bell-slot > .rr-bell.rr-off {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 1px),
+    currentColor calc(50% - 1px) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+}
+/* Where the system draws its own colours the diagonal can vanish: the dashed border alone says the bell is off, at full strength. */
+@media (forced-colors: active) {
+  .rr-bell.rr-off {
+    border-style: dashed;
+    opacity: 1;
+  }
+}
+/* The reason line leads the reply under the stop. */
+.rr-why {
+  font-weight: 700;
+}
+/* Retry is the secondary way forward: the reply's main button (Use a GPS alert) stays the filled one. */
+.rr-problem button[data-ride-action='retry'] {
+  background: #fff;
+  color: #71380f;
+  border-color: #c7703a;
+}
+/* A reply scrolled into view keeps a little room below it. */
+.rr-inline {
+  scroll-margin-bottom: 12px;
+}

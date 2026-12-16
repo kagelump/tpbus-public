@@ -146,10 +146,10 @@ async function journey(locale, lang) {
     await page.waitForFunction(() => window.__tpbus.screen === 'stop');
 
     // Stop sheet, with its arrival cards.
-    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });
     await scan('stop sheet');
     await tabWalk('stop sheet');
-    const card = page.locator('#card-content .bus').first();
+    const card = page.locator('#card-content .bus:not(.ph)').first();
     const cardKey = await card.getAttribute('data-focus-key');
     await card.focus();
     await page.keyboard.press('Enter');

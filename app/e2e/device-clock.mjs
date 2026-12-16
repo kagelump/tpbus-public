@@ -47,7 +47,7 @@ async function openStop(skewMs) {
     return (withVisits.find(p => p.name === '信義敦化路口') ?? withVisits[0]).id;
   });
   await page.evaluate(id => window.__tpbus.selectPlace(id), id);
-  await page.waitForFunction(() => window.__tpbus.result && document.querySelectorAll('#card-content .bus').length > 0, null, {
+  await page.waitForFunction(() => window.__tpbus.result && document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, {
     timeout: 30000,
   });
   return { context, page, timeRequests };

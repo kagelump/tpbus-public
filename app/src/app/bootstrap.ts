@@ -38,7 +38,7 @@ import { store } from '../core/store';
 import { palOf } from '../core/theme';
 import { search, type SearchIndex } from '../core/search';
 import { SteppedSearchIndex } from '../core/search-index-steps';
-import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, htmlLang, reportButtonLabel } from '../core/i18n';
+import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, routeNameText, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
 import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
@@ -218,6 +218,7 @@ import {
   type RouteFrame,
   type SearchFrame,
 } from '../core/navigation';
+import { $ } from '../ui/dom';
 
 /**
  * The environment main.ts chooses (docs/architecture/app-shell.md#srcapp-the-composition-root): the page's query, `?fixture`, the
@@ -253,7 +254,6 @@ export function bootstrap(env: AppEnv): void {
     devData = __FIXTURES__ ? env.devData : null,
     PERF_SCENARIO: string = import.meta.env.VITE_PERF_SCENARIO ? env.perfScenario : '',
     NATIVE_E2E = import.meta.env.VITE_NATIVE_E2E === '1' && env.nativeE2e;
-  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
   const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });
   const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
@@ -1110,7 +1110,7 @@ export function bootstrap(env: AppEnv): void {
     if (loadTitle) loadTitle.textContent = tr(l, '搭巴啦！', 'Dabala!');
     if (loadMsg) loadMsg.textContent = tr(l, '載入地圖與站牌資料…', 'Loading map and stop data…');
     const q = $<HTMLInputElement>('q');
-    q.placeholder = tr(l, '搜尋站牌或路線（例：信義敦化、307）', 'Search stops or routes (e.g. Xinyi Dunhua, 307)');
+    q.placeholder = tr(l, '搜尋站牌或路線（例：信義敦化、307）', 'Search stops or routes');
     q.setAttribute('aria-label', tr(l, '搜尋站牌或路線', 'Search stops or routes'));
     const rs = $('ride-search'),
       rsLabel = tr(l, '搜尋站牌或路線', 'Search stops or routes');
@@ -2101,7 +2101,7 @@ export function bootstrap(env: AppEnv): void {
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
     return (planLoading ??= import('../features/plan/feature').then(feature => {
-      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView } = feature;
+      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, planStartNote } = feature;
       const planController = new PlanController({
         index: () => catIndex(),
         lang: () => uiLang(),
@@ -2176,9 +2176,8 @@ export function bootstrap(env: AppEnv): void {
               location.href = 'app-settings:'; // as the nearby hint does: Capacitor hands it to iOS, which opens this app's Settings
             },
             replan: () => planScreen.replan(),
-            // Start (only from the rider's location, now): the active trip; failing that the bus route, or a train's replan, never nothing.
-            start: s => planScreen.startTrip() || (s.ride.rail ? planScreen.replan() : openPlanRide(s)),
-            fromYou: () => planScreen.setEnd('from', { kind: 'you' }),
+            // Start from the rider's location now: the active trip. Otherwise the plan's first bus route; a plan with no bus says why.
+            start: (s, bus) => planScreen.startTrip() || (bus ? openPlanRide(bus) : toast(planStartNote(uiLang()))),
           },
           {
             maps: () => {
@@ -3155,7 +3154,7 @@ export function bootstrap(env: AppEnv): void {
       Date.now(),
       pr && pr.clockStatus(src).offsetMs !== null ? pr.sourceNow(src) : null,
     );
-    return [nextBusText(next, uiLang()), crowd && crowdingText(crowd, uiLang())].filter(Boolean).join(' · ');
+    return nextBusText(next, uiLang(), crowd ? crowdingText(crowd, uiLang()) : '');
   }
   /** Highlight the next bus to the selected stop and say how far off it is (features/follow; it also decides a suspended ride's resume). */
   function refreshRouteBusHighlight() {
@@ -3341,7 +3340,7 @@ export function bootstrap(env: AppEnv): void {
   function updateRoutePlacePrompt() {
     if (!route || !routePlacePrompt) return;
     const source = catIndex().routes[route.routeId];
-    const label = source ? nameFor(uiLang(), source.name, source.nameEn) : route.routeId;
+    const label = source ? routeNameText(uiLang(), source.name, source.nameEn) : route.routeId;
     $('route-place-text').textContent = tr(uiLang(), `這站不在 ${label} 路線上`, `This stop is not on route ${label}`);
     $('route-place-open').textContent = tr(uiLang(), '開啟站牌', 'Open stop');
   }
@@ -3419,7 +3418,7 @@ export function bootstrap(env: AppEnv): void {
     if (previous?.kind === 'search') target = tr(uiLang(), '搜尋', 'Search');
     else if (previous?.kind === 'route') {
       const item = catIndex().routes[previous.routeId];
-      target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '路線', 'Route'), item?.nameEn);
+      target = routeNameText(uiLang(), item?.name ?? tr(uiLang(), '路線', 'Route'), item?.nameEn);
     } else if (previous?.kind === 'stop') {
       const item = placeOf(previous.placeId);
       target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '站牌', 'Stop'), item?.nameEn);
@@ -3436,7 +3435,7 @@ export function bootstrap(env: AppEnv): void {
         const route = previous.kind === 'route' ? catIndex()?.routes[previous.routeId] : undefined;
         const label =
           previous.kind === 'route'
-            ? nameFor(uiLang(), route?.name ?? tr(uiLang(), '路線', 'Route'), route?.nameEn)
+            ? routeNameText(uiLang(), route?.name ?? tr(uiLang(), '路線', 'Route'), route?.nameEn)
             : previous.kind === 'stop'
               ? nameFor(uiLang(), placeOf(previous.placeId)?.name ?? tr(uiLang(), '站牌', 'Stop'), placeOf(previous.placeId)?.nameEn)
               : tr(uiLang(), '搜尋', 'Search');
@@ -3771,11 +3770,7 @@ export function bootstrap(env: AppEnv): void {
       const reminderAction = list?.querySelector('.rd-li.sel .rr-bell-slot');
       if (list && reminderAction) {
         const hiddenHeight = reminderAction.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
-        if (hiddenHeight > 0) {
-          routeArrivals.noteProgrammaticScroll();
-          list.scrollTop += hiddenHeight + 4;
-          routeList.syncScroll(list.scrollTop);
-        }
+        if (hiddenHeight > 0) routeList.moveList(() => (list.scrollTop += hiddenHeight + 4));
       }
       applySelectedRouteCamera(detail, route.direction, occurrence, sync.cameraCmd?.kind === 'selected');
     }
@@ -4842,6 +4837,8 @@ export function bootstrap(env: AppEnv): void {
       language: () => uiLang(),
       // The journey bar takes room at the top (or bottom): the sheet's full height and the map's padding follow it.
       layout: () => layout(),
+      scrollList: move => routeList.moveList(move),
+      announce: text => ($('a11ystatus').textContent = text),
       simulated: !!rideFixture,
     });
     void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));

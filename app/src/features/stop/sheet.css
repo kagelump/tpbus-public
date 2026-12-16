@@ -1,0 +1,30 @@
+/* features/stop/view: the stop sheet while its arrivals come in (with style.css). Loaded with features/stop/tiles, which marks it. */
+
+/* A thin progress line under the stop's name while any source is outstanding: a request on its way (↻ busy), or an answer still missing
+   a feed or not in yet (the tiles mark the cards `data-arriving`). Without motion it is a still line; with it, a light runs along it. */
+#title {
+  position: relative;
+}
+#sheet:has(#stoprefresh[aria-busy='true'], #cards[data-arriving]):not(:has(.dropoff-notice)) #title::after {
+  content: '';
+}
+/* Drawn only while the rule above gives it content; its look is here, at a specificity the motion rule below can override. */
+#title::after {
+  position: absolute;
+  inset: auto 14px 0;
+  height: 2px;
+  background: var(--c);
+  opacity: 0.45;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #title::after {
+    background: linear-gradient(90deg, #0000, var(--c), #0000) -70% 0 / 40% no-repeat color-mix(in srgb, var(--c) 18%, transparent);
+    opacity: 1;
+    animation: stop-progress 1.2s linear infinite;
+  }
+}
+@keyframes stop-progress {
+  to {
+    background-position: 170% 0;
+  }
+}

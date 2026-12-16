@@ -3,10 +3,11 @@
 // exposed with aria-pressed, and the visible/accessible name carries the ETA or source status.
 import type { ArrivalsResult, Place, StaticIndex } from '../core/types';
 import { nextStopLabel, directionPhrase } from '../core/label';
-import { etaLabel, tierSuffix, type EtaLabel } from '../core/status';
+import { tierSuffix, type EtaLabel } from '../core/status';
 import { palOf } from '../core/theme';
 import { type Lang, tr, DEFAULT_LANG } from '../core/i18n';
-import { disp, esc, routeNameFor, timeHtml } from './cards';
+import { esc, timeHtml } from './cards';
+import { homeEtas } from './home-sheet';
 
 export interface TabBest {
   route: string;
@@ -17,17 +18,15 @@ export interface TabBest {
 }
 
 export function tabBest(place: Place, locationId: string, result: ArrivalsResult | null, now: number, lang: Lang): TabBest | null {
-  const best = (result?.arrivals ?? [])
-    .filter(a => a.locationId === locationId)
-    .map(a => ({ a, e: etaLabel(a, result!.sourceUpdatedAt, now, lang) }))
-    .filter(x => x.e.kind === 'now' || x.e.kind === 'minutes')
-    .sort((x, y) => x.e.sortKey - y.e.sortKey)[0];
+  // The home row's lead bus (ui/home-sheet homeEtas), so a tab and its row agree; a side with nothing timed has no label.
+  const h = homeEtas(locationId, result, now, lang, 1)?.[0],
+    best = h?.label;
   if (!best) return null;
   return {
-    route: disp(routeNameFor(best.a, lang), best.a.routeId),
-    eta: `${best.e.text}${tierSuffix(best.e.tier, lang, best.e.pending)}`,
-    sortKey: best.e.sortKey,
-    label: best.e,
+    route: h!.route,
+    eta: `${best.text}${tierSuffix(best.tier, lang, best.pending)}`,
+    sortKey: best.sortKey,
+    label: best,
   };
 }
 

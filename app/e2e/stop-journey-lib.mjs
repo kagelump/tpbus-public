@@ -92,7 +92,9 @@ export async function openStop(page, name = STOP_A) {
   return id;
 }
 export const waitCards = (page, min = 1) =>
-  page.waitForFunction(n => window.__tpbus.result && document.querySelectorAll('#card-content .bus').length >= n, min, { timeout: 30000 });
+  page.waitForFunction(n => window.__tpbus.result && document.querySelectorAll('#card-content .bus:not(.ph)').length >= n, min, {
+    timeout: 30000,
+  });
 export const waitFocusKey = (page, key, timeout = 15000) =>
   page.waitForFunction(k => document.activeElement?.getAttribute('data-focus-key') === k, key, { timeout });
 /** The control at the centre of a box is that element (nothing covers it). */

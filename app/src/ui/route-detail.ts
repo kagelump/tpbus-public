@@ -25,10 +25,12 @@ import {
   type RouteStopVisit,
 } from '../core/route-detail';
 import { esc } from './cards';
-import { type Lang, tr, nameFor, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
+import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel } from '../core/i18n';
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
+import { LIFT_RAMP, LOW_FLOOR } from '../core/next-bus';
+import './route-detail.css';
 
 /**
  * Show the route sheet's markup in `scope`: rebuilt, or on an ETA tick (`inPlace`) patched in place when the rows are the same
@@ -272,6 +274,26 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
   return fast ? tr(lang, `到站時間暫無法確認（${fast}）`, `Arrival times unavailable (${fast})`) : null;
 };
 
+/**
+ * The selected stop's next-bus line (`RouteSheetState.nextBus`, core/next-bus `nextBusText`: how far off, then crowding, then the bus's
+ * equipment), trimmed to fit: the words without their 下一班公車 lead (the row's accessible name keeps it), then the equipment as marks
+ * (low-floor, ramp or lift) in place of words. The selected row always has
+ * it, empty while no bus is picked, and route-detail.css gives it a fixed height (two lines in English, one in Chinese; longer words are cut
+ * there, never wrapped onto a third), so a refresh never moves the rows below. The row's accessible name says all of it in words, and
+ * the opened row's line (`rd-expand-meta`) spells the marks out once.
+ */
+export function nextBusLineHtml(line: string, lang: Lang): string {
+  // Each equipment word is taken out of the words and becomes its mark; without the row's 'Next bus:' lead, the English 'At the stop'
+  // would read as the rider's own place.
+  const words = equipmentWords(line, lang);
+  for (const w of words) line = line.replace(w, '');
+  return `<span class="rd-next-bus"><span class="rd-nb">${esc(line.replace('At the', 'Bus at the'))}</span>${words.map((w, i) => w && `<i class="rd-a11y a${i}"></i>`).join('')}</span>`;
+}
+
+/** The bus's equipment words in a next-bus line (core/next-bus), each with its ' · ' ('' if not there): low-floor, then ramp or lift. */
+const equipmentWords = (line: string, lang: Lang) =>
+  [LOW_FLOOR, LIFT_RAMP].map(([zh, en]) => (line.includes(tr(lang, zh, en)) ? tr(lang, zh, en) : ''));
+
 const stopRow = (
   s: RouteStopVisit,
   dir: RouteDirectionDetail,
@@ -347,7 +369,7 @@ const stopRow = (
   const locAttrs = hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"';
   const expand = expanded
     ? `<div class="rd-expand">
-      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span></p>` : ''}
+      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : ''}
       <div class="rd-expand-actions">
         <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
         <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除收藏', '★ Remove from favorites') : tr(lang, '☆ 加入收藏', '☆ Add to favorites')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>
@@ -358,7 +380,7 @@ const stopRow = (
   return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${s.dropOffOnly ? ' dropoff' : ''}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
     <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs}>${buttonNameHtml(aria)}
       <span class="rd-rail${first || last ? ' terminal' : ''}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
-      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
+      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${selected ? nextBusLineHtml(state.nextBus ?? '', lang) : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
       <span class="rd-trail" aria-hidden="true">${trail}</span>
     </button>${expand}</li>`;
 };
@@ -435,7 +457,7 @@ const cityFares = (detail: RouteDetail, dir: RouteDirectionDetail): string =>
 const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) => {
   const variants =
     detail.variants.length > 0
-      ? `<p class="rd-variants"><b>${detail.mergedBranches ? tr(lang, '來源分支', 'Source branches') : tr(lang, '來源序列', 'Source sequence')}</b> ${detail.variants.map((v, i) => esc(nameFor(lang, v, detail.variantsEn[i]))).join(tr(lang, '、', ', '))}</p>`
+      ? `<p class="rd-variants"><b>${detail.mergedBranches ? tr(lang, '來源分支', 'Source branches') : tr(lang, '來源序列', 'Source sequence')}</b> ${detail.variants.map((v, i) => esc(routeNameText(lang, v, detail.variantsEn[i]))).join(tr(lang, '、', ', '))}</p>`
       : '';
   return `<div class="rd-info-wrap"><details class="rd-info" data-route-info>
     <summary data-focus-key="rd:info">${tr(lang, '路線資訊', 'Route info')}</summary>

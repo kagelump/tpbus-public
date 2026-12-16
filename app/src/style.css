@@ -4774,9 +4774,15 @@ body.jb-bottom #home {
 .he .r {
   font-size: 12px;
   font-weight: 600;
+  min-width: 0;
   max-width: 7em;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.he b,
+.he i {
+  flex: none;
   white-space: nowrap;
 }
 .he b {
@@ -4792,6 +4798,9 @@ body.jb-bottom #home {
 }
 .he.st i {
   color: var(--sub);
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .he-wait {
   font-size: 12px;
@@ -4911,16 +4920,7 @@ body.jb-bottom #home {
 }
 .hr-eta {
   flex: none;
-  max-width: 45%;
   display: flex;
-}
-.hr-eta .he {
-  overflow: hidden;
-}
-.he i {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .hr-eta.wait {
   color: var(--sub);

@@ -85,3 +85,42 @@ describe('departed card markup', () => {
     expect(html).not.toContain('，');
   });
 });
+
+describe('the strip order hook (features/stop/tiles)', () => {
+  const view = () => {
+    const r: ArrivalsResult = {
+      provider: 'tpe',
+      simulated: false,
+      arrivals: [
+        a({ routeId: 'r1', stopId: 's1', routeName: '1', etaSeconds: 600 }),
+        a({ routeId: 'r2', stopId: 's2', routeName: '2', etaSeconds: 60 }),
+        a({ routeId: 'r3', stopId: 's3', routeName: '3', status: 'not_departed', etaSeconds: null }),
+      ],
+      sourceUpdatedAt: t0,
+      fetchedAt: t0,
+    };
+    return presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang: 'en' });
+  };
+  const routes = (html: string) => [...html.matchAll(/data-route-id="([^"]+)"/g)].map(m => m[1]);
+
+  it('shows the cards in the order the hook gives, from the strip’s own order', () => {
+    const p = view();
+    expect(routes(renderCardsHtml(p, 'en'))).toEqual(['r2', 'r1']);
+    let given: string[] = [];
+    const html = renderCardsHtml(p, 'en', undefined, rows => {
+      given = rows.map(r => r.arrival.routeId);
+      return [...rows].reverse();
+    });
+    expect(given).toEqual(['r2', 'r1']);
+    expect(routes(html)).toEqual(['r1', 'r2']);
+    expect(html).toContain('No estimate'); // the status row is still summed up
+  });
+
+  it('makes a status row the hook adds a card, and leaves it out of the 無預估 summary', () => {
+    const p = view();
+    const html = renderCardsHtml(p, 'en', undefined, rows => [...rows, ...p.statuses]);
+    expect(routes(html)).toEqual(['r2', 'r1', 'r3']);
+    expect(html).toContain('class="bus status"');
+    expect(html).not.toContain('No estimate');
+  });
+});

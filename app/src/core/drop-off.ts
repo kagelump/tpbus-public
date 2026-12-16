@@ -2,7 +2,7 @@
 // The map leaves these stops out (core/group `mapPlaces`); search, saved stops and the route view still reach them, and the stop view
 // then explains that nobody can board here and offers the nearest stop that has a bus to board.
 import { distM } from './geo';
-import { nameFor, tr, type Lang } from './i18n';
+import { nameFor, routeNameText, tr, type Lang } from './i18n';
 import type { Id, Place, StaticIndex } from './types';
 
 /** How far the nearest boarding stop may be before the stop view stops suggesting one. */
@@ -65,7 +65,7 @@ export function dropOffRoutes(index: Pick<StaticIndex, 'sequences' | 'routes'>, 
     if (!v) continue;
     const route = index.routes[v.routeId],
       last = seq[seq.length - 1]!;
-    const name = route ? nameFor(lang, route.name, route.nameEn) : v.routeId,
+    const name = route ? routeNameText(lang, route.name, route.nameEn) : v.routeId,
       toward = at.has(last.locationId) ? '' : nameFor(lang, last.name, last.nameEn);
     const key = `${name}|${toward}`;
     if (seen.has(key)) continue;

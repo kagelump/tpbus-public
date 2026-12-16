@@ -3,7 +3,7 @@
 // source text is Chinese only (data/alert-feed.ts), so it carries `lang="zh-Hant"`; English shows the source English when there is any.
 import type { LocationAlerts, RouteAlerts, ServiceAlert } from '../core/service-alerts';
 import type { Id } from '../core/types';
-import { type Lang, nameFor, tr } from '../core/i18n';
+import { type Lang, routeNameText, tr } from '../core/i18n';
 import { esc } from './cards';
 
 /** Taiwan keeps UTC+8 all year; the feed's times are Taipei clock times. */
@@ -89,5 +89,5 @@ export const alertRouteName =
   (routes: Readonly<Record<Id, { name: string; nameEn?: string }>>, lang: Lang) =>
   (id: Id): string => {
     const r = routes[id];
-    return r ? nameFor(lang, r.name, r.nameEn) : '';
+    return r ? routeNameText(lang, r.name, r.nameEn) : '';
   };
