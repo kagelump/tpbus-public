@@ -10,6 +10,7 @@ import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocatio
 import { WalkGraph } from '../src/core/walking/graph';
 import { WalkKind, encodeWalkPack, readWalkPack } from '../src/core/walking/pack';
 import { routedWalks } from '../src/core/walking/provider';
+import { parseRideTimes, RATIO_SCALE, RIDE_BANDS, RIDE_BUCKETS, rideBucket, type RideTimes } from '../src/core/planner/ride-times';
 
 const T0 = Date.UTC(2026, 11, 9, 2, 0); // Wednesday 10:00 in Taipei
 const ALL_DAY: RouteService = { first: '05:30', last: '23:00', peakHeadway: '0408', offPeakHeadway: '1020', note: null };
@@ -97,6 +98,32 @@ describe('PlanController', () => {
     // No fare data: the fare line stays hidden.
     expect(v.fareSummary).toBeNull();
     expect(v.rows[0]!.fareText).toBeNull();
+  });
+
+  it('plans again with measured ride times once they are in', async () => {
+    let give!: (rt: RideTimes) => void;
+    const c = controller({ rideTimes: () => new Promise(r => (give = r)) });
+    await c.start(TRIP);
+    const rideS = (it: PlanView['itineraries'][number]) => {
+      const l = it.legs.find(x => x.kind === 'bus')!;
+      return l.arriveAt - l.departAt;
+    };
+    const before = rideS(c.view.get().itineraries[0]!);
+    // Route R runs twice as slow as estimated at this hour.
+    const ratios = new Array(RIDE_BUCKETS).fill(0);
+    ratios[rideBucket(T0)] = 2 * RATIO_SCALE;
+    const b64 = (a: number[]) => Buffer.from(Uint8Array.from(a)).toString('base64');
+    give(
+      parseRideTimes({
+        v: 1,
+        bands: RIDE_BANDS.map(([a, b]) => [a, b]),
+        global: new Array(RIDE_BUCKETS).fill(RATIO_SCALE),
+        p: { 'tpe:R:0': [4, b64([RATIO_SCALE, RATIO_SCALE, RATIO_SCALE]), b64(ratios), b64(new Array(RIDE_BUCKETS).fill(0))] },
+      })!,
+    );
+    await new Promise(r => setTimeout(r, 0));
+    expect(rideS(c.view.get().itineraries[0]!)).toBeCloseTo(2 * before, -3);
+    expect(c.network()).toBe(c.network()); // one timed network per time bucket, reused
   });
 
   it('keeps the headway plan when the live arrivals fail, and says so', async () => {

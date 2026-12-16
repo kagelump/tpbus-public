@@ -2115,6 +2115,7 @@ export function bootstrap(env: AppEnv): void {
         // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
         metro: metroMap.network,
+        rideTimes: () => import('./ride-times-load').then(m => m.loadRideTimes()),
       });
       // A tapped ride (or Start of a plan from elsewhere or for later): the route at its boarding stop, so its live arrivals there show;
       // Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
