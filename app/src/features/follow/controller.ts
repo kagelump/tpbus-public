@@ -55,6 +55,7 @@ import {
 import { stretchCache, type SmartRoute, planSmartLeg, smartLegChange, type SmartLeg } from '../../core/smart-follow';
 import { NO_SUSPEND, resumeVerdict, suspendFollow, suspendOnInput, type FollowMemo, type FollowSuspend } from './model';
 import { setButtonName } from '../../ui/button-name';
+import { $ } from '../../ui/dom';
 
 export interface RideState {
   vehicle: VehicleKey;
@@ -192,7 +193,6 @@ export interface FollowDeps {
   closeRideSearch(back: boolean): void;
 }
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 /** Only touch a live region when its text really changes, so 10-second rerenders do not repeat it. */
 function setText(el: HTMLElement, text: string) {
   if (el.textContent !== text) el.textContent = text;

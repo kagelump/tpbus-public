@@ -31,6 +31,7 @@ import type { RouteCameraController } from './camera';
 import type { RouteListController } from './list';
 import type { MapIntentStore } from '../../presentation/map-intent';
 import { sceneFit, sceneOpen, type CameraDirector } from '../../presentation/camera-director';
+import { $ } from '../../ui/dom';
 
 /** How a route was asked for: the arrival card or row that opened it, its boarding stop, and the badge the loading sheet shows. */
 export type RouteEntry = {
@@ -139,8 +140,6 @@ export interface RouteScreenDeps {
   afterPaintAndIdle(): Promise<void>;
   nextFrame(): Promise<void>;
 }
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class RouteScreenController {
   /** The router epoch of a card entry whose staged motion is still running; null otherwise. */

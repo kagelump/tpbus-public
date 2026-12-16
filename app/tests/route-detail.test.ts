@@ -11,7 +11,8 @@ import {
 } from '../src/core/route-detail';
 import { routeMapFeatures } from '../src/core/route-map';
 import { buildSearchIndex, search } from '../src/core/search';
-import { fareText, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import { nextBusText } from '../src/core/next-bus';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
 import type { Route, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -584,6 +585,39 @@ describe('route sheet UI state', () => {
     expect(reporting).toMatch(/<button[^>]+data-report-entry="route"[^>]*>Report a problem<\/button><\/div>/);
     expect(reporting.indexOf('data-report-entry')).toBeGreaterThan(reporting.indexOf('data-route-info'));
     expect(reporting.slice(0, reporting.indexOf('</header>'))).not.toContain('data-report-entry');
+  });
+
+  it('gives the selected row a next-bus slot whether or not a bus is picked, and no other row one', () => {
+    const at = (nextBus?: string) =>
+      renderRouteSheetHtml(detail(), { direction: 0, contextOccurrence: 1, selectedOccurrence: 2, nextBus }, null, 'en');
+    for (const html of [at(), at('3 stops · 1.2 km')]) {
+      expect(html.match(/class="rd-next-bus"/g)).toHaveLength(1);
+      expect(html).toMatch(/<li class="rd-li sel"[\s\S]*?class="rd-next-bus"/);
+    }
+    expect(at()).toContain('<span class="rd-next-bus"><span class="rd-nb"></span></span>');
+    expect(at('3 stops · 1.2 km')).toContain('<span class="rd-nb">3 stops · 1.2 km</span>');
+    expect(at('3 stops · 1.2 km')).toContain('Next bus: 3 stops · 1.2 km'); // the row's name
+    expect(renderRouteSheetHtml(detail(), { direction: 0, contextOccurrence: 1, selectedOccurrence: null }, null, 'en')).not.toContain(
+      'rd-next-bus',
+    );
+  });
+
+  it('orders the next-bus line by what a rider acts on, and shows the equipment as marks, not words', () => {
+    const bus = { stopsAway: 3, distanceM: 1234, lowFloor: true, liftRamp: true };
+    const en = nextBusText(bus, 'en', 'Comfortable (reported <1 min ago)');
+    expect(en).toBe('3 stops · 1.2 km · Comfortable (reported <1 min ago) · Low-floor · Ramp or lift');
+    expect(nextBusLineHtml(en, 'en')).toBe(
+      '<span class="rd-next-bus"><span class="rd-nb">3 stops · 1.2 km · Comfortable (reported &lt;1 min ago)</span><i class="rd-a11y a0"></i><i class="rd-a11y a1"></i></span>',
+    );
+    const zh = nextBusText({ ...bus, lowFloor: false }, 'zh-Hant', '擁擠（1 分鐘內回報）');
+    expect(zh).toBe('3 站 · 1.2 km · 擁擠（1 分鐘內回報） · 斜坡或升降設備');
+    expect(nextBusLineHtml(zh, 'zh-Hant')).toBe(
+      '<span class="rd-next-bus"><span class="rd-nb">3 站 · 1.2 km · 擁擠（1 分鐘內回報）</span><i class="rd-a11y a1"></i></span>',
+    );
+    // No equipment and no crowding report: the distance alone, no marks.
+    expect(nextBusLineHtml(nextBusText({ stopsAway: 0, distanceM: 5 }, 'en'), 'en')).toBe(
+      '<span class="rd-next-bus"><span class="rd-nb">At the stop</span></span>',
+    );
   });
 
   it.each(['samePlace', 'nearby'] as const)('shows no banner for a %s stop in the other direction, only a short peek label', kind => {

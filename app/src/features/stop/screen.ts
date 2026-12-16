@@ -22,8 +22,7 @@ import { byFocusKey, firstVisible, focusControl, focusQuietly } from '../../ui/f
 import type { StopController } from './controller';
 import type { StopSheetView } from './view';
 import { busiestLocation, flatOverStop, stopDetent } from './model';
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+import { $ } from '../../ui/dom';
 
 /** No stop open: the sides, islands and crossings cleared (the lanes stay: the free map's card in view draws them too). */
 export const NO_STOP_LAYERS: Partial<StopLayersIntent> = { sides: { locations: [], selectedId: null }, islands: [], crossings: [] };

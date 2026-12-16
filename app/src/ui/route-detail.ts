@@ -29,6 +29,8 @@ import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel } from '.
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
+import { LIFT_RAMP, LOW_FLOOR } from '../core/next-bus';
+import './route-detail.css';
 
 /**
  * Show the route sheet's markup in `scope`: rebuilt, or on an ETA tick (`inPlace`) patched in place when the rows are the same
@@ -272,6 +274,21 @@ const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, cl
   return fast ? tr(lang, `到站時間暫無法確認（${fast}）`, `Arrival times unavailable (${fast})`) : null;
 };
 
+/**
+ * The selected stop's next-bus line (`RouteSheetState.nextBus`, core/next-bus `nextBusText`: how far off, then crowding, then the bus's
+ * equipment), trimmed to fit: the words without their 下一班公車 lead (the row's accessible name keeps it), then the equipment as marks
+ * (low-floor, ramp or lift) in place of words. The selected row always has
+ * it, empty while no bus is picked, and route-detail.css gives it a fixed height (two lines in English, one in Chinese; longer words are cut
+ * there, never wrapped onto a third), so a refresh never moves the rows below. The row's accessible name says all of it in words.
+ */
+export function nextBusLineHtml(line: string, lang: Lang): string {
+  // Each equipment word is taken out of the words (the line changes) and becomes its mark.
+  const marks = [LOW_FLOOR, LIFT_RAMP].map((w, i) =>
+    line !== (line = line.replace(tr(lang, w[0], w[1]), '')) ? `<i class="rd-a11y a${i}"></i>` : '',
+  );
+  return `<span class="rd-next-bus"><span class="rd-nb">${esc(line)}</span>${marks.join('')}</span>`;
+}
+
 const stopRow = (
   s: RouteStopVisit,
   dir: RouteDirectionDetail,
@@ -358,7 +375,7 @@ const stopRow = (
   return `<li class="rd-li${context ? ' ctx' : ''}${selected ? ' sel' : ''}${before ? ' before' : ''}${hasLocation ? '' : ' no-location'}${s.dropOffOnly ? ' dropoff' : ''}${arrival?.kind === 'skipped' ? ' skipped' : ''}" data-occurrence="${s.occurrence}">
     <button type="button" class="rd-stop" data-stop-id="${esc(s.stopId)}" data-occurrence="${s.occurrence}" data-focus-key="rd:stop:${esc(s.stopId)}:${s.occurrence}"${stateAttrs}>${buttonNameHtml(aria)}
       <span class="rd-rail${first || last ? ' terminal' : ''}${hasLocation ? '' : ' missing'}" aria-hidden="true"></span>
-      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${nextBus ? `<span class="rd-next-bus">${esc(nextBus)}</span>` : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
+      <span class="rd-main" aria-hidden="true"><span class="rd-name">${esc(s.name)}</span>${selected ? nextBusLineHtml(state.nextBus ?? '', lang) : ''}${tags.length ? `<span class="rd-tags">${tags.join('')}</span>` : ''}</span>
       <span class="rd-trail" aria-hidden="true">${trail}</span>
     </button>${expand}</li>`;
 };

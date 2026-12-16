@@ -4,6 +4,7 @@
 // the search box, its results list and the keypad stay with search (features/search), and bootstrap.ts wires their events here.
 
 import { tr, type Lang } from '../../core/i18n';
+import { $ } from '../../ui/dom';
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface RideSearchDeps {
@@ -21,8 +22,6 @@ export interface RideSearchDeps {
   announce(text: string): void;
   uiLang(): Lang;
 }
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class RideSearchPanel {
   constructor(private readonly d: RideSearchDeps) {}

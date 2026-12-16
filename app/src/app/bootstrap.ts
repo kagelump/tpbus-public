@@ -217,6 +217,7 @@ import {
   type RouteFrame,
   type SearchFrame,
 } from '../core/navigation';
+import { $ } from '../ui/dom';
 
 /**
  * The environment main.ts chooses (docs/architecture/app-shell.md#srcapp-the-composition-root): the page's query, `?fixture`, the
@@ -252,7 +253,6 @@ export function bootstrap(env: AppEnv): void {
     devData = __FIXTURES__ ? env.devData : null,
     PERF_SCENARIO: string = import.meta.env.VITE_PERF_SCENARIO ? env.perfScenario : '',
     NATIVE_E2E = import.meta.env.VITE_NATIVE_E2E === '1' && env.nativeE2e;
-  const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
   /** The geo bundles under public/geo (lanes, road shapes, crossings, platforms, signals): one instance for the page (services/geo-bundles, step 4.1). */
   const geo = new GeoBundles({ fetch: liveGeoFetch, log: liveLog });
   const FIXTURE_FEEDS = { tpe: asset('/fixtures/blobbus'), ntpc: asset('/fixtures/ntpcbus') };
@@ -3151,7 +3151,7 @@ export function bootstrap(env: AppEnv): void {
       Date.now(),
       pr && pr.clockStatus(src).offsetMs !== null ? pr.sourceNow(src) : null,
     );
-    return [nextBusText(next, uiLang()), crowd && crowdingText(crowd, uiLang())].filter(Boolean).join(' · ');
+    return nextBusText(next, uiLang(), crowd ? crowdingText(crowd, uiLang()) : '');
   }
   /** Highlight the next bus to the selected stop and say how far off it is (features/follow; it also decides a suspended ride's resume). */
   function refreshRouteBusHighlight() {
