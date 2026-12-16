@@ -194,6 +194,57 @@ describe('rail access and egress', () => {
   });
 });
 
+describe('a trip end at a station', () => {
+  const lastRail = (legs: readonly Leg[]) => legs.at(-1)?.kind === 'rail';
+  const firstRail = (legs: readonly Leg[]) => legs[0]?.kind === 'rail';
+  const railOnly = (p: ReturnType<typeof plan>) =>
+    p.itineraries.find(it => rails(it.legs).length === 1 && !it.legs.some(l => l.kind === 'bus'))!;
+
+  it("to the station's own point: the ride is the last leg, no walk and no platform time after it", () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, 0), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    const ride = rails(it0.legs)[0]!;
+    expect(ride.to.station?.zh).toBe('R5');
+    expect(ride.to.exit).toBeUndefined();
+    expect(it0.arriveAt).toBe(ride.arriveAt);
+  });
+
+  it('to a point by an exit (within AT_STATION_M): ends at the station', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -330), departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+  });
+
+  it('to a station by its id: ends there wherever its point is', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: { ...at(4000, -200), station: 'R5' }, departAt: WED_10 }));
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R5');
+  });
+
+  it("to a station by its id: its complex's station in the same building counts (no change of line to reach it)", () => {
+    const p = plan(NET, { from: at(0, 400), to: { ...at(2000, 0), station: 'G2' }, departAt: WED_10 });
+    const it0 = p.itineraries[0]!;
+    expect(lastRail(it0.legs)).toBe(true);
+    expect(rails(it0.legs)).toHaveLength(1);
+    expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R3');
+  });
+
+  it("from the station's own point, or by its id: the ride is the first leg, leaving when the trip does", () => {
+    for (const from of [at(0, 0), { ...at(0, 200), station: 'R1' }]) {
+      const it0 = railOnly(plan(NET, { from, to: at(4000, -400), departAt: WED_10 }));
+      expect(firstRail(it0.legs)).toBe(true);
+      const ride = rails(it0.legs)[0]!;
+      expect(ride.from.station?.zh).toBe('R1');
+      expect(ride.from.exit).toBeUndefined();
+      expect(ride.readyAt).toBe(WED_10);
+    }
+  });
+
+  it('a point farther than AT_STATION_M from the building and every exit still walks to the exit', () => {
+    const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }));
+    expect(it0.legs.at(-1)?.kind).toBe('walk');
+  });
+});
+
 describe('rail wait', () => {
   it('is half the headway', () => {
     const w = railWait(railPattern('R-1:0').rail!, 0, WED_10)!;

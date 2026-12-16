@@ -15,7 +15,7 @@ import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
 import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
-import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import { ACCESS_MAX_M, plan, stationEnd, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
 import type { WaitProvider } from '../../core/planner/timing';
 import { itineraryFare } from '../../core/planner/fares';
 import { DEFAULT_RIDER } from '../../core/fares/types';
@@ -428,7 +428,11 @@ export class PlanController {
     }
     const { net, walks } = planning;
     const now = d.now();
-    const req: PlanRequest = { from: { lat: from.lat, lon: from.lon }, to: { lat: to.lat, lon: to.lon }, departAt: departAt ?? now };
+    const req: PlanRequest = {
+      from: { lat: from.lat, lon: from.lon, ...stationEnd(trip.from) },
+      to: { lat: to.lat, lon: to.lon, ...stationEnd(trip.to) },
+      departAt: departAt ?? now,
+    };
     const leaveAt = departAt !== null;
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
