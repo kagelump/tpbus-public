@@ -7,6 +7,8 @@
   flex-direction: column;
   min-width: 0;
 }
+/* The panel does not scroll: the 從 / 到 head (with ✕) stays at the top, the list scrolls, and Start is pinned at the bottom above the
+   safe area, whole at every detent. */
 #plan-sheet .pl-panel {
   padding: 2px 14px calc(6px + env(safe-area-inset-bottom));
   display: flex;
@@ -14,7 +16,29 @@
   gap: 8px;
   flex: 1;
   min-height: 0;
+}
+#plan-sheet .pl-head,
+#plan-sheet .pl-foot {
+  flex: none;
+}
+/* Out to the panel's edges, so a selected option's ring and focus rings are not clipped by the scroller. */
+#plan-sheet .pl-scroll {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 -14px;
+  padding: 2px 14px 12px;
+}
+/* The planner is not a stop: one neutral surface, whatever side the last stop opened was. Custom properties set inline on #sheet by
+   the stop view (applyPalette) lose to !important ones. */
+#sheet:has(> #plan-sheet:not([hidden]), > #plan-picker:not([hidden]), > #trip-sheet:not([hidden])) {
+  --c: #4c5f9b !important;
+  --tint: #dce3f4 !important;
+  --line: #e0e5f2 !important;
+  --bg: #eef1f9 !important;
 }
 /* Trip setup (design of 2026-12-11): a 從 / 到 box, swap, and one 出發時間 chip. */
 #plan-sheet .pl-sr {
@@ -266,8 +290,7 @@
   color: #146d50;
 }
 #plan-sheet .pl-fare {
-  margin-left: auto;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 #plan-sheet .pl-fare-line {
@@ -300,7 +323,7 @@
   background: rgba(20, 109, 80, 0.12);
 }
 #plan-sheet .pl-maps.is-primary {
-  margin: 8px 0 0;
+  margin: 0;
   width: 100%;
   height: auto;
   min-height: 48px;
@@ -338,10 +361,27 @@
   border-color: #146d50;
   box-shadow: 0 0 0 2px rgba(20, 109, 80, 0.25);
 }
-#plan-sheet .pl-top {
+/* An option's header: line 1 duration and label, line 2 arrival · fare. Each phrase stays whole; the fare drops to its own line first. */
+#plan-sheet .pl-top,
+#plan-sheet .pl-sub {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
+}
+#plan-sheet .pl-sub {
+  margin-top: -4px;
+}
+#plan-sheet .pl-dur,
+#plan-sheet .pl-label,
+#plan-sheet .pl-arrive,
+#plan-sheet .pl-fare {
+  white-space: nowrap;
+}
+#plan-sheet .pl-sub .pl-arrive + .pl-fare::before {
+  content: '· ';
+  color: var(--muted, #5b6670);
+  font-weight: 400;
 }
 #plan-sheet .pl-dur {
   font-size: 17px;
@@ -360,9 +400,6 @@
 }
 #plan-sheet .pl-top .pl-label {
   margin-left: auto;
-}
-#plan-sheet .pl-top .pl-fare + .pl-label {
-  margin-left: 0;
 }
 #plan-sheet .pl-seq {
   display: flex;
@@ -621,9 +658,6 @@
   transform: rotate(-45deg);
 }
 #plan-sheet .pl-start {
-  position: sticky;
-  bottom: 0;
-  margin-top: 10px;
   width: 100%;
   min-height: 52px;
   display: flex;

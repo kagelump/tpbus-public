@@ -529,6 +529,13 @@ describe('planSheetHtml', () => {
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
     expect(html).toContain('class="pl-ic is-turn"');
     expect(html).toContain('在 Apple 地圖開啟從');
+    // The head and ✕ stay out of the scrolling list; Start is pinned below it. The option header is two lines: duration and label,
+    // then arrival and fare.
+    const scroll = html.indexOf('class="pl-scroll"');
+    expect(html.indexOf('class="pl-close"')).toBeLessThan(scroll);
+    expect(html.indexOf('class="pl-time-chip')).toBeGreaterThan(scroll);
+    expect(html).toMatch(/<\/div><div class="pl-foot"><button type="button" class="pl-start"/);
+    expect(html).toMatch(/class="pl-top"[^>]*><b class="pl-dur">[^<]*<\/b>.*?<\/span><span class="pl-sub"[^>]*><span class="pl-arrive">/s);
   });
   it('shows Start on a plan from elsewhere too, and its tap always hands over a bus to open when there is one', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('x')) });

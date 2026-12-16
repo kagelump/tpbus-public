@@ -25,8 +25,9 @@ describe('the ride primitive', () => {
         expect(every).not.toContain('pl-dot');
         expect(text(every)).toBe(lang === 'en' ? 'every 8 min' : '每 8 分');
       }
-    expect(text(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'compact'))).toBe('?');
+    expect(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'compact')).toBe('');
     expect(text(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'row'))).toBe('班距未公布');
+    expect(text(whenHtml({ kind: 'unknown' }, 'en', 'row'))).toBe('Frequency not published');
     expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first bus');
     expect(text(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row'))).toBe('約 20:12');
   });
@@ -51,6 +52,10 @@ describe('the ride primitive', () => {
     const compact = rideCompactHtml({ ...r, when: { kind: 'every', min: 8 } }, 'zh-Hant');
     expect(compact).toContain('pl-rp is-est');
     expect(rideCompactHtml(r, 'zh-Hant')).toContain('class="pl-rp"');
+    // An unknown wait: the chip alone, never a bare "?".
+    const unknown = rideCompactHtml({ ...r, when: { kind: 'unknown' } }, 'zh-Hant');
+    expect(unknown).toContain('class="pl-rp"');
+    expect(text(unknown)).toBe('307+2');
   });
   it('marks every walk approximate', () => {
     expect(text(walkMarkHtml(8, 'zh-Hant', 'compact'))).toBe('~8');
