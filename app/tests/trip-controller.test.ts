@@ -42,6 +42,7 @@ function setup(departAt: number | null = null) {
   const fixFns: ((f: TripFix) => void)[] = [];
   const timers: { at: number; fn: () => void }[] = [];
   const asked: string[][] = [];
+  const ended: number[] = [];
   const c = new TripController({
     index: () => INDEX,
     network: () => NET,
@@ -61,6 +62,7 @@ function setup(departAt: number | null = null) {
       timers.push(t);
       return () => timers.splice(timers.indexOf(t), 1);
     },
+    ended: () => void ended.push(now),
   });
   const p = plan(NET, { from: at(-600), to: DEST, departAt: departAt ?? T0 });
   const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
@@ -68,6 +70,8 @@ function setup(departAt: number | null = null) {
   c.start(DEST, it, { arm: { origin: at(-600), departAt }, steps });
   return {
     c,
+    it,
+    ended,
     asked,
     move(x: number) {
       current = { ...at(x), at: now, accuracy: 8 };
@@ -118,5 +122,13 @@ describe('TripController armed', () => {
     for (let i = 0; i < 200 && t.c.armed; i++) await t.tick(20_000);
     expect(t.c.armed).toBe(false);
     expect(t.c.trip?.stage).toBe('wait');
+  });
+  it('ends by itself long after its time when nobody went', async () => {
+    const t = setup();
+    t.move(-5000);
+    for (let i = 0; i < 400 && t.c.trip; i++) await t.tick(20_000);
+    expect(t.c.trip).toBeNull();
+    expect(t.ended).toHaveLength(1);
+    expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
   });
 });

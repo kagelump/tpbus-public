@@ -63,7 +63,11 @@ export type TripNow =
       kind: 'armed';
       reason: ArmedReason;
       status: string;
+      /** The status line's action: ask for location, or open the system settings (location not allowed). */
+      action: 'locate' | 'settings' | null;
       countdown: string | null;
+      /** "~2.0 km": how far the first stop is, when the rider's fix says (from elsewhere). */
+      distance: string | null;
       place: string;
       exit?: string;
       rows: RowView[];
@@ -115,7 +119,8 @@ export interface TripView {
 /** What the trip view needs besides the state: the time (the countdown), location availability, the plan's timeline. */
 export interface TripViewContext {
   now?: number;
-  locationOff?: boolean;
+  /** Location on, off (or unsupported), or not allowed. */
+  location?: 'on' | 'off' | 'denied';
   steps?: PlanStep[];
 }
 
@@ -234,11 +239,14 @@ export function tripView(
       const now = ctx.now ?? 0;
       const later = s.armed?.departAt != null && ctx.now !== undefined && now < armedFrom(s);
       // Live times are for buses now: a later departure lists none until its first ride is close (a train keeps its frequency).
-      const reason: ArmedReason = ctx.locationOff ? 'location' : later ? 'later' : 'origin';
+      const loc = ctx.location ?? 'on';
+      const reason: ArmedReason = loc !== 'on' ? 'location' : later ? 'later' : 'origin';
       const leave = taipeiClock(s.itinerary.departAt);
       const status =
         reason === 'location'
-          ? tr(lang, '開啟定位即可導引', 'Turn on location for guidance')
+          ? loc === 'denied'
+            ? tr(lang, '在設定中允許定位即可導引', 'Allow location in Settings for guidance')
+            : tr(lang, '開啟定位即可導引', 'Turn on location for guidance')
           : reason === 'later'
             ? tr(lang, `${leave} 出發`, `Leaves at ${leave}`)
             : tr(lang, `到 ${place} 後開始導引`, `Guidance starts when you reach ${place}`);
@@ -251,10 +259,14 @@ export function tripView(
           kind: 'armed',
           reason,
           status,
+          action: reason !== 'location' ? null : loc === 'denied' ? 'settings' : 'locate',
           countdown,
+          distance: reason === 'origin' && away !== null ? distanceText(away) : null,
           place,
           ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
-          rows: later ? [] : rowViews(),
+          // Live times only where the rider could be at the stop for them: not for a later departure (today's buses are not its
+          // bus), nor with a fix placing the rider away (a bus in 2 min is not theirs). With no fix, the first leg's times.
+          rows: later || here ? [] : rowViews(),
           ...(train ? { train } : {}),
         },
       };

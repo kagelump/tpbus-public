@@ -163,11 +163,17 @@ export function armTrip(
   return fix ? tripFix(s, fix, null) : s;
 }
 
-/** When an armed trip may start guiding (epoch ms): TRIP.armLeadMs before its first ride leaves (the trip's start for a walk). */
+/**
+ * When an armed trip may start guiding (epoch ms): TRIP.armLeadMs before its first ride leaves, or the plan's own start when that is
+ * earlier (a long walk to the first stop).
+ */
 export function armedFrom(s: TripState): number {
   const ride = currentBus(s);
-  return (ride?.departAt ?? s.itinerary.departAt) - TRIP.armLeadMs;
+  return Math.min(s.itinerary.departAt, (ride?.departAt ?? s.itinerary.departAt) - TRIP.armLeadMs);
 }
+
+/** An armed trip this long past its planned arrival is over: nobody went. */
+export const ARMED_EXPIRE_MS = 60 * 60_000;
 
 /** An armed trip whose rider is in position, at a time it can start (any time, for a plan leaving now): activate it. */
 export function armedReady(s: TripState, now: number): boolean {
@@ -288,7 +294,9 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const b = currentBus(n);
   if (n.stage === 'armed') {
     const a = n.armed;
+    // Once in position, kept: a rider who set off from the start toward the stop is still on their way.
     const inPlace =
+      !!a?.inPlace ||
       (b ? near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM) : false) ||
       (!!a?.origin && near(f, a.origin, TRIP.armOriginM));
     return a ? { ...n, armed: { ...a, inPlace } } : n;

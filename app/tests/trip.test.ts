@@ -329,8 +329,8 @@ describe('armed trip (trip detail)', () => {
     expect(near.armed?.inPlace).toBe(true);
     expect(near.stage).toBe('armed'); // the fix alone never activates: the controller checks the time too
     expect(armedReady(near, T0)).toBe(true);
-    // Leaving again: no longer in position.
-    expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(false);
+    // Setting off from there toward the stop: still in position (on the way).
+    expect(tripFix(near, fix(-3000, T0 + 60_000), NET).armed?.inPlace).toBe(true);
   });
   it('waits for a later departure until shortly before its first ride', () => {
     const later = T0 + 2 * 3_600_000;
@@ -340,7 +340,10 @@ describe('armed trip (trip detail)', () => {
     s = tripFix(s, fix(-80, T0), NET);
     expect(armedReady(s, T0)).toBe(false);
     const from = armedFrom(s);
-    expect(from).toBe(currentBus(s)!.departAt - TRIP.armLeadMs);
+    // The earlier of the plan's own start (a long walk to the stop) and TRIP.armLeadMs before the first ride.
+    expect(from).toBe(Math.min(it.departAt, currentBus(s)!.departAt - TRIP.armLeadMs));
+    expect(from).toBeLessThanOrEqual(it.departAt);
+    expect(armedReady(s, from - 1)).toBe(false);
     expect(armedReady(s, from)).toBe(true);
   });
   it('activates into the walk (or straight to waiting at the stop), from its last fix', () => {

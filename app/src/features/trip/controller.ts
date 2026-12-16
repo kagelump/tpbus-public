@@ -15,6 +15,7 @@ import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
 import {
+  ARMED_EXPIRE_MS,
   armedFrom,
   armedReady,
   armTrip,
@@ -33,12 +34,13 @@ import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { PlanDestination } from '../plan/model';
 import { tripView, type TripView } from './model';
 
-/** An armed start: where the plan starts, when it leaves (null: now), and its step timeline in a language. */
+/** An armed start: where the plan starts, when it leaves (null: now). */
 export interface ArmOptions {
   origin: { lat: number; lon: number } | null;
   departAt: number | null;
-  steps(lang: Lang): PlanStep[];
 }
+/** The step timeline of the itinerary the trip follows now (a quiet re-plan changes it), in a language. */
+export type TripSteps = (itinerary: Itinerary, lang: Lang) => PlanStep[];
 
 export interface TripControllerDeps {
   index(): StaticIndex;
@@ -59,8 +61,8 @@ export interface TripControllerDeps {
   feedsChanged?(): void;
   /** The trip ended by itself (arrived and closed). */
   ended?(): void;
-  /** Location is off, denied or unsupported (an armed trip says how to get guidance). */
-  locationOff?(): boolean;
+  /** Where the planner has the rider (features/plan/here): `none` says location is off or not allowed (`denied`). */
+  here?(): { kind: string; denied?: boolean };
 }
 
 /** How often the stop's arrivals are read while walking or waiting. */
@@ -69,6 +71,8 @@ export const ARRIVALS_POLL_MS = 20_000;
 export const REPLAN_FIX_MAX_AGE_MS = 60_000;
 /** How long "到了" stays before the trip closes itself. */
 export const ARRIVED_CLOSE_MS = 60_000;
+
+const locationOf = (h: { kind: string; denied?: boolean } | undefined) => (h?.kind !== 'none' ? 'on' : h.denied ? 'denied' : 'off');
 
 export class TripController {
   private readonly s = store<TripView | null>(null);
@@ -84,7 +88,7 @@ export class TripController {
   private cancelClose: (() => void) | null = null;
   private run = 0;
   /** The plan's step timeline (the trip detail), shown before boarding. */
-  private steps: ((lang: Lang) => PlanStep[]) | null = null;
+  private steps: TripSteps | null = null;
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -101,11 +105,7 @@ export class TripController {
    * Start a trip on `itinerary`: active now, or armed (`arm`: a plan from somewhere else or for later). `steps`: the plan's timeline,
    * shown under "now" until the first ride.
    */
-  start(
-    destination: PlanDestination,
-    itinerary: Itinerary,
-    opts: { arm?: Omit<ArmOptions, 'steps'>; steps?: ArmOptions['steps'] } = {},
-  ): void {
+  start(destination: PlanDestination, itinerary: Itinerary, opts: { arm?: ArmOptions; steps?: TripSteps } = {}): void {
     this.end();
     const run = ++this.run;
     const dest = { name: destination.name, lat: destination.lat, lon: destination.lon };
@@ -254,8 +254,8 @@ export class TripController {
       s
         ? tripView(s, this.rows, this.d.index(), lang, {
             now: this.d.now(),
-            locationOff: this.d.locationOff?.() ?? false,
-            steps: before && this.steps ? this.steps(lang) : [],
+            location: locationOf(this.d.here?.()),
+            steps: before && this.steps ? this.steps(s.itinerary, lang) : [],
           })
         : null,
     );
@@ -270,6 +270,11 @@ export class TripController {
     // Armed: the time may have come with the rider already in position (no new fix to say so); the countdown moves on.
     if (s?.stage === 'armed') {
       if (armedReady(s, this.d.now())) return this.activate();
+      // Long past its time and never started: over (it would only poll and promise guidance for a trip nobody took).
+      if (this.d.now() > s.itinerary.arriveAt + ARMED_EXPIRE_MS) {
+        this.end();
+        return this.d.ended?.();
+      }
       this.publish();
     }
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).

@@ -125,7 +125,7 @@ export class PlanScreen {
     const now = v.from?.you && v.trip.departAt === null;
     const it = sel.itinerary;
     d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon }, it, {
-      steps: lang => d.controller.stepsOf(it, lang),
+      steps: (itinerary, lang) => d.controller.stepsOf(itinerary, lang),
       ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
     });
     d.updateFrame(f => ({ ...f, trip: true, selectedKey: sel.row.key }));

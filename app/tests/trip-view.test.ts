@@ -188,10 +188,13 @@ describe('armed trip (trip detail)', () => {
     const far = tripView(later, [], INDEX, 'zh-Hant', { now: T - 3_600_000 });
     if (far.now.kind !== 'armed') throw new Error(far.now.kind);
     expect([far.now.status, far.now.countdown]).toEqual(['19:40 出發', null]);
-    const off = tripView(later, [], INDEX, 'zh-Hant', { now: T, locationOff: true });
+    const off = tripView(later, [], INDEX, 'zh-Hant', { now: T, location: 'off' });
     if (off.now.kind !== 'armed') throw new Error(off.now.kind);
     expect(off.now.status).toBe('開啟定位即可導引');
     expect(tripSheetHtml(off, 'zh-Hant')).toContain('class="tp-status is-action" data-act="locate"');
+    const denied = tripView(later, [], INDEX, 'en', { now: T, location: 'denied' });
+    if (denied.now.kind !== 'armed') throw new Error(denied.now.kind);
+    expect([denied.now.status, denied.now.action]).toEqual(['Allow location in Settings for guidance', 'settings']);
   });
   it('HTML: the status, Start now, the first stop, and the plan timeline whose rows open nothing', () => {
     const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps: STEPS }), 'en', UI);
@@ -203,6 +206,26 @@ describe('armed trip (trip detail)', () => {
     expect(html).not.toContain('<button type="button" class="pl-ride"');
     // Only "now" is announced; the timeline is reading matter.
     expect(html.indexOf('aria-live')).toBeLessThan(html.indexOf('tp-steps'));
+  });
+  it('with a fix placing the rider away: the distance, and no live times (not their bus)', () => {
+    const away: TripState = { ...armed, last: { lat: 25.001 - 2000 / 111_195, lon: 121.5, at: T } };
+    const v = tripView(away, ROWS, INDEX, 'en', { now: T, steps: STEPS });
+    if (v.now.kind !== 'armed') throw new Error(v.now.kind);
+    expect([v.now.distance, v.now.rows]).toEqual(['~2.0 km', []]);
+    const html = tripSheetHtml(v, 'en', UI);
+    expect(html).toContain('<span class="tp-count-down">~2.0 km</span>');
+    // The status names the stop: no second line for it.
+    expect(html).not.toContain('class="tp-stop"');
+  });
+  it('the first ride\'s times show once: in "now", not again on the timeline', () => {
+    const steps: PlanStep[] = STEPS.map(s =>
+      s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: { kind: 'live', min: 2 } } } : s,
+    ) as PlanStep[];
+    const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps }), 'en', UI);
+    expect(html).not.toContain('pl-rwhen');
+    // With no live rows above (the rider is away), the timeline keeps it.
+    const away: TripState = { ...armed, last: { lat: 24.98, lon: 121.5, at: T } };
+    expect(tripSheetHtml(tripView(away, ROWS, INDEX, 'en', { now: T, steps }), 'en', UI)).toContain('pl-rwhen');
   });
   it('the timeline stays while walking and waiting, and goes once riding', () => {
     expect(tripView(base, ROWS, INDEX, 'en', { steps: STEPS }).steps).toBe(STEPS);
@@ -226,13 +249,13 @@ describe('armed trip (trip detail)', () => {
     const view = new TripSheetView(
       sheet,
       pill,
-      { end: () => calls.push('end'), startNow: () => calls.push('now'), locate: () => calls.push('locate') },
+      { end: () => calls.push('end'), startNow: () => calls.push('now'), location: d => calls.push(d ? 'settings' : 'locate') },
       { maps: () => UI.maps, now: () => T },
     );
-    view.render(tripView(armed, ROWS, INDEX, 'en', { now: T, locationOff: true, steps: STEPS }), 'en');
+    view.render(tripView(armed, ROWS, INDEX, 'en', { now: T, location: 'denied', steps: STEPS }), 'en');
     sheet.querySelector<HTMLElement>('[data-act="now"]')!.click();
-    sheet.querySelector<HTMLElement>('[data-act="locate"]')!.click();
+    sheet.querySelector<HTMLElement>('[data-act="settings"]')!.click();
     pill.querySelector<HTMLElement>('.tp-end')!.click();
-    expect(calls).toEqual(['now', 'locate', 'end']);
+    expect(calls).toEqual(['now', 'settings', 'end']);
   });
 });

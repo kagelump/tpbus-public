@@ -61,15 +61,15 @@ function nowHtml(n: TripNow, lang: Lang): string {
     case 'armed': {
       // Trip detail: the status line in place of the instruction (location off: it turns location on), "Start now" for a rider whose
       // location is poor, then the first stop as the wait stage shows it.
-      const status =
-        n.reason === 'location'
-          ? `<button type="button" class="tp-status is-action" data-act="locate">${esc(n.status)}</button>`
-          : `<p class="tp-status">${esc(n.status)}${n.countdown ? `<span class="tp-count-down">${esc(n.countdown)}</span>` : ''}</p>`;
+      const sub = n.countdown ?? n.distance;
+      const status = n.action
+        ? `<button type="button" class="tp-status is-action" data-act="${n.action}">${esc(n.status)}&nbsp;<span class="tp-chev" aria-hidden="true">›</span></button>`
+        : `<p class="tp-status">${esc(n.status)}${sub ? `<span class="tp-count-down">${esc(sub)}</span>` : ''}</p>`;
+      // The first stop's own line only where the status does not name it already (or for its station exit).
+      const stop = n.reason !== 'origin' || n.exit ? `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>` : '';
       return `<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
         tr(lang, '現在開始', 'Start now'),
-      )}</span></button></div><p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${
-        n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)
-      }`;
+      )}</span></button></div>${stop}${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)}`;
     }
     case 'walk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
@@ -124,9 +124,14 @@ function nowHtml(n: TripNow, lang: Lang): string {
 /** The plan's timeline under "now" until the first ride (rows open nothing: a route page would leave the trip). */
 function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string {
   if (!v.steps.length || !ui) return '';
+  // The first ride's times are already in "now" above (its rows or its train): not twice.
+  const n = v.now;
+  const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.length > 0 || !!n.train);
+  const first = v.steps.findIndex(s => s.kind === 'ride');
+  const steps = shown ? v.steps.map((s, i) => (i === first && s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: null } } : s)) : v.steps;
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),
-  )}</h2>${planStepsHtml(v.steps, lang, ui, true)}</section>`;
+  )}</h2>${planStepsHtml(steps, lang, ui, true)}</section>`;
 }
 
 /** The sheet's "now", and the trip's steps below it before the first ride. */
@@ -152,7 +157,8 @@ export class TripSheetView {
   constructor(
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
-    a: { end(): void; startNow?(): void; locate?(): void },
+    /** `location(denied)`: ask for location, or (not allowed) open the system settings. */
+    a: { end(): void; startNow?(): void; location?(denied: boolean): void },
     private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     pill.addEventListener('click', e => {
@@ -161,7 +167,7 @@ export class TripSheetView {
     sheet.addEventListener('click', e => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'now') a.startNow?.();
-      else if (act === 'locate') a.locate?.();
+      else if (act === 'locate' || act === 'settings') a.location?.(act === 'settings');
     });
   }
   render(v: TripView | null, lang: Lang): void {

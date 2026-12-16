@@ -460,3 +460,7 @@ body.is-trip #menubtn {
   font-weight: 600;
   color: var(--muted, #5b6670);
 }
+#trip-sheet .tp-chev {
+  text-decoration: none;
+  display: inline-block;
+}

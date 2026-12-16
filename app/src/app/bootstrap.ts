@@ -2145,7 +2145,7 @@ export function bootstrap(env: AppEnv): void {
           return () => clearTimeout(t);
         },
         feedsChanged: () => syncJourneyFeed(),
-        locationOff: () => planHere().kind === 'none',
+        here: planHere,
         ended: () => {
           if (router.mounted === 'plan') plan?.screen.endTrip();
         },
@@ -2159,7 +2159,11 @@ export function bootstrap(env: AppEnv): void {
         tripView: new TripSheetView(
           $('trip-sheet'),
           $('trip-pill'),
-          { end: () => planScreen.endTrip(), startNow: () => planScreen.startNow(), locate: () => locate(() => {}) },
+          {
+            end: () => planScreen.endTrip(),
+            startNow: () => planScreen.startNow(),
+            location: d => (d ? openLocationSettings() : locate(() => {})),
+          },
           sheetUi,
         ),
         view: new PlanSheetView(
