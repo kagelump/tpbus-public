@@ -638,6 +638,31 @@
   font-size: 17px;
   font-weight: 600;
 }
+/* A plan that cannot be followed: the button says what it does, and the line under it plans from the rider's location. */
+#plan-sheet .pl-cta {
+  position: sticky;
+  bottom: 0;
+  margin-top: 10px;
+  background: var(--bg);
+}
+#plan-sheet .pl-cta .pl-start {
+  position: static;
+  margin-top: 0;
+}
+#plan-sheet .pl-from-you {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 0;
+  background: none;
+  color: #146d50;
+  font: inherit;
+  font-size: 13px;
+  text-align: center;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 #plan-sheet .pl-start .pl-rp {
   background: #fff;
   border-radius: 9px;

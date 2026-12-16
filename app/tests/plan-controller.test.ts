@@ -400,6 +400,28 @@ describe('planSheetHtml', () => {
     expect(html).toContain('class="pl-ic is-turn"');
     expect(html).toContain('在 Apple 地圖開啟從');
   });
+  it('never shows a Start that cannot start: a plan from elsewhere says what its button does', async () => {
+    const c = controller({ arrivals: () => Promise.reject(new Error('x')) });
+    await c.start(TRIP);
+    const v = c.view.get();
+    const elsewhere: PlanView = { ...v, from: { ...v.from!, you: false } };
+    const html = planSheetHtml(elsewhere, 'zh-Hant', UI);
+    expect(html).not.toContain('<span>開始</span>');
+    expect(html).toMatch(/class="pl-start is-view"[^>]*aria-label="查看 綠1 路線，在 [^"]+的到站時間"><span>查看 綠1 路線<\/span>/);
+    expect(html).toContain('data-act="from-you">從你的位置出發才能開始導引</button>');
+    expect(planSheetHtml(elsewhere, 'en', UI)).toContain('Plan from your location to start guidance');
+    // A plan of trains only: no route page to open, so no button at all, only the line.
+    const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };
+    const trains: PlanView = {
+      ...elsewhere,
+      steps: elsewhere.steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes: ['BL'], rail } } : s)),
+    };
+    const t = planSheetHtml(trains, 'zh-Hant', UI);
+    expect(t).not.toContain('class="pl-start');
+    expect(t).toContain('data-act="from-you"');
+    // From the rider's location, leaving now: Start, as before, and no line.
+    expect(planSheetHtml(v, 'zh-Hant', UI)).not.toContain('data-act="from-you"');
+  });
   it('hides Start for a leave-at trip and says its waits are frequencies', async () => {
     const c = controller();
     await c.start({ ...TRIP, departAt: T0 + 86_400_000 });

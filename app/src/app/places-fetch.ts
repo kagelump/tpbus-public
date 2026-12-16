@@ -6,7 +6,13 @@ export type PlaceFileEncoding = 'br' | 'gzip' | 'none';
 
 export async function fetchPlaceFile(base: string, name: string, encoding: boolean | PlaceFileEncoding): Promise<Uint8Array> {
   const enc: PlaceFileEncoding = encoding === true ? 'br' : encoding === false ? 'none' : encoding;
-  const res = await fetch(base + name + (enc === 'br' ? '.br' : enc === 'gzip' ? '.gz' : ''));
+  let res = await fetch(base + name + (enc === 'br' ? '.br' : enc === 'gzip' ? '.gz' : ''));
+  // Android's asset merger inflates every bundled *.gz and drops the suffix, and Capacitor answers the missing `.gz` path with a 404 or
+  // its index.html: ask for the plain name then (as data-core does for the seed). Its bytes are taken as they are, below.
+  if (enc === 'gzip' && (!res.ok || /text\/html/i.test(res.headers.get('content-type') ?? ''))) {
+    await res.body?.cancel().catch(() => {});
+    res = await fetch(base + name);
+  }
   if (!res.ok || !res.body) throw new Error(`${name}: HTTP ${res.status}`);
   if (enc === 'br') return bytesOf(res.body.pipeThrough(new DecompressionStream('brotli' as CompressionFormat)));
   const bytes = await bytesOf(res.body);
