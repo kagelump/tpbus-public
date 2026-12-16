@@ -59,6 +59,9 @@ export class PlanVisit {
   private problem: PlanEnded['problem'] = 'none';
   private options = 0;
   private changed = false;
+  /** The plan the option choice is judged against, and the option it first selected (live passes keep that selection by key). */
+  private plan: PlanView['plan'] | undefined;
+  private first: PlanView['selectedKey'] | undefined;
   private live = false;
   private metro = false;
 
@@ -69,7 +72,10 @@ export class PlanVisit {
       this.problem = v.problem ? PROBLEM[v.problem] : 'none';
     }
     if (r === 'options') this.options = Math.max(this.options, v.rows.length);
-    if (v.selectedKey && v.rows.length && v.selectedKey !== v.rows[0]!.key) this.changed = true;
+    if (v.plan !== this.plan) {
+      this.plan = v.plan;
+      this.first = v.selectedKey;
+    } else if (v.selectedKey && v.selectedKey !== this.first) this.changed = true;
     if (v.status === 'live') this.live = true;
     if (v.withMetro && v.itineraries.some(it => it.legs.some(l => l.kind === 'rail'))) this.metro = true;
   }
@@ -165,8 +171,12 @@ export function wirePlanTelemetry(
   };
   let visit: PlanVisit | null = null;
   let run: TripRun | null = null;
+  // A trip that ends leaves the plan screen behind it (End trip goes Back; leaving the screen ends the trip first): no new visit until
+  // the screen has been left and opened again.
+  let afterTrip = false;
   const sync = () => {
-    const onPlan = screen.get().mounted === 'plan' && !d.trip.trip;
+    if (screen.get().mounted !== 'plan') afterTrip = false;
+    const onPlan = screen.get().mounted === 'plan' && !d.trip.trip && !afterTrip;
     if (onPlan && !visit) {
       visit = new PlanVisit();
       visit.see(d.controller.view.get());
@@ -184,6 +194,7 @@ export function wirePlanTelemetry(
     else if (run) {
       send(run.end(now()));
       run = null;
+      afterTrip = true;
     }
     sync();
   });

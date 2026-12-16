@@ -26,12 +26,13 @@ describe('plan telemetry', () => {
 
   it('sums a visit: best result, most options, another option picked, live times, the MRT', () => {
     const v = new PlanVisit();
+    const plan = { itineraries: [] } as unknown as PlanView['plan'];
     v.see(view({ status: 'blocked', problem: 'noLocation' }));
-    v.see(view({ status: 'ready', plan: { itineraries: [] }, rows: rows(3), selectedKey: 'k0' }));
+    v.see(view({ status: 'ready', plan, rows: rows(3), selectedKey: 'k0' }));
     v.see(
       view({
         status: 'live',
-        plan: { itineraries: [] },
+        plan,
         rows: rows(3),
         selectedKey: 'k2',
         withMetro: true,
@@ -49,6 +50,11 @@ describe('plan telemetry', () => {
       metro: 'yes',
     });
     expect(cleanEvent(e)).toEqual(e);
+    // Live times reorder the rows but keep the first selection: no change by the rider.
+    const kept = new PlanVisit();
+    kept.see(view({ status: 'ready', plan, rows: rows(3), selectedKey: 'k0' }));
+    kept.see(view({ status: 'live', plan, rows: [...rows(3)].reverse(), selectedKey: 'k0' }));
+    expect(kept.end('left').properties).toMatchObject({ changed_option: 'no', live: 'yes' });
     const blocked = new PlanVisit();
     blocked.see(view({ status: 'blocked', problem: 'locationDenied' }));
     expect(blocked.end('left').properties).toMatchObject({ result: 'blocked', problem: 'location_denied', options: '0' });
@@ -114,7 +120,10 @@ describe('plan telemetry', () => {
     expect(events.slice(1).map(e => e.name)).toEqual(['plan_ended', 'trip_ended']);
     expect(events[1]!.properties).toMatchObject({ outcome: 'started' });
     expect(events[2]!.properties).toMatchObject({ outcome: 'arrived', furthest: 'arrived', boarded: 'no', duration: 'under_5m' });
-    // Back on the plan screen after the trip: a new visit.
+    // The trip ended on the plan screen: leaving it is not a new visit; opening it again is.
+    screen.set({ mounted: 'map' });
+    expect(events).toHaveLength(3);
+    screen.set({ mounted: 'plan' });
     screen.set({ mounted: 'map' });
     expect(events.at(-1)).toMatchObject({ name: 'plan_ended', properties: { outcome: 'left' } });
     picker.onSearchEnded?.({ mode: 'plan_place', outcome: 'abandoned', chosen: 'none', rank: 'none', last: 'empty', saw_empty: 'yes' });
@@ -173,5 +182,14 @@ describe('plan picker searches', () => {
     expect(ended[1]).toEqual({ mode: 'plan_place', outcome: 'abandoned', chosen: 'none', rank: 'none', last: 'empty', saw_empty: 'yes' });
     p.hide();
     expect(ended).toHaveLength(2);
+  });
+
+  it('a row picked after the box was cleared is not a search result', () => {
+    const { el, p, ended, type } = picker();
+    p.show('to', true);
+    type('市府');
+    type('');
+    el.querySelector<HTMLElement>('.pk-row[data-r="0"]')!.click();
+    expect(ended).toEqual([{ mode: 'plan_place', outcome: 'other', chosen: 'none', rank: 'none', last: 'none', saw_empty: 'no' }]);
   });
 });

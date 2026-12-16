@@ -175,6 +175,8 @@ export class PlanPicker {
     const s = this.search;
     this.search = null;
     if (!s) return;
+    // The box was cleared: the rows are recents and the like, not the search's results.
+    if (s.last === 'none' && row !== null) [row, outcome] = [null, 'other'];
     const r = row === null ? undefined : this.rows[row];
     const chosen: SearchEnded['chosen'] = r?.kind !== 'end' ? 'none' : r.chip === 'stop' ? 'stop' : 'place';
     const rank: SearchEnded['rank'] = chosen === 'none' ? 'none' : row! < 1 ? '1' : row! < 3 ? '2_3' : '4_plus';
