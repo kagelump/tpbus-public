@@ -38,7 +38,7 @@ async function open(locale) {
   assert.ok(place && place.locations.length >= 2, 'fixture stop needs several boarding sides');
   await page.evaluate(id => window.__tpbus.selectPlace(id), place.id);
   await page.waitForFunction(
-    () => window.__tpbus.place && window.__tpbus.result && document.querySelectorAll('#card-content .bus').length > 0,
+    () => window.__tpbus.place && window.__tpbus.result && document.querySelectorAll('#card-content .bus:not(.ph)').length > 0,
     null,
     { timeout: 30000 },
   );
@@ -78,7 +78,7 @@ const a11y = page =>
   }));
 const targetCard = page =>
   page
-    .locator('#card-content .bus')
+    .locator('#card-content .bus:not(.ph)')
     .first()
     .evaluate(el => ({
       key: el.dataset.focusKey,
@@ -108,9 +108,13 @@ async function removeOne(page, target) {
   await refreshWithoutFocusChange(page);
   // Wait for the actual rewritten response delivery, not just the DOM, so the next assertion cannot race the poller.
   await page.waitForFunction(n => window.__workerControl.delivered > n, before, { timeout: 15000 });
-  await page.waitForFunction(key => !document.querySelector(`#card-content .bus[data-focus-key="${CSS.escape(key)}"]`), target.key, {
-    timeout: 15000,
-  });
+  await page.waitForFunction(
+    key => !document.querySelector(`#card-content .bus:not(.ph)[data-focus-key="${CSS.escape(key)}"]`),
+    target.key,
+    {
+      timeout: 15000,
+    },
+  );
 }
 /** After a source error the poller backs off; retry the real refresh control until data returns. */
 async function removeOneAfterBackoff(page, target, timeoutMs = 35000) {
@@ -127,9 +131,13 @@ async function removeOneAfterBackoff(page, target, timeoutMs = 35000) {
         timeout: 2000,
       });
       await page.evaluate(() => document.getElementById('stoprefresh').click());
-      await page.waitForFunction(key => !document.querySelector(`#card-content .bus[data-focus-key="${CSS.escape(key)}"]`), target.key, {
-        timeout: 1500,
-      });
+      await page.waitForFunction(
+        key => !document.querySelector(`#card-content .bus:not(.ph)[data-focus-key="${CSS.escape(key)}"]`),
+        target.key,
+        {
+          timeout: 1500,
+        },
+      );
       return;
     } catch {
       /* still backing off: try again when the control accepts a refresh */
@@ -147,7 +155,7 @@ async function survivingRowScenario() {
   const { context, page, pageErrors } = await open('zh-TW');
   try {
     const target = await targetCard(page);
-    await page.locator(`#card-content .bus[data-focus-key="${attr(target.key)}"]`).focus();
+    await page.locator(`#card-content .bus:not(.ph)[data-focus-key="${attr(target.key)}"]`).focus();
     assert.deepEqual((await focused(page)).key, target.key);
 
     await removeOne(page, target);
@@ -156,7 +164,7 @@ async function survivingRowScenario() {
     assert.equal(state.insideCards, true, 'focus moves to a surviving arrival in the strip');
     assert.notEqual(state.key, target.key);
     assert.ok(
-      (await page.locator(`#card-content .bus[data-focus-key="${attr(state.key)}"]`).count()) === 1,
+      (await page.locator(`#card-content .bus:not(.ph)[data-focus-key="${attr(state.key)}"]`).count()) === 1,
       'fallback is a real surviving arrival',
     );
     assert.equal(await page.locator('#a11ystatus').getAttribute('role'), 'status');
@@ -190,12 +198,12 @@ async function expandedLastRowScenario() {
     const locationId = await page.evaluate(() => window.__tpbus.selLoc);
     await page.evaluate(() => window.__tpbus.ctl.settle(0));
     await page.waitForFunction(() => !document.getElementById('sheet').classList.contains('is-peek'));
-    await page.locator(`#card-content .bus[data-focus-key="${attr(target.key)}"]`).focus();
+    await page.locator(`#card-content .bus:not(.ph)[data-focus-key="${attr(target.key)}"]`).focus();
     await page.evaluate(id => {
       window.__workerControl.removeAll = id;
     }, locationId);
     await refreshWithoutFocusChange(page);
-    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length === 0, null, { timeout: 15000 });
+    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length === 0, null, { timeout: 15000 });
     const state = await focused(page);
     assertNotBody(state, 'after the expanded strip emptied');
     assert.equal(state.insideTabs, true, 'focus moves to selected boarding-side tab');
@@ -213,7 +221,7 @@ async function toggleAndErrorScenario() {
   const { context, page, pageErrors } = await open('zh-TW');
   try {
     const target = await targetCard(page);
-    await page.locator(`#card-content .bus[data-focus-key="${attr(target.key)}"]`).focus();
+    await page.locator(`#card-content .bus:not(.ph)[data-focus-key="${attr(target.key)}"]`).focus();
     await page.evaluate(() => window.__tpbus.toggleLanguage());
     await page.waitForFunction(() => window.__tpbus.lang === 'en');
     assert.equal((await focused(page)).key, target.key, 'language toggle keeps focus on the same logical row');

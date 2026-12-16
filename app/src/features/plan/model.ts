@@ -6,7 +6,7 @@
 // read from a live ETA says so, and one from a headway or a guess reads as frequency, never as a countdown.
 import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry/roadshapes';
 import { taipeiClock } from '../../core/intercity-schedule';
-import { nameFor, tr, type Lang } from '../../core/i18n';
+import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
 import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
@@ -122,7 +122,7 @@ const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown')
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
   const r = index.routes[id];
-  return r ? nameFor(lang, r.name, r.nameEn) : id;
+  return r ? routeNameText(lang, r.name, r.nameEn) : id;
 };
 const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang) => {
   const l = index.locations[id];

@@ -5,6 +5,7 @@
 // Moved from main.ts (`homeHeight`) with the body unchanged; bootstrap.ts's functions come in through `HomeChromeDeps` under their old names.
 
 import { homeFabFade } from './model';
+import { $ } from '../../ui/dom';
 
 export interface HomeChromeDeps {
   /** The stop sheet is leaving for the free map (bootstrap.ts `sheetLeaving`). */
@@ -12,8 +13,6 @@ export interface HomeChromeDeps {
   /** Re-arm browser Back: a raised sheet is something Back lowers (browser Back needs its spare history entry). */
   syncBrowserBackArmed(): void;
 }
-
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export class HomeChrome {
   constructor(private readonly d: HomeChromeDeps) {}

@@ -231,8 +231,9 @@ describe('features/stop model', () => {
 });
 
 describe('StopScreenController', () => {
-  it('opens a stop from the map: the frame, the mount order, the sheet and the watch', () => {
+  it('opens a stop from the map: the frame, the mount order, the sheet and the watch', async () => {
     const h = harness();
+    await vi.dynamicImportSettled(); // the cards' order and placeholders (features/stop/tiles), loaded when the sheet mounts
     h.screen.selectPlace('A');
     expect(h.router.mounted).toBe('stop');
     expect(h.router.nav.current).toMatchObject({ kind: 'stop', placeId: 'A', locationId: 'a2', tab: 'a2', detent: 'half' });
@@ -254,7 +255,9 @@ describe('StopScreenController', () => {
     expect($('sheet').hidden).toBe(false);
     expect($('route-sheet').hidden).toBe(true);
     expect($('pname').textContent).toBe('甲站');
+    // Before the first answer: the side's known routes as placeholders (none in this index), and the loading words for screen readers.
     expect($('card-content').textContent).toBe('載入到站時間…');
+    expect($('cards').hasAttribute('data-arriving')).toBe(true);
     expect($('tabs').querySelectorAll('.tab')).toHaveLength(2);
     expect(location.hash).toBe('#/stop/A');
     expect(h.watches).toHaveLength(0); // the first poll waits for the next frame: the tap's task ends with the sheet up
@@ -295,8 +298,9 @@ describe('StopScreenController', () => {
     expect(h.watches).toHaveLength(0);
   });
 
-  it('opens Stop B over Stop A without A’s arrivals, and a side keeps the stop’s watch', () => {
+  it('opens Stop B over Stop A without A’s arrivals, and a side keeps the stop’s watch', async () => {
     const h = harness();
+    await vi.dynamicImportSettled();
     h.screen.selectPlace('A');
     frame();
     answer(h.watches[0]!);

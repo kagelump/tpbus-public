@@ -313,7 +313,17 @@ export class RideReminderUi {
       // row's right edge, and the caption and problem go under the row.
       const host = placement === 'row' ? actions : li;
       li.classList.toggle('rr-has-bell', placement === 'list' && !!bell);
+      const hadBell = !!li.querySelector('.rr-bell');
       this.place(li, '.rr-bell-slot', placement === 'row' ? actions : li, bell, 'rr-bell-slot');
+      // The selected row's bell, just shown: in view, so a short panel never leaves it under the list's edge.
+      // After the frame: the route list restores its saved offset as it repaints.
+      if (bell && !hadBell && li.classList.contains('sel'))
+        requestAnimationFrame(() => {
+          const b = li.querySelector('.rr-bell'),
+            list = li.closest('.rd-stops');
+          const hidden = b && list ? b.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom : 0;
+          if (list && hidden > 0) list.scrollTop += hidden + 4;
+        });
       this.place(li, '.rr-inline', host, `${caption}${problem}`, 'rr-inline');
 
       // A small filled bell marks the get-off stop when its own bell isn't showing; "Next stop" and "Passed" follow fresh progress.

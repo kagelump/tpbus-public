@@ -93,7 +93,15 @@ try {
       ? { x, y }
       : null;
   });
-  assert.ok(bellCenter, 'the bell fits and can be tapped inside a short route panel after selecting a stop');
+  assert.ok(
+    bellCenter,
+    `the bell fits and can be tapped inside a short route panel after selecting a stop: ${await bell(2).evaluate(button => {
+      const t = button.getBoundingClientRect(),
+        l = button.closest('.rd-stops').getBoundingClientRect(),
+        hit = document.elementFromPoint((t.left + t.right) / 2, (t.top + t.bottom) / 2);
+      return JSON.stringify({ bell: [t.left, t.top, t.right, t.bottom], list: [l.left, l.top, l.right, l.bottom], hit: hit?.className });
+    })}`,
+  );
   assert.equal(await bell(2).locator('.sr-only').textContent(), 'Notify me before this stop · Original stop'); // a name as text
   assert.equal(await bell(2).getAttribute('aria-pressed'), 'false');
   await sheet.locator('.rr-inline').getByText('Simulation:', { exact: false }).waitFor();

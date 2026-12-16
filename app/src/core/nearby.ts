@@ -4,7 +4,7 @@ import { distM, bearingDeg } from './geo';
 import { headingDeg } from './user-fix';
 import { nextStopLabel } from './label';
 import type { Direction, Id, Place, StaticIndex, StopLocation } from './types';
-import { type Lang, nameFor, DEFAULT_LANG } from './i18n';
+import { type Lang, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 
 /** A useful first screenful within a few minutes' walk, but not a claim that nothing exists farther away. */
 export const NEARBY_RADIUS_M = 800;
@@ -87,7 +87,7 @@ const context = (
     const destinationEn = v.direction === 0 ? route.destinationEn : route.departureEn;
     services.push({
       routeId: v.routeId,
-      routeName: nameFor(lang, route.name, route.nameEn),
+      routeName: routeNameText(lang, route.name, route.nameEn),
       routeNameEn: route.nameEn,
       destination: nameFor(lang, destination, destinationEn),
       destinationEn,

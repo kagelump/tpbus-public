@@ -7,7 +7,7 @@
 //   "no buses within 30 minutes" claim.
 import type { PresentRow, Presentation } from '../core/present';
 import type { Arrival } from '../core/types';
-import { type Lang, tr, nameFor, DEFAULT_LANG } from '../core/i18n';
+import { type Lang, tr, nameFor, routeNameText, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
 import { tierSuffix, type EtaLabel } from '../core/status';
 import { isScheduledId } from '../core/intercity';
@@ -23,12 +23,12 @@ export const disp = (n: string, routeId?: string) => plainLabel(n, routeId !== u
 const nameSize = (len: number): ShortName['size'] => (len <= 4 ? 4 : len === 5 ? 5 : len === 6 ? 6 : 7);
 export const short = (s: string | null | undefined) => (s ?? '').replace(/\(.*?\)/g, '').trim();
 export const mins = (s: number) => Math.floor(s / 60);
-export const routeNameFor = (a: Pick<Arrival, 'routeName' | 'routeNameEn'>, lang: Lang) => nameFor(lang, a.routeName, a.routeNameEn);
+export const routeNameFor = (a: Pick<Arrival, 'routeName' | 'routeNameEn'>, lang: Lang) => routeNameText(lang, a.routeName, a.routeNameEn);
 export const destinationFor = (a: Pick<Arrival, 'destination' | 'destinationEn'>, lang: Lang) =>
   nameFor(lang, a.destination, a.destinationEn);
 
 /** The route name block of a card: plain text sized by length, a split "304 承德", or two wrapped lines. English uses the source name as is. */
-function nameHtml(a: Arrival, lang: Lang): { html: string; threeCol: boolean } {
+export function nameHtml(a: Pick<Arrival, 'routeId' | 'routeName' | 'routeNameEn'>, lang: Lang): { html: string; threeCol: boolean } {
   const region = isScheduledId(a.routeId);
   if (lang === 'en') {
     const n = routeNameFor(a, lang);
@@ -82,6 +82,10 @@ export const timeHtml = (e: EtaLabel, lang: Lang): string => {
   return `${p.prefix ? `<small>${esc(p.prefix)}</small>` : ''}${esc(p.value)}${p.unit ? `<small>${esc(p.unit)}</small>` : ''}${tierMark(e.tier, e.pending)}`;
 };
 
+/** A card's identity, its focus key: the source stopId distinguishes repeated visits/opposite sides that share one physical location. */
+export const cardKey = (a: Pick<Arrival, 'locationId' | 'routeId' | 'direction' | 'stopId'>) =>
+  `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
+
 /** The mark on a card whose route and stop a service alert covers; its words are in the card's name. */
 const ALERT_MARK = '<span class="alert-mark" aria-hidden="true">!</span>';
 /** A card's data attributes and its name, the hidden first child (ui/button-name). */
@@ -95,10 +99,8 @@ const cardParts = (a: Arrival, lang: Lang, timeText: string, visit?: string, ale
     `開啟 ${route}${direction ? ` ${direction}` : ''} 的路線詳情，${timeText}${alert ? '，有公車異動' : ''}`,
     `Open route details for ${route}${direction ? ` ${direction}` : ''}, ${timeText}${alert ? ', service notice' : ''}`,
   );
-  // The source stopId distinguishes repeated visits/opposite sides that share one physical location.
-  const focusKey = `card:${a.locationId}:${a.routeId}:${a.direction}:${a.stopId}`;
   return {
-    attrs: `${alert ? ' data-alert' : ''} data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(focusKey)}"`,
+    attrs: `${alert ? ' data-alert' : ''} data-route-id="${esc(a.routeId)}" data-direction="${a.direction}" data-location-id="${esc(a.locationId)}" data-stop-id="${esc(a.stopId)}" data-focus-key="${esc(cardKey(a))}"`,
     name: buttonNameHtml(name) + (alert ? ALERT_MARK : ''),
   };
 };
@@ -164,20 +166,33 @@ const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
 /**
  * `alerted`: the visits an active service alert covers, as `routeId|stopId` (core/service-alerts `LocationAlerts.visits`); their cards
  * carry a small mark, and their names say so. The notice itself is the stop sheet's strip (ui/service-alerts).
+ * `order`: the cards in the order to show them (features/stop/tiles: no reorder under the finger), given the strip's own order; a status
+ * row it adds is a card, and leaves the 無預估 summary.
  */
-export function renderCardsHtml(p: Presentation, lang: Lang = DEFAULT_LANG, alerted?: ReadonlySet<string>): string {
-  const al = (row: PresentRow) => !!alerted?.has(`${row.arrival.routeId}|${row.arrival.stopId}`);
+export function renderCardsHtml(
+  p: Presentation,
+  lang: Lang = DEFAULT_LANG,
+  alerted?: ReadonlySet<string>,
+  order?: (rows: PresentRow[]) => PresentRow[],
+): string {
   // Order: due-now cards, then recently departed, then the remaining timed cards; with no timed cards, departed then the status cards.
-  const due = p.timed.filter(r => r.label.kind === 'now'),
-    later = p.timed.filter(r => r.label.kind !== 'now');
-  const recent = p.recent.map(row => departedCard(row, lang, al(row)));
-  const strip = p.timed.length
-    ? [...due.map(row => timedCard(row, lang, al(row))), ...recent, ...later.map(row => timedCard(row, lang, al(row)))].join('')
-    : recent.length || p.statuses.length
-      ? [...recent, ...p.statuses.map(row => statusCard(row, lang, al(row)))].join('')
-      : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
+  const rows = p.timed.length
+    ? [...p.timed.filter(r => r.label.kind === 'now'), ...p.recent, ...p.timed.filter(r => r.label.kind !== 'now')]
+    : [...p.recent, ...p.statuses];
+  const shown = order?.(rows) ?? rows;
+  const strip = shown.length
+    ? shown
+        .map(row =>
+          (p.recent.includes(row) ? departedCard : row.label.kind === 'now' || row.label.kind === 'minutes' ? timedCard : statusCard)(
+            row,
+            lang,
+            !!alerted?.has(`${row.arrival.routeId}|${row.arrival.stopId}`),
+          ),
+        )
+        .join('')
+    : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
   // The 無預估 summary only adds information when the strip is showing ETAs; once the statuses are
   // cards themselves it would say the same thing twice.
-  const group = p.timed.length && p.statuses.length ? groupHtml(p.statusGroups, lang) : '';
+  const group = p.timed.length && p.statuses.length && !p.statuses.some(r => shown.includes(r)) ? groupHtml(p.statusGroups, lang) : '';
   return `<div class="buses">${strip}</div>${group}`;
 }

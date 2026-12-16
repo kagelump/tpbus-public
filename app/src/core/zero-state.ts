@@ -3,7 +3,7 @@
 // held in memory by the caller only; it is never stored or sent.
 import { distM } from './geo';
 import { nextStopLabel, directionPhrase } from './label';
-import { type Lang, nameFor, tr } from './i18n';
+import { type Lang, nameFor, routeNameText, tr } from './i18n';
 import type { Id, Place, StaticIndex } from './types';
 import { findNearby, isValidCoordinate, NEARBY_MAX_RADIUS_M, NEARBY_RADIUS_M, type LatLon, type NearbyStatus } from './nearby';
 
@@ -294,7 +294,7 @@ export function resolveRecents(
       const r = index.routes[e.id];
       if (!r) continue;
       const toward = e.direction === 0 ? nameFor(lang, r.destination, r.destinationEn) : nameFor(lang, r.departure, r.departureEn);
-      out.push({ kind: 'route', routeId: e.id, direction: e.direction, name: nameFor(lang, r.name, r.nameEn), toward });
+      out.push({ kind: 'route', routeId: e.id, direction: e.direction, name: routeNameText(lang, r.name, r.nameEn), toward });
     }
   }
   return out;

@@ -224,6 +224,16 @@ describe('nextBusText (core/next-bus)', () => {
     expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: false }, 'en')).toBe('3 stops · 1.2 km');
   });
 
+  it('puts a crowding report after the distance and before the equipment', () => {
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true }, 'en', 'Crowded (reported ~1 min ago)')).toBe(
+      '3 stops · 1.2 km · Crowded (reported ~1 min ago) · Low-floor',
+    );
+    expect(nextBusText({ stopsAway: 0, distanceM: 5, liftRamp: true }, 'zh-Hant', '舒適（1 分鐘內回報）')).toBe(
+      '進站中 · 舒適（1 分鐘內回報） · 斜坡或升降設備',
+    );
+    expect(nextBusText({ stopsAway: 3, distanceM: 1234 }, 'en', '')).toBe('3 stops · 1.2 km');
+  });
+
   it('adds ramp or lift only when the registry lists a lift or ramp, after low-floor', () => {
     expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: true, liftRamp: true }, 'en')).toBe(
       '3 stops · 1.2 km · Low-floor · Ramp or lift',

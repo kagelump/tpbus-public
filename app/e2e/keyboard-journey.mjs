@@ -112,9 +112,9 @@ async function journey(locale, lang) {
     assert.equal(await page.evaluate(() => window.__tpbus.screen), 'stop', 'ArrowDown from full rests at mid, the stop stays open');
 
     // Arrival cards are buttons whose accessible names (hidden text in them, ui/button-name) carry the ETA or an honest status.
-    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus').length > 0, null, { timeout: 30000 });
+    await page.waitForFunction(() => document.querySelectorAll('#card-content .bus:not(.ph)').length > 0, null, { timeout: 30000 });
     const labels = await page
-      .locator('#card-content .bus')
+      .locator('#card-content .bus:not(.ph)')
       .evaluateAll(els => els.map(e => e.querySelector(':scope > .sr-only')?.textContent || ''));
     assert.ok(labels.length > 0);
     assert.ok(
@@ -144,7 +144,7 @@ async function journey(locale, lang) {
     await cdp.detach();
 
     // The 10-second rerender keeps focus on the same logical arrival.
-    const card = page.locator('#card-content .bus').first();
+    const card = page.locator('#card-content .bus:not(.ph)').first();
     await card.focus();
     const cardKey = await card.getAttribute('data-focus-key');
     await page.waitForTimeout(10_600);

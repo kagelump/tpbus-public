@@ -24,7 +24,7 @@ const state = () =>
   page.evaluate(() => ({
     status: document.getElementById('refreshstatus').textContent,
     hidden: document.getElementById('refreshstatus').hidden,
-    rows: document.querySelectorAll('#card-content .bus').length,
+    rows: document.querySelectorAll('#card-content .bus:not(.ph)').length,
     content: document.getElementById('card-content').textContent,
     banner: document.getElementById('banner').hidden ? '' : document.getElementById('banner').textContent,
     requests: window.__workerControl.requests.length,

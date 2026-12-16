@@ -61,6 +61,12 @@ export function nameFor(lang: Lang, zh: string, en?: string | null): string {
   const e = (en ?? '').trim();
   return lang === 'en' && e ? e : zh;
 }
+/**
+ * A route's name as every surface shows it (search rows, cards, pills, badges, route detail): `nameFor`, with the feed's English branch
+ * set off from the number ("307Xizang Sanmin" → "307 Xizang Sanmin", "R3Shuttle" → "R3 Shuttle"). A letter code stays on ("261B", "606CB").
+ */
+export const routeNameText = (lang: Lang, zh: string, en?: string | null): string =>
+  nameFor(lang, zh, en).replace(/^([A-Z]{0,2}\d+)(?=[A-Z][a-z])/, '$1 ');
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** A calendar date in Taipei time (UTC+8): `2026年11月30日` / `30 Nov 2026`. Empty for an invalid time. */
 export function formatTaipeiDate(ms: number, lang: Lang): string {
