@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   MAX_MESSAGE,
+  chunkIds,
   exceptionLimiter,
   exceptionProperties,
   framePath,
@@ -71,6 +72,38 @@ describe('exceptions for PostHog error tracking', () => {
         stacktrace: { type: 'raw', frames: parseStack(v8Stack) },
       },
     ]);
+  });
+
+  it('adds the chunk ID a release build registers for each script, and nothing in any other build', () => {
+    const index = '0193a5d2-6c1e-7f50-84fe-f808830df2e9',
+      chunk = '0193a5d2-6c1e-7f50-84fe-000000000009';
+    // What `hog error-tracking inject` puts in each script: its own load-time stack as the key (Android, then iOS).
+    const registered = {
+      'Error\n    at https://localhost/assets/index-abc123.js:1:77': index,
+      '@capacitor://localhost/assets/chunk-9.js:1:88\nmoduleEvaluation@[native code]': chunk,
+      'Error\n    at https://localhost/assets/other.js:1:2': 'not an id',
+    };
+    expect(Object.fromEntries(chunkIds(registered))).toEqual({ '/assets/index-abc123.js': index, '/assets/chunk-9.js': chunk });
+    expect(chunkIds(undefined).size).toBe(0);
+
+    const error = new TypeError('x');
+    error.stack = v8Stack;
+    const g = globalThis as { _posthogChunkIds?: unknown };
+    g._posthogChunkIds = registered;
+    try {
+      const frames = exceptionProperties(error, 'onerror').$exception_list[0]!.stacktrace!.frames;
+      expect(frames.map(f => [f.filename, f.chunk_id])).toEqual([
+        ['/assets/chunk-9.js', chunk],
+        ['/assets/index-abc123.js', index],
+        ['/assets/index-abc123.js', index],
+      ]);
+      // A lazy chunk that loads later is picked up.
+      (registered as Record<string, string>)['Error\n    at https://localhost/assets/late.js:1:5'] = chunk;
+      expect(chunkIds().get('/assets/late.js')).toBe(chunk);
+    } finally {
+      delete g._posthogChunkIds;
+    }
+    expect(exceptionProperties(error, 'onerror').$exception_list[0]!.stacktrace!.frames.every(f => !('chunk_id' in f))).toBe(true);
   });
 
   it('never sends a rejected plain value, only its kind', () => {

@@ -149,7 +149,10 @@ export default defineConfig(({ command, mode }) => {
         '/__tb': { target: 'https://www.taiwanbus.tw', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/__tb/, '') },
       },
     },
-    build: { target: 'es2022' },
+    // TPBUS_SOURCEMAPS=1 (set only by the private release scripts): source maps beside the bundle, with no sourceMappingURL comment.
+    // Those scripts inject PostHog chunk IDs, upload the maps and delete them before the bundle ships (store build or OTA zip), so a
+    // crash's frames resolve in PostHog error tracking. Every other build (dev, CI, the web deploy) makes no maps.
+    build: { target: 'es2022', sourcemap: process.env.TPBUS_SOURCEMAPS === '1' ? 'hidden' : false },
     test: {
       include: ['tests/**/*.test.ts'],
       // `npm run coverage`. coverage-final.json is also what `npm run e2e:coverage` merges its browser-flow lines into.
