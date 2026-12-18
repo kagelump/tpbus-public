@@ -4834,7 +4834,6 @@ export function bootstrap(env: AppEnv): void {
       scrollList: move => routeList.moveList(move),
       announce: text => ($('a11ystatus').textContent = text),
       simulated: !!rideFixture,
-      platform: () => Capacitor.getPlatform(),
     });
     void rideReminder.connect().catch(error => console.warn('[tpbus] ride reminder bridge unavailable', error));
   }

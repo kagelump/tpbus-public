@@ -62,8 +62,6 @@ export interface JourneyHost {
   /** Say `text` in the app's live region (a new reply under a stop). */
   announce?: (text: string) => void;
   simulated?: boolean;
-  /** The app's platform (ios, android, web): which Settings switches a refused permission's reply names. */
-  platform?: () => string;
 }
 
 export class RideReminderUi {
@@ -289,7 +287,7 @@ export class RideReminderUi {
             }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
           : ''
         : mine
-          ? reply.replyMarkup(mine, lang, never, this.host.platform?.())
+          ? reply.replyMarkup(mine, lang, never, document.documentElement.dataset.platform) // ios, android, web (app/bootstrap)
           : never && showBell
             ? reply.neverMarkup(occurrence, lang)
             : '';
