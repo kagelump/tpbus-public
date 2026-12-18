@@ -30,6 +30,13 @@
 .rr-why {
   font-weight: 700;
 }
+/* A Settings refusal: the headline (in <b>) stays bold, the steps after it read in normal weight. */
+.rr-why.rr-steps {
+  font-weight: 400;
+}
+.rr-why.rr-steps > b {
+  font-weight: 700;
+}
 /* Retry is the secondary way forward: the reply's main button (Use a GPS alert) stays the filled one. */
 .rr-problem button[data-ride-action='retry'] {
   background: #fff;

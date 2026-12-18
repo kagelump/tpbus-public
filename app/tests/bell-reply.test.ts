@@ -266,20 +266,21 @@ describe('a refusal fixed in Settings', () => {
   it('leads with what failed and names the switches each platform refuses on', () => {
     for (const reply of ['permission-location', 'permission-precise', 'location-disabled', 'permission-notification'] as BellReply[])
       for (const platform of ['ios', 'android', 'web']) {
-        expect(bellReplyText(reply, 'en', false, platform)).toMatch(/^The alert isn’t on: .*tap the bell again\.$/);
+        expect(bellReplyText(reply, 'en', false, platform)).toMatch(/^The alert isn’t on: [A-Z].*Then tap the bell again\.$/);
         expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*再點一次鈴鐺。$/);
       }
     // iOS refuses with notifications allowed when every alert style is off; Android when one of the ride's channels is off.
     expect(bellReplyText('permission-notification', 'en', false, 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
     expect(bellReplyText('permission-notification', 'zh-Hant', false, 'ios')).toContain('「允許通知」');
-    expect(bellReplyText('permission-notification', 'en', false, 'android')).toContain('including Stop alerts and Ride tracking');
-    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'android')).toContain('「到站通知」和「乘車追蹤」');
+    expect(bellReplyText('permission-notification', 'en', false, 'android')).toContain('the Stop alerts and Ride tracking categories');
+    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'android')).toContain('「到站通知」和「乘車追蹤」這兩個通知類別');
   });
 
   it('shows the platform line with Open Settings', () => {
     const box = document.createElement('div');
     box.innerHTML = replyMarkup({ key, occurrence: 2, reason: 'permission-notification' }, 'en', false, 'ios');
     expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('permission-notification', 'en', false, 'ios'));
+    expect(box.querySelector('.rr-why.rr-steps > b')?.textContent).toBe('The alert isn’t on: ');
     expect(box.querySelector('[data-ride-action="settings"]')?.textContent).toBe('Open Settings');
   });
 

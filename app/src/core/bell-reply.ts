@@ -66,19 +66,19 @@ function notificationLine(lang: Lang, platform: string | undefined): string {
   if (platform === 'ios')
     return tr(
       lang,
-      '未開啟到站通知：此 App 無法顯示通知。請在設定中開啟「允許通知」，並至少開啟「鎖定畫面」、「通知中心」或「橫幅」其中一項，再點一次鈴鐺。',
-      'The alert isn’t on: this app can’t show notifications. In Settings, turn on Allow Notifications and at least one of Lock Screen, Notification Center or Banners, then tap the bell again.',
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟「允許通知」，並在「鎖定畫面」、「通知中心」、「橫幅」中至少開啟一項，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on Allow Notifications and at least one of Lock Screen, Notification Center or Banners. Then tap the bell again.',
     );
   if (platform === 'android')
     return tr(
       lang,
-      '未開啟到站通知：此 App 的通知已關閉。請在設定中開啟通知，包括「到站通知」和「乘車追蹤」，再點一次鈴鐺。',
-      'The alert isn’t on: this app’s notifications are off. In Settings, turn on notifications, including Stop alerts and Ride tracking, then tap the bell again.',
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟通知，以及「到站通知」和「乘車追蹤」這兩個通知類別，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on notifications and the Stop alerts and Ride tracking categories. Then tap the bell again.',
     );
   return tr(
     lang,
-    '未開啟到站通知：此 App 的通知已關閉。請在設定中允許通知，再點一次鈴鐺。',
-    'The alert isn’t on: this app’s notifications are off. Allow notifications in Settings, then tap the bell again.',
+    '未開啟到站通知：本 App 無法顯示通知。請到設定允許通知，再點一次鈴鐺。',
+    'The alert isn’t on: This app can’t show notifications. Allow notifications in Settings. Then tap the bell again.',
   );
 }
 
@@ -87,6 +87,9 @@ function notificationLine(lang: Lang, platform: string | undefined): string {
  * without one they only say why. `platform` (Capacitor's: ios, android, web) names the switches the notification line points to.
  * A refusal the rider fixes in Settings leads with what failed ("The alert isn't on"), so a refused tap never reads as a tip.
  */
+/** The headline a Settings refusal leads with (bold; its steps follow in normal weight: features/journey/bell-reply). */
+export const SETTINGS_HEAD = { zh: '未開啟到站通知：', en: 'The alert isn’t on: ' };
+
 export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = false, platform?: string): string {
   switch (reply) {
     case 'stop-order-unchecked':
@@ -126,20 +129,20 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = fa
     case 'permission-location':
       return tr(
         lang,
-        '未開啟到站通知：此 App 無法使用您的位置。請在設定中允許使用位置，再點一次鈴鐺。',
-        'The alert isn’t on: this app can’t use your location. Allow location in Settings, then tap the bell again.',
+        '未開啟到站通知：本 App 無法使用您的位置。請到設定允許使用位置，再點一次鈴鐺。',
+        'The alert isn’t on: This app can’t use your location. Allow location in Settings. Then tap the bell again.',
       );
     case 'permission-precise':
       return tr(
         lang,
-        '未開啟到站通知：需要精確位置。請在設定中開啟「精確位置」，再點一次鈴鐺。',
-        'The alert isn’t on: it needs your precise location. Turn on Precise Location in Settings, then tap the bell again.',
+        '未開啟到站通知：需要精確位置。請到設定開啟「精確位置」，再點一次鈴鐺。',
+        'The alert isn’t on: It needs your precise location. Turn on Precise Location in Settings. Then tap the bell again.',
       );
     case 'location-disabled':
       return tr(
         lang,
-        '未開啟到站通知：裝置的定位服務已關閉。請在設定中開啟定位服務，再點一次鈴鐺。',
-        'The alert isn’t on: location services are off on this device. Turn them on in Settings, then tap the bell again.',
+        '未開啟到站通知：裝置的定位服務已關閉。請到設定開啟「定位服務」，再點一次鈴鐺。',
+        'The alert isn’t on: Location services are off on this device. Turn them on in Settings. Then tap the bell again.',
       );
     case 'permission-notification':
       return notificationLine(lang, platform);

@@ -114,7 +114,7 @@ try {
   await page.mouse.click(bellCenter.x, bellCenter.y);
   const inline = sheet.locator('.rr-inline');
   await inline
-    .getByText('The alert isn’t on: this app’s notifications are off. Allow notifications in Settings', { exact: false })
+    .getByText('The alert isn’t on: This app can’t show notifications. Allow notifications in Settings', { exact: false })
     .waitFor();
   assert.equal(await bar.isVisible(), false);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog');

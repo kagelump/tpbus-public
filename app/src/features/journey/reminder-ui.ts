@@ -373,11 +373,11 @@ export class RideReminderUi {
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;
     if (shift) scroller!.scrollTop += shift;
     const revealed = reveal;
-    if (revealed) this.reply?.flash(revealed); // a second refused tap shows the same words: the flash answers it
     // After the frame: the route list restores its saved offset as it repaints.
     if (revealed)
       requestAnimationFrame(() => {
         if (!revealed.isConnected) return;
+        this.reply?.flash(revealed); // in view: a second refused tap shows the same words, the flash answers it
         const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
         if (this.host.scrollList) this.host.scrollList(move);
         else move();
@@ -446,7 +446,10 @@ export class RideReminderUi {
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' || !this.currentView) return;
     event.stopPropagation();
     const problem = this.state.problem;
-    if (action === 'bell') void this.journey.bell(Number(button.dataset.occurrence));
+    if (action === 'bell') {
+      this.settingsAsked = undefined;
+      void this.journey.bell(Number(button.dataset.occurrence));
+    }
     if (action === 'confirm') void this.journey.confirm();
     if (action === 'settings' && problem?.reason) {
       this.settingsAsked = { problem };
