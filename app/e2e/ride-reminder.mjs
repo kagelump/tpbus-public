@@ -113,7 +113,9 @@ try {
   await sim(() => window.__tpbusRideSim.refuseStart('permission-notification'));
   await page.mouse.click(bellCenter.x, bellCenter.y);
   const inline = sheet.locator('.rr-inline');
-  await inline.getByText('Allow notifications for this app in Settings, so it can alert you', { exact: false }).waitFor();
+  await inline
+    .getByText('The alert isn’t on: this app’s notifications are off. Allow notifications in Settings', { exact: false })
+    .waitFor();
   assert.equal(await bar.isVisible(), false);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog');
   await inline.locator('[data-ride-action="settings"]').click();
@@ -121,7 +123,7 @@ try {
   await bell(2).click();
   await sheet.locator('.rr-bell[data-occurrence="2"][aria-pressed="true"]').waitFor();
   assert.equal(await focusKey(), 'rr:bell:2', 'focus stays on the bell after a one-tap start');
-  assert.equal(await inline.getByText('Allow notifications', { exact: false }).count(), 0, 'the problem clears');
+  assert.equal(await inline.getByText('The alert isn’t on', { exact: false }).count(), 0, 'the problem clears');
   await bar.waitFor();
   await bar.locator('.jb-dest').getByText('Original stop', { exact: true }).waitFor();
   // Two fixes along the route and the matcher is tracking: two stops to go, Middle next.
