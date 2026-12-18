@@ -2,7 +2,7 @@
 // (Use a GPS alert, Open Settings, Retry, or Notify me here after a service choice). Loaded by features/journey/reminder-ui once a bell
 // shows, so it and its words stay out of the launch bundle. Pure markup: reminder-ui places it and handles the buttons.
 import './bell-reply.css';
-import { bellReply, bellReplyRetries, bellReplyText, SETTINGS_REPLIES } from '../../core/bell-reply';
+import { bellReply, bellReplyRetries, bellReplyText, SETTINGS_HEAD, SETTINGS_REPLIES } from '../../core/bell-reply';
 import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
 import type { JourneyProblem } from '../../core/journey-controller';
 import type { RideServiceResult } from '../../core/ride-reminder';
@@ -13,7 +13,12 @@ import { serviceSelectionMarkup } from '../../ui/ride-service-select';
 export const replyId = (occurrence: number) => `rr-why-${occurrence}`;
 
 // Not a live region itself: features/journey/reminder-ui announces a new reply once it is painted.
-const reasonLine = (occurrence: number, text: string) => `<p id="${replyId(occurrence)}" class="rr-why">${esc(text)}</p>`;
+// A Settings refusal's headline is bold and its steps are not (same text, so what is said is unchanged).
+const reasonLine = (occurrence: number, text: string) => {
+  const head = [SETTINGS_HEAD.zh, SETTINGS_HEAD.en].find(h => text.startsWith(h));
+  const body = head ? `<b>${esc(head)}</b>${esc(text.slice(head.length))}` : esc(text);
+  return `<p id="${replyId(occurrence)}" class="rr-why${head ? ' rr-steps' : ''}">${body}</p>`;
+};
 
 /** The line under a bell that can never work for its stop (no usable location), shown in place of the bell's caption. */
 export const neverMarkup = (occurrence: number, lang: Lang) =>
@@ -33,9 +38,9 @@ const button = (action: string, zh: string, en: string, lang: Lang, disabled = f
 
 /**
  * What the rider must see or decide for this stop, with its one button. `never`: the stop has no usable location, whatever the plan said.
- * Empty for no problem.
+ * `platform` picks the Settings switches a refused permission names (core/bell-reply). Empty for no problem.
  */
-export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false): string {
+export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false, platform?: string): string {
   if (problem.checking)
     return `<span class="rr-problem" role="status">${tr(lang, '正在確認路線和停靠站…', 'Checking route and stop data…')}</span>`;
   const { occurrence } = problem;
@@ -58,7 +63,7 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false):
   }
   const reply = never ? 'no-location' : bellReply(problem);
   const gps = !never && problem.draft?.mode === 'proximity';
-  if (gps || !problem.draft) parts.push(reasonLine(occurrence, bellReplyText(reply, lang, gps)));
+  if (gps || !problem.draft) parts.push(reasonLine(occurrence, bellReplyText(reply, lang, gps, platform)));
   if (gps)
     parts.push(
       `<p class="rr-note">${tr(lang, 'GPS 提醒在您接近這站時通知您，請先確認您搭乘的車會停靠此站。', 'A GPS alert tells you when you are near this stop. First check that your bus stops here.')}</p>`,
@@ -69,4 +74,16 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false):
   if (!never && SETTINGS_REPLIES.includes(reply!)) parts.push(button('settings', '開啟設定', 'Open Settings', lang));
   if (!never && bellReplyRetries(reply)) parts.push(button('retry', '重試', 'Retry', lang));
   return `<span class="rr-problem">${parts.join('')}</span>`;
+}
+
+/**
+ * Flash the reason line in `inline`, a reply a tap just brought into view (`rr-said` in bell-reply.css): a second refused tap shows
+ * the same words, and without this nothing on screen would answer it. Restarted by dropping the class and reading layout first.
+ */
+export function flash(inline: HTMLElement) {
+  const why = inline.querySelector<HTMLElement>('.rr-why');
+  if (!why) return;
+  why.classList.remove('rr-said');
+  void why.offsetWidth;
+  why.classList.add('rr-said');
 }

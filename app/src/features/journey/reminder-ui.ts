@@ -76,6 +76,8 @@ export class RideReminderUi {
   private replied: JourneyProblem | null = null;
   private repliedWords = '';
   private replyRetried = false;
+  /** The refusal whose Open Settings the rider tapped; `left` once the app went to the background for it. */
+  private settingsAsked: { problem: JourneyProblem; left?: boolean } | undefined;
 
   constructor(
     private readonly journey: JourneyRuntime,
@@ -105,8 +107,11 @@ export class RideReminderUi {
   async connect() {
     if (!(await this.session.connect())) return;
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void this.session.reconcile();
-      else this.session.pageHidden(); // the last moment the app watched the bus
+      if (!document.hidden) void this.session.reconcile().then(() => this.backFromSettings());
+      else {
+        this.session.pageHidden(); // the last moment the app watched the bus
+        if (this.settingsAsked) this.settingsAsked.left = true;
+      }
     });
     addEventListener('pageshow', () => {
       void this.session.reconcile();
@@ -282,7 +287,7 @@ export class RideReminderUi {
             }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
           : ''
         : mine
-          ? reply.replyMarkup(mine, lang, never)
+          ? reply.replyMarkup(mine, lang, never, document.documentElement.dataset.platform) // ios, android, web (app/bootstrap)
           : never && showBell
             ? reply.neverMarkup(occurrence, lang)
             : '';
@@ -370,6 +375,7 @@ export class RideReminderUi {
     if (revealed)
       requestAnimationFrame(() => {
         if (!revealed.isConnected) return;
+        this.reply?.flash(revealed); // in view: a second refused tap shows the same words, the flash answers it
         const move = () => revealed.scrollIntoView?.({ block: 'nearest' });
         if (this.host.scrollList) this.host.scrollList(move);
         else move();
@@ -438,11 +444,29 @@ export class RideReminderUi {
     if (!button || button.disabled || button.getAttribute('aria-disabled') === 'true' || !this.currentView) return;
     event.stopPropagation();
     const problem = this.state.problem;
-    if (action === 'bell') void this.journey.bell(Number(button.dataset.occurrence));
+    if (action === 'bell') {
+      this.settingsAsked = undefined;
+      void this.journey.bell(Number(button.dataset.occurrence));
+    }
     if (action === 'confirm') void this.journey.confirm();
-    if (action === 'settings' && problem?.reason) this.journey.openSettings(problem.reason);
+    if (action === 'settings' && problem?.reason) {
+      this.settingsAsked = { problem };
+      this.journey.openSettings(problem.reason);
+    }
     if (action === 'retry') this.loadReply();
     if (action === 'retry' && problem) void this.journey.bell(problem.occurrence, true);
+  }
+
+  /**
+   * Back in the app after Open Settings: the bell is tapped again for the rider, so a permission they just turned on starts the alert
+   * they asked for without a second trip to the stop (a refusal still standing shows its reply again). Only for the reply still showing.
+   */
+  private backFromSettings() {
+    const asked = this.settingsAsked;
+    if (!asked?.left) return;
+    this.settingsAsked = undefined;
+    // The same problem object: a repaint keeps it, a new tap or another stop's reply replaces it.
+    if (this.state.problem === asked.problem) void this.journey.bell(asked.problem.occurrence);
   }
 
   /** End the journey (the bar's End); Undo restarts it for a few seconds, and focus moves to Undo. */

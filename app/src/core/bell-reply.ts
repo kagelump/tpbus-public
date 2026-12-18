@@ -58,10 +58,39 @@ const gpsLine = (lang: Lang, gps: boolean, zh: string, en: string) =>
   tr(lang, `${zh}${gps ? '，可改用 GPS 提醒' : ''}。`, `${en}.${gps ? ' Use a GPS alert instead.' : ''}`);
 
 /**
- * One line per reason, in the rider's words. `gps`: the reply offers a GPS alert (its button takes it), so the GPS-only lines say so;
- * without one they only say why.
+ * Notifications refused at start. Native refuses more than a plain "off": iOS also when every alert style (Lock Screen, Notification
+ * Center, Banners) is off with notifications allowed, Android also when one of the ride's channels (Stop alerts, Ride tracking) is off
+ * with the app's notifications on. So the line names those switches, or a rider who sees "Allow Notifications" already on is stuck.
  */
-export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = false): string {
+function notificationLine(lang: Lang, platform: string | undefined): string {
+  if (platform === 'ios')
+    return tr(
+      lang,
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟「允許通知」，並在「鎖定畫面」、「通知中心」、「橫幅」中至少開啟一項，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on Allow Notifications and at least one of Lock Screen, Notification Center or Banners. Then tap the bell again.',
+    );
+  if (platform === 'android')
+    return tr(
+      lang,
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟通知，以及「到站通知」和「乘車追蹤」這兩個通知類別，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on notifications and the Stop alerts and Ride tracking categories. Then tap the bell again.',
+    );
+  return tr(
+    lang,
+    '未開啟到站通知：本 App 無法顯示通知。請到設定允許通知，再點一次鈴鐺。',
+    'The alert isn’t on: This app can’t show notifications. Allow notifications in Settings. Then tap the bell again.',
+  );
+}
+
+/**
+ * One line per reason, in the rider's words. `gps`: the reply offers a GPS alert (its button takes it), so the GPS-only lines say so;
+ * without one they only say why. `platform` (Capacitor's: ios, android, web) names the switches the notification line points to.
+ * A refusal the rider fixes in Settings leads with what failed ("The alert isn't on"), so a refused tap never reads as a tip.
+ */
+/** The headline a Settings refusal leads with (bold; its steps follow in normal weight: features/journey/bell-reply). */
+export const SETTINGS_HEAD = { zh: '未開啟到站通知：', en: 'The alert isn’t on: ' };
+
+export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = false, platform?: string): string {
   switch (reply) {
     case 'stop-order-unchecked':
       return gpsLine(
@@ -98,17 +127,25 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = fa
     case 'destination-passed':
       return tr(lang, '這站已經過了。', 'Your bus has already passed this stop.');
     case 'permission-location':
-      return tr(lang, '請在設定中允許此 App 使用位置。', 'Allow location for this app in Settings.');
-    case 'permission-precise':
-      return tr(lang, '請在設定中開啟精確位置。', 'Enable precise location in Settings.');
-    case 'location-disabled':
-      return tr(lang, '請在裝置設定中啟用定位服務。', 'Enable location services in device settings.');
-    case 'permission-notification':
       return tr(
         lang,
-        '請在設定中允許此 App 的通知，才能提醒您下車，並在追蹤中斷時告訴您。',
-        'Allow notifications for this app in Settings, so it can alert you and tell you if tracking stops.',
+        '未開啟到站通知：本 App 無法使用您的位置。請到設定允許使用位置，再點一次鈴鐺。',
+        'The alert isn’t on: This app can’t use your location. Allow location in Settings. Then tap the bell again.',
       );
+    case 'permission-precise':
+      return tr(
+        lang,
+        '未開啟到站通知：需要精確位置。請到設定開啟「精確位置」，再點一次鈴鐺。',
+        'The alert isn’t on: It needs your precise location. Turn on Precise Location in Settings. Then tap the bell again.',
+      );
+    case 'location-disabled':
+      return tr(
+        lang,
+        '未開啟到站通知：裝置的定位服務已關閉。請到設定開啟「定位服務」，再點一次鈴鐺。',
+        'The alert isn’t on: Location services are off on this device. Turn them on in Settings. Then tap the bell again.',
+      );
+    case 'permission-notification':
+      return notificationLine(lang, platform);
     case 'session-conflict':
       return tr(lang, '通知已變更，請再試一次。', 'The alert changed. Try again.');
     case 'ambiguous-branch':

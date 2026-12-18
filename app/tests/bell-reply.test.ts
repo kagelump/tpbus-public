@@ -259,3 +259,81 @@ describe('the reply under the tapped stop', () => {
     expect(bell.classList.contains('rr-off')).toBe(false);
   });
 });
+
+describe('a refusal fixed in Settings', () => {
+  const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 2);
+
+  it('leads with what failed and names the switches each platform refuses on', () => {
+    for (const reply of ['permission-location', 'permission-precise', 'location-disabled', 'permission-notification'] as BellReply[])
+      for (const platform of ['ios', 'android', 'web']) {
+        expect(bellReplyText(reply, 'en', false, platform)).toMatch(/^The alert isn’t on: [A-Z].*Then tap the bell again\.$/);
+        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*再點一次鈴鐺。$/);
+      }
+    // iOS refuses with notifications allowed when every alert style is off; Android when one of the ride's channels is off.
+    expect(bellReplyText('permission-notification', 'en', false, 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
+    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'ios')).toContain('「允許通知」');
+    expect(bellReplyText('permission-notification', 'en', false, 'android')).toContain('the Stop alerts and Ride tracking categories');
+    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'android')).toContain('「到站通知」和「乘車追蹤」這兩個通知類別');
+  });
+
+  it('shows the platform line with Open Settings', () => {
+    const box = document.createElement('div');
+    box.innerHTML = replyMarkup({ key, occurrence: 2, reason: 'permission-notification' }, 'en', false, 'ios');
+    expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('permission-notification', 'en', false, 'ios'));
+    expect(box.querySelector('.rr-why.rr-steps > b')?.textContent).toBe('The alert isn’t on: ');
+    expect(box.querySelector('[data-ride-action="settings"]')?.textContent).toBe('Open Settings');
+  });
+
+  it('flashes the reason line on every refused tap, the same words included', async () => {
+    const problem: JourneyProblem = { key, occurrence: 2, reason: 'permission-notification' };
+    const { journeyState, row } = mount({ problem }, true, 2, { scrollList: move => move() });
+    await settle('#rr-why-2');
+    const why = row(2).querySelector<HTMLElement>('#rr-why-2')!;
+    expect(why.classList.contains('rr-said')).toBe(true);
+    why.classList.remove('rr-said');
+    journeyState.set({ ...journeyState.get() }); // a repaint is not a tap
+    await new Promise(r => setTimeout(r, 50));
+    expect(why.classList.contains('rr-said')).toBe(false);
+    journeyState.set({ ...journeyState.get(), problem: { ...problem } }); // the same refusal again
+    await vi.waitFor(() => expect(row(2).querySelector('#rr-why-2')?.classList.contains('rr-said')).toBe(true));
+  });
+
+  it('taps the bell again on return from Open Settings, only after the app went away and only for the reply still showing', async () => {
+    const problem: JourneyProblem = { key, occurrence: 2, reason: 'permission-notification' };
+    const { ui, runtime, journeyState, row } = mount({ problem }, true, 2, { scrollList: move => move() });
+    const bell = vi.fn(() => Promise.resolve());
+    const openSettings = vi.fn();
+    Object.assign(runtime, { bell, openSettings });
+    Object.assign(runtime.session, { connect: () => Promise.resolve(true), reconcile: () => Promise.resolve(), pageHidden() {} });
+    await ui.connect();
+    await settle('#rr-why-2');
+    const visibility = async (hidden: boolean) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await new Promise(r => setTimeout(r, 0));
+    };
+    // Coming back without Open Settings taps nothing.
+    await visibility(true);
+    await visibility(false);
+    expect(bell).not.toHaveBeenCalled();
+    row(2).querySelector<HTMLElement>('[data-ride-action="settings"]')!.click();
+    expect(openSettings).toHaveBeenCalledWith('permission-notification');
+    // A visible event before the app went away (iOS may send one as Settings opens) is not the return.
+    await visibility(false);
+    expect(bell).not.toHaveBeenCalled();
+    await visibility(true);
+    await visibility(false);
+    expect(bell).toHaveBeenCalledTimes(1);
+    expect(bell).toHaveBeenCalledWith(2);
+    // Once only.
+    await visibility(true);
+    await visibility(false);
+    expect(bell).toHaveBeenCalledTimes(1);
+    // The rider moved on (another stop's reply) while in Settings: nothing is tapped for them.
+    row(2).querySelector<HTMLElement>('[data-ride-action="settings"]')!.click();
+    await visibility(true);
+    journeyState.set({ ...journeyState.get(), problem: null });
+    await visibility(false);
+    expect(bell).toHaveBeenCalledTimes(1);
+  });
+});

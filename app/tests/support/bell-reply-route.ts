@@ -53,6 +53,7 @@ export function mount(state: Partial<JourneyState>, withLocation = true, selecte
   const scope = document.getElementById('scope')!;
   ui.route({ scope, detail, direction: 0, selected, expanded: true });
   return {
+    ui,
     runtime,
     journeyState,
     scope,

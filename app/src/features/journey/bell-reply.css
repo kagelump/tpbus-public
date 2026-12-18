@@ -30,6 +30,13 @@
 .rr-why {
   font-weight: 700;
 }
+/* A Settings refusal: the headline (in <b>) stays bold, the steps after it read in normal weight. */
+.rr-why.rr-steps {
+  font-weight: 400;
+}
+.rr-why.rr-steps > b {
+  font-weight: 700;
+}
 /* Retry is the secondary way forward: the reply's main button (Use a GPS alert) stays the filled one. */
 .rr-problem button[data-ride-action='retry'] {
   background: #fff;
@@ -39,4 +46,23 @@
 /* A reply scrolled into view keeps a little room below it. */
 .rr-inline {
   scroll-margin-bottom: 12px;
+}
+/* A reply a tap just brought (features/journey/reminder-ui `rr-said`): a short warm wash fades from behind the reason line, so a
+   second refused tap, with the same words, still visibly answers. Colour only, no movement. */
+.rr-why.rr-said {
+  animation: rr-said 1200ms ease-out;
+  border-radius: 6px;
+}
+@keyframes rr-said {
+  from {
+    background-color: #ffd9b3;
+  }
+  to {
+    background-color: transparent;
+  }
+}
+@media (forced-colors: active) {
+  .rr-why.rr-said {
+    animation: none;
+  }
 }
