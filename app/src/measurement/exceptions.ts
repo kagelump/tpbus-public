@@ -2,7 +2,7 @@
 // shaped as the `$exception` event PostHog's own SDK sends, so they count against the error-tracking allowance, not product analytics,
 // and PostHog groups them into issues and can resolve their frames with source maps. Ryan chose this over custom error events
 // (2026-12-15). A message keeps the error's own ASCII words but never a URL, quoted or non-ASCII text, a number of 2+ digits or more than MAX_MESSAGE characters, and a
-// frame keeps only the script's path, function, line and column.
+// frame keeps only the script's path, function, line and column, plus the script's chunk ID in a release build (chunkIds).
 import { ERROR_CAUSES, type ErrorArgs, type ErrorCode } from '../observability';
 import { failureSource } from './failures';
 
@@ -13,6 +13,8 @@ export interface ExceptionFrame {
   readonly in_app: boolean;
   readonly lineno?: number;
   readonly colno?: number;
+  /** The build's ID for this script (chunkIds), which PostHog matches to the source map the release scripts uploaded. */
+  readonly chunk_id?: string;
 }
 
 export interface ExceptionProperties {
@@ -89,6 +91,32 @@ export function parseStack(stack: unknown): ExceptionFrame[] {
   return frames.reverse();
 }
 
+const CHUNK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+let chunkCache: { registered: object; size: number; ids: ReadonlyMap<string, string> } | undefined;
+
+/**
+ * Each script's chunk ID, by its frame path. A release build (store or OTA) has `hog error-tracking inject` run over it by the private
+ * release scripts: every script then registers `globalThis._posthogChunkIds[new Error().stack] = <id>` as it loads, and the same ID
+ * goes with its uploaded source map, so PostHog can turn a minified frame back into the source line. The key is a stack taken inside
+ * that script, so its throwing frame names the script. Any other build registers nothing: frames go without an ID, as before.
+ */
+export function chunkIds(
+  registered: unknown = (globalThis as { _posthogChunkIds?: unknown })._posthogChunkIds,
+): ReadonlyMap<string, string> {
+  if (!registered || typeof registered !== 'object') return new Map();
+  const size = Object.keys(registered).length;
+  // Scripts register once each, as they load: the map only changes when a new one (a lazy chunk) has loaded.
+  if (chunkCache?.registered === registered && chunkCache.size === size) return chunkCache.ids;
+  const ids = new Map<string, string>();
+  for (const [stack, id] of Object.entries(registered as Record<string, unknown>)) {
+    if (typeof id !== 'string' || !CHUNK_ID.test(id)) continue;
+    const own = parseStack(stack).at(-1);
+    if (own) ids.set(own.filename, id);
+  }
+  chunkCache = { registered, size, ids };
+  return ids;
+}
+
 function errorParts(error: unknown): { type: string; value: string; stack?: string } {
   if (error instanceof Error) return { type: error.name || 'Error', value: error.message, stack: error.stack };
   if (typeof error === 'string') return { type: 'Error', value: error };
@@ -107,7 +135,11 @@ function errorParts(error: unknown): { type: string; value: string; stack?: stri
 /** `$exception` properties for a thrown value. */
 export function exceptionProperties(error: unknown, mechanism: ExceptionMechanism, handled = mechanism === 'generic'): ExceptionProperties {
   const { type, value, stack } = errorParts(error);
-  const frames = parseStack(stack);
+  const ids = chunkIds();
+  const frames = parseStack(stack).map(f => {
+    const chunk_id = ids.get(f.filename);
+    return chunk_id ? { ...f, chunk_id } : f;
+  });
   return {
     $exception_list: [
       {
