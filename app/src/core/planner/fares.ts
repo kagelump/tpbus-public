@@ -1,6 +1,7 @@
 // A planned trip's fare: the router's itinerary turned into the fare engine's rides (core/fares). The router never reads fares;
 // this only prices what it found, for the plan sheet to show. Pure.
 import { tripFare, type FareRegistry } from '../fares/engine';
+import { METRO_AUTHORITY } from '../fares/metro';
 import type { FareLegInput, RiderProfile, TripFare } from '../fares/types';
 import type { Id } from '../types';
 import type { TransitNetwork } from './network';
@@ -40,9 +41,11 @@ function alternatives(net: TransitNetwork, leg: BusLeg): Pick<FareLegInput, 'alt
 }
 
 /**
- * The fare engine's rides for an itinerary's rides, in order (walks cost nothing and are left out). A train is a `metro` ride with no
- * fare scheme yet (the app ships no MRT fare table), so its fare is unknown and the trip's is at least the buses' ("1 段車資未知"); the
- * bus–MRT transfer rules still see it.
+ * The fare engine's rides for an itinerary's rides, in order (walks cost nothing and are left out). A train is a `metro` ride, priced by
+ * the MRT fare tables (core/fares/metro.ts) where they are loaded; the bus–MRT transfer rules see it either way. A train ride joined across
+ * a change of line inside the paid area keeps its first line's `routeId` and `direction`, and its `stopIds` become the stations it rode
+ * through, line after line (boarding 0, alighting the last): the fare is by where the rider entered and left the gates, and which
+ * operators' lines they rode between.
  */
 export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
   const out: FareLegInput[] = [];
@@ -55,6 +58,15 @@ export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
     }
     const prev = out[out.length - 1];
     if (l.kind === 'rail' && paidChange && prev?.mode === 'metro') {
+      const next = patternOf(net, l)?.stopIds;
+      // A line whose stations are not known leaves no stations at all, so the fare is unknown rather than the first line's alone.
+      prev.stopIds =
+        next?.length && prev.stopIds.length
+          ? [...prev.stopIds.slice(prev.boarding, prev.alighting + 1), ...next.slice(l.boarding, l.alighting + 1)]
+          : [];
+      prev.lines = [...(prev.lines ?? []), l.line];
+      prev.boarding = 0;
+      prev.alighting = prev.stopIds.length - 1;
       prev.alightAt = l.arriveAt;
       paidChange = false;
       continue;
@@ -63,12 +75,13 @@ export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
     if (l.kind === 'rail') {
       out.push({
         mode: 'metro',
-        authority: 'metro',
+        authority: METRO_AUTHORITY,
         routeId: l.routeId,
         direction: l.direction,
         stopIds: patternOf(net, l)?.stopIds ?? [],
         boarding: l.boarding,
         alighting: l.alighting,
+        lines: [l.line],
         boardAt: l.departAt,
         alightAt: l.arriveAt,
       });

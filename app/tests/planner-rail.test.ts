@@ -11,6 +11,7 @@ import { headwayWait } from '../src/core/planner/timing';
 import { railTrips } from '../scripts/planner-replay';
 import { fareLegs, itineraryFare } from '../src/core/planner/fares';
 import { fareRegistry } from '../src/core/fares/engine';
+import { metroFareScheme } from '../src/core/fares/metro';
 import { DEFAULT_RIDER } from '../src/core/fares/types';
 import {
   fareQuote,
@@ -408,7 +409,7 @@ describe('bus and rail together', () => {
     expect(walk.kind).toBe('walk');
     expect(walk.platformS).toBe(PLATFORM_S.underground);
     expect(walk.change).toBeUndefined();
-    // The fare: the bus is priced, the train is a metro ride with no fare table (unknown).
+    // The fare: two rides, the train a metro ride (priced by the MRT tables when they are loaded).
     expect(fareLegs(NET, mixed!).map(l => l.mode)).toEqual(['metro', 'bus']);
   });
 
@@ -607,6 +608,23 @@ describe('step 4 review fixes', () => {
     const it0 = p.itineraries.find(it => rails(it.legs).length === 2)!;
     const legs = fareLegs(NET, it0);
     expect(legs.map(l => l.mode)).toEqual(['metro']);
+    // The joined ride runs through the stations of both lines: R1 → R3, changing to G2 inside the gates, on to G4.
+    expect(legs[0]).toMatchObject({ stopIds: ['R1', 'R2', 'R3', 'G2', 'G3', 'G4'], boarding: 0, alighting: 5, lines: ['R', 'G'] });
+    // One operator's table prices it as one R1 → G4 fare; with R and G in two operators' tables it is a through fare (unknown).
+    const one = { id: 'OP', updatedAt: '', stations: ['G2', 'G3', 'G4', 'R1', 'R2', 'R3'] };
+    const fares = Array.from({ length: 15 }, () => 30);
+    const oneOp = fareRegistry([metroFareScheme({ snapshot: '', operators: [{ ...one, fares }] })]);
+    expect(itineraryFare(oneOp, NET, it0, DEFAULT_RIDER).total.amount).toEqual({ min: 30, max: 30 });
+    const twoOps = fareRegistry([
+      metroFareScheme({
+        snapshot: '',
+        operators: [
+          { id: 'G', updatedAt: '', stations: ['G2', 'G3', 'G4'], fares: [20, 25, 20] },
+          { id: 'R', updatedAt: '', stations: ['R1', 'R2', 'R3'], fares: [20, 25, 20] },
+        ],
+      }),
+    ]);
+    expect(itineraryFare(twoOps, NET, it0, DEFAULT_RIDER).legs[0]!.fare.reasons).toEqual(['throughFare']);
     // No metro fare table: unknown, never NT$0.
     const q = fareQuote(itineraryFare(fareRegistry([]), NET, it0, DEFAULT_RIDER));
     expect(q.kind).toBe('unknown');

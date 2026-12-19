@@ -8,6 +8,7 @@ import type { BranchFare, BufferZone, SectionFareData, SectionPrices } from '../
 import type { FareClass, Payment } from '../core/fares/types';
 import { fareRegistry, type FareRegistry } from '../core/fares/engine';
 import { greaterTaipeiScheme } from '../core/fares/greater-taipei';
+import { metroFareScheme, type MetroFareData } from '../core/fares/metro';
 import type { City, Direction, Id, StaticIndex } from '../core/types';
 import { FETCH_TIMEOUT_MS, fetchGzText } from './gunzip';
 
@@ -101,18 +102,23 @@ export async function fetchFareFeed(host: string, ns: City, signal?: AbortSignal
 }
 
 /** The fare registry the planner prices trips with: both cities' fare feeds under the Greater Taipei scheme, cross-checked against the
- *  index's route fare notes. Rejects if any city's feed fails, so a caller that caches the registry does not keep a partial one: show
- *  fares as unknown and try again later. */
+ *  index's route fare notes, and the MRT fare tables when given (`metro`, read alongside the feeds). Rejects if any city's feed or the
+ *  MRT tables fail, so a caller that caches the registry does not keep a partial one: show fares as unknown and try again later. */
 export async function loadCityFares(
   hosts: Readonly<Record<City, string>>,
   index: Pick<StaticIndex, 'routes'>,
   signal?: AbortSignal,
+  metro?: Promise<MetroFareData>,
 ): Promise<FareRegistry> {
-  const feeds = await Promise.all((Object.keys(hosts) as City[]).map(ns => fetchFareFeed(hosts[ns], ns, signal)));
+  const [feeds, metroFares] = await Promise.all([
+    Promise.all((Object.keys(hosts) as City[]).map(ns => fetchFareFeed(hosts[ns], ns, signal))),
+    metro ?? null,
+  ]);
   return fareRegistry([
     greaterTaipeiScheme({
       feeds,
       notes: id => index.routes[id]?.fareNotes,
     }),
+    ...(metroFares ? [metroFareScheme(metroFares)] : []),
   ]);
 }

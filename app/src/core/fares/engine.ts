@@ -62,7 +62,9 @@ export function legFare(reg: FareRegistry, leg: FareLegInput, rider: RiderProfil
 }
 
 const matches = (end: TransferRule['from'], leg: FareLegInput): boolean =>
-  end.mode === leg.mode && (!end.authorities || end.authorities.includes(leg.authority));
+  end.mode === leg.mode &&
+  (!end.authorities || end.authorities.includes(leg.authority)) &&
+  (!end.lines || !leg.lines || leg.lines.every(l => end.lines!.includes(l)));
 
 export function tripFare(reg: FareRegistry, legs: readonly FareLegInput[], rider: RiderProfile): TripFare {
   const out: TripFareLeg[] = legs.map(l => {

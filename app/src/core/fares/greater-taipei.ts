@@ -5,8 +5,10 @@
 //   55+), people with disabilities and one companion NT$8. The prices come from the feeds, not from this file.
 //   https://ebus.gov.taipei/RelatedLinks/TicketInfo · https://www.busgroup.org.tw/fare
 // - A ride that crosses a buffer zone is charged one more section (section-fare.ts).
-// - MRT ↔ bus within 60 minutes on the same card: NT$8 off (student card NT$6).
+// - MRT ↔ bus within 60 minutes on the same card: NT$8 off (student card NT$6), on Taipei Metro, the Circular and Sanying lines and the
+//   Danhai and Ankeng light rail; not the Taoyuan Airport MRT, which lists no bus transfer discount (checked 2026-12-19).
 //   https://pto.gov.taipei/News_Content.aspx?n=6B4D38874E971F4B&s=368ADCCC65AB0818
+//   https://www.ntmetro.com.tw/basic/?mode=detail&node=509 · https://www.i-pass.com.tw/Preferential/Detail/GMZTMNQWERQDL64mh9Ji
 // - Taipei's bus ↔ bus transfer discount covers *designated* routes only (臺北市聯營公車轉乘優惠補貼作業要點, 2018), and no feed lists
 //   them: shown as possible, never applied.
 // - 基北北桃 TPASS (NT$1,200 / 30 days) covers both cities' city buses.
@@ -22,6 +24,8 @@ import { maxSections, sectionsCrossed, type BranchFare, type SectionFareData } f
 import type { FareLegInput, FareReason, LegFare, Range, RiderProfile } from './types';
 
 export const GREATER_TAIPEI_AUTHORITIES = ['tpe', 'ntpc'] as const;
+/** Train lines (TDX LineID) whose rides get the bus ↔ MRT transfer discount: all but the Airport MRT (A). */
+export const BUS_TRANSFER_LINES = ['BL', 'BR', 'G', 'O', 'R', 'Y', 'LB', 'V', 'K'] as const;
 /** Bump when the rules below change (not when the feeds' data does). */
 export const GREATER_TAIPEI_VERSION = 'gtp-2026-12-11';
 
@@ -57,7 +61,7 @@ export function greaterTaipeiScheme(input: GreaterTaipeiInput): FareScheme {
     transfers: [
       {
         id: 'gtp-mrt-bus-transfer',
-        from: { mode: 'metro' },
+        from: { mode: 'metro', lines: BUS_TRANSFER_LINES },
         to: { mode: 'bus', authorities: GREATER_TAIPEI_AUTHORITIES },
         withinMin: 60,
         payment: 'card',
@@ -66,7 +70,7 @@ export function greaterTaipeiScheme(input: GreaterTaipeiInput): FareScheme {
       {
         id: 'gtp-bus-mrt-transfer',
         from: { mode: 'bus', authorities: GREATER_TAIPEI_AUTHORITIES },
-        to: { mode: 'metro' },
+        to: { mode: 'metro', lines: BUS_TRANSFER_LINES },
         withinMin: 60,
         payment: 'card',
         discount: { adult: 8, student: 6 },

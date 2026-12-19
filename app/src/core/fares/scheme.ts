@@ -5,9 +5,10 @@ import type { FareClass, FareLegInput, FareProvenance, LegFare, PassId, Payment,
 
 export interface TransferRule {
   id: string;
-  /** The ride before and after the change. An absent `authorities` means any. */
-  from: { mode: FareLegInput['mode']; authorities?: readonly string[] };
-  to: { mode: FareLegInput['mode']; authorities?: readonly string[] };
+  /** The ride before and after the change. An absent `authorities` means any; `lines` limits a train ride to those lines (every line
+   *  it rode must be one), and a ride that names no lines is taken to qualify. */
+  from: TransferEnd;
+  to: TransferEnd;
   /** From tapping off the first ride to tapping on the second. */
   withinMin: number;
   /** Payment the rider must use on both rides (the same card). */
@@ -16,6 +17,12 @@ export interface TransferRule {
   discount: Partial<Record<FareClass, number>>;
   /** Only some routes qualify and the list is not in any feed: the discount is shown as possible, never applied. */
   designatedOnly?: boolean;
+}
+
+export interface TransferEnd {
+  mode: FareLegInput['mode'];
+  authorities?: readonly string[];
+  lines?: readonly string[];
 }
 
 export interface PassRule {
