@@ -7,14 +7,13 @@ import { loadCityFares } from '../data/fare-feed';
 import { FEED_HOSTS } from '../data/transit-feeds';
 import { liveGeoFetch } from '../platform/assets';
 
-/** The MRT fare tables, or null when they cannot be read: train rides then stay unknown and the buses are still priced. */
-async function loadMetroFares(): Promise<MetroFareData | null> {
-  try {
-    const r = await liveGeoFetch('/geo/metro-fares.json', { timeoutMs: 20_000 });
-    return r.ok ? parseMetroFares(await r.json()) : null;
-  } catch {
-    return null;
-  }
+/** The MRT fare tables the app ships. Rejects when they cannot be read, so the planner keeps no registry without them and tries again
+ *  with the next plan. */
+async function loadMetroFares(): Promise<MetroFareData> {
+  const r = await liveGeoFetch('/geo/metro-fares.json', { timeoutMs: 20_000 });
+  const data = r.ok ? parseMetroFares(await r.json()) : null;
+  if (!data) throw new Error(`metro fares: ${r.ok ? 'not a fare file' : `HTTP ${r.status}`}`);
+  return data;
 }
 
 export const loadPlanFares = (index: Pick<StaticIndex, 'routes'>): Promise<FareRegistry> =>

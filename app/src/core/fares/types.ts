@@ -81,6 +81,8 @@ export interface FareLegInput {
   /** Positions in `stopIds` where the rider boards and gets off. */
   boarding: number;
   alighting: number;
+  /** A train ride's lines (TDX LineID), in the order ridden: transfer rules that cover only some lines read them. */
+  lines?: readonly string[];
   /** Epoch ms: when the rider taps on and off. */
   boardAt: number;
   alightAt: number;

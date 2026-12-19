@@ -609,7 +609,7 @@ describe('step 4 review fixes', () => {
     const legs = fareLegs(NET, it0);
     expect(legs.map(l => l.mode)).toEqual(['metro']);
     // The joined ride runs through the stations of both lines: R1 → R3, changing to G2 inside the gates, on to G4.
-    expect(legs[0]).toMatchObject({ stopIds: ['R1', 'R2', 'R3', 'G2', 'G3', 'G4'], boarding: 0, alighting: 5 });
+    expect(legs[0]).toMatchObject({ stopIds: ['R1', 'R2', 'R3', 'G2', 'G3', 'G4'], boarding: 0, alighting: 5, lines: ['R', 'G'] });
     // One operator's table prices it as one R1 → G4 fare; with R and G in two operators' tables it is a through fare (unknown).
     const one = { id: 'OP', updatedAt: '', stations: ['G2', 'G3', 'G4', 'R1', 'R2', 'R3'] };
     const fares = Array.from({ length: 15 }, () => 30);

@@ -102,14 +102,13 @@ export async function fetchFareFeed(host: string, ns: City, signal?: AbortSignal
 }
 
 /** The fare registry the planner prices trips with: both cities' fare feeds under the Greater Taipei scheme, cross-checked against the
- *  index's route fare notes, and the MRT fare tables when given (`metro`, read alongside the feeds). Rejects if any city's feed fails,
- *  so a caller that caches the registry does not keep a partial one: show fares as unknown and try again later. Missing MRT tables
- *  only leave train rides unknown. */
+ *  index's route fare notes, and the MRT fare tables when given (`metro`, read alongside the feeds). Rejects if any city's feed or the
+ *  MRT tables fail, so a caller that caches the registry does not keep a partial one: show fares as unknown and try again later. */
 export async function loadCityFares(
   hosts: Readonly<Record<City, string>>,
   index: Pick<StaticIndex, 'routes'>,
   signal?: AbortSignal,
-  metro?: Promise<MetroFareData | null>,
+  metro?: Promise<MetroFareData>,
 ): Promise<FareRegistry> {
   const [feeds, metroFares] = await Promise.all([
     Promise.all((Object.keys(hosts) as City[]).map(ns => fetchFareFeed(hosts[ns], ns, signal))),

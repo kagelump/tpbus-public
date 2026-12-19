@@ -66,6 +66,22 @@ describe('metro fare scheme', () => {
     const t = tripFare(reg, [bus, train(['X1', 'X3'], bus.alightAt + 5 * 60_000)], DEFAULT_RIDER);
     expect(t.applied).toEqual([{ kind: 'transfer', leg: 1, amount: 8, rule: 'gtp-bus-mrt-transfer' }]);
     expect(t.legs[1]!.pays).toEqual({ min: 17, max: 17 });
+    // The Airport MRT lists no bus transfer discount, either way; the Circular line does.
+    const airport = { ...train(['X1', 'X3'], bus.alightAt + 5 * 60_000), lines: ['A'] };
+    expect(tripFare(reg, [bus, airport], DEFAULT_RIDER).applied).toEqual([]);
+    expect(
+      tripFare(
+        reg,
+        [
+          { ...airport, boardAt: 0, alightAt: 0 },
+          { ...bus, boardAt: 60_000 },
+        ],
+        DEFAULT_RIDER,
+      ).applied,
+    ).toEqual([]);
+    expect(tripFare(reg, [bus, { ...airport, lines: ['Y'] }], DEFAULT_RIDER).applied).toHaveLength(1);
+    // A ride joined across lines gets it only if every line it rode does.
+    expect(tripFare(reg, [bus, { ...airport, lines: ['BL', 'A'] }], DEFAULT_RIDER).applied).toEqual([]);
   });
 });
 

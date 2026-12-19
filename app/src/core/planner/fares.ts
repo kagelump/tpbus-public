@@ -58,8 +58,13 @@ export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
     }
     const prev = out[out.length - 1];
     if (l.kind === 'rail' && paidChange && prev?.mode === 'metro') {
-      const next = patternOf(net, l)?.stopIds ?? [];
-      prev.stopIds = [...prev.stopIds.slice(prev.boarding, prev.alighting + 1), ...next.slice(l.boarding, l.alighting + 1)];
+      const next = patternOf(net, l)?.stopIds;
+      // A line whose stations are not known leaves no stations at all, so the fare is unknown rather than the first line's alone.
+      prev.stopIds =
+        next?.length && prev.stopIds.length
+          ? [...prev.stopIds.slice(prev.boarding, prev.alighting + 1), ...next.slice(l.boarding, l.alighting + 1)]
+          : [];
+      prev.lines = [...(prev.lines ?? []), l.line];
       prev.boarding = 0;
       prev.alighting = prev.stopIds.length - 1;
       prev.alightAt = l.arriveAt;
@@ -76,6 +81,7 @@ export function fareLegs(net: TransitNetwork, it: Itinerary): FareLegInput[] {
         stopIds: patternOf(net, l)?.stopIds ?? [],
         boarding: l.boarding,
         alighting: l.alighting,
+        lines: [l.line],
         boardAt: l.departAt,
         alightAt: l.arriveAt,
       });
