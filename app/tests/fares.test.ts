@@ -278,12 +278,12 @@ describe('tripFare', () => {
     const t = tripFare(REG, [mrt, after(mrt, 10, bus)], rider());
     expect(t.applied).toEqual([{ kind: 'transfer', leg: 1, amount: 8, rule: 'gtp-mrt-bus-transfer' }]);
     expect(t.legs[1]!.pays).toEqual({ min: 22, max: 22 });
-    expect(t.total.status).toBe('partial'); // no metro fares yet
+    expect(t.total.status).toBe('partial'); // no metro fare scheme in this registry
     expect(tripFare(REG, [mrt, after(mrt, 61, bus)], rider()).applied).toEqual([]);
     expect(tripFare(REG, [mrt, after(mrt, 10, bus)], rider({ payment: 'cash' })).applied).toEqual([]);
     expect(tripFare(REG, [mrt, after(mrt, 10, bus)], rider({ fareClass: 'student' })).applied[0]!.amount).toBe(6);
     expect(tripFare(REG, [mrt, after(mrt, 10, bus)], rider({ fareClass: 'senior' })).applied).toEqual([]);
-    // Bus → MRT is the bus scheme's rule; the MRT ride has no price yet, so the discount is possible, not applied.
+    // Bus → MRT is the bus scheme's rule; without a metro scheme the MRT ride has no price, so the discount is possible, not applied.
     const bus2 = ride('tpe:R1', 0, 9);
     expect(tripFare(REG, [bus2, after(bus2, 10, mrt)], rider()).possible).toEqual([
       { kind: 'transfer', leg: 1, rule: 'gtp-bus-mrt-transfer', upTo: 8 },

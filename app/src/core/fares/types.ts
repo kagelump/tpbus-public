@@ -52,7 +52,8 @@ export type FareReason =
   | 'noCrossCheck' // no fare note to check the feed against (an older cached index)
   | 'zoneNotOnPattern' // a fare boundary's stops are not on the stop sequence we ride: whether it is crossed is unknown
   | 'branchesDisagree' // the route's branches have different boundaries and the ride does not say which branch
-  | 'routesDiffer'; // the ride can be taken on several routes (the planner's 也可搭) whose fares differ
+  | 'routesDiffer' // the ride can be taken on several routes (the planner's 也可搭) whose fares differ
+  | 'throughFare'; // a train ride that changes between two operators' lines inside the fare gates: one through fare no table holds
 
 export interface FareSource {
   name: string;
