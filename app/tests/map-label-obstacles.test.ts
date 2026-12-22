@@ -36,6 +36,22 @@ describe('the open MRT station', () => {
     expect(scene.metro.obstacleRects()).toEqual([]);
   });
 
+  it('names it once: its own name shows, kept clear of, and the free map leaves that name out until it closes', () => {
+    const { fake, scene } = setup(16.8);
+    vi.spyOn(fake.map.getCanvas(), 'getBoundingClientRect').mockReturnValue({ width: 375, height: 812 } as DOMRect);
+    scene.metro.setStyle(style);
+    scene.metro.setState({ visible: true });
+    const before = fake.map.getFilter('metro-name-xfer');
+    scene.metro.setState({ visible: true, selected: { ...selected, name: 'Taipei Main' } });
+    expect(fake.map.getFilter('metro-name-xfer')).toEqual(['all', before, ['!=', ['get', 'name'], 'Taipei Main']]);
+    const c = fake.map.project(at);
+    expect(scene.metro.obstacleRects().some(b => b.y0 < c.y && b.y1 > c.y && b.x0 < c.x && b.x1 > c.x + 80)).toBe(true);
+    scene.metro.setState({ visible: true });
+    expect(fake.map.getFilter('metro-name-xfer')).toEqual(before);
+    // the size the obstacle box is worked out with is the layer's own
+    expect((style.layers.find(l => l.id === 'metro-sel-name')!.layout as Record<string, unknown>)['text-size']).toBe(14);
+  });
+
   it('sees each interchange name where the style draws it: past its offset, with room for the halo and padding', () => {
     for (const zoom of [14.5, 15.9, 16.8, 18]) {
       const { fake, scene } = setup(zoom);

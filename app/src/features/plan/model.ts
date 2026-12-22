@@ -484,6 +484,8 @@ export type PlanStep =
       kind: 'place';
       name: string;
       role: 'origin' | 'alight' | 'destination';
+      /** The start is the rider's own location: marked as that, not as a chosen place. */
+      you?: true;
       /** "約 20:30" at the destination only. */
       time: string | null;
       /** An alighting stop: the palette slot of the bus left there. */
@@ -578,7 +580,14 @@ export function optionSteps(
         : null;
     return { kind: 'walk', min, maps, aria: walkSpoken(min, w, lang) };
   };
-  out.push({ kind: 'place', name: names.origin, role: 'origin', time: null, aria: names.origin });
+  out.push({
+    kind: 'place',
+    name: names.origin,
+    role: 'origin',
+    ...(names.originYou ? { you: true as const } : {}),
+    time: null,
+    aria: names.origin,
+  });
   let bi = 0;
   let lastRide: RideLeg | null = null;
   let lastColour: string | undefined;

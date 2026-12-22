@@ -156,9 +156,10 @@ export function boundsOf(points: readonly LonLat[]): GeoBounds | null {
 /** The open MRT station (§21): a point, and exits with a point and a label each. */
 function validMetroSelection(s: unknown): boolean {
   if (!s || typeof s !== 'object') return false;
-  const { at, exits } = s as { at?: unknown; exits?: unknown };
+  const { at, exits, name = '' } = s as { at?: unknown; exits?: unknown; name?: unknown };
   return (
     validLonLat(at as LonLat | undefined) &&
+    typeof name === 'string' &&
     Array.isArray(exits) &&
     exits.every(
       e =>

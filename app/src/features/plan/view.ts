@@ -105,7 +105,7 @@ function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): strin
 function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean, still = false): string {
   switch (s.kind) {
     case 'place':
-      return `<li class="pl-step is-place is-${s.role}"${
+      return `<li class="pl-step is-place is-${s.role}${s.you ? ' is-you' : ''}"${
         s.colour ? ` style="--pl-c:${esc(s.colour)}"` : s.colorIndex !== undefined ? ` style="--pl-c:${paletteColor(s.colorIndex)}"` : ''
       }><span class="pl-sr">${esc(s.aria)}</span><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(
         s.name,

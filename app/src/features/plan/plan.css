@@ -594,7 +594,8 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   border: 3px solid var(--pl-c, #5b6670);
   background: var(--card, #fff);
 }
-:is(#plan-sheet, #trip-sheet) .pl-step.is-origin .pl-node {
+/* The rider's own location is their blue dot; a chosen start keeps the grey ring it has on the map. */
+:is(#plan-sheet, #trip-sheet) .pl-step.is-you .pl-node {
   border-color: #2a7de1;
   background: #2a7de1;
   box-shadow: 0 0 0 3px #fff inset;

@@ -31,7 +31,8 @@ class RendererWireContractTest {
         "scene.fleet.tracks[].muted" to "no faint buses in the stop view",
         "scene.fleet.tracks[].lastReportEpochMs" to "no debug report-age label",
         "scene.profile.labelsAvoidBusPaths" to "iOS debug experiment",
-    )
+    ) + listOf("", ".visible", ".selected", ".selected.at", ".selected.name", ".selected.exits", ".selected.exits[].at",
+        ".selected.exits[].label", ".selected.exits[].near").associate { "scene.metro$it" to "no MRT layer: this renderer does not report metroLayer" }
 
     /** One path for a scene key wherever it arrives (initialize, update, resume), so [ignored] names it once. */
     private fun scenePath(path: String) = path.replace(Regex("^(initialScene|transaction\\.replace|snapshot)\\."), "scene.")

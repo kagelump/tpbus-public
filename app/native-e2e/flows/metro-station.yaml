@@ -1,0 +1,39 @@
+# MRT stations opened from search. The map is not in the accessibility tree, so its pictures are for a person to look at: the open
+# station's name beside its ring, no stop name on the ring or on an exit's number, the ring clear of the card. Three places: a plain
+# station, one with a stop at its ring, and the biggest interchange, whose card is the tallest.
+appId: org.hinoka.tpbus
+name: metro-station
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+# The first start after an install may draw its map before the MRT layer is built (native-metro.ts); every later one has it.
+- waitForAnimationToEnd:
+    timeout: 15000
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/open-metro.yaml
+    env:
+      QUERY: 'Longshan'
+      ROW: 'Longshan Temple Station, .*'
+      SHOT: map-metro-longshan
+- runFlow:
+    file: common/open-metro.yaml
+    env:
+      QUERY: 'Xiaonanmen'
+      ROW: 'Xiaonanmen Station, .*'
+      SHOT: map-metro-xiaonanmen
+- runFlow:
+    file: common/open-metro.yaml
+    env:
+      QUERY: 'Taipei Main'
+      ROW: 'Taipei Main Station, .*'
+      SHOT: map-metro-taipei-main

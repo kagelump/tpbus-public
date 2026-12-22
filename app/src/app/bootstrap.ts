@@ -4043,7 +4043,7 @@ export function bootstrap(env: AppEnv): void {
     stations: {
       card: ensureMapCard,
       now: Date.now,
-      camera: () => mapHost.camera(),
+      camera: () => ({ ...mapHost.camera(), framing: mapHost.framing() }),
       reveal: (center, zoom) =>
         void cameraDirector.request(cameraEase('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
       announce,

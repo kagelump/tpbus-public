@@ -71,11 +71,11 @@ describe('MRT station card rows (design §2)', () => {
 
   it('draws the tapped station’s exits only, the nearest filled when the rider is close', () => {
     const m = marks.find(k => k.stations.includes('G14'))!;
-    const far = metroSelection(net, m, 'G14', null);
+    const far = metroSelection(net, m, 'G14', null, 'en');
     expect(far.exits.length).toBeGreaterThan(2);
     expect(far.exits.some(e => e.near)).toBe(false);
     const e0 = far.exits[0]!;
-    const near = metroSelection(net, m, 'G14', { lat: e0.at[1], lon: e0.at[0] });
+    const near = metroSelection(net, m, 'G14', { lat: e0.at[1], lon: e0.at[0] }, 'en');
     expect(near.exits.filter(e => e.near)).toHaveLength(1);
   });
 });
@@ -165,7 +165,7 @@ describe('MRT station card: review fixes (2026-12-15)', () => {
     expect(exitLabel('M8')).toBe('M8');
     expect(exitLabel('0')).toBe('');
     const tpe = marks.find(k => k.stations.includes('BL12'))!;
-    const labels = metroSelection(net, tpe, net.stationById.get('BL12')!.complex, null)
+    const labels = metroSelection(net, tpe, net.stationById.get('BL12')!.complex, null, 'en')
       .exits.map(e => e.label)
       .filter(Boolean);
     expect(labels.filter(l => l === 'M8')).toHaveLength(1);
@@ -189,7 +189,10 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     },
     kind: 'metro',
   };
-  const make = (zoom: number) => {
+  /** `below`: how far (points) the BL12 disc is under the map's centre. */
+  const make = (zoom: number, below = 0) => {
+    const tpe = marks.find(k => k.stations.includes('BL12'))!;
+    const center: [number, number] = [tpe.lon, tpe.lat + (below * metresPerPt(zoom, tpe.lat)) / 110_574];
     const reveals: [number, number][] = [];
     const sels: unknown[] = [];
     const opened: ({ lat: number; lon: number } | null)[] = [];
@@ -198,8 +201,8 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
       now: () => at('10:00'),
       card,
       select: sel => sels.push(sel),
-      camera: () => ({ zoom, bearing: 0 }),
-      cardPx: () => 200,
+      camera: () => ({ center, zoom, bearing: 0, pitch: 0, framing: { top: 100, bottom: 60 } }),
+      room: () => ({ height: 800, cardTop: 400 }), // the band's middle is at 420, the room above the card's at 250
       reveal: c => reveals.push(c),
       announce: () => {},
       planTo: null,
@@ -240,7 +243,26 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     expect(reveals).toHaveLength(1);
     const [lon, lat] = reveals[0]!;
     expect(lon).toBeCloseTo(tpe.lon, 6);
-    expect(lat).toBeLessThan(tpe.lat); // the centre sits below it: the station shows above the card
+    // the centre sits below it: the station shows midway between the top chrome and the card
+    expect(((tpe.lat - lat) * 110_574) / metresPerPt(16.8, tpe.lat)).toBeCloseTo(420 - 250, 3);
+  });
+  it('close in, a tap moves the map only when the card or the top chrome covers the station', () => {
+    const moves = (below: number) => {
+      const { s, reveals } = make(17.2, below);
+      s.tap(marks.find(k => k.stations.includes('BL12'))!.stations[0]!);
+      return reveals.length;
+    };
+    expect(moves(-150)).toBe(0); // at 270 pt, in the open
+    expect(moves(-40)).toBe(1); // at 380 pt: its ring runs under the card
+    expect(moves(100)).toBe(1); // under the card
+    expect(moves(-340)).toBe(1); // at 80 pt: under the search bar
+  });
+  it('names the open station on the map, again when the language changes', () => {
+    const { s, sels } = make(16.8);
+    s.tap(marks.find(k => k.stations.includes('BL12'))!.stations[0]!);
+    expect(sels.at(-1)).toMatchObject({ name: '台北車站' });
+    s.relabel();
+    expect(sels).toHaveLength(2);
   });
   it('says where an opened station is (the home sheet ranks around it), the station itself, not the camera centre', () => {
     const tpe = marks.find(k => k.stations.includes('BL12'))!;

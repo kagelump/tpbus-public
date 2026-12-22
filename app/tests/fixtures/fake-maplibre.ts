@@ -251,6 +251,7 @@ export function fakeMapLibre(
     setLayoutProperty: (id: string, k: string, v: unknown) => void (layers[layerAt(id)] && (layers[layerAt(id)]!.layout![k] = v)),
     getLayoutProperty: (id: string, k: string) => layers[layerAt(id)]?.layout?.[k],
     setFilter: (id: string, f: unknown) => void (layers[layerAt(id)] && (layers[layerAt(id)]!.filter = f)),
+    getFilter: (id: string) => layers[layerAt(id)]?.filter,
     setLayerZoomRange: () => {},
     addImage: (id: string, img: unknown) => void images.set(id, img),
     updateImage: (id: string, img: unknown) => void images.set(id, img),

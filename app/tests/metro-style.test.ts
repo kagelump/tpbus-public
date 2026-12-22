@@ -97,6 +97,7 @@ describe('MRT map layer style (contract §21)', () => {
       'metro-dim-name-xfer',
       'metro-sel-ring',
       'metro-sel-exit',
+      'metro-sel-name',
       'metro-sel-exit-label',
     ]);
     for (const l of ms.layers) {

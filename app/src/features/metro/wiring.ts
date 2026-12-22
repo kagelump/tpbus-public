@@ -5,7 +5,7 @@ import type { MapCard } from '../../ui/map-card';
 import type { MetroStations, MetroStationsDeps } from './controller';
 
 /** What the station card needs from the app (app/metro-map hands it over). */
-export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'cardPx'> {
+export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'room'> {
   /** The bottom card over the map, created on demand. */
   card(): MapCard;
   /** A station's card opened (usage). */
@@ -52,7 +52,7 @@ export function wireStations(
       },
     },
     select: app.select,
-    cardPx: () => document.getElementById('mapcard')?.offsetHeight ?? 0,
+    room: () => ({ height: innerHeight, cardTop: document.getElementById('mapcard')?.getBoundingClientRect().top ?? innerHeight }),
   });
   let live = false;
   let lang = app.lang();

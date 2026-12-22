@@ -104,6 +104,16 @@
       "expect": "accept"
     },
     {
+      "file": "update-metro-station.json",
+      "entry": "submit",
+      "about": "the MRT layer in full with a station open: its ring, name and exits",
+      "bytes": 284,
+      "parts": [
+        "metro"
+      ],
+      "expect": "accept"
+    },
+    {
       "file": "camera-fit.json",
       "entry": "submit",
       "about": "camera: fit required and preferred targets with constraints and insets, animated",

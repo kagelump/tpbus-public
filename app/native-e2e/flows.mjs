@@ -191,6 +191,16 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   {
+    name: 'metro-station',
+    file: 'metro-station.yaml',
+    covers:
+      'MRT stations opened from search: the card, and the map with the ring, the name and the exits (pictures, looked at by a person)',
+    platforms: ['ios', 'android'],
+    unsupported: { 'android-native': 'this renderer has no MRT layer' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'route-camera',
     file: 'route-camera.yaml',
     covers:

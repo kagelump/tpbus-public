@@ -1,6 +1,6 @@
 // The journey planner's marks (contract §22; TripMarks in BusOverlay says what each is): a ring at the start, the stops the shown option
 // uses, ringed in their ride's colour and named, and the red pin at the destination. The web map draws the same from
-// backends/gl-js/plan-marks-layer.ts: keep sizes and colours alike.
+// backends/gl-js/plan-marks-layer.ts: keep sizes and colours alike. Also the trip's walking lines.
 import BusOverlay
 import CoreLocation
 import MapLibre
@@ -69,6 +69,19 @@ enum TripMarkLayers {
     destination.iconAnchor = NSExpression(forConstantValue: "bottom")
     destination.iconAllowsOverlap = NSExpression(forConstantValue: true)
     add(destination)
+  }
+
+  /** A trip's walks (highlights with `walk`): grey dots, so they do not read as a ride (gl-scene.ts `plan-legs-walk`). */
+  static func walks(source: MLNSource) -> MLNStyleLayer {
+    let l = MLNLineStyleLayer(identifier: "tpbus-trip-walk", source: source)
+    l.predicate = NSPredicate(format: "walk == 1")
+    l.lineColor = NSExpression(forConstantValue: UIColor(hexString: "#5b6670"))
+    l.lineWidth = NSExpression(forConstantValue: 3)
+    l.lineDashPattern = NSExpression(forConstantValue: [0.5, 2])
+    l.lineOpacity = NSExpression(format: "TERNARY(selected == 1, 0.9, 0.4)")
+    l.lineCap = NSExpression(forConstantValue: "round")
+    l.lineJoin = NSExpression(forConstantValue: "round")
+    return l
   }
 
   static func shapes(_ marks: [TripMark]) -> [MLNShape] {

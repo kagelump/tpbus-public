@@ -1215,8 +1215,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     hlLine.lineOpacity = NSExpression(format: "TERNARY(selected == 1, 0.92, 0.6)")
     hlLine.lineWidth = NSExpression(format: "TERNARY(selected == 1, 5.0, 4.0)")
     hlLine.lineCap = NSExpression(forConstantValue: "round")
-    hlLine.predicate = NSPredicate(format: "kind != 'crossing'") // crossings are zebras (1c)
+    hlLine.predicate = NSPredicate(format: "kind != 'crossing' AND walk != 1") // crossings are zebras (1c)
     addBelowCallouts(hlLine)
+    addBelowCallouts(TripMarkLayers.walks(source: hlLineSrc))
 
     // 1b. The stop view's lanes, as the web map draws them (backends/gl-js/map-adapter.ts, `st-lane`/`st-edge`/`st-ghost`/`st-bay`): the selected
     // side's road a wide pale wash with crisp edges in its colour, strongest at the stop and fading out along the lane (each lane runs
@@ -1718,6 +1719,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
     // 8. The journey planner's marks, under the rider's dot.
     TripMarkLayers.install(in: style) { style.insertLayer($0, below: rDot) }
+
+    // 9. The MRT's names and the open station, from the base style up among the stops.
+    metroLayers.install(in: style, among: .init(stopNames: Layer.stopLabel, activeStops: Layer.stopGlowActive, routeStops: Layer.routeStopHalo))
   }
 
   /**
@@ -1818,6 +1822,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
           f.attributes = [
             "id": h.id,
             "kind": h.kind,
+            "walk": h.isPlanWalk ? 1 : 0,
             "selected": (h.selected ?? false) ? 1 : 0,
             "color": h.lineHex ?? h.colorIndex.map { Self.paletteHex[(($0 % 5) + 5) % 5] } ?? "#26598f",
           ]
@@ -2251,41 +2256,12 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   // MARK: - MRT layer (contract §21)
 
-  /** Shows the MRT layer's free-map or faint set, or neither (then the base map's own subway stand-ins, `metro-base-…`). Its layers are in
-   *  the base style the page compiled (`metro-…`); without a `metro` part from the page the style's own visibility stands. Layer visibility only: no paint or expression is written here. */
+  /** The MRT's layers among the app's own, which set shows and the open station (MetroLayers). */
+  private let metroLayers = MetroLayers()
+
   private func syncMetroLayers() {
-    guard let state = scene.metro, let style = mapView.style else { return }
-    for layer in style.layers where layer.identifier.hasPrefix("metro-") {
-      let want = state.shows(layer: layer.identifier)
-      if layer.isVisible != want { layer.isVisible = want }
-    }
-    let selection = state.visible ? state.selected : nil
-    if selection != metroSelectionWritten || !metroSelectionFresh {
-      metroSelectionWritten = selection
-      metroSelectionFresh = true
-      writeSource(style, "metro-sel", metroSelectionShapes(selection))
-    }
-  }
-
-  /** What the `metro-sel` source holds (nil: empty), and whether it was written on this style (a new style starts it empty). */
-  private var metroSelectionWritten: WireMetroSelection? = nil
-  private var metroSelectionFresh = false
-
-  /** The open station's ring and exits as points (the page's `metro-sel-…` layers style them by `k`, `label` and `near`). */
-  private func metroSelectionShapes(_ sel: WireMetroSelection?) -> [MLNShape] {
-    guard let sel, sel.at.count == 2 else { return [] }
-    var out: [MLNShape] = []
-    let ring = MLNPointFeature()
-    ring.coordinate = CLLocationCoordinate2D(latitude: sel.at[1], longitude: sel.at[0])
-    ring.attributes = ["k": "ring"]
-    out.append(ring)
-    for e in sel.exits where e.at.count == 2 {
-      let p = MLNPointFeature()
-      p.coordinate = CLLocationCoordinate2D(latitude: e.at[1], longitude: e.at[0])
-      p.attributes = ["k": "exit", "label": e.label, "near": e.near == true]
-      out.append(p)
-    }
-    return out
+    guard let style = mapView.style else { return }
+    metroLayers.sync(scene.metro, in: style) { writeSource(style, $0, $1) }
   }
 
   // MARK: - YouBike stations (contract §20)
