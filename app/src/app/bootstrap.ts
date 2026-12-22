@@ -2323,10 +2323,8 @@ export function bootstrap(env: AppEnv): void {
   let pinFrameKey = `${router.nav.current.kind}:${frameKey(router.nav.current)}`;
   router.state.subscribe(st => {
     const k = `${st.nav.current.kind}:${frameKey(st.nav.current)}`;
-    if (k !== pinFrameKey) {
-      pinFrameKey = k;
-      pinCard.hide();
-    }
+    if (k !== pinFrameKey) pinCard.hide();
+    pinFrameKey = k;
   });
 
   mapEvents.longPress.on((coordinate, point, stop) => {
@@ -2338,11 +2336,11 @@ export function bootstrap(env: AppEnv): void {
       ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
       : { kind: 'pin', name: named.name, lat, lon };
     const r = $('map').getBoundingClientRect();
+    mapCard?.close(); // one card at a time: the pin's would cover it
     pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
+    syncBrowserBackArmed(); // the press may still be held: Back must know the card now
   });
-  mapEvents.freeMove.on((_c, userInitiated = false) => {
-    if (userInitiated) pinCard.mapMoved();
-  });
+  mapEvents.freeMove.on((_c, userInitiated = false) => void (userInitiated && pinCard.mapMoved()));
   /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
   function pointName(lat: number, lon: number): { name: string; sub: string } {
     let best: { d: number; name: string } | null = null;
@@ -3037,6 +3035,7 @@ export function bootstrap(env: AppEnv): void {
     setMenu,
     searchCtl,
     exitSearch: () => searchScreen.exitSearch(),
+    pinCard,
     homeRaised,
     home,
     router,
@@ -4069,6 +4068,7 @@ export function bootstrap(env: AppEnv): void {
     mc.onChange = () => {
       mapHost.stops?.schedule(0);
       if (mc.isOpen()) bikeCtl?.clear(); // a light's card or the stop chooser: the bike label goes
+      if (mc.isOpen()) pinCard.hide(); // one card at a time
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };

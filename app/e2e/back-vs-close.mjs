@@ -3,19 +3,21 @@
 // camera; Search → stop → ‹ back to the query and the hit; Stop → Stop ‹ (names the previous stop, restores its frame) vs ✕; a stop
 // reached from a route row: ✕ clears the route too; ⋯ → 收藏站牌 over an open stop; and system Back walking the history and then
 // releasing at the map root, also in one press after ✕; and Search → stop → route, where one Back by any way lands on the stop,
-// never on the results, which also stay closed when house numbers arrive late. Asserts through window.__tpbus state and the DOM only.
+// never on the results, which also stay closed when house numbers or the stop data arrive late. Asserts through window.__tpbus state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/back-vs-close.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import {
   ROUTE,
   STOP_A,
+  baseUrl,
   frame,
   launch,
   open,
   openStop,
   sameCamera,
   stack,
+  stubLiveFeeds,
   waitFocusKey,
   waitSettled,
   offHostRequests,
@@ -183,6 +185,45 @@ async function lateHouseNumbersKeepTheStop() {
   }
 }
 
+// A query typed before the stop data is in is searched when it arrives, unless the rider has closed the results since (a tap on the map
+// beside the dropdown, on a wide screen: the query stays in the box).
+async function lateStopDataKeepsResultsClosed() {
+  for (const close of [true, false]) {
+    const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-TW' });
+    await stubLiveFeeds(context);
+    let release;
+    const held = new Promise(r => (release = r));
+    await context.route('**/fixtures/GetRoute.json', async route => {
+      await held;
+      await route.continue();
+    });
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(String(e)));
+    try {
+      await page.goto(baseUrl());
+      await page.waitForFunction(() => window.__tpbus != null, null, { timeout: 60000 });
+      await page.locator('#q').fill('信義敦化');
+      await page.locator('#results .search-loading').waitFor();
+      if (close) {
+        await page.mouse.click(900, 400);
+        await page.waitForFunction(() => document.getElementById('results').hidden);
+      }
+      release();
+      await page.waitForFunction(() => window.__tpbus.places?.length > 0, null, { timeout: 60000 });
+      if (close) {
+        await page.waitForTimeout(1000);
+        assert.equal(await page.locator('#results').isHidden(), true, 'the closed results stay closed when the stop data arrives');
+        assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
+        await page.locator('#q').click(); // back in the box: the kept query is searched
+      }
+      await page.locator('#results .search-hit').first().waitFor({ timeout: 10000 });
+    } finally {
+      release();
+      await context.close();
+    }
+  }
+}
+
 async function stopToStopBackVsClose() {
   const { context, page } = await open(browser, errors);
   try {
@@ -345,6 +386,8 @@ try {
   console.log('Search → stop → route: one Back lands on the stop (Android, browser, Escape, ‹): passed');
   await lateHouseNumbersKeepTheStop();
   console.log('late house numbers do not bring the results back over a chosen stop: passed');
+  await lateStopDataKeepsResultsClosed();
+  console.log('late stop data does not bring closed results back: passed');
   await stopToStopBackVsClose();
   console.log('Stop → Stop: ‹ restores Stop A, ✕ clears the history: passed');
   await routeRowStopClose();

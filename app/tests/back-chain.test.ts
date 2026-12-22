@@ -23,6 +23,7 @@ interface State {
   menu: boolean;
   engaged: boolean; // the full-screen search panel
   results: boolean; // the results list is shown (engaged search, as in SearchController)
+  pinCard: boolean; // a dropped pin's card
   homeRaised: boolean;
   mounted: Screen;
   stack: number;
@@ -39,6 +40,7 @@ const ROOT: State = {
   menu: false,
   engaged: false,
   results: false,
+  pinCard: false,
   homeRaised: false,
   mounted: 'map',
   stack: 0,
@@ -97,6 +99,12 @@ function world(s: State) {
       dismiss,
     },
     exitSearch: () => calls.push('exitSearch'),
+    pinCard: {
+      get open() {
+        return s.pinCard;
+      },
+      hide: () => (calls.push('pinCard.hide'), true),
+    },
     homeRaised: () => s.homeRaised,
     home: { settle: stop => calls.push(`home.settle(${stop})`) },
     router: {
@@ -129,6 +137,7 @@ const spec = {
     if (s.menu) return (w.deps.setMenu(false, true), true);
     if (s.engaged || s.results) return (w.deps.exitSearch(), true);
     w.dismiss(); // no list up (that is engaged search): drops the debounce and passes on
+    if (s.pinCard) return (w.deps.pinCard.hide(), true);
     if (s.homeRaised) return (w.deps.home.settle(1), true);
     if (s.mounted === 'search' || s.mounted === 'route' || s.mounted === 'stop') return (w.deps.goBack(), true);
     return false;
@@ -153,6 +162,7 @@ const spec = {
       s.menu ||
       s.engaged ||
       s.results ||
+      s.pinCard ||
       s.homeRaised ||
       systemBackConsumable({ screen: s.mounted, stackDepth: s.stack })
     );
@@ -168,6 +178,7 @@ const spec = {
     if (s.rideSearch) return w.deps.closeRideSearch();
     if (s.menu) return w.deps.setMenu(false, true);
     if (s.engaged || s.results) return w.deps.exitSearch();
+    if (s.pinCard) return void w.deps.pinCard.hide();
     if (s.homeRaised) return w.deps.home.settle(1);
     w.deps.goBack();
   },
@@ -235,6 +246,7 @@ const FLAGS = [
   'menu',
   'engaged',
   'results',
+  'pinCard',
   'homeRaised',
 ] as const;
 /** Every combination of the overlays on every screen, with and without history (the report sheet is a dialog; 幹線 sits on the keys). */
@@ -346,6 +358,7 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
   // #639 item 2: the layers Back closed and Escape ignored
   ['Escape closes the ⋯ menu', { menu: true, engaged: true, homeRaised: true }, 'escape', ['setMenu(false, true)']],
   ['Escape lowers a raised home sheet', { homeRaised: true, stack: 2 }, 'escape', ['searchCtl.dismiss(false)', 'home.settle(1)']],
+  ["Escape closes a dropped pin's card", { pinCard: true, homeRaised: true }, 'escape', ['searchCtl.dismiss(false)', 'pinCard.hide']],
   // the search box's Escape
   ['in the box: 幹線/更多 first', { panel: true, keypad: true, cardRoute: true }, 'search-input', ['keypad.closePanel']],
   [
@@ -389,6 +402,9 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
   ['Android: a dialog', { dialog: true, menu: true }, 'android', ['dialog.close'], { cancelled: true }],
   ['Android: the ⋯ menu', { menu: true, engaged: true }, 'android', ['setMenu(false, true)'], { cancelled: true }],
   ['Android: the full-screen search panel', { engaged: true, homeRaised: true }, 'android', ['exitSearch'], { cancelled: true }],
+  ["Android: a dropped pin's card on the free map", { pinCard: true }, 'android', ['pinCard.hide'], { cancelled: true }],
+  ["Android: a dropped pin's card before its stop", { pinCard: true, mounted: 'stop' }, 'android', ['pinCard.hide'], { cancelled: true }],
+  ["Android: the menu over a pin's card first", { pinCard: true, menu: true }, 'android', ['setMenu(false, true)'], { cancelled: true }],
   ['Android: a raised home sheet goes to peek', { homeRaised: true }, 'android', ['home.settle(1)'], { cancelled: true }],
   ['Android: a stop goes back', { mounted: 'stop' }, 'android', ['goBack'], { cancelled: true }],
   ['Android: the free map with history goes back', { stack: 2 }, 'android', ['goBack'], { cancelled: true }],
@@ -421,6 +437,7 @@ const ROWS: [string, Partial<State>, Press, string[], { prevented?: boolean; can
   ['browser: a raised home sheet goes to peek', { homeRaised: true }, 'browser', ['home.settle(1)']],
   ['browser: a card → route entry', { cardRoute: true, mounted: 'stop' }, 'browser', ['cancelCardRouteEntry']],
   ["browser: a route's loading", { routeLoading: true }, 'browser', ['routeScreen.dismissLoading']],
+  ["browser: a dropped pin's card", { pinCard: true }, 'browser', ['pinCard.hide']],
   ['browser: the map card', { mapCard: true }, 'browser', ['mapCard.close']],
   ['browser: the results dropdown (engaged search)', { results: true }, 'browser', ['exitSearch']],
   [
