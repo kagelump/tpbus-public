@@ -62,7 +62,13 @@ describe('withoutDragTaps', () => {
     send(ev('cameraGestureStarted'));
     send(ev('status', { status: { phase: 'failed' } }));
     send(ev('tap'));
-    expect(out.filter(k => k === 'tap')).toHaveLength(3);
+    // an instant camera command cuts the glide short, with no gesture end
+    send(ev('cameraGestureStarted'));
+    send(ev('cameraCommandEnded', { outcome: 'interrupted' }));
+    send(ev('tap')); // still dragging: dropped
+    send(ev('cameraCommandEnded', { outcome: 'completed' }));
+    send(ev('tap'));
+    expect(out.filter(k => k === 'tap')).toHaveLength(4);
   });
 });
 

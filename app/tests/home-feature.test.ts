@@ -59,6 +59,7 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
     searching: false,
     sheetHidden: true,
     mode: 'free',
+    placeRanks: true,
     camera: { center: [121.5, 25.03] as [number, number], zoom: 16, pitch: 0, bearing: 0 },
   };
   const recents = new RecentsStore(memoryKv() as never);
@@ -92,7 +93,10 @@ function harness(over: Partial<HomeControllerDeps> = {}) {
       hide: () => void log.push('home.hide'),
       visibleHeight: () => (s.shown ? 180 : 0),
       mapZoom: z => void log.push(`home.mapZoom:${z}`),
-      showPlace: at => void log.push(`home.showPlace:${at.lat},${at.lon}`),
+      showPlace: at => {
+        log.push(`home.showPlace:${at.lat},${at.lon}`);
+        return s.placeRanks;
+      },
     },
     sheetLeaving: () => s.leaving,
     searching: () => s.searching,
@@ -204,11 +208,14 @@ describe('HomeController', () => {
     expect(h.writes[0]).toEqual({ marks: { ...NO_MARKS, active: L2.id } });
     expect(h.c.cardLanes).toBe(L2.id);
   });
-  it('an opened station takes the map off you: ◎ is free again, so the next tap ranks the sheet around you', () => {
+  it('an opened station the sheet ranks around takes the map off you: ◎ is free again, so the next tap ranks the sheet around you', () => {
     const h = harness();
     h.s.mode = 'centered';
+    h.s.placeRanks = false; // a station near you: 3D follow or centred stays
+    h.c.station({ lat: 25.04, lon: 121.51 });
     h.c.station(null);
     expect(h.s.mode).toBe('centered');
+    h.s.placeRanks = true;
     h.c.station({ lat: 25.04, lon: 121.51 });
     expect(h.s.mode).toBe('free');
   });
@@ -576,10 +583,10 @@ describe('HomePanel live times', () => {
     expect(panel.origin?.source).toBe('stop');
     expect(home.querySelector('.home-note')?.textContent).toContain('Near 站');
     // A station opened next to that stop (within the at-hand radius) leaves the ranking alone.
-    panel.showPlace({ lat: L1.lat, lon: L1.lon + 0.0005 });
+    expect(panel.showPlace({ lat: L1.lat, lon: L1.lon + 0.0005 })).toBe(false);
     expect(panel.origin?.source).toBe('stop');
     // One opened across town (from search): the map shows the station, and the sheet ranks around it with no stale note.
-    panel.showPlace({ lat: FAR.lat, lon: FAR.lon });
+    expect(panel.showPlace({ lat: FAR.lat, lon: FAR.lon })).toBe(true);
     expect(panel.origin).toMatchObject({ source: 'area', lat: FAR.lat, lon: FAR.lon });
     expect(home.querySelector('.home-note')).toBeNull();
     expect(home.textContent).not.toContain('Near 站');

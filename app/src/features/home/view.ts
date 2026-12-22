@@ -405,13 +405,15 @@ export class HomePanel {
   /**
    * A place opened on the map by the app's own camera (an MRT station's card, from search or a tap): the map now shows it, so the sheet
    * ranks around it as after a pan there of the person's own (originAfterPan): a stop left earlier, far from it, no longer names the sheet.
+   * True when it now ranks from there, not from the person.
    */
-  showPlace(at: LatLon) {
+  showPlace(at: LatLon): boolean {
     this.pendingPan = null;
     const next = originAfterPan(this.origin, at, this.deps.latestFix());
-    if (!next) return;
+    if (!next) return false;
     this.origin = next;
     this.paint(true);
+    return next.source !== 'you';
   }
   /** The person's fix is gone (permission revoked): keep a map-centre origin, drop theirs. */
   clearFix() {

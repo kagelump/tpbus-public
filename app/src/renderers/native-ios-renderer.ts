@@ -76,10 +76,10 @@ export function themedPosting(
 
 /**
  * A tap this soon after a map gesture ended belongs to that gesture's touch. iOS's tap recogniser allows a finger about 45 pt of travel,
- * so a short drag pans the map and also counts as a tap; and it reports a tap only after the double-tap wait (~0.3 s after the lift). A
- * new touch cannot report one this soon: it needs its own time down and then that same wait.
+ * so a short drag pans the map and also counts as a tap; and it reports a tap only after the double-tap wait (about 0.35 s after the
+ * lift), so the window is that and a margin for the bridge. A tap of its own is later still: its time down comes on top of the same wait.
  */
-export const DRAG_TAP_MS = 350;
+export const DRAG_TAP_MS = 450;
 
 /** The events without the taps that were short map drags: a tap during a gesture (or its glide), or within DRAG_TAP_MS of its end. */
 export function withoutDragTaps(fn: (e: RendererEvent) => void, now: () => number = () => performance.now()): (e: RendererEvent) => void {
@@ -92,6 +92,8 @@ export function withoutDragTaps(fn: (e: RendererEvent) => void, now: () => numbe
       endedAt = now();
     } else if (e.kind === 'status' && e.status.phase !== 'ready')
       moving = false; // a renderer that went away ends no gesture
+    // Nor does a gesture's glide cut short by an instant camera command: a completed command means no gesture has the camera.
+    else if (e.kind === 'cameraCommandEnded' && e.outcome === 'completed') moving = false;
     else if (e.kind === 'tap' && (moving || now() - endedAt < DRAG_TAP_MS)) return;
     fn(e);
   };
