@@ -326,7 +326,7 @@ export class SearchController {
         this.placeRows = places.rows(q);
         if (this.placeRows.some(r => r.pending))
           void places.refine(q).then(loaded => {
-            if (loaded && this.d.input.value.trim() === q) this.render();
+            if (loaded && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
           });
       }
     }
