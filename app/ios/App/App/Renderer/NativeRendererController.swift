@@ -1715,6 +1715,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     rDot.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
     rDot.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
     addBelowCallouts(rDot)
+
+    // 8. The journey planner's marks, under the rider's dot.
+    TripMarkLayers.install(in: style) { style.insertLayer($0, below: rDot) }
   }
 
   /**
@@ -1836,6 +1839,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if dirty(.islands) { writeSource(style, Src.islands, islandShapes) }
     if dirty(.nextBus) { writeSource(style, Src.nextBus, nextBusLines) }
     if dirty(.rideAhead) { writeSource(style, Src.rideAhead, rideAheadLines) }
+    let marks = TripMark.marks(ctx.highlights, palette: Self.paletteHex)
+    if sourceInputs.changed(TripMarkLayers.source, marks) { writeSource(style, TripMarkLayers.source, TripMarkLayers.shapes(marks)) }
     }
 
     // Routes
@@ -1925,10 +1930,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
           anyOpen ? NSPredicate(format: "locationId IN %@", activeIds) : nil
       }
     }
-    let hasActiveRoute = ctx.routeOpen
-    let baseShown = !hasActiveRoute && !(shownAnyOpen ?? false)
+    let ownStopsOnly = ctx.routeOpen || ctx.tripOpen // the open route's or trip's, none of the city's
+    let baseShown = !ownStopsOnly && !(shownAnyOpen ?? false)
     for id in Layer.stopMarkers + [Layer.stopObstacle] {
-      style.layer(withIdentifier: id)?.isVisible = Layer.baseStops.contains(id) ? baseShown : !hasActiveRoute
+      style.layer(withIdentifier: id)?.isVisible = Layer.baseStops.contains(id) ? baseShown : !ownStopsOnly
     }
 
     // A pill's side follows the route line near it (syncCalloutLayer): the routes, or the ride's road ahead and the next-bus line.
@@ -3013,18 +3018,6 @@ private final class BundledMapGlyphsProtocol: URLProtocol {
 }
 
 // MARK: - Drawing helpers
-
-extension UIColor {
-  /** `#rrggbb` (anything else is mid grey). */
-  convenience init(hexString: String) {
-    let hex = hexString.hasPrefix("#") ? String(hexString.dropFirst()) : hexString
-    guard hex.count == 6, let v = UInt32(hex, radix: 16) else {
-      self.init(white: 0.5, alpha: 1)
-      return
-    }
-    self.init(red: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255, blue: CGFloat(v & 0xFF) / 255, alpha: 1)
-  }
-}
 
 /**
  * A Taipei-style signal head image, ported from the web drawing (src/backends/gl-js/signal-heads-draw.ts drawRealHead): red, amber and green

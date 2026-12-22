@@ -722,6 +722,46 @@ export function optionLines(
   return out;
 }
 
+/** Two ride ends this close are one mark: the rider changes at the same stop. */
+const SAME_STOP_M = 25;
+
+/**
+ * The marks one option draws over its lines: the stops and stations where the rider boards, changes and gets off, each in its ride's
+ * colour with its name. A change at one stop is one mark, in the colour of the ride boarded there; a change to another pole of the same
+ * name, or between two train lines whose tracks end apart, is two marks and one name.
+ */
+export function optionMarks(it: Itinerary, index: Pick<StaticIndex, 'locations'>, lang: Lang): SemanticHighlight[] {
+  const out: (SemanticHighlight & { at: { lat: number; lon: number } })[] = [];
+  let bus = 0;
+  for (const l of busesOf(it)) {
+    const look = { colorIndex: busColor(bus++), ...(l.kind === 'rail' && l.colour ? { colour: l.colour } : {}) };
+    // A train's marks stand on the ends of its line as drawn: an interchange is one station point for lines that stop well apart.
+    const track = l.kind === 'rail' && l.path.length > 1 ? [l.path[0]!, l.path.at(-1)!] : null;
+    for (const [i, e] of [l.from, l.to].entries()) {
+      const [lon, lat] = track?.[i] ?? [e.lon, e.lat];
+      const label = endStopName(index, e, lang);
+      const prev = out.at(-1);
+      if (i === 0 && prev) {
+        if (distM(prev.at.lat, prev.at.lon, lat, lon) <= SAME_STOP_M) out.pop();
+        else if (prev.label === label) prev.label = '';
+      }
+      out.push({ id: `stop-${out.length}`, kind: 'planStop', points: [[lon, lat]], label, ...look, at: { lat, lon } });
+    }
+  }
+  return out.map(({ at: _at, ...h }) => h);
+}
+
+/** The marks of the trip's ends: a ring at the start (not drawn when it is the rider's own location, which has its dot), a pin at the destination. */
+export function endMarks(
+  from: { lat: number; lon: number; you?: boolean } | null,
+  to: { lat: number; lon: number } | null,
+): SemanticHighlight[] {
+  return [
+    ...(from ? [{ id: 'plan-start', kind: 'planStart' as const, points: [[from.lon, from.lat] as const], selected: !from.you }] : []),
+    ...(to ? [{ id: 'plan-destination', kind: 'planDestination' as const, points: [[to.lon, to.lat] as const] }] : []),
+  ];
+}
+
 function busPoints(l: BusLeg, index: Pick<StaticIndex, 'sequences' | 'locations'>, shapes: ShapeLookup): LonLat[] {
   const key = `${l.routeId}:${l.direction}`;
   const seq = (index.sequences[key] ?? []).filter(v => !!v);

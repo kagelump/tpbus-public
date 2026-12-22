@@ -17,7 +17,11 @@ const leg = (kind: SemanticHighlight['kind']): SemanticHighlight => ({
   selected: true,
 });
 
-async function sentKinds(platform: string, planLegs: boolean | undefined): Promise<{ init: string[]; update: string[] }> {
+async function sentKinds(
+  platform: string,
+  planLegs: boolean | undefined,
+  planMarks?: boolean,
+): Promise<{ init: string[]; update: string[] }> {
   const posts: string[] = [];
   let init = '';
   const bridge: NativeRendererBridge = {
@@ -29,6 +33,7 @@ async function sentKinds(platform: string, planLegs: boolean | undefined): Promi
         tiltLevels: ['flat'],
         persistentOfflineBasemap: true,
         ...(planLegs === undefined ? {} : { planLegs }),
+        ...(planMarks === undefined ? {} : { planMarks }),
       }
     ),
     suspend: async () => {},
@@ -44,12 +49,14 @@ async function sentKinds(platform: string, planLegs: boolean | undefined): Promi
   };
   const client = new NativeRendererClient(bridge, { loadBaseStyleJson: async () => undefined, trace: null, platform: () => platform });
   // A renderer recreated over an open plan: its initial scene already holds the legs.
-  const initialScene = { ...emptyScene, context: { ...emptyScene.context, highlights: [leg('planLeg')] } };
+  const initialScene = { ...emptyScene, context: { ...emptyScene.context, highlights: [leg('planLeg'), leg('planStop')] } };
   await client.initialize({ generation: 1, initialCamera: taipeiCamera, initialScene });
   client.update({
     generation: 1,
     revision: 1,
-    replace: { context: { routes: [], stops: [], highlights: [leg('planLeg'), leg('approach')] } },
+    replace: {
+      context: { routes: [], stops: [], highlights: [leg('planLeg'), leg('approach'), leg('planStart'), leg('planDestination')] },
+    },
   });
   const sent = JSON.parse(posts.at(-1)!) as { transaction: { replace: { context: { highlights: SemanticHighlight[] } } } };
   const sentInit = JSON.parse(init) as { initialScene: { context: { highlights: SemanticHighlight[] } } };
@@ -60,12 +67,16 @@ async function sentKinds(platform: string, planLegs: boolean | undefined): Promi
 }
 
 describe('planLeg highlights on the native renderers', () => {
-  it('cross as lanes to an Android binary that does not know them', async () => {
+  it("cross as lanes to an Android binary that does not know them, without the trip's marks (it would refuse them)", async () => {
     expect(await sentKinds('android', undefined)).toEqual({ init: ['lane'], update: ['lane', 'approach'] });
+  });
+  it("cross without the trip's marks to an Android binary that knows the lines only", async () => {
+    expect(await sentKinds('android', true)).toEqual({ init: ['lane'], update: ['planLeg', 'approach'] });
   });
   it('cross as they are where the native knows them, or draws any kind', async () => {
     // The initial scene goes before the capabilities are known: on Android it always carries lanes (drawn alike).
-    expect(await sentKinds('android', true)).toEqual({ init: ['lane'], update: ['planLeg', 'approach'] });
-    expect(await sentKinds('ios', undefined)).toEqual({ init: ['planLeg'], update: ['planLeg', 'approach'] });
+    const update = ['planLeg', 'approach', 'planStart', 'planDestination'];
+    expect(await sentKinds('android', true, true)).toEqual({ init: ['lane'], update });
+    expect(await sentKinds('ios', undefined)).toEqual({ init: ['planLeg', 'planStop'], update });
   });
 });

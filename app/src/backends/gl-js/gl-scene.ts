@@ -43,9 +43,10 @@ import type { Lang } from '../../core/i18n';
 import { perfFlag, tlog } from '../../perf';
 import { ROUTE_SELECTION_INK, routeDirectionColour } from '../../core/route-map';
 import { TOKENS } from '../../presentation/tokens';
-import { PLAN_WALK_COLOR } from '../../renderer-api';
+import { PLAN_WALK_COLOR, tripOpen, type SemanticHighlight } from '../../renderer-api';
 import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
+import { addPlanMarks, PLAN_MARKS, planMarkFeatures } from './plan-marks-layer';
 import type { SceneChannels } from '../../presentation/scene-channels';
 import { LANE_FADE_M } from '../../presentation/context-channels';
 import { routeDraw, routeNamedLids, routePills } from './route-draw';
@@ -546,6 +547,7 @@ export class GlScene {
     this.stops.setLanguage(opts.lang); // dots and a few labels: above the lights, below the bus labels
     this.bikes = new BikeLayer(m, 'stop-halo', withLocalCjk(['Noto Sans Bold'])); // above the lights, below the stop dots and labels: a stop wins where both sit
     this.metro = new MetroLayer(m);
+    this.sources.track(PLAN_MARKS, addPlanMarks(m)); // over the stops and lines
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
@@ -754,21 +756,26 @@ export class GlScene {
     // The route's pills come from the callouts too: they change with the route and with the focus (hidden: the ride destination's only).
     if (ch.route && (ch.route !== was?.route || ch.callouts !== was?.callouts)) this.drawRoutePills(ch);
   }
-  /** The journey planner's option lines: each leg in its palette colour; walks (the neutral slot) dashed. */
+  /** The journey planner's option lines, each leg in its palette colour, walks (the neutral slot) dashed; and the trip's marks. */
   private drawPlanLegs(legs: SceneChannels['planLegs']) {
-    const pal = TOKENS.palette;
+    const pal = TOKENS.palette,
+      color = (h: SemanticHighlight) =>
+        h.colour && /^#[0-9a-fA-F]{6}$/.test(h.colour) ? h.colour : pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length]!;
+    this.stops.setHidden(tripOpen(legs)); // the trip's own stops only
+    this.sources.write(PLAN_MARKS, planMarkFeatures(legs, color));
     this.sources.write('plan-legs', {
       type: 'FeatureCollection',
-      features: legs.map(h => ({
-        type: 'Feature' as const,
-        properties: {
-          color:
-            h.colour && /^#[0-9a-fA-F]{6}$/.test(h.colour) ? h.colour : pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length],
-          walk: h.colorIndex === PLAN_WALK_COLOR,
-          sel: h.selected !== false,
-        },
-        geometry: { type: 'LineString' as const, coordinates: h.points.map(p => [p[0], p[1]]) },
-      })),
+      features: legs
+        .filter(h => h.kind === 'planLeg')
+        .map(h => ({
+          type: 'Feature' as const,
+          properties: {
+            color: color(h),
+            walk: h.colorIndex === PLAN_WALK_COLOR,
+            sel: h.selected !== false,
+          },
+          geometry: { type: 'LineString' as const, coordinates: h.points.map(p => [p[0], p[1]]) },
+        })),
     });
   }
   /** The ride-ahead channel: the road ahead of the followed bus, or the whole route muted. */

@@ -7,7 +7,7 @@ import type { Detent, PlanEndpoint, PlanFrame } from '../../core/navigation';
 import type { StaticIndex } from '../../core/types';
 import type { SemanticHighlight } from '../../renderer-api';
 import type { PlanController, PlanTrip, PlanView } from './controller';
-import { farYouEnd, optionLines, optionShape } from './model';
+import { endMarks, farYouEnd, optionLines, optionMarks, optionShape } from './model';
 import type { PlanSheetView } from './view';
 import type { TripController } from '../trip/controller';
 import type { TripView } from '../trip/model';
@@ -24,6 +24,7 @@ export interface PlanScreenDeps {
   index(): StaticIndex;
   /** A source's road shapes (services/geo-bundles `cityShapes`). */
   shapes(source: string): Promise<RoadBundle | null>;
+  /** The trip on the map: the options' lines, and the marks of the shown one's stops and of the trip's ends. */
   writeLegs(legs: readonly SemanticHighlight[]): void;
   /** Show the sheet with the planner in it, at `detent`. */
   showSheet(detent: Detent): void;
@@ -169,7 +170,10 @@ export class PlanScreen {
     if (!v || !s) return d.writeLegs([]);
     const rest = { ...s.itinerary, legs: remainingLegs(s) };
     const lines = optionLines(rest, d.index(), key => this.lookup(key), true).map(h => ({ ...h, id: `trip-${h.id}` }));
-    d.writeLegs(lines);
+    // The start only until it is behind the rider: with the first leg gone, its ring would stand alone.
+    const plan = d.controller.view.get(),
+      atStart = rest.legs.length === s.itinerary.legs.length && s.stage !== 'ride' && s.stage !== 'getOff';
+    d.writeLegs([...lines, ...optionMarks(rest, d.index(), d.lang()), ...endMarks(atStart ? plan.from : null, s.destination)]);
     // Frame "now" once per stage: the walk and the start of the ride while walking or waiting, the ride while riding.
     const key = `${s.stage}:${s.bus}`;
     if (this.tripFramed !== key && lines.length) {
@@ -218,7 +222,7 @@ export class PlanScreen {
     // A chosen time that passed became now: keep the frame in step, so Back returns to the same trip.
     if (v.status !== 'idle') d.updateFrame(f => (f.departAt === v.trip.departAt ? f : { ...f, departAt: v.trip.departAt }));
     if (!v.plan) {
-      d.writeLegs([]);
+      d.writeLegs(endMarks(v.from, v.to));
       return this.frameEnds(v);
     }
     const index = d.index();
@@ -233,7 +237,8 @@ export class PlanScreen {
       if (selected) legs.push(...lines);
       else legs.unshift(...lines);
     });
-    d.writeLegs(legs);
+    const shown = v.itineraries.find((_, i) => v.rows[i]?.key === v.selectedKey);
+    d.writeLegs([...legs, ...(shown ? optionMarks(shown, index, d.lang()) : []), ...endMarks(v.from, v.to)]);
     // Frame the shown option once per option (not on the live pass's redraw, which would move the map under the rider's thumb).
     if (v.selectedKey && optionShape(v.selectedKey) !== this.framedKey && v.from && v.to) {
       this.framedKey = optionShape(v.selectedKey);
