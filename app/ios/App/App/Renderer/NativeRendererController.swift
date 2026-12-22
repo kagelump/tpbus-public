@@ -1327,8 +1327,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
     // 2. Rider accuracy + heading cone (below transit overlays)
     let accLayer = MLNFillStyleLayer(identifier: Layer.riderAccuracy, source: rAccSrc)
-    accLayer.fillColor = NSExpression(forConstantValue: UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 0.14))
-    accLayer.fillOutlineColor = NSExpression(forConstantValue: UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 0.35))
+    accLayer.fillColor = NSExpression(format: "TERNARY(stale == 1, %@, %@)", UIColor(red: 0.54, green: 0.60, blue: 0.66, alpha: 0.14), UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 0.14))
+    accLayer.fillOutlineColor = NSExpression(format: "TERNARY(stale == 1, %@, %@)", UIColor(red: 0.54, green: 0.60, blue: 0.66, alpha: 0.35), UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 0.35))
     addBelowCallouts(accLayer)
 
     let coneLayer = MLNFillStyleLayer(identifier: Layer.riderCone, source: rConeSrc)
@@ -2589,11 +2589,12 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if accM >= 8 && accM <= 250 {
       var ring: [CLLocationCoordinate2D] = []
       for i in 0 ... 24 {
-        let a = Double(i) * (2 * .pi / 24.0)
-        let o = offsetCoordinate(lon: c.longitude, lat: c.latitude, east: cos(a) * accM, north: sin(a) * accM)
+        let a = Double(i) * .pi / 12.0, o = offsetCoordinate(lon: c.longitude, lat: c.latitude, east: cos(a) * accM, north: sin(a) * accM)
         ring.append(CLLocationCoordinate2D(latitude: o.lat, longitude: o.lon))
       }
-      writeSource(style, Src.riderAccuracy, shape: MLNPolygonFeature(coordinates: ring, count: UInt(ring.count)))
+      let area = MLNPolygonFeature(coordinates: ring, count: UInt(ring.count))
+      area.attributes = dot.attributes
+      writeSource(style, Src.riderAccuracy, shape: area)
     } else {
       writeSource(style, Src.riderAccuracy, shape: empty)
     }

@@ -57,8 +57,8 @@ describe('locate cycle', () => {
   );
 
   it('◎ after a refusal the OS would still ask about: the tap asks again, so the label does not promise instructions', () => {
-    expect(fabLook('free', 'en', 'denied', true).label).toBe('Location not allowed. Ask again');
-    expect(fabLook('free', 'zh-Hant', 'denied', true).label).toBe('定位未允許，再次詢問');
+    expect(fabLook('free', 'en', 'denied', true).label).toBe('Location not allowed. Ask for permission again');
+    expect(fabLook('free', 'zh-Hant', 'denied', true).label).toBe('定位未允許，重新要求定位權限');
     expect(fabLook('free', 'en', 'ok', true).label).toBe('Show nearby stops');
   });
 

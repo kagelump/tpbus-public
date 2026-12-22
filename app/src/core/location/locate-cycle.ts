@@ -58,7 +58,7 @@ export function fabLook(mode: MapMode, lang: Lang, availability: LocateAvailabil
           ? tr(lang, '定位未開啟，顯示附近站牌', 'Location off. Show nearby stops')
           : availability === 'denied'
             ? askAgain
-              ? tr(lang, '定位未允許，再次詢問', 'Location not allowed. Ask again')
+              ? tr(lang, '定位未允許，重新要求定位權限', 'Location not allowed. Ask for permission again')
               : tr(lang, '定位未允許，查看開啟方式', 'Location not allowed. How to turn it on')
             : tr(lang, '此裝置無法定位', 'Location unavailable on this device'),
     };

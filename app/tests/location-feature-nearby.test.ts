@@ -350,10 +350,16 @@ describe('NearbyController', () => {
     expect(calls).toEqual(['hint none']);
   });
 
-  it('a failed request from another screen says why in a toast, with no card', () => {
-    const { ctl, calls } = setup({ native: () => 'ios' });
-    ctl.toastFailure(new LocationOffError());
-    expect(calls).toEqual(['toast Location Services is off. Turn it on in Settings → Privacy & Security → Location Services.']);
+  it('a failed request from another screen says why in a toast, with no card, and carries on', async () => {
+    const { ctl, calls, answer } = setup({ native: () => 'ios' });
+    ctl.locateThen(() => calls.push('then'));
+    answer().fail(new LocationOffError());
+    await flush();
+    expect(calls).toEqual([
+      'request locate',
+      'toast Location Services is off. Turn it on in Settings → Privacy & Security → Location Services.',
+      'then',
+    ]);
     expect(ctl.hint).toBeNull();
   });
 

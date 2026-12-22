@@ -2152,11 +2152,7 @@ export function bootstrap(env: AppEnv): void {
       });
       // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
       const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
-      const locate = (then: () => void) =>
-        void locationService
-          .request({ ...LOCATE_NOW, purpose: 'locate' })
-          .catch(nearby.toastFailure)
-          .then(then);
+      const locate = (then: () => void) => nearby.locateThen(then);
       const planScreen = new PlanScreen({
         controller: planController,
         trip: tripController,

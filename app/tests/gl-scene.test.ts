@@ -280,6 +280,12 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(data('you-cone').features.length).toBeGreaterThan(0);
     feed.setLocation({ ...facing, coordinate: [...facing.coordinate], stale: true });
     expect(data('you-cone').features).toHaveLength(0);
+    // Its accuracy ring stays, in the dot's grey.
+    const ringStale = () => (data('you-acc').features[0] as GeoJSON.Feature).properties;
+    feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05], accuracyMetres: 30 });
+    expect(ringStale()).toEqual({ stale: false });
+    feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05], accuracyMetres: 30, stale: true });
+    expect(ringStale()).toEqual({ stale: true });
   });
 
   it('the base map: its themes and language', () => {

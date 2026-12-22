@@ -138,10 +138,15 @@ export class NearbyController {
   }
 
   private toastReason(reason: NearbyFailure, permission?: 'denied' | 'prompt') {
-    this.deps.toast(nearbyHint(this.errorView(reason, 0, permission), this.deps.lang()).text, 5000);
+    this.deps.toast(nearbyHint(this.errorView(reason, 0, permission), this.deps.lang()).text, reason === 'off' ? 8000 : 5000); // off: a path through Settings to read
   }
-  /** Why a location request from another screen (the planner's "Turn on location") failed: a toast, as on a route. */
-  readonly toastFailure = (e: unknown): void => this.toastReason(locateFailure(e), refusedPermission(e));
+  /** Another screen's "Turn on location" (the planner): ask, say in a toast why it failed, as on a route, and then `then` either way. */
+  locateThen(then: () => void): void {
+    void this.deps
+      .request('locate')
+      .catch((e: unknown) => this.toastReason(locateFailure(e), refusedPermission(e)))
+      .then(then);
+  }
 
   /** ◎ failed: the hint says why (worded differently on a repeat); `focusHintAction` when the retry came from the hint itself;
    *  `permission`, for a refusal, the state checked after the request. */
