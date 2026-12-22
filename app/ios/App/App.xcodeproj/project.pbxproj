@@ -38,6 +38,7 @@
 		7A0000000000000000001002 /* TPBusRendererPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002002 /* TPBusRendererPlugin.swift */; };
 		7A0000000000000000001003 /* TransitOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002003 /* TransitOverlayView.swift */; };
 		7A0000000000000000001021 /* LaneChevronView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002021 /* LaneChevronView.swift */; };
+		7A0000000000000000001504 /* StopCatalogLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002504 /* StopCatalogLoader.swift */; };
 		7A0000000000000000001020 /* MapDrawProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002020 /* MapDrawProbe.swift */; };
 		7A0000000000000000001031 /* UIColor+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002031 /* UIColor+Hex.swift */; };
 		7A0000000000000000001030 /* TripMarkLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002030 /* TripMarkLayers.swift */; };
@@ -108,6 +109,7 @@
 		7A0000000000000000002002 /* TPBusRendererPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TPBusRendererPlugin.swift; sourceTree = "<group>"; };
 		7A0000000000000000002003 /* TransitOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitOverlayView.swift; sourceTree = "<group>"; };
 		7A0000000000000000002021 /* LaneChevronView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneChevronView.swift; sourceTree = "<group>"; };
+		7A0000000000000000002504 /* StopCatalogLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopCatalogLoader.swift; sourceTree = "<group>"; };
 		7A0000000000000000002020 /* MapDrawProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDrawProbe.swift; sourceTree = "<group>"; };
 		7A0000000000000000002031 /* UIColor+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIColor+Hex.swift"; sourceTree = "<group>"; };
 		7A0000000000000000002030 /* TripMarkLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripMarkLayers.swift; sourceTree = "<group>"; };
@@ -219,6 +221,7 @@
 				7A0000000000000000002002 /* TPBusRendererPlugin.swift */,
 				7A0000000000000000002003 /* TransitOverlayView.swift */,
 				7A0000000000000000002021 /* LaneChevronView.swift */,
+				7A0000000000000000002504 /* StopCatalogLoader.swift */,
 				7A0000000000000000002020 /* MapDrawProbe.swift */,
 				7A0000000000000000002031 /* UIColor+Hex.swift */,
 				7A0000000000000000002030 /* TripMarkLayers.swift */,
@@ -235,6 +238,7 @@
 			buildConfigurationList = 504EC3161FED79650016851F /* Build configuration list for PBXNativeTarget "App" */;
 			buildPhases = (
 				6634F4EFEBD30273BCE97C65 /* [CP] Check Pods Manifest.lock */,
+				7A0000000000000000001505 /* Check region stops */,
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
@@ -364,6 +368,22 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-App/Pods-App-frameworks.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
+		7A0000000000000000001505 /* Check region stops */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Check region stops";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/bin/sh \"${SRCROOT}/check-region-stops.sh\" \"${SRCROOT}/App/public\"\n";
+			showEnvVarsInLog = 0;
+		};
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -380,6 +400,7 @@
 				7A0000000000000000001002 /* TPBusRendererPlugin.swift in Sources */,
 				7A0000000000000000001003 /* TransitOverlayView.swift in Sources */,
 				7A0000000000000000001021 /* LaneChevronView.swift in Sources */,
+				7A0000000000000000001504 /* StopCatalogLoader.swift in Sources */,
 				7A0000000000000000001020 /* MapDrawProbe.swift in Sources */,
 				7A0000000000000000001031 /* UIColor+Hex.swift in Sources */,
 				7A0000000000000000001030 /* TripMarkLayers.swift in Sources */,

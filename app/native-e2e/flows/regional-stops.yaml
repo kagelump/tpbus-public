@@ -1,0 +1,25 @@
+# The map outside Greater Taipei, on the replay build with a test region laid (lib/region.mjs): the rider is in Taichung, the region's
+# stops are drawn with nothing open, and a real tap on one opens it. The tapped point is map-tap's: the region has a stop there.
+appId: org.hinoka.tpbus
+name: regional-stops
+---
+# the list has the region's stops, so the page can open one
+- extendedWaitUntil:
+    visible: 'Test [0-9]+.*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-regional-stops
+- tapOn:
+    point: '54%,69%'
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 15000
+- assertVisible: 'Taichung Test Stop'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-regional-stop-open
+- tapOn: 'Close stop and return to the map'
+- extendedWaitUntil:
+    visible: 'Show nearby stops'
+    timeout: 10000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-regional-stops-again
