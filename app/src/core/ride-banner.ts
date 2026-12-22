@@ -67,7 +67,7 @@ export interface RideBannerInput {
    * finishing its previous one.
    */
   seenOnPattern: boolean;
-  /** Stop names of this direction, in the shape's stop order. */
+  /** Stop names of this direction, in the shape's stop order; '' for a point the bus only drives past (core/pass-by), never named. */
   names: readonly string[];
   /** The rider's selected stop (an index into `names`), or null. */
   selected: number | null;
@@ -119,7 +119,8 @@ export function rideBanner(i: RideBannerInput): RideBanner {
     title = tr(lang, '已到終點', 'Reached the last stop');
     next = names.length;
   } else if (b && shape && s !== null) {
-    const n = shape.stopIndexAt(s) + 1;
+    let n = shape.stopIndexAt(s) + 1;
+    while (names[n] === '') n++;
     next = n;
     if (n >= names.length || n >= shape.stopS.length) title = tr(lang, '已到終點', 'Reached the last stop');
     else {
@@ -133,12 +134,13 @@ export function rideBanner(i: RideBannerInput): RideBanner {
         : tr(lang, `下一站 ${names[n]} · ${far}`, `Next: ${names[n]} · ${far}`);
     }
     if (sel !== null && sel >= n && !mine && sel < names.length) {
+      const more = names.slice(n, sel + 1).filter(x => x !== '').length;
       const nb = i.nextBus();
       // the rider is on a bus already: its distance to the stop, not what kind of bus it is
       const far = nb && nextBusText({ stopsAway: nb.stopsAway, distanceM: nb.distanceM }, lang);
       sub = far
         ? tr(lang, `你的站 ${names[sel]}：${far}`, `Your stop ${names[sel]}: ${far}`)
-        : tr(lang, `你的站 ${names[sel]}：還有 ${sel - n + 1} 站`, `Your stop ${names[sel]}: ${sel - n + 1} more`);
+        : tr(lang, `你的站 ${names[sel]}：還有 ${more} 站`, `Your stop ${names[sel]}: ${more} more`);
     }
   } else if (b) {
     title = otherLeg // still finishing its previous trip

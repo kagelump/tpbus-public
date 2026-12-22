@@ -245,3 +245,18 @@ describe('nextBusText (core/next-bus)', () => {
     expect(nextBusText({ stopsAway: 3, distanceM: 1234, lowFloor: false }, 'zh-Hant')).toBe('3 站 · 1.2 km');
   });
 });
+
+describe('points the bus only drives past', () => {
+  const named = (seq: RouteVisit[], at: number[]) => seq.map((v, i) => (at.includes(i) ? { ...v, name: '國道3號42Km(虛擬站不停靠)' } : v));
+  const eta = { etaSeconds: 200, sourceUpdatedAt: NOW } as Parameters<typeof pickNextBus>[3];
+  const away = (sequences: StaticIndex['sequences'], bus: Bus, pattern: PatternKey, occurrence: number) =>
+    pickNextBus({ ...evidence([bus]), index: { ...index, sequences } }, pattern, occurrence, eta).next?.stopsAway;
+  it('are not counted in the stops left, on this leg or from the earlier one', () => {
+    const out: Bus = { vehicle: 'tpe:A', pattern: 'tpe:R1:0', s: 600 }; // past stop 1, bound for stop 4
+    expect(away(index.sequences, out, 'tpe:R1:0', 4)).toBe(3);
+    expect(away({ ...index.sequences, 'tpe:R1:0': named(seq0, [2, 3]) }, out, 'tpe:R1:0', 4)).toBe(1);
+    const earlier: Bus = { ...out, s: 1600 }; // past stop 3 of the earlier leg, then stops 0 to 2 of this one
+    expect(away(index.sequences, earlier, 'tpe:R1:1', 2)).toBe(4);
+    expect(away({ ...index.sequences, 'tpe:R1:1': named(seq1, [1]) }, earlier, 'tpe:R1:1', 2)).toBe(3);
+  });
+});

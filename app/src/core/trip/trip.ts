@@ -255,17 +255,25 @@ function progress(net: TransitNetwork | null, bus: OnBus, reached: number | null
       distM(f.lat, f.lon, net.lat[next]!, net.lon[next]!) < distM(net.lat[s]!, net.lon[s]!, net.lat[next]!, net.lon[next]!) - 10;
     if (m <= TRIP.atStopPassM || past) best = pos;
   }
-  // Points the bus only drives past are no stop (-1): counted as passed with the stop before them, so "get off next" comes at the last
-  // real stop before the rider's.
-  while (best + 1 < bus.alighting && pat.stops[best + 1]! < 0) best++;
   return best;
 }
 
+/** Counts the positions strictly between two that are no stop: points the bus only drives past (core/pass-by). */
+type NoStops = (routeId: Id, direction: Direction, after: number, before: number) => number;
+/** `NoStops` from the network, where such a position has no stop (-1). */
+const noStopsIn =
+  (net: TransitNetwork | null): NoStops =>
+  (routeId, direction, after, before) => {
+    const p = net ? patternOf(net, routeId, direction) : null;
+    return p === null ? 0 : net!.patterns[p]!.stops.subarray(after + 1, Math.max(after + 1, before)).filter(x => x < 0).length;
+  };
 /** Stops left to the get-off stop on a known route, or null. */
-export function stopsLeft(s: TripState): number | null {
+export function stopsLeft(s: TripState, noStops: NoStops = () => 0): number | null {
   const b = s.onBus;
   if (!b || b.alighting === null || b.boarding === null) return null;
-  return Math.max(0, b.alighting - (s.reached ?? b.boarding));
+  const from = s.reached ?? b.boarding;
+  const skipped = b.routeId !== null && b.direction !== null ? noStops(b.routeId, b.direction, from, b.alighting) : 0;
+  return Math.max(0, b.alighting - from - skipped);
 }
 
 /** On to the next leg after getting off: walk to the next stop, or to the place. */
@@ -377,7 +385,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         if (n.atGetOff && span >= TRIP.offSlowMs && (n.atPole || walked >= TRIP.offWalkedM)) return alight(n, f);
         if (span >= TRIP.strayMs && walked >= TRIP.strayM) return alight(n, f);
       }
-      const left = stopsLeft(n);
+      const left = stopsLeft(n, noStopsIn(net));
       const soon = left !== null ? left <= 1 : near(f, b.to, TRIP.getOffUnknownM);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
       return n;
@@ -426,7 +434,7 @@ function trainProgress(s: TripState, b: RideLeg, f: TripFix, net: TransitNetwork
   const reached = s.onBus ? progress(net, s.onBus, s.reached, f) : s.reached;
   const atGetOff = near(f, b.to, TRIP.getOffM) || near(f, street(b.to), TRIP.getOffM);
   const n = { ...s, reached, atGetOff };
-  const left = stopsLeft(n);
+  const left = stopsLeft(n, noStopsIn(net));
   return left !== null && left <= 1 ? { ...n, stage: 'getOff' } : n;
 }
 

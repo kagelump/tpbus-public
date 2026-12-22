@@ -55,10 +55,12 @@ export interface RouteMapStop {
   locationId: Id;
   location: StopLocation;
   name: string;
-  /** First/last located stop on the direction: the only ordinary markers kept below zoom 13. */
+  /** First/last located stop buses serve on the direction: the only ordinary markers kept below zoom 13. */
   terminal: boolean;
   synthetic: boolean;
   duplicateSequence: boolean;
+  /** A point the bus only drives past (core/pass-by), by its source name: the line runs through it, with no marker. */
+  passBy: boolean;
 }
 
 export interface RouteMapStopPair {
@@ -137,11 +139,13 @@ export function routeMapStops(sequence: readonly RouteMapVisit[] | null | undefi
       terminal: false,
       synthetic: location.synthetic === true,
       duplicateSequence: visit.duplicateSequence === true,
+      passBy: isPassBy(location),
     });
   });
-  if (out.length) {
-    out[0]!.terminal = true;
-    out[out.length - 1]!.terminal = true;
+  const served = out.filter(s => !s.passBy);
+  if (served.length) {
+    served[0]!.terminal = true;
+    served[served.length - 1]!.terminal = true;
   }
   return out;
 }
@@ -317,7 +321,7 @@ function addLoop(
     (pair.approximate ? out.approx : out.line).features.push(feature);
   }
   for (const s of stops) {
-    if (s.occurrence >= loop.count || isPassBy(s)) continue; // the rejoining platform is the last stop's other side: no second marker
+    if (s.occurrence >= loop.count || s.passBy) continue; // the rejoining platform is the last stop's other side: no second marker
     stopFeatures.push({
       type: 'Feature',
       properties: {
@@ -367,7 +371,7 @@ export function routeMapFeatures(input: RouteMapInput): RouteMapFeatures {
   }
   const stopsByLocation = new Map<Id, RouteMapStop[]>();
   for (const stop of stops) {
-    if (isPassBy(stop)) continue; // the line runs through it; no marker
+    if (stop.passBy) continue;
     const visits = stopsByLocation.get(stop.locationId);
     if (visits) visits.push(stop);
     else stopsByLocation.set(stop.locationId, [stop]);

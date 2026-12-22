@@ -3,6 +3,7 @@
  * the route highlight, the arrival camera and the resume verdict judge the same way whatever predictor the build has. A predictor
  * answers `NextBusEvidence` from its own matched state; nothing here is tuned on recorded GPS (the thresholds are `NEXT_BUS`).
  */
+import { passBysBetween } from '../pass-by';
 import { distM } from '../geo';
 import { angDiff } from '../geometry/frame';
 import type { RouteShape } from '../geometry/route-shape';
@@ -64,6 +65,8 @@ export function pickNextBus(
       : null;
   /** An earlier leg ends `gapM` from this leg's first stop; `beyondStops` stops on from its end to the stop. */
   const toStop = stopS - shape.stopS[0]!;
+  /** This leg's stops up to and including the stop. */
+  const fromStart = occurrence + 1 - passBysBetween(sequence, -1, occurrence);
   const previous = previousLeg(ev, pattern);
   const judge = (key: PatternKey, endS: number, leg?: { gapM: number; beyondStops: number; fullTripOnly: boolean }): BusCandidate[] =>
     ev.routeBuses(key, t, o).map((bus): BusCandidate => {
@@ -85,7 +88,7 @@ export function pickNextBus(
             ...base,
             reason: 'previous-leg',
             distanceM: turn.toStartM + toStop,
-            stopsAway: occurrence === 0 && turn.toStartM <= NEXT_BUS.atStopM ? 0 : occurrence + 1,
+            stopsAway: occurrence === 0 && turn.toStartM <= NEXT_BUS.atStopM ? 0 : fromStart,
           };
       }
       if (typeof found === 'string') return { ...base, reason: found };
@@ -102,7 +105,10 @@ export function pickNextBus(
         ...base,
         reason: leg ? 'previous-leg' : 'approaching',
         distanceM: Math.max(0, along + (leg ? leg.gapM + toStop : 0)),
-        stopsAway: !leg && along <= NEXT_BUS.atStopM ? 0 : Math.max(0, last - from) + (leg?.beyondStops ?? 0),
+        stopsAway:
+          !leg && along <= NEXT_BUS.atStopM
+            ? 0
+            : Math.max(0, last - from - passBysBetween(ev.index.sequences[key], from, last)) + (leg?.beyondStops ?? 0),
         ...(report ? { report: { t: report.t, toStopM: endS - report.s } } : {}),
       };
     });
@@ -113,7 +119,7 @@ export function pickNextBus(
         ...candidates,
         ...judge(previous.pattern, previous.endS, {
           gapM: previous.gapM,
-          beyondStops: occurrence + 1,
+          beyondStops: fromStart,
           fullTripOnly: previous.branches,
         }),
       ];

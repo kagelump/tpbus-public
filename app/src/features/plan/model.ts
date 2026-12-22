@@ -13,7 +13,7 @@ import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } 
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
-import { isPassBy } from '../../core/pass-by';
+import { passBysBetween } from '../../core/pass-by';
 import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
 
@@ -633,8 +633,7 @@ export function optionSteps(
             )
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
-    const passed = index.sequences?.[`${l.routeId}:${l.direction}`]?.slice(l.boarding + 1, l.alighting).filter(v => v && isPassBy(v));
-    const stops = l.alighting - l.boarding - (passed?.length ?? 0);
+    const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
     const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
     out.push({
       kind: 'ride',

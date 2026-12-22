@@ -402,7 +402,7 @@ export class FollowController {
       aheadFrom: -Infinity,
       aheadMuted: false,
       bandTop: ctl.routePadTop,
-      names: detail.directions[route.direction].stops.map(s => s.name),
+      names: detail.directions[route.direction].stops.map(s => (s.passBy ? '' : s.name)),
       nextIndex: -2,
       stopAhead: route.selectedOccurrence ?? 0, // the follow button is offered for the bus the next-bus logic places before this stop
       offRoute: false,

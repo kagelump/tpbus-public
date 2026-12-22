@@ -298,6 +298,7 @@ const equipmentWords = (line: string, lang: Lang) =>
 const stopRow = (
   s: RouteStopVisit,
   number: number,
+  count: number,
   dir: RouteDirectionDetail,
   state: ResolvedState,
   arrivals: RouteSheetArrivals | null,
@@ -309,8 +310,8 @@ const stopRow = (
   const selected = state.selectedOccurrence === s.occurrence;
   const expanded = selected && state.selectedExpanded === true;
   const before = state.contextOccurrence !== null && state.contextOccurrence !== undefined && s.occurrence < state.contextOccurrence;
-  const first = s.occurrence === 0;
-  const last = s.occurrence === dir.stops.length - 1 && !dir.loop; // with a loop, the bus carries on past the source's last stop
+  const first = number === 1;
+  const last = number === count && !dir.loop; // with a loop, the bus carries on past the source's last stop
   const arrival = arrivals ? arrivalView(arrivals.byOccurrence?.[s.occurrence], arrivals, now, lang) : null;
   const eta = arrival?.kind === 'arriving' || arrival?.kind === 'minutes' ? arrival : null;
   const repeat = s.repeated ? repeatVisitLabel(s.visitNumber, lang) : null;
@@ -592,7 +593,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
       ? `<span class="rd-arrival-caption">${arrivals.simulated ? tr(lang, '模擬到站時間', 'Simulated arrivals') : tr(lang, '各站下一班', 'Next arrivals by stop')}</span>`
       : '';
   const stopList = dir.available
-    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${listed.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${listed.length} stops`))}">${listed.map((s, i) => stopRow(s, i + 1, dir, state, arrivals, now, lang)).join('')}${(
+    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${listed.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${listed.length} stops`))}">${listed.map((s, i) => stopRow(s, i + 1, listed.length, dir, state, arrivals, now, lang)).join('')}${(
         dir.loop?.stops ?? []
       )
         .filter(s => !s.passBy)

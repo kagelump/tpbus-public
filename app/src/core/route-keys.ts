@@ -5,6 +5,7 @@
 // switching to the standard keyboard and back loses nothing, and text typed or pasted by other means is understood the same way.
 // The engine works on labels in one language: Chinese labels and Chinese heads in the Chinese UI, the feed's English labels (R28,
 // 605Express, Nanjing Metro Bus) in the English one. Search indexes both, so either finds the route.
+import { isPassBy } from './pass-by';
 import type { Id, Route, StaticIndex } from './types';
 import { type Lang, nameFor, tr } from './i18n';
 import { norm } from './search';
@@ -339,7 +340,7 @@ export function routeDistances(
   const out = new Map<Id, number>();
   const dLat = maxM / 111_000;
   for (const l of Object.values(index.locations)) {
-    if (Math.abs(l.lat - at.lat) > dLat) continue;
+    if (Math.abs(l.lat - at.lat) > dLat || isPassBy(l)) continue;
     const d = distM(at.lat, at.lon, l.lat, l.lon);
     if (d > maxM) continue;
     for (const v of index.visitsByLocation[l.id] ?? []) {
