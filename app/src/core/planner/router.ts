@@ -227,6 +227,8 @@ interface RideParent {
   headwayS?: number;
   tight?: boolean;
   lastAt?: number;
+  /** The published trip ridden (`WaitEstimate.tripAt`). */
+  tripAt?: readonly (number | null)[];
 }
 /** How a stop became ready to board in a round: from the origin on foot, or from the round's ride arrival at `stop` (then a walk). */
 interface ReadyParent {
@@ -549,7 +551,7 @@ function raptor(
         const s = p.stops[pos]!;
         if (s < 0) continue;
         if (board >= 0) {
-          const t = boardDepart + (p.at[pos]! - p.at[board]!);
+          const t = boardDepart + rideS(p, board, pos, boardInfo!.tripAt);
           if (t < arr[s]! && t < bestArrive[s]! && t < bestTarget) {
             arr[s] = t;
             bestArrive[s] = t;
@@ -562,7 +564,7 @@ function raptor(
         const w = wait(p, pos, r * 1000);
         if (!w) continue;
         const dep = r + w.waitS;
-        if (board < 0 || dep < boardDepart + (p.at[pos]! - p.at[board]!)) {
+        if (board < 0 || dep < boardDepart + rideS(p, board, pos, boardInfo!.tripAt)) {
           board = pos;
           boardDepart = dep;
           boardInfo = {
@@ -576,6 +578,7 @@ function raptor(
             headwayS: w.headwayS,
             tight: w.tight,
             lastAt: w.lastAt,
+            tripAt: w.tripAt,
           };
         }
       }
@@ -791,7 +794,7 @@ function rebuild(
       to: alightEnd,
       readyAt: reached * 1000,
       departAt: ride.depart * 1000,
-      arriveAt: (ride.depart + (p.at[ride.alightPos]! - p.at[ride.boardPos]!)) * 1000,
+      arriveAt: rideArrival(net, ride) * 1000,
       wait: ride.wait,
       ...(ride.maxWaitS !== undefined ? { maxWaitS: ride.maxWaitS } : {}),
       ...(ride.headwayS !== undefined ? { headwayS: ride.headwayS } : {}),
@@ -877,8 +880,19 @@ function transferExit(net: TransitNetwork, stop: number, ix: number | undefined)
 const platformSeconds = (it: Itinerary): number => it.legs.reduce((t, l) => t + (l.kind === 'walk' ? (l.platformS ?? 0) : 0), 0);
 
 function rideArrival(net: TransitNetwork, ride: RideParent): number {
-  const p = net.patterns[ride.pattern]!;
-  return ride.depart + (p.at[ride.alightPos]! - p.at[ride.boardPos]!);
+  return ride.depart + rideS(net.patterns[ride.pattern]!, ride.boardPos, ride.alightPos, ride.tripAt);
+}
+
+/** A published ride longer than this (minutes) is a mistake in the timetable (a day added on the way), not a ride. */
+const MAX_TRIP_RIDE_MIN = 12 * 60;
+
+/** Seconds on board from position `from` to `to`: by the trip ridden where it times both, else by the pattern's own times. */
+function rideS(p: Pattern, from: number, to: number, tripAt?: readonly (number | null)[]): number {
+  const seq = tripAt && p.timetable?.seq;
+  const a = seq ? tripAt[seq[from]!] : null,
+    b = seq ? tripAt[seq[to]!] : null;
+  if (typeof a === 'number' && typeof b === 'number' && b >= a && b - a <= MAX_TRIP_RIDE_MIN) return (b - a) * 60;
+  return p.at[to]! - p.at[from]!;
 }
 
 function summarise(legs: Leg[], departAt = legs[0]!.departAt): Itinerary {

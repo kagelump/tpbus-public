@@ -70,6 +70,9 @@ export type ArrivalsWatchRequest = { purpose: ArrivalsPurpose; scope?: ArrivalSc
 
 /** The loop's callbacks, in the order the loop calls them: `onState`, then `onResult` or `onError`. */
 export interface ArrivalsHandlers {
+  /** A `stop` watch starting on locations another watch (the home cards) has lately had an answer for: that answer, before the first
+   *  request. It may hold other locations' rows too; how old is too old is the caller's to decide. */
+  onSeed?(r: ArrivalsResult): void;
   onResult?(r: ArrivalsResult, meta: { unchanged: boolean; clocks: readonly FeedClock[] }): void;
   onError?(e: unknown, meta: { retryAt: number }): void;
   onState?(s: ArrivalsLoopState): void;
@@ -120,6 +123,7 @@ class Watch implements ArrivalsWatch {
     h: ArrivalsHandlers,
     minimumDelayMs: number,
     d: ArrivalsDeps,
+    private readonly seed?: () => void,
   ) {
     this.state = { get: this.view.get, subscribe: this.view.subscribe };
     this.loop = d.loop(
@@ -152,6 +156,7 @@ class Watch implements ArrivalsWatch {
     return this.loop.retryAt;
   }
   start() {
+    this.seed?.();
     this.loop.start();
   }
   stop() {
@@ -170,11 +175,20 @@ class Watch implements ArrivalsWatch {
 }
 
 export class ArrivalsService {
+  /** The last complete unscoped answer, and the locations asked for: what `onSeed` hands on. */
+  private latest: { ids: ReadonlySet<Id>; result: ArrivalsResult } | null = null;
+
   constructor(private readonly d: ArrivalsDeps) {}
 
   /** One request, outside any watch (the route's loop rows). */
   fetch(locationIds: readonly Id[], scope?: ArrivalScope): Promise<ArrivalsResult> {
-    return this.d.fetch([...locationIds], scope);
+    return this.ask([...locationIds], scope);
+  }
+  private async ask(ids: Id[], scope?: ArrivalScope): Promise<ArrivalsResult> {
+    const r = await this.d.fetch(ids, scope);
+    // A partial answer is no better to open a stop on than the loading line.
+    if (!scope && !r.sourcePending && !r.intercityPending && !r.failedSources?.length) this.latest = { ids: new Set(ids), result: r };
+    return r;
   }
   /** Warm the feeds for a place about to open; the first poll then reuses the download. A failure is that poll's to report. */
   prefetch(locationIds: readonly Id[]): void {
@@ -193,10 +207,13 @@ export class ArrivalsService {
       log = this.d.log;
     const fetch = async () => {
       const t = log.mark();
-      const r = await this.d.fetch(ids, req.scope);
+      const r = await this.ask(ids, req.scope);
       log.line(`arrivals round trip (${req.purpose})`, t);
       return r;
     };
-    return new Watch(req.purpose, fetch, city, handlers, minimumDelayMs, this.d);
+    const seed = () => {
+      if (req.purpose === 'stop' && this.latest && ids.every(id => this.latest!.ids.has(id))) handlers.onSeed?.(this.latest.result);
+    };
+    return new Watch(req.purpose, fetch, city, handlers, minimumDelayMs, this.d, seed);
   }
 }
