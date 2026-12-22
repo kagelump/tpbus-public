@@ -35,6 +35,11 @@ describe('boarding-side direction label', () => {
     expect(directionPhrase(lab.shortEn, lab, 'en')).toBe('to Beta');
     expect(directionPhrase(lab.next, lab, 'zh-Hant')).toBe('往 乙(捷運)');
   });
+  it('capitalises a next stop the feed romanises in lower case', () => {
+    const next = v('S2', 'L2', 2, '空軍總部', 'air force headquarters');
+    const lab = nextStopLabel({ ...index, visitsByLocation: { L1: [a], L2: [next] }, sequences: { 'ntpc:R1:0': [a, next] } }, 'L1');
+    expect(directionPhrase(lab.shortEn, lab, 'en', 'S')).toBe('Southbound to Air Force Headquarters');
+  });
   it('puts the way buses travel in front when the side has a bearing', () => {
     const lab = nextStopLabel(index, 'L1');
     expect(directionPhrase('民權復興路口', lab, 'zh-Hant', 'W')).toBe('往西 民權復興路口');

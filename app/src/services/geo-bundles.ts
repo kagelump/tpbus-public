@@ -160,7 +160,8 @@ export class GeoBundles {
 
   /** The optional GPS-refined overlay for one city. Null = not available: never an error. A network failure is not
    *  remembered, so the next `need()` retries (data/routeshapes RoadShapeSet), but a city the app ships no overlay for (a 404, or the page
-   *  some hosts answer instead) is asked for once a session. Never delays the base bundle. */
+   *  some hosts answer instead) is asked for once a session. (iOS
+   *  reports a missing app file as a network failure, so there it is still looked for each time.) Never delays the base bundle. */
   async learnedOverlay(source: string): Promise<RoadBundle | null> {
     if (this.noOverlay.has(source)) return null;
     try {
