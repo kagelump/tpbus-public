@@ -196,8 +196,7 @@ try {
     };
     return { from: end(s[0]), to: end(s[s.length - 1]) };
   });
-  const framed = async (trip = far) => {
-    // The map and sheet at rest first, so the check is not of the camera before a fit, or passing through one.
+  const atRest = async () => {
     await page.evaluate(() => (window.__rest = null));
     await page.waitForFunction(
       () => {
@@ -209,6 +208,10 @@ try {
       null,
       { timeout: 15000 },
     );
+  };
+  const framed = async (trip = far) => {
+    // The map and sheet at rest first, so the check is not of the camera before a fit, or passing through one.
+    await atRest();
     await page.waitForFunction(
       e => {
         const view = window.__tpbus.view;
@@ -272,6 +275,20 @@ try {
   const rest = await page.evaluate(() => document.getElementById('sheet').getBoundingClientRect().top);
   if (atTap - rest < 100)
     console.log(`not-run: an option changed while the sheet opens (it was already open: ${atTap} px, rests at ${rest})`);
+
+  // ---- The option shown changes with the sheet at full, where there is no map to fit in: back at half, the trip is framed there.
+  const zoomAtHalf = await page.evaluate(() => window.__tpbus.view.camera().zoom);
+  const settle = async p => {
+    await page.evaluate(p => window.__tpbus.ctl.settle(p), p);
+    await page.waitForFunction(p => Math.abs(window.__tpbus.ctl.p - p) < 0.001, p, { timeout: 15000 });
+  };
+  await settle(-1);
+  await page.evaluate(() => document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]').click());
+  await atRest(); // the fit's own move done, as for a rider's finger
+  await settle(0);
+  await framed();
+  const zoomAfter = await page.evaluate(() => window.__tpbus.view.camera().zoom);
+  assert.ok(zoomAfter > zoomAtHalf - 1, `an option chosen at full is framed as close as at half (${zoomAfter}, ${zoomAtHalf})`);
 
   // ---- The option shown changes behind the place picker's map (a late plan does this): Cancel brings the half sheet back, trip above it.
   await page.locator('#plan-sheet .pl-end[data-end="to"]').click();
