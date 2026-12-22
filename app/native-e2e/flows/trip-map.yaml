@@ -1,0 +1,43 @@
+# ⋯ → Plan a trip to a stop: the map shows the trip (its line, its own stops with their names, the red pin) and none of the city's stops;
+# closing the planner brings those back. The map is not in the accessibility tree, so its two pictures are for a person to look at: the
+# flow checks that the planner plans and closes with the map drawn. Late at night no route runs: the pin and the hidden stops still show.
+appId: org.hinoka.tpbus
+name: trip-map
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+# The field goes by its label on iOS and by its placeholder in Android's WebView.
+- extendedWaitUntil:
+    visible: 'Search for a destination|Destination: stop, place or address'
+    timeout: 20000
+- tapOn: 'Search for a destination|Destination: stop, place or address'
+- inputText: 'Songzhi'
+- extendedWaitUntil:
+    visible: 'Taipei City Hall.?Songzhi'
+    timeout: 20000
+- tapOn: 'Taipei City Hall.?Songzhi'
+- extendedWaitUntil:
+    visible: 'Routes to Taipei City Hall \(Songzhi\)'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '.*about .* min, arrive .*'
+    timeout: 30000
+    optional: true
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-trip
+- tapOn: 'Close route planning'
+- extendedWaitUntil:
+    visible: 'Show nearby stops'
+    timeout: 15000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-trip-closed
