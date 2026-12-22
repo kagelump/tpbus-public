@@ -2,7 +2,7 @@
 // cached) is already about right. It opens flat and north up whatever the saved tilt and turn: a launch is a fresh look at the map, and the
 // 3D view (the compass-following one) comes back only through ◎ when you prefer it (settings.map3d). Pure; times are epoch ms.
 import type { Camera } from './scene';
-import { inCoverage } from './nearby';
+import { inTaiwan } from './nearby';
 
 export const VIEW_KEY = 'tpbus.launchView.v1';
 /** Older than this, a saved view says little about where you are now. */
@@ -21,7 +21,7 @@ function validCamera(c: unknown): c is Camera {
     center.length === 2 &&
     center.every(Number.isFinite) &&
     [zoom, pitch, bearing].every(Number.isFinite) &&
-    inCoverage(center[1], center[0]) &&
+    inTaiwan(center[1], center[0]) &&
     zoom! >= 10 &&
     zoom! <= 20 &&
     pitch! >= 0 &&

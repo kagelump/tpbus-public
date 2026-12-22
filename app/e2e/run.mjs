@@ -58,8 +58,8 @@ const FLOWS = [
   ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages
   ['a11y-axe', 'e2e/a11y-axe.mjs', '/?fixture'], // #10: axe-core (no serious/critical) on home, search, stop, route, ⋯, favourites, About, reminder in both languages; keyboard walk with focus rings
   ['stop-route-back', 'e2e/stop-route-back.mjs', '/'], // #52: Stop → Route → Stop → Back → Back restores route and stop as left
-  ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 已加星號的站牌 clear it; system Back releases at the root
-  ['back-escape-parity', 'e2e/back-escape-parity.mjs', '/'], // #639: Escape and system Back close the same layer (route loading, dropdown, ⋯ menu, home sheet); Escape on the free map is a no-op
+  ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 已加星號的站牌 clear it; Search → stop → route → Back lands on the stop; system Back releases at the root
+  ['back-escape-parity', 'e2e/back-escape-parity.mjs', '/'], // #639: Escape and system Back close the same layer (route loading, dropdown, ⋯ menu, home sheet, a dropped pin's card); Escape on the free map is a no-op
   ['back-restore', 'e2e/back-restore.mjs', '/'], // #52: camera, detent, card/list scroll and focus restored by Back
   ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome
   ['route-detents', 'e2e/route-detents.mjs', '/'], // route sheet detents on phone, compact and landscape in both languages: content, pinned ETA honesty, drags, keys, 44 px targets
@@ -77,6 +77,7 @@ const FLOWS = [
   ['direction-switch', 'e2e/direction-switch.mjs', '/'], // direction switch keeps the matching stop
   ['stop-reveal', 'e2e/stop-reveal.mjs', '/'], // an off-screen stop reveals the map at the stop
   ['double-tap-hold', 'e2e/double-tap-hold.mjs', '/'], // the second touch of a double tap is kept from iOS's gestures
+  ['region-beside-stop', 'e2e/region-beside-stop.mjs', '/'], // a county's stops arriving under an open stop: neighbours drawn, sheet unchanged, whole on close
   ['stop-data-memory', 'e2e/stop-data-memory.mjs', '/'], // lanes from shard files; a refresh releases the old stop data
   ['stop-open-memory', 'e2e/stop-open-memory.mjs', '/'], // #167: ten stop open/close cycles give back their DOM, listeners, map style and JS heap (page + workers)
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop

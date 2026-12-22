@@ -4,7 +4,9 @@
 // first selected and its steps (a ride, a fare line); ⇅ swaps the ends and plans again; a ride opens its route and Back returns to the
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
 // pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop arms the trip (its detail until the rider is in
-// position), and Start now guides at once. No page errors throughout.
+// position), and Start now guides at once. A long trip is framed above the half sheet, whichever option is shown and whenever it changes.
+// No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
+// options (a train first, or nothing running), and the flow asks for a bus.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,6 +17,28 @@ import { chromium } from 'playwright-core';
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 url.searchParams.set('fixture', '');
 const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
+/** Wednesday 2026-12-02, 10:30 in Taipei. */
+const CLOCK_SHIFT_MS = Date.parse('2026-12-02T02:30:00Z') - Date.now();
+/** Moves `Date` by `ms`, and the stamps of location fixes with it; it keeps running. Self-contained: it runs in the page and in the worker, from its source. */
+function shiftClock(ms) {
+  const RealDate = Date;
+  globalThis.Date = class extends RealDate {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(RealDate.now() + ms);
+    }
+    static now() {
+      return RealDate.now() + ms;
+    }
+  };
+  const geo = globalThis.Geolocation?.prototype;
+  for (const name of geo ? ['getCurrentPosition', 'watchPosition'] : []) {
+    const real = geo[name];
+    geo[name] = function (ok, ...rest) {
+      return real.call(this, p => ok({ coords: p.coords, timestamp: p.timestamp + ms }), ...rest);
+    };
+  }
+}
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
   headless: true,
@@ -23,6 +47,12 @@ const browser = await chromium.launch({
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   const page = await ctx.newPage();
+  // Both `Date`s, the page's and the data worker's, so the fixture arrivals (stamped in the worker) are as fresh as ever.
+  await page.addInitScript(shiftClock, CLOCK_SHIFT_MS);
+  await page.route(/\/src\/data\/worker\.ts/, async route => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, body: `(${shiftClock})(${CLOCK_SHIFT_MS});\n${await res.text()}` });
+  });
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
@@ -76,6 +106,12 @@ try {
   );
   await page.locator('#plan-sheet .pl-state-btn[data-act="locate"]').click();
   await planned();
+  // The walking map in use too: it plans the trip again, and an option's key changes with its walks (the keys below are read once).
+  await page.waitForFunction(
+    () => window.__tpbus.planView?.status === 'live' && window.__tpbus.planView.itineraries.some(it => it.legs.some(l => l.walk)),
+    null,
+    { timeout: 60000 },
+  );
   assert.equal(await title(), `Routes to ${ends.to.name}`);
   let v = await planView();
   assert.ok(v.from?.you, 'the trip starts at your location');
@@ -160,20 +196,110 @@ try {
     };
     return { from: end(s[0]), to: end(s[s.length - 1]) };
   });
+  const atRest = async () => {
+    await page.evaluate(() => (window.__rest = null));
+    await page.waitForFunction(
+      () => {
+        const c = JSON.stringify([window.__tpbus.view.camera(), document.getElementById('sheet').getBoundingClientRect().top]);
+        const now = performance.now();
+        if (window.__rest?.c !== c) window.__rest = { c, at: now };
+        return now - window.__rest.at > 700;
+      },
+      null,
+      { timeout: 15000 },
+    );
+  };
+  const framed = async (trip = far) => {
+    // The map and sheet at rest first, so the check is not of the camera before a fit, or passing through one.
+    await atRest();
+    await page.waitForFunction(
+      e => {
+        const view = window.__tpbus.view;
+        const top = document.getElementById('sheet').getBoundingClientRect().top;
+        return [e.from, e.to].every(p => {
+          const { x, y } = view.project([p.lon, p.lat]);
+          return x >= 0 && x <= innerWidth && y >= 0 && y <= top;
+        });
+      },
+      trip,
+      { timeout: 15000 },
+    );
+  };
   await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), far);
   await planned();
-  await page.waitForFunction(
-    e => {
-      const view = window.__tpbus.view;
-      const top = document.getElementById('sheet').getBoundingClientRect().top;
-      return [e.from, e.to].every(p => {
-        const { x, y } = view.project([p.lon, p.lat]);
-        return x >= 0 && x <= innerWidth && y >= 0 && y <= top;
-      });
-    },
+  await framed();
+  // Each other option, once shown.
+  const keys = await options.evaluateAll(els => els.map(el => el.getAttribute('data-key')));
+  assert.ok(keys.length >= 2, `the long trip has options to change between (${keys.length})`);
+  for (const key of keys.slice(1)) {
+    await page.locator(`#plan-sheet .pl-option[data-key="${key}"]`).click();
+    await page.waitForFunction(k => window.__tpbus.planView?.selectedKey === k, key, { timeout: 15000 });
+    await framed();
+  }
+  await page.locator('#plan-sheet .pl-close').click();
+  await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });
+
+  // ---- Trips out of the city, too long for a city zoom: the map zooms out until both ends are in view, whether or not the fixture's
+  // buses go there (the ends are framed before there is an option).
+  const cityHall = { kind: 'place', name: 'City Hall', lat: 25.041, lon: 121.5652 };
+  for (const to of [
+    { kind: 'place', name: 'Yilan', lat: 24.7547, lon: 121.7584 },
+    { kind: 'place', name: 'Taoyuan Airport', lat: 25.0777, lon: 121.2328 },
+  ]) {
+    await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), { from: cityHall, to });
+    await page.waitForFunction(n => window.__tpbus.planView?.to?.name === n, to.name, { timeout: 30000 });
+    await framed({ from: cityHall, to });
+    await page.locator('#plan-sheet .pl-close').click();
+    await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });
+  }
+
+  // ---- The option shown changes while the sheet is still opening (live arrivals make another one the fastest; here, a tap): the map
+  // frames it for the height the sheet is opening to, not the one it is passing.
+  const atTap = await page.evaluate(
+    e =>
+      new Promise(done => {
+        window.__tpbus.openPlan(e.to, e.from);
+        const pick = () => {
+          const other = document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]');
+          if (!other) return void requestAnimationFrame(pick);
+          const top = document.getElementById('sheet').getBoundingClientRect().top;
+          other.click();
+          done(top);
+        };
+        pick();
+      }),
     far,
-    { timeout: 15000 },
   );
+  await planned();
+  await framed();
+  const rest = await page.evaluate(() => document.getElementById('sheet').getBoundingClientRect().top);
+  if (atTap - rest < 100)
+    console.log(`not-run: an option changed while the sheet opens (it was already open: ${atTap} px, rests at ${rest})`);
+
+  // ---- The option shown changes with the sheet at full, where there is no map to fit in: back at half, the trip is framed there.
+  const zoomAtHalf = await page.evaluate(() => window.__tpbus.view.camera().zoom);
+  const settle = async p => {
+    await page.evaluate(p => window.__tpbus.ctl.settle(p), p);
+    await page.waitForFunction(p => Math.abs(window.__tpbus.ctl.p - p) < 0.001, p, { timeout: 15000 });
+  };
+  await settle(-1);
+  await page.evaluate(() => document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]').click());
+  await atRest(); // the fit's own move done, as for a rider's finger
+  await settle(0);
+  await framed();
+  const zoomAfter = await page.evaluate(() => window.__tpbus.view.camera().zoom);
+  assert.ok(zoomAfter > zoomAtHalf - 1, `an option chosen at full is framed as close as at half (${zoomAfter}, ${zoomAtHalf})`);
+
+  // ---- The option shown changes behind the place picker's map (a late plan does this): Cancel brings the half sheet back, trip above it.
+  await page.locator('#plan-sheet .pl-end[data-end="to"]').click();
+  await page.locator('#plan-picker .pk-row.is-map').click();
+  await page.locator('.mp-cancel').waitFor();
+  await page.waitForFunction(t => document.getElementById('sheet').getBoundingClientRect().top > t + 100, rest, { timeout: 15000 });
+  await page.evaluate(() => document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]').click());
+  await page.locator('.mp-cancel').click();
+  if (await page.locator('#plan-picker').isVisible()) await page.locator('#plan-picker .pk-back').click();
+  await page.locator('#plan-sheet:not([hidden])').waitFor();
+  await framed();
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');

@@ -72,6 +72,7 @@ import {
   watchNativeHeading,
   type LocationFix,
 } from '../src/data/location';
+import { locateFailure } from '../src/ui/nearby';
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -476,6 +477,54 @@ describe('locationPermission / locationAlreadyGranted', () => {
     env.platform = 'ios';
     service.getCurrentPosition.mockRejectedValue(new Error('Location unavailable'));
     await expect(locateOnce()).rejects.not.toBeInstanceOf(LocationOffError);
+  });
+  it('iOS service one-shot: the text codes its plugin rejects with say denied or timed out, whatever the system message is', async () => {
+    env.native = env.service = true;
+    env.platform = 'ios';
+    fakeNavigator({ geolocation: false });
+    service.checkPermissions.mockResolvedValue({ location: 'granted' });
+    // As Capacitor's iOS bridge hands them over: an Error with the plugin's code and CLError's localizedDescription copied on.
+    const reject = (code: string, message: string) =>
+      service.getCurrentPosition.mockRejectedValueOnce(Object.assign(new Error(''), { code, message, errorMessage: message }));
+    for (const [code, message, failure] of [
+      ['3', 'The operation couldn’t be completed. (kCLErrorDomain error 0.)', 'timeout'],
+      ['3', '無法完成作業。（kCLErrorDomain錯誤0。）', 'timeout'],
+      ['1', 'The operation couldn’t be completed. (kCLErrorDomain error 1.)', 'denied'],
+    ] as const) {
+      reject(code, message);
+      const e = await locateOnce().catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(LocateError);
+      expect([(e as LocateError).code, locateFailure(e)]).toEqual([Number(code), failure]);
+    }
+    // Any other text code is not ours: the message decides, as before.
+    reject('UNAVAILABLE', 'not available');
+    await expect(locateOnce()).rejects.toMatchObject({ code: 2 });
+  });
+  it('older Android shell one-shot: the plugin codes for a refusal, a timeout and no position are read by their messages', async () => {
+    env.native = true;
+    fakeNavigator({ geolocation: false });
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    geo.checkPermissions.mockResolvedValue({ location: 'granted' });
+    for (const [code, message, failure] of [
+      ['OS-PLUG-GLOC-0002', 'There was en error trying to obtain the location.', 'unavailable'],
+      ['OS-PLUG-GLOC-0003', 'Location permission request was denied.', 'denied'],
+      ['OS-PLUG-GLOC-0007', 'Location services are not enabled.', 'off'],
+      ['OS-PLUG-GLOC-0010', 'Could not obtain location in time. Try with a higher timeout.', 'timeout'],
+    ] as const) {
+      geo.getCurrentPosition.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
+      expect(locateFailure(await locateOnce().catch((x: unknown) => x))).toBe(failure);
+    }
+  });
+  it('web one-shot: the browser codes are kept', async () => {
+    const nav = fakeNavigator();
+    for (const [code, failure] of [
+      [1, 'denied'],
+      [2, 'unavailable'],
+      [3, 'timeout'],
+    ] as const) {
+      nav.geolocation.getCurrentPosition.mockImplementationOnce((_ok, err) => err({ code, message: '' }));
+      expect(locateFailure(await locateOnce().catch((x: unknown) => x))).toBe(failure);
+    }
   });
   it('older Android shell: the Capacitor Geolocation state, mapped the same way', async () => {
     env.native = true;

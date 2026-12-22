@@ -10,7 +10,8 @@ import { InProcessWorker } from '../src/data/in-process-worker';
 import { sourceIndex, type StaticTables } from '../src/data/static-index';
 import { createTransitFeeds, type TransitFeeds } from '../src/data/transit-feeds';
 import { MemoryKv, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
-import { PACK_WORK_DELAY_MS, type DataCoreDeps } from '../src/data/data-core';
+import { downloadRegionsManifest, PACK_WORK_DELAY_MS, type DataCoreDeps } from '../src/data/data-core';
+import { manifestOf } from '../src/services/sched-regions';
 import type { SchedRegion } from '../src/core/sched-regions';
 import { aaaBundle, bbbBundle, klBundle, manifestRows } from './fixtures/sched-regions';
 import { BACKOFF_BASE_MS, REUSE_MS } from '../src/data/eta-gate';
@@ -552,6 +553,21 @@ describe('scheduled regions on demand (ensureRegions)', () => {
     expect(await s.client.ensureRegions(['aaa'])).toEqual({ loaded: [] });
     const f = setup({ deps: regionHost().deps });
     await f.client.init(true);
-    expect(await f.client.ensureRegions(['aaa'])).toEqual({ loaded: [] });
+    expect(await f.client.ensureRegions(['aaa'])).toEqual({ loaded: [], none: true });
+  });
+
+  it('a manifest the server failed to give rejects, to be asked for again; a missing one is no regions', async () => {
+    const answer = (status: number) => vi.stubGlobal('fetch', async () => new Response('', { status }));
+    try {
+      answer(503);
+      await expect(downloadRegionsManifest('https://x.test/seed')).rejects.toThrow('503');
+      answer(404);
+      expect(await downloadRegionsManifest('https://x.test/seed')).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    await expect(manifestOf(new Response('', { status: 503 }))).rejects.toThrow('503');
+    expect(await manifestOf(new Response('', { status: 404 }))).toBeNull();
+    expect(await manifestOf(new Response('{"a":1}'))).toEqual({ a: 1 });
   });
 });

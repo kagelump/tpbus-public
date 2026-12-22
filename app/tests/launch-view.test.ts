@@ -10,6 +10,10 @@ describe('launch view', () => {
   it('opens at the view you left', () => {
     expect(readSavedView(saved(here), NOW)).toEqual({ camera: here, at: NOW - 1000 });
   });
+  it('opens at a view left anywhere in Taiwan, whose stops load when the map shows it', () => {
+    const taichung = { ...here, center: [120.6483, 24.162] };
+    expect(readSavedView(saved(taichung), NOW)?.camera).toEqual(taichung);
+  });
   it('opens flat and north up, whatever the tilt and turn you left it at', () => {
     expect(readSavedView(saved({ ...here, pitch: 52, bearing: 130 }), NOW)?.camera).toEqual(here);
   });

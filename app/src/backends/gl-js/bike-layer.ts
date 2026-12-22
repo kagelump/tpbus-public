@@ -18,6 +18,30 @@ import { BIKE_BLUE, BIKE_INK } from '../../ui/bike-glyph';
 /** Pixels round a tap that still find a badge: a 44 pt target (stops still win where both are hit). */
 const HIT_PX = 22;
 
+type Box = { x0: number; y0: number; x1: number; y1: number };
+/** The tapped station's label (`bike-label`): its type size by zoom, wrap width, line height and how far under the badge it starts, in ems. */
+const LABEL_SIZE: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14];
+const LABEL_MAX_EM = 18, // features/bikes/controller.ts LABEL_MAX_EM: the count line fits on one line
+  LABEL_LINE_EM = 1.25,
+  LABEL_TOP_EM = 1.15;
+/** The label's box on screen, under (or `above`) the badge at `at` (px): widths estimated as in the controller, CJK and full-width 1 em,
+ *  the rest 0.6. */
+export function bikeLabelBox(at: { x: number; y: number }, label: string, zoom: number, above = false): Box {
+  const px = 13 + Math.min(1, Math.max(0, (zoom - BIKE_MIN_ZOOM) / 3));
+  let widest = 0,
+    lines = 0;
+  for (const line of label.split('\n')) {
+    let w = 0;
+    for (const ch of line) w += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
+    widest = Math.max(widest, Math.min(w, LABEL_MAX_EM));
+    lines += Math.max(1, Math.ceil(w / LABEL_MAX_EM));
+  }
+  const half = (widest * px) / 2 + 2, // 2 px: the halo
+    near = LABEL_TOP_EM * px - 2,
+    far = near + lines * LABEL_LINE_EM * px + 4;
+  return { x0: at.x - half, x1: at.x + half, y0: above ? at.y - far : at.y + near, y1: above ? at.y - near : at.y + far };
+}
+
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
 /** A badge's colours: its fill, the ring round it and the bicycle (and a count's text). */
@@ -162,6 +186,10 @@ export class BikeLayer {
   private byId: ReadonlyMap<string, BikeStation> | null = null;
   /** Whether the badges' opacity is the dimmed one (set on change only; null: unknown, after a style rebuild). */
   private dimmed: boolean | null = false;
+  /** The tapped station's label goes above its badge: chosen as it is tapped, then kept, so it does not jump as the map moves. */
+  private labelAbove = false;
+  /** The top of the map's clear room (screen px, under the search bar): a label above its badge must fit below it. */
+  labelTop = 0;
 
   constructor(
     private readonly map: MapLibreMap,
@@ -264,12 +292,13 @@ export class BikeLayer {
         visibility: 'none',
         'text-field': '',
         'text-font': font,
-        'text-size': ['interpolate', ['linear'], ['zoom'], BIKE_MIN_ZOOM, 13, 18, 14],
-        'text-line-height': 1.25,
-        'text-max-width': 18, // features/bikes/controller.ts LABEL_MAX_EM: the count line fits on one line
-        // Centred under the badge (or pill): to one side it ran off the screen's edge near it, and covered the neighbours' pills.
+        'text-size': LABEL_SIZE,
+        'text-line-height': LABEL_LINE_EM,
+        'text-max-width': LABEL_MAX_EM,
+        // Centred under the badge or pill (above it where that covers fewer stops, `clearerAbove`): to one side it ran off the screen's
+        // edge near it, and covered the neighbours' pills.
         'text-anchor': 'top',
-        'text-offset': [0, 1.15],
+        'text-offset': [0, LABEL_TOP_EM],
         'text-allow-overlap': true,
       },
       paint: { 'text-color': BIKE_INK, 'text-halo-color': 'rgba(255,255,255,0.95)', 'text-halo-width': 2, 'text-halo-blur': 0.3 },
@@ -317,8 +346,36 @@ export class BikeLayer {
   }
 
   setState(state: BikeStationsState | undefined): void {
+    const was = this.state.selectedId;
     this.state = state ?? { visible: false };
+    if (this.state.selectedId !== was) this.labelAbove = this.clearerAbove();
     this.apply();
+  }
+
+  /** Whether the tapped station's label covers fewer stop markers above its badge than under it, and has the room there. */
+  private clearerAbove(): boolean {
+    const m = this.map,
+      { selectedId, label } = this.state,
+      s = selectedId ? this.station(selectedId) : undefined;
+    if (!s || !label || !m.getLayer('stop-dot')) return false;
+    const at = m.project([s.lon, s.lat]),
+      covered = (b: Box) =>
+        m
+          .queryRenderedFeatures(
+            [
+              [b.x0, b.y0],
+              [b.x1, b.y1],
+            ],
+            { layers: ['stop-dot'] },
+          )
+          .filter(f => {
+            if (f.geometry.type !== 'Point') return false;
+            // The icon's own box has room round it (stop-layer DOT): count a marker by its middle, 8 px to its edge.
+            const q = m.project(f.geometry.coordinates as [number, number]);
+            return q.x > b.x0 - 8 && q.x < b.x1 + 8 && q.y > b.y0 - 8 && q.y < b.y1 + 8;
+          }).length,
+      up = bikeLabelBox(at, label, m.getZoom(), true);
+    return up.y0 >= this.labelTop && covered(up) < covered(bikeLabelBox(at, label, m.getZoom()));
   }
 
   /** The station badge nearest a screen point, if one is drawn within reach. */
@@ -350,15 +407,19 @@ export class BikeLayer {
 
   /**
    * The drawn badges' boxes (screen px), for the stop names to keep clear of (gl-scene's label obstacles): a name moves to another side
-   * of its stop rather than sit on a bike's number. None while dimmed: then the open stop's or route's names may cover them.
+   * of its stop rather than sit on a bike's number. The tapped station's label too, which draws over the names. While dimmed, only that
+   * label: the open stop's or route's names may cover the badges.
    */
-  obstacleRects(): { x0: number; y0: number; x1: number; y1: number }[] {
+  obstacleRects(): Box[] {
     const m = this.map,
       z = m.getZoom();
-    if (!this.state.visible || this.state.dim || !this.written || z < BIKE_MIN_ZOOM + BIKE_FADE_ZOOM || !m.getLayer('bike-icon')) return [];
+    if (!this.state.visible || !this.written || z < BIKE_MIN_ZOOM) return [];
+    const tapped = this.state.selectedId ? this.station(this.state.selectedId) : undefined,
+      label = tapped && this.state.label ? [bikeLabelBox(m.project([tapped.lon, tapped.lat]), this.state.label, z, this.labelAbove)] : [];
+    if (this.state.dim || z < BIKE_MIN_ZOOM + BIKE_FADE_ZOOM || !m.getLayer('bike-icon')) return label;
     const counted = z >= BIKE_COUNT_ZOOM ? new Set(this.counts?.ids ?? []) : null,
       r = (24 * (z < 16 ? 0.5 + 0.1 * (z - BIKE_MIN_ZOOM) : Math.min(0.8, 0.6 + 0.1 * (z - 16)))) / 2 + 1,
-      out: { x0: number; y0: number; x1: number; y1: number }[] = [];
+      out: Box[] = label;
     for (const f of m.queryRenderedFeatures({ layers: ['bike-icon'] })) {
       if (f.geometry.type !== 'Point') continue;
       const q = m.project(f.geometry.coordinates as [number, number]),
@@ -370,13 +431,16 @@ export class BikeLayer {
     return out;
   }
 
+  private station(id: string): BikeStation | undefined {
+    return (this.byId ??= new Map(this.stations.map(s => [s.id, s]))).get(id);
+  }
+
   private countFeatures(): GeoJSON.FeatureCollection {
     const c = this.counts;
     if (!c?.ids.length) return EMPTY;
-    const byId = (this.byId ??= new Map(this.stations.map(s => [s.id, s])));
     const features: GeoJSON.Feature[] = [];
     c.ids.forEach((id, i) => {
-      const s = byId.get(id);
+      const s = this.station(id);
       if (!s) return;
       const n = c.n[i] ?? 0,
         tone = bikeToneIndex(c.tone[i]);
@@ -428,6 +492,8 @@ export class BikeLayer {
     const sel = ['==', ['get', 'id'], this.state.selectedId ?? ''] as FilterSpecification;
     this.map.setFilter('bike-ring', sel);
     this.map.setFilter('bike-label', sel);
+    this.map.setLayoutProperty('bike-label', 'text-anchor', this.labelAbove ? 'bottom' : 'top');
+    this.map.setLayoutProperty('bike-label', 'text-offset', [0, this.labelAbove ? -LABEL_TOP_EM : LABEL_TOP_EM]);
     this.map.setLayoutProperty('bike-label', 'text-field', this.state.selectedId ? (this.state.label ?? '') : '');
   }
 }

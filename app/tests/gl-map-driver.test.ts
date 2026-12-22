@@ -590,6 +590,30 @@ describe('MapLibreDriver: long press (trip setup design 2.4b)', () => {
     vi.advanceTimersByTime(LONG_PRESS_MS);
     expect(got).toHaveLength(0);
   });
+  it.each([0, 700, 3000])('its release is not a tap, held %i ms past the pin; the next tap is one', heldMs => {
+    const { el, got, driver, map, click } = press();
+    const taps: string[] = [];
+    driver.onTap(() => taps.push('map'));
+    map.doubleClickZoom.disable(); // a tap acts at once
+    document.body.append(el); // the driver also hears the press on the window
+    const release = () => click({ x: 50, y: 60 }, 'touch');
+    ptr(el, 'pointerdown');
+    vi.advanceTimersByTime(LONG_PRESS_MS + heldMs);
+    expect(got).toHaveLength(1);
+    ptr(el, 'pointerup');
+    release();
+    // A boarding side's pill under the finger takes its own click: the same rule.
+    driver.actOnMapTap(new MouseEvent('click', { detail: 1 }), () => taps.push('pill'));
+    expect(taps).toEqual([]);
+    driver.actOnMapTap(new MouseEvent('click', { detail: 0 }), () => taps.push('keyboard'));
+    expect(taps).toEqual(['keyboard']);
+    vi.advanceTimersByTime(50);
+    ptr(el, 'pointerdown');
+    ptr(el, 'pointerup');
+    release();
+    expect(taps).toEqual(['keyboard', 'map']);
+    el.remove();
+  });
   it("a mouse's right-click is one; a touch's own menu is left to the timer", () => {
     const { el, got } = press();
     el.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 20 }));

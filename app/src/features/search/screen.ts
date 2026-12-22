@@ -22,7 +22,7 @@ import {
   type RouteKeyCatalog,
 } from '../../core/route-keys';
 import type { Camera } from '../../core/scene';
-import type { SearchHit, SearchIndex } from '../../core/search';
+import type { SearchHit, SearchIndex, SearchOptions } from '../../core/search';
 import type { KeypadSide } from '../../core/settings';
 import type { Place, StaticIndex } from '../../core/types';
 import { WALK_MAX_STRAIGHT_M, walkMinutes } from '../../core/walk';
@@ -111,6 +111,8 @@ export class SearchScreenController {
   /** Leaving the full-screen panel: the copy of the last results that rises away, and the timer that ends the leaving. */
   private ghost: HTMLElement | null = null;
   private leaveTm = 0;
+  private cityOf: SearchOptions['cityOf'];
+  private citiesAsked = false;
 
   constructor(private readonly d: SearchScreenDeps) {
     const { $ } = d;
@@ -167,7 +169,11 @@ export class SearchScreenController {
         if (d.router.nav.current.kind !== 'search') return;
         d.router.update(f => (f.kind === 'search' ? { ...f, resultsScrollTop: res.scrollTop, resultsScrollLeft: res.scrollLeft } : f));
       },
-      options: () => ({ routesFirst: keypad.mode === 'keys', routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)) }),
+      options: () => ({
+        routesFirst: keypad.mode === 'keys',
+        routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)),
+        cityOf: this.cityOf,
+      }),
       onClose: () => keypad.collapse(),
       walkMinutes: h => this.walkMinutes(h),
       regionsLoading: () => !!d.regionsLoading?.(),
@@ -202,6 +208,7 @@ export class SearchScreenController {
         // The full-screen panel (style.css), ✕ in place of ⋯ while there is text, the keypad's bar, and Back's target.
         // A tap on the box while the panel fades out: it comes back from where the fade is.
         if (engaged && !document.body.classList.contains('search-full')) this.endLeaving();
+        if (engaged) this.loadCities();
         document.body.classList.toggle('search-full', engaged);
         document.body.classList.toggle('search-text', engaged && hasText);
         d.homeCtl.syncCardLanes();
@@ -230,6 +237,21 @@ export class SearchScreenController {
       if (d.router.mounted === 'search') d.goBack();
       else searchCtl.setOpen(false);
     });
+  }
+
+  /** Which city a stop is in (core/stop-city), for results in more than one. Loaded when search opens, ahead of the first letters; until
+   *  then, or if it fails, the rows name no city. */
+  private loadCities() {
+    if (this.citiesAsked) return;
+    this.citiesAsked = true;
+    import('../../core/stop-city').then(
+      m => {
+        this.cityOf = m.cityOf;
+        // Before the stop data is in, the list says so and searches by itself when it arrives.
+        if (this.d.dataLoaded()) this.searchCtl.placesChanged();
+      },
+      () => (this.citiesAsked = false),
+    );
   }
 
   /** The keypad's context for a new search: distances from a usable fix (recent, not coarse) and the empty-query trunks. Frozen for the

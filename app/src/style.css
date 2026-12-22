@@ -3300,17 +3300,6 @@ svg.icon {
 #menu button:hover {
   background: #edf7ef;
 }
-#menubtn.live::after {
-  content: '';
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--accent);
-  border: 2px solid #fff;
-}
 #menu [role='menuitemcheckbox']::before {
   content: '☐ ';
   color: var(--sub);

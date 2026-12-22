@@ -362,6 +362,67 @@ describe('location tracker', () => {
 
 // Today's tracker serves several consumers from one watch (bootstrap.ts: the dot and launch through subscribe, ◎ and route ◎ through request,
 // the stop view's silent refresh): no consumer owns a lease. This pins that sharing before every consumer moves onto one owner.
+describe('location tracker: a request that finds no fix', () => {
+  const ask = { maxAgeMs: 10_000, maxAccuracyM: 100, timeoutMs: 12_000, prompt: true };
+  const watched = (perm: PermissionState) => {
+    const m = make(perm);
+    const failed: unknown[] = [];
+    m.tracker.onFailed = e => void failed.push(e);
+    return { ...m, failed };
+  };
+
+  it('is told to onFailed, and still rejects; the watch beside it is not', async () => {
+    const { tracker, dev, failed } = watched('granted');
+    await tracker.start();
+    dev.fail(new LocateError(2, 'location unknown')); // a passing gap: the watch keeps trying
+    const r = tracker.request(ask).catch(e => e as LocateError);
+    await tick(12_000);
+    expect(await r).toMatchObject({ code: 3 });
+    expect(failed).toEqual([expect.objectContaining({ code: 3 })]);
+  });
+
+  it('is not told when a fix answers, the older fallback fix included', async () => {
+    const { tracker, dev, failed } = watched('granted');
+    await tracker.start();
+    dev.push(fix(500, now));
+    const r = tracker.request({ ...ask, fallbackMaxAgeMs: 60_000 });
+    await tick(12_000);
+    expect(await r).toMatchObject({ accuracy: 500 });
+    expect(failed).toEqual([]);
+  });
+
+  it('is not told when permission is refused, nor when the app was left meanwhile', async () => {
+    const refused = watched('prompt');
+    await refused.tracker.start();
+    const r = refused.tracker.request(ask).catch(() => 'refused');
+    await flush();
+    refused.dev.state.onces.at(-1)!.reject(new LocateError(1, 'denied'));
+    expect(await r).toBe('refused');
+    expect(refused.failed).toEqual([]);
+    // Asked again and allowed, but no fix comes: that is a failure.
+    const again = refused.tracker.request(ask).catch(() => 'late');
+    await flush();
+    refused.dev.state.onces.at(-1)!.reject(new LocateError(3, 'timeout'));
+    expect(await again).toBe('late');
+    expect(refused.failed).toEqual([expect.objectContaining({ code: 3 })]);
+    const left = watched('granted');
+    await left.tracker.start();
+    const l = left.tracker.request(ask).catch(() => 'left');
+    await left.vis.set(true);
+    await tick(12_000);
+    expect(await l).toBe('left');
+    expect(left.failed).toEqual([]);
+    await left.vis.set(false);
+    const back = left.tracker.request(ask).catch(() => 'back'); // left and back before the time is up
+    await left.vis.set(true);
+    await tick(10_000);
+    await left.vis.set(false);
+    await tick(2_000);
+    expect(await back).toBe('back');
+    expect(left.failed).toEqual([]);
+  });
+});
+
 describe('location tracker with several consumers', () => {
   it('a watching subscriber and a one-shot Locate share one watch; one leaving keeps the other; background and resume serve both', async () => {
     const { dev, vis, tracker, seen } = make('granted');

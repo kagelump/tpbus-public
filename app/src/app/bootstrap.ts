@@ -67,7 +67,7 @@ import {
 } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { responsivenessSync, wireUsage } from './usage-wiring';
-import { work } from '../measurement/work';
+import { onOwnTask, work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder, openLocationSettings } from '../platform/ride-reminder';
@@ -78,14 +78,14 @@ import { startDisplayRefresh } from '../core/refresh';
 import { HomeStore, homeAlreadyOpen } from '../core/home-store';
 import { SettingsStore, type Settings } from '../core/settings';
 import { type ViewThemes } from '../core/theme';
-import { findNearby, inCoverage, isValidCoordinate, rankLocsFor } from '../core/nearby';
+import { findNearby, inTaiwan, isValidCoordinate, rankLocsFor } from '../core/nearby';
 import { isNativeApp, locationSupported, nativePlatform } from '../data/location';
 import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
 import { ArrivalsService } from '../services/arrivals';
 import { IntercityService, type KlTransport } from '../services/intercity';
-import { failureReports, feedDown, rethrow, wireAppFailures } from './failure-reports';
+import { failureReports, feedDown, reportedStorage, rethrow, wireAppFailures } from './failure-reports';
 import { liveKlTransport } from '../platform/kl-transport';
 import { intercityMode } from '../ui/intercity-mode';
 import { bindSlots, Channel, ClaimChannel } from '../shell/events';
@@ -163,7 +163,7 @@ import { distM } from '../core/geo';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
-import { SchedRegions } from '../services/sched-regions';
+import { manifestOf, SchedRegions } from '../services/sched-regions';
 import { isScheduledId } from '../core/intercity';
 import { REGIONS_MANIFEST } from '../core/sched-regions';
 import { liveKv, liveSyncKv } from '../platform/kv';
@@ -379,7 +379,7 @@ export function bootstrap(env: AppEnv): void {
      * screen or saved are named in every ask, so they are never dropped.
      */
     schedRegions = new SchedRegions({
-      manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(r => (r.ok ? r.json().catch(() => null) : null)),
+      manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(manifestOf),
       ensure: ids => data.ensureRegions(ids),
       laid: () => staticCatalog.current?.index.intercity?.regions ?? [],
       pinnedIds: () =>
@@ -389,7 +389,8 @@ export function bootstrap(env: AppEnv): void {
       onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
       scheduler: liveScheduler,
       log: liveLog,
-      onSettled: () => void (!$('results').hidden && searchCtl.show()), // a no-result line said other cities were loading
+      onSettled: () => (home.paint(), void (!$('results').hidden && searchCtl.show())), // both may have said stops were loading
+      onArriving: () => home.paint(),
     }),
     /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
     mapChoice = pageMapKind(),
@@ -489,7 +490,7 @@ export function bootstrap(env: AppEnv): void {
   bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
   /** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map. */
   let viewHook: ViewHook | null = null;
-  const homeStorage = (() => {
+  const homeStorage = reportedStorage(() => {
     try {
       // Perf scenario builds keep settings, favourites and history in memory: every run starts the same, and a perf build installed over
       // the app leaves its saved data alone.
@@ -505,7 +506,7 @@ export function bootstrap(env: AppEnv): void {
     } catch {
       return null;
     }
-  })();
+  }, failed);
   /** The one owner of the device location: watch, latest fix, last-known fix across launches. Started by startLocation. Read only
    *  through `locationService` (services/location, step 1.4), which publishes its fix, heading, permission and watch as one store. */
   const tracker = new LocationTracker(deviceLocation, homeStorage, Date.now, (event, extra) => tlog(event, undefined, extra));
@@ -802,9 +803,8 @@ export function bootstrap(env: AppEnv): void {
     lang: () => uiLang(),
     deviceClock: () => deviceClock.estimate(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
-    nativeUpdate: () => {
-      return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
-    },
+    regions: schedRegions,
+    nativeUpdate: () => (nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null),
     dismissNativeUpdate: () => {
       if (nativeUpdate) dismissNativeUpdate(nativeUpdate);
       nativeUpdate = null;
@@ -1282,7 +1282,7 @@ export function bootstrap(env: AppEnv): void {
    * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
    * differ from the live data's when a place's sides changed since: the tapped side then finds its place by location id.
    */
-  const tappedPlace = (placeId: string, locationId?: string): Place | undefined =>
+  const tappedPlace = (placeId: string, locationId?: string | null): Place | undefined =>
     placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
   /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
   function catalogChanged() {
@@ -1357,7 +1357,7 @@ export function bootstrap(env: AppEnv): void {
       animation: 'instant',
     });
   }
-  /** When location watching started; without a fix after this long, the sheet says location is off instead of locating. */
+  /** When location watching started; without a fix after this long, or once ◎ gave up, the sheet says location is off, not locating. */
   let locationStartedAt = 0;
   const HOME_LOCATING_MS = 20_000;
   /** ◎'s one-shot: the shared fix when it is fresh (≤15 s, fine: ≤100 m); else the next one from the watch (or a one-shot that may
@@ -1375,7 +1375,7 @@ export function bootstrap(env: AppEnv): void {
     if (!locationSupported() || PERF_SCENARIO) return 'unsupported';
     if (userFix()) return 'ok';
     if (locationService.state.get().permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
-    if (nearby.pending || (locationStartedAt && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
+    if (nearby.pending || (!nearby.lastFailure && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
   }
   /** What ◎ shows: off when permission is denied, or launch settled without a watch or a fix (not allowed yet, so a tap asks).
@@ -1468,7 +1468,7 @@ export function bootstrap(env: AppEnv): void {
       mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
-    const dataInit = data.init(dataChoice);
+    const dataInit = data.init(dataChoice).then(onOwnTask('worker_reply')); // building and drawing it is a task apart from reading it
     dataInit.catch(() => {}); // awaited below, after the map is on screen
     // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
@@ -1754,8 +1754,7 @@ export function bootstrap(env: AppEnv): void {
       schedRegions.catalogChanged(); // a restarted worker lost its regions: ask again
       prewarmSearch(500);
     };
-    // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
-    // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
+    // A refreshed index waits until the router is idle: ids and places must not change under the sheet (src/app/catalog-adoption.ts).
     router.setBusy(() => !!stopSession.place || routeScreen.cardMotionEpoch !== null);
     staticCatalog.latest.subscribe(s => {
       if (s)
@@ -1767,8 +1766,8 @@ export function bootstrap(env: AppEnv): void {
     installCatalogAdoption({
       catalog: staticCatalog,
       router,
-      applied: () => applyCatalog(),
-      // routeIdByPath is purely additive: safe to adopt under an open stop
+      applied: () => (applyCatalog(), void ($('results').hidden || searchCtl.show())),
+      openStop: () => (router.closing || routeScreen.cardMotionEpoch !== null ? null : (stopSession.place?.id ?? null)),
       held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });
     dataLoaded = true;
@@ -1799,9 +1798,9 @@ export function bootstrap(env: AppEnv): void {
     reveal();
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
+    if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom, mapHost.liveCamera().center);
+    else void schedRegions.refresh();
     if (!fixture) {
-      if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom);
-      else void schedRegions.refresh();
       const linkId =
         routeLink && !catIndex().routes[routeLink.routeId]
           ? routeLink.routeId
@@ -1935,7 +1934,7 @@ export function bootstrap(env: AppEnv): void {
     closeMapCard: () => mapCard?.close(),
     mapMode: () => mapMode,
     setMapMode: m => setMapMode(m),
-    placeOf: id => placeOf(id),
+    placeOf: tappedPlace,
     catIndex: () => catIndex(),
     uiLang: () => uiLang(),
     reportWindow: (label, ms) => reportWindow(label, ms),
@@ -2194,15 +2193,15 @@ export function bootstrap(env: AppEnv): void {
           const stops = points.map(
             ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat }, terminal: true }) as unknown as routeMapCore.RouteMapStop,
           );
-          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10, maxZoom });
-          // After the sheet's opening move: a fit requested during it would be cut short by it.
-          if (cam)
+          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, maxZoom });
+          // After the sheet's opening move: a fit requested during it would be cut short by it. No room for a fit: the map stays.
+          if (cam?.fits)
             void planOpening.then(() => {
               if (router.mounted === 'plan') void cameraDirector.request(sceneFit('route', cam, routeMap.ROUTE_FIT_DURATION_MS));
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        detent: () => detentOf(ctl.p),
+        detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
         back: () => goBack(),
       });
       const picker = new PlanPicker($('plan-picker'), {
@@ -2324,10 +2323,8 @@ export function bootstrap(env: AppEnv): void {
   let pinFrameKey = `${router.nav.current.kind}:${frameKey(router.nav.current)}`;
   router.state.subscribe(st => {
     const k = `${st.nav.current.kind}:${frameKey(st.nav.current)}`;
-    if (k !== pinFrameKey) {
-      pinFrameKey = k;
-      pinCard.hide();
-    }
+    if (k !== pinFrameKey) pinCard.hide();
+    pinFrameKey = k;
   });
 
   mapEvents.longPress.on((coordinate, point, stop) => {
@@ -2339,11 +2336,11 @@ export function bootstrap(env: AppEnv): void {
       ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
       : { kind: 'pin', name: named.name, lat, lon };
     const r = $('map').getBoundingClientRect();
+    mapCard?.close(); // one card at a time: the pin's would cover it
     pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
+    syncBrowserBackArmed(); // the press may still be held: Back must know the card now
   });
-  mapEvents.freeMove.on((_c, userInitiated = false) => {
-    if (userInitiated) pinCard.mapMoved();
-  });
+  mapEvents.freeMove.on((_c, userInitiated = false) => void (userInitiated && pinCard.mapMoved()));
   /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
   function pointName(lat: number, lon: number): { name: string; sub: string } {
     let best: { d: number; name: string } | null = null;
@@ -2946,7 +2943,7 @@ export function bootstrap(env: AppEnv): void {
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
   /** Place search's data, shipped in the app and loaded on the first place search (app/place-source.ts). */
   const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
-  wireAppFailures({ data, intercity, placeSource }, { fail, failed }); // a held-back OTA bundle is reported as `ota_failed` (reportOta)
+  wireAppFailures({ data, intercity, placeSource, tracker, homeStore }, { fail, failed }); // a held-back OTA bundle is reported as `ota_failed` (reportOta)
   const searchScreen = new SearchScreenController({
     $,
     analytics: postHogSearchQa?.analytics ?? usage ?? measurement.analytics,
@@ -3038,6 +3035,7 @@ export function bootstrap(env: AppEnv): void {
     setMenu,
     searchCtl,
     exitSearch: () => searchScreen.exitSearch(),
+    pinCard,
     homeRaised,
     home,
     router,
@@ -3420,7 +3418,7 @@ export function bootstrap(env: AppEnv): void {
       const item = catIndex().routes[previous.routeId];
       target = routeNameText(uiLang(), item?.name ?? tr(uiLang(), '路線', 'Route'), item?.nameEn);
     } else if (previous?.kind === 'stop') {
-      const item = placeOf(previous.placeId);
+      const item = tappedPlace(previous.placeId, previous.locationId);
       target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '站牌', 'Stop'), item?.nameEn);
     } else if (previous?.kind === 'plan') target = tr(uiLang(), '路線規劃', 'Trip plan');
     const label = tr(uiLang(), `返回 ${target}`, `Back to ${target}`);
@@ -3433,11 +3431,12 @@ export function bootstrap(env: AppEnv): void {
       const previous = router.nav.stack[router.nav.stack.length - 1];
       if (previous && (previous.kind === 'route' || previous.kind === 'search' || previous.kind === 'stop')) {
         const route = previous.kind === 'route' ? catIndex()?.routes[previous.routeId] : undefined;
+        const before = previous.kind === 'stop' ? tappedPlace(previous.placeId, previous.locationId) : undefined;
         const label =
           previous.kind === 'route'
             ? routeNameText(uiLang(), route?.name ?? tr(uiLang(), '路線', 'Route'), route?.nameEn)
             : previous.kind === 'stop'
-              ? nameFor(uiLang(), placeOf(previous.placeId)?.name ?? tr(uiLang(), '站牌', 'Stop'), placeOf(previous.placeId)?.nameEn)
+              ? nameFor(uiLang(), before?.name ?? tr(uiLang(), '站牌', 'Stop'), before?.nameEn)
               : tr(uiLang(), '搜尋', 'Search');
         stopBack.hidden = false;
         stopBack.textContent = '‹';
@@ -3449,10 +3448,10 @@ export function bootstrap(env: AppEnv): void {
     updateRouteRecenter();
   }
   function connectionChanged() {
-    connectionChangedFor(navigator.onLine, { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals }); // src/app/connectivity
+    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, regions: schedRegions };
+    connectionChangedFor(navigator.onLine, d);
   }
-  window.addEventListener('online', connectionChanged);
-  window.addEventListener('offline', connectionChanged);
+  for (const e of ['online', 'offline']) window.addEventListener(e, connectionChanged);
 
   function repaintRouteArrivals() {
     routeArrivals.repaint();
@@ -4069,6 +4068,7 @@ export function bootstrap(env: AppEnv): void {
     mc.onChange = () => {
       mapHost.stops?.schedule(0);
       if (mc.isOpen()) bikeCtl?.clear(); // a light's card or the stop chooser: the bike label goes
+      if (mc.isOpen()) pinCard.hide(); // one card at a time
       // The card can open with no page input (a native map tap, the chooser replayed after the data): Back must still know it (#639).
       syncBrowserBackArmed();
     };
@@ -4137,9 +4137,7 @@ export function bootstrap(env: AppEnv): void {
     keypad.refresh();
   }
   function applyBusesButtons() {
-    const buses = settings.get().showBuses;
-    $('busesbtn').setAttribute('aria-checked', String(buses));
-    $('menubtn').classList.toggle('live', buses);
+    $('busesbtn').setAttribute('aria-checked', String(settings.get().showBuses));
   }
   /** The Experiments switches and the buses' 3D models (live buses and 3D both decide it). */
   function applyBusLook() {
@@ -4273,8 +4271,7 @@ export function bootstrap(env: AppEnv): void {
     updateCompass();
   }
   // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.
-  // The tracker (data/location-tracker) owns the watch, the latest fix and the last-known fix; this section turns its fixes into the dot,
-  // the heading, the 3D camera and the launch view.
+  // The tracker (data/location-tracker) owns the watch and the fixes; here they become the dot, the heading, the 3D and the launch view.
   /** Launch view (features/location's LaunchView): centres on your first fixes until someone touches the app. */
   const launch = new LaunchView({
     busy: () => !!(stopSession.place || route),
@@ -4282,15 +4279,17 @@ export function bootstrap(env: AppEnv): void {
       const { center, zoom } = mapHost.liveCamera();
       return { lat: center[1], lon: center[0], zoom };
     },
-    inCoverage: at => inCoverage(at.lat, at.lon),
-    centre: at =>
+    inCoverage: at => inTaiwan(at.lat, at.lon),
+    centre: at => {
+      if (dataLoaded) schedRegions.viewChanged(null, 15.5, [at.lon, at.lat]); // its county loads while the map flies there
       void cameraDirector.request({
         source: 'launch',
         owns: EVERY_AXIS,
         target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
         animation: 'ease',
         durationMs: CAMERA_MS.far,
-      }),
+      });
+    },
     now: () => Date.now(),
   });
   const stopLaunchOnTouch = () => launch.stop();
@@ -4435,7 +4434,7 @@ export function bootstrap(env: AppEnv): void {
     mapHost.onMapEvent('moveend', () => {
       const m = mapHost.liveCamera();
       homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
-      if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
+      if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom, m.center); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
       const [lon, lat] = m.center,
@@ -4753,9 +4752,10 @@ export function bootstrap(env: AppEnv): void {
     .then(() => (window as any).__demo?.())
     .catch(e => {
       routeScreen.dismissLoading();
-      const m = document.getElementById('loadmsg');
-      if (m) m.textContent = tr(uiLang(), '載入失敗：', 'Loading failed: ') + String(e);
-      else toast(tr(uiLang(), '站牌資料載入失敗：', 'Could not load stops: ') + String(e), 8000); // the map was already showing
+      const m = document.getElementById('loadmsg'),
+        text = tr(uiLang(), '啟動時發生問題，請關閉後重新開啟', 'Something went wrong while starting. Close and reopen to try again.');
+      if (m) m.textContent = text;
+      else toast(text, 8000); // the map was already showing
       console.error(`[tpbus] boot failed: ${String(e)}\n${e?.stack ?? ''}`);
     });
 

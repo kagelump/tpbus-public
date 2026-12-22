@@ -37,6 +37,8 @@ import {
   renderHomeTabBar,
   type HomeLocation,
   type HomeTab,
+  loadingStops,
+  stopsFailedText,
   type HomeView,
 } from '../../ui/home-sheet';
 import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
@@ -63,6 +65,8 @@ export interface HomePanelDeps {
   deviceClock?(): DeviceClockEstimate | null;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
+  /** The counties' stops, loaded on demand (services/sched-regions): whether some may still arrive or did not load, and asking again. */
+  regions?: { readonly arriving: boolean; failedAt(at: LatLon): boolean; retry(): Promise<void> };
   /** A newer version needs an app update from the store, or null. */
   nativeUpdate?(): { store: 'ios' | 'android'; href: string } | null;
   /** The person put the update note away. */
@@ -554,6 +558,8 @@ export class HomePanel {
       lang,
       deviceClock: this.deps.deviceClock?.() ?? null,
       staleData: this.deps.staleData?.() ?? null,
+      stopsArriving: this.deps.regions?.arriving ?? false,
+      stopsFailed: !!o && (this.deps.regions?.failedAt(o) ?? false),
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,
       locate: this.locate,
@@ -596,7 +602,7 @@ export class HomePanel {
     // nothing is rebuilt (ui/patch-html).
     let patched = false;
     if (!v) {
-      this.glance.innerHTML = `<p class="home-empty">${tr(this.deps.lang(), '載入站牌資料…', 'Loading stop data…')}</p><div class="home-peek-end"></div>`;
+      this.glance.innerHTML = `<p class="home-empty">${loadingStops(this.deps.lang())}</p><div class="home-peek-end"></div>`;
       this.tabBar.innerHTML = '';
       this.panel.innerHTML = '';
     } else {
@@ -711,6 +717,9 @@ export class HomePanel {
         this.deps.dismissNativeUpdate?.();
         this.paint();
         break;
+      case 'retry-stops':
+        void this.retryStops();
+        break;
       case 'clear-recents':
         this.deps.recents.clear();
         this.paint();
@@ -718,6 +727,14 @@ export class HomePanel {
         focusControl(this.tabBar.querySelector<HTMLElement>('[aria-selected="true"]'), false);
         break;
     }
+  }
+  /** The rider asked for the stops that did not load: the button says it is trying, and a screen reader hears how it ended. */
+  private async retryStops() {
+    const { regions, announce, lang } = this.deps;
+    const at = this.origin;
+    if (!regions || !at || regions.arriving) return;
+    await regions.retry();
+    announce(regions.failedAt(at) ? stopsFailedText(lang()) : tr(lang(), '站牌已載入', 'Stops loaded'));
   }
   private selectTab(tab: HomeTab, focus = false) {
     if (tab === this.tab) return;

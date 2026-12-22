@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { labelNotInName } from './label-in-name';
 import { appCss } from './css';
-import type { Arrival, ArrivalsResult, Place } from '../src/core/types';
+import type { Arrival, ArrivalsResult, Place, StaticIndex } from '../src/core/types';
 import { tabBest } from '../src/ui/tabs';
-import type { HomeModel, HomeSide } from '../src/core/zero-state';
+import { homeModel, type HomeModel, type HomeSide } from '../src/core/zero-state';
 import type { Lang } from '../src/core/i18n';
 import { EXACT, isIntendedLookalike } from '../src/core/short-name';
 import {
@@ -372,6 +372,64 @@ describe('zero-state sheet markup', () => {
   it('explains an empty nearby list with the source caveat ◎ uses', () => {
     const html = renderHomeGlance(view({ model: model({ nearbyStatus: 'none', nearestIndexedM: 4000 }) }));
     expect(html).toContain('內沒有目前資料來源收錄的站位');
+  });
+
+  it('with the nearest stop past the card radius but within reach, says how far it is and lists it', () => {
+    // homeModel's own answer for a rider 1.2 km from the only stop: a nearby list and no card.
+    const l = { id: 'thb:L1', name: '朝馬', address: '', lat: 24.1728, lon: 120.6483, bearing: '' };
+    const place = { id: 'place:thb:L1', name: l.name, lat: l.lat, lon: l.lon, locations: [l] };
+    const index = { locations: { [l.id]: l }, routes: {}, sequences: {}, visitsByLocation: {} } as unknown as StaticIndex;
+    const m = homeModel({
+      index,
+      places: [place],
+      favorites: [],
+      locToPlace: new Map([[l.id, place]]),
+      origin: { lat: 24.162, lon: 120.6483, accuracyM: 20, source: 'you' },
+      lang: 'en',
+    });
+    expect(m).toMatchObject({ nearbyStatus: 'ok', carousel: [], more: [{ locationId: 'thb:L1' }] });
+    const en = renderHomeGlance(view({ model: m, lang: 'en' }));
+    expect(en).toContain('No stops in our data within 800\u00a0m. The nearest is about 1.2\u00a0km away in a straight line.');
+    expect(en).toContain('Nearest stops</h3>');
+    expect(en).toContain('data-loc="thb:L1"');
+    expect(renderHomeGlance(view({ model: m }))).toContain('800\u00a0公尺內沒有收錄的站牌，最近的站牌直線約 1.2\u00a0公里');
+    expect(renderHomePanel(view({ model: m, lang: 'en' }))).not.toContain('No stops');
+    // Just past the radius, never "none within 800 m, the nearest about 800 m away".
+    const close = { ...m, nearby: [{ ...m.nearby[0]!, distanceM: 803 }] };
+    expect(renderHomeGlance(view({ model: close, lang: 'en' }))).toContain('about 810\u00a0m away');
+  });
+
+  it('while stops may still arrive, an empty sheet says they are loading, not that there are none', () => {
+    for (const nearbyStatus of ['none', 'outside'] as const) {
+      const v = view({ model: model({ nearbyStatus, nearestIndexedM: 4000 }), stopsArriving: true });
+      for (const html of [renderHomeGlance(v), renderHomePanel(v)]) {
+        expect(html).toContain('載入站牌資料…');
+        expect(html).not.toContain('沒有');
+      }
+    }
+    const cards = renderHomeGlance(view({ model: model({ carousel: [side()], nearby: [side()] }), stopsArriving: true }));
+    expect(cards).not.toContain('載入站牌資料…');
+  });
+
+  it('when stops here did not load, says so with a retry and never that there are none', () => {
+    const coach = side({ locationId: 'thb:L1', distanceM: 1200 }),
+      city = side({ locationId: 'tpe:L1' });
+    const none = model({ nearbyStatus: 'outside', nearestIndexedM: 320_000 }),
+      list = model({ nearby: [coach], more: [coach] });
+    for (const m of [none, list])
+      for (const html of [renderHomeGlance, renderHomePanel].map(f => f(view({ model: m, lang: 'en', stopsFailed: true })))) {
+        expect(html).toContain("Some stops here couldn't be loaded");
+        expect(html).toContain('data-home-action="retry-stops"');
+        expect(html).not.toMatch(/No stops|Nearest stops/);
+      }
+    // Also above the coach stops' cards, and while it tries again.
+    const busy = renderHomeGlance(view({ model: model({ nearby: [coach], carousel: [coach] }), stopsFailed: true, stopsArriving: true }));
+    expect(busy).toContain('重試中…');
+    expect(busy).toContain('hc-track');
+    // Among Taipei's own stops, a neighbouring county's failure is no news.
+    expect(renderHomeGlance(view({ model: model({ nearby: [city, city, coach], carousel: [city] }), stopsFailed: true }))).not.toContain(
+      '無法載入',
+    );
   });
 
   it('far from every stop with nothing to show, shows the bus buddy and one short line, no caveat and no button', () => {

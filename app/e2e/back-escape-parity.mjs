@@ -1,12 +1,12 @@
 // #639 items 1–3: Escape, the browser's Back and Android's Back walk one stack, topmost layer first (shell/back-handlers). Covers the
 // layers that only Escape closed (a route's loading, the results dropdown; the map card is in map-card-chooser) now closing on browser
 // Back too, without leaving the page; the layers only Back closed (the ⋯ menu, a raised home sheet) now closing on Escape; and Escape on
-// the free map staying a no-op on the web (item 3). Android's Back runs the same handlers as the browser's (tests/back-chain.test.ts).
+// the free map staying a no-op on the web (item 3). A dropped pin's card closes on every Back, and nothing else goes with it. Android's Back runs the same handlers as the browser's (tests/back-chain.test.ts).
 // Asserts through window.__tpbus state and the DOM only.
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/back-escape-parity.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
-import { baseUrl, launch, open, stubLiveFeeds, offHostRequests } from './stop-journey-lib.mjs';
+import { STOP_A, baseUrl, launch, open, openStop, stubLiveFeeds, offHostRequests, waitSettled } from './stop-journey-lib.mjs';
 
 const browser = await launch();
 const errors = [];
@@ -96,7 +96,119 @@ async function homeEscapeThenRoot() {
   }
 }
 
+/** One Back, each way a rider can ask for it, with focus off the card (it has its own Escape). */
+const BACKS = {
+  android: page => page.evaluate(() => !window.dispatchEvent(new Event('tpbus:android-back', { cancelable: true }))),
+  browser: page => page.evaluate(() => (history.back(), true)),
+  escape: async page => {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press('Escape');
+    return true;
+  },
+};
+const pinCardOpen = page =>
+  page.evaluate(() => {
+    const card = document.getElementById('pin-card');
+    return !card.hidden && !card.classList.contains('is-leaving');
+  });
+/** Drop a pin with a right-click: the same long press as a held finger, without a release that a slow machine could read as a tap. */
+async function dropPin(page) {
+  await page.mouse.click(195, 300, { button: 'right' });
+  await page.locator('#pin-card').waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(300); // risen
+}
+
+// A dropped pin's card on the free map: each Back closes the card, only the card, and stays in the app. The next one has nothing to close.
+async function pinCardBack(way) {
+  const { context, page } = await open(browser, errors);
+  try {
+    await dropPin(page);
+    assert.equal(await BACKS[way](page), true, `${way}: the app takes the Back`);
+    await page.waitForFunction(() => document.getElementById('pin-card').hidden, null, { timeout: 5000 });
+    await stillInApp(page);
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map');
+    if (way === 'android') assert.equal(await BACKS.android(page), false, 'at the root Android leaves the app');
+  } finally {
+    await context.close();
+  }
+}
+
+// The card over an open stop: one Back closes the card and keeps the stop, the next leaves the stop.
+async function pinCardOverStopBack(way) {
+  const { context, page } = await open(browser, errors);
+  try {
+    await page.waitForFunction(n => window.__tpbus.places.some(p => p.name === n), STOP_A, { timeout: 60000 }); // the data comes in parts
+    const stop = await openStop(page);
+    await waitSettled(page, 0);
+    await dropPin(page);
+    await BACKS[way](page);
+    await page.waitForFunction(() => document.getElementById('pin-card').hidden, null, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.__tpbus.place?.id), stop, `${way}: the stop stays`);
+    await BACKS[way](page);
+    await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 5000 });
+  } finally {
+    await context.close();
+  }
+}
+
+// Holding on after the pin drops, over a stop's marker, and letting go: the card stays and the stop does not open.
+async function longHoldOverStop() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await page.waitForFunction(n => window.__tpbus.places.some(p => p.name === n), STOP_A, { timeout: 60000 });
+    const at = await page.evaluate(async n => {
+      const v = window.__tpbus.view,
+        l = window.__tpbus.places.find(p => p.name === n).locations[0];
+      v.jumpTo({ center: [l.lon, l.lat], zoom: 17, pitch: 0, bearing: 0 });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await v.whenIdle(10000);
+      return v.project([l.lon, l.lat]);
+    }, STOP_A);
+    const touch = await context.newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+    await page.locator('#pin-card').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(1500);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(1000); // past the double-tap wait and a stop's opening
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map', 'the release opened a stop');
+    assert.equal(await pinCardOpen(page), true, 'the card stays after the release');
+    // The next tap is a tap again: the stop opens and takes the card away.
+    await page.touchscreen.tap(at.x, at.y);
+    await page.waitForFunction(() => window.__tpbus.screen === 'stop' || !document.getElementById('mapcard').hidden, null, {
+      timeout: 5000,
+    });
+    assert.equal(await pinCardOpen(page), false);
+  } finally {
+    await context.close();
+  }
+}
+
+// A menu opened over the card is above it: Back closes the menu first, then the card.
+async function menuOverPinCard() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await dropPin(page);
+    await page.locator('#menubtn').click();
+    await page.locator('#menu').waitFor({ state: 'visible' });
+    await BACKS.android(page);
+    await page.waitForFunction(() => document.getElementById('menu').hidden, null, { timeout: 5000 });
+    assert.equal(await pinCardOpen(page), true, 'the card is still there');
+    await BACKS.android(page);
+    await page.waitForFunction(() => document.getElementById('pin-card').hidden, null, { timeout: 5000 });
+  } finally {
+    await context.close();
+  }
+}
+
 try {
+  await Promise.all(Object.keys(BACKS).map(pinCardBack));
+  console.log("Back closes a dropped pin's card and stays in the app (Android, browser, Escape): passed");
+  await Promise.all(Object.keys(BACKS).map(pinCardOverStopBack));
+  console.log("Back closes a dropped pin's card before the stop under it: passed");
+  await longHoldOverStop();
+  console.log('a long hold on a stop keeps the pin card when the finger lifts: passed');
+  await menuOverPinCard();
+  console.log('Back closes the ⋯ menu over a pin card first: passed');
   await routeLoadingBack();
   console.log("browser Back dismisses a route's loading and stays in the app: passed");
   await dropdownBack();
