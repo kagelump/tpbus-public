@@ -1,6 +1,7 @@
 // Shared generation-scoped client; platform transport and style compilation details are injected.
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import {
+  isPlanHighlight,
   FleetPathSync,
   RENDERER_PROTOCOL_VERSION,
   mergeContext,
@@ -48,6 +49,8 @@ export interface NativeRendererBridge {
     metroLayer?: boolean;
     /** The native knows the journey planner's 'planLeg' highlight kind. Absent: an Android binary that refuses it (iOS draws any kind). */
     planLegs?: boolean;
+    /** The native knows the trip's marks ('planStop', 'planStart', 'planDestination'; contract §22). Absent: as for `planLegs`. */
+    planMarks?: boolean;
   }>;
   suspend(): Promise<void>;
   resume(opts: { payload: string }): Promise<void>;
@@ -151,6 +154,8 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
   private compactMotion = false;
   /** An Android binary from before the planner refuses a whole transaction with a 'planLeg' highlight: send those as 'lane'. */
   private planLegsAsLanes = false;
+  /** An Android binary from before the trip's marks refuses them the same way: they are not sent. */
+  private dropPlanMarks = false;
   private readonly platform: () => string;
   /** Shape keys this generation's renderer could not resolve (`missingRouteShape`): their lines go with their points. */
   private unresolvedShapes = new Set<string>();
@@ -209,7 +214,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       initialCamera: config.initialCamera,
       // Capabilities come back from this call, so on Android the initial scene (a renderer recreated over an open plan) always sends
       // planner legs as lanes: a new binary draws the two alike.
-      initialScene: this.platform() === 'android' ? planLegsToLanes(config.initialScene) : config.initialScene,
+      initialScene: this.platform() === 'android' ? planLegsToLanes(withoutPlanMarks(config.initialScene)) : config.initialScene,
       ...(config.styleConfig ? { styleConfig: config.styleConfig } : {}),
       ...(baseStyleJSON ? { baseStyleJSON } : {}),
     });
@@ -224,6 +229,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
     this.routeShapes = caps.routeShapes === true;
     this.compactMotion = caps.compactMotion === true;
     this.planLegsAsLanes = this.platform() === 'android' && caps.planLegs !== true;
+    this.dropPlanMarks = this.platform() === 'android' && caps.planMarks !== true;
     return {
       closeUpVehicleQuads: caps.closeUpVehicleQuads,
       tiltLevels: caps.tiltLevels,
@@ -287,6 +293,7 @@ export class NativeRendererClient implements TPBusRenderer, RendererDiagnostics 
       );
       replace = { ...replace, fleet: { ...replace.fleet!, paths: wirePaths } };
     }
+    if (this.dropPlanMarks && context) replace = withoutPlanMarks(replace);
     if (this.planLegsAsLanes && context) replace = planLegsToLanes(replace);
     if (this.compactMotion && replace.fleet?.tracks.length) {
       // Wire-only shape from here on: the transaction is serialised, never read back as a scene.
@@ -465,9 +472,18 @@ export type WireCompactTrack = Omit<Extract<VehicleTrack, { knots: unknown }>, '
   motion: { at: number; t: number[]; s: number[]; v: number[]; brk?: number[] };
 };
 
+type HighlightsPart = { context?: { highlights?: readonly SemanticHighlight[] } };
+
 /** The scene part with its planner legs as 'lane' highlights (the same object when it has none). */
-function planLegsToLanes<T extends { context?: { highlights?: readonly SemanticHighlight[] } }>(part: T): T {
+function planLegsToLanes<T extends HighlightsPart>(part: T): T {
   const c = part.context;
   if (!c?.highlights?.some(h => h.kind === 'planLeg')) return part;
   return { ...part, context: { ...c, highlights: c.highlights.map(h => (h.kind === 'planLeg' ? { ...h, kind: 'lane' as const } : h)) } };
+}
+
+/** The scene part without the trip's marks (the same object when it has none). */
+function withoutPlanMarks<T extends HighlightsPart>(part: T): T {
+  const c = part.context,
+    isMark = (h: SemanticHighlight) => isPlanHighlight(h) && h.kind !== 'planLeg';
+  return c?.highlights?.some(isMark) ? { ...part, context: { ...c, highlights: c.highlights.filter(h => !isMark(h)) } } : part;
 }

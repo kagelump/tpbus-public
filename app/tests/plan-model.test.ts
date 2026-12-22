@@ -5,6 +5,7 @@ import {
   clampLeaveAt,
   dayChip,
   defaultLeaveAt,
+  endMarks,
   endpointName,
   fareRowText,
   fareQuote,
@@ -14,6 +15,7 @@ import {
   leaveAtText,
   mapsWalkUrl,
   optionLines,
+  optionMarks,
   optionRow,
   optionSteps,
   presentPlan,
@@ -335,5 +337,82 @@ describe('farYouEnd (your location far outside the area)', () => {
     expect(farYouEnd({ lat: 25.047, lon: 121.517, you: true }, SHILIN)).toBeNull(); // Taipei Main
     expect(farYouEnd(null, SHILIN)).toBeNull();
     expect(farYouEnd(YAKUSHIMA, null)).toBeNull();
+  });
+});
+
+describe('the marks of a trip on the map', () => {
+  /** A trip over rides from stop to stop. */
+  const rides = (...pairs: [StopLocation, StopLocation][]): Itinerary => {
+    const it = trip('headway'),
+      bus = it.legs.find((l): l is BusLeg => l.kind === 'bus')!;
+    return { ...it, legs: pairs.map(([a, b]) => ({ ...bus, from: end(a), to: end(b) })) };
+  };
+  const D = loc('D', 121.5202), // 20 m past C: the same stop
+    E: StopLocation = { ...loc('E', 121.521), name: LOCS.C.name, nameEn: LOCS.C.nameEn }; // 100 m past C, the same name
+  const index = { locations: { ...LOCS, D, E } };
+  const drawn = (it: Itinerary) => optionMarks(it, index, 'en').map(h => [h.points[0]![0], h.label, h.colorIndex]);
+
+  it("names where the rider boards and gets off, in the ride's colour", () => {
+    const marks = optionMarks(rides([LOCS.A, LOCS.C]), index, 'en');
+    expect(marks.map(h => [h.kind, h.label])).toEqual([
+      ['planStop', 'A Stop'],
+      ['planStop', 'C Stop'],
+    ]);
+    expect(new Set(marks.map(h => h.colorIndex)).size).toBe(1);
+    expect(optionMarks(rides([LOCS.A, LOCS.C]), index, 'zh-Hant').map(h => h.label)).toEqual(['A站', 'C站']);
+  });
+  it('draws a change at one stop once, in the colour of the ride boarded there', () => {
+    const [a, change, b] = drawn(rides([LOCS.A, LOCS.C], [D, LOCS.B]));
+    expect([a![1], change![1], b![1]]).toEqual(['A Stop', 'D Stop', 'B Stop']);
+    expect(change![2]).toBe(b![2]);
+    expect(change![2]).not.toBe(a![2]);
+  });
+  it('names a change between two poles of one name once', () => {
+    expect(drawn(rides([LOCS.A, LOCS.C], [E, LOCS.B])).map(m => m[1])).toEqual(['A Stop', '', 'C Stop', 'B Stop']);
+  });
+  it('marks both lines of an interchange whose tracks end apart, under one name', () => {
+    const [bus] = rides([LOCS.A, LOCS.C]).legs as BusLeg[];
+    const rail = (from: StopLocation, to: StopLocation, path: [number, number][], colour: string) =>
+      ({ ...bus, kind: 'rail', from: end(from), to: end(to), path, colour }) as unknown as Itinerary['legs'][number];
+    const it = rides([LOCS.A, LOCS.C]);
+    it.legs = [
+      rail(
+        LOCS.A,
+        LOCS.C,
+        [
+          [121.5, 25],
+          [121.52, 25.0005],
+        ],
+        '#c48c31',
+      ),
+      rail(
+        LOCS.C,
+        LOCS.B,
+        [
+          [121.519, 25],
+          [121.51, 25],
+        ],
+        '#e3002c',
+      ),
+    ];
+    expect(optionMarks(it, index, 'en').map(h => [h.points[0], h.label, h.colour])).toEqual([
+      [[121.5, 25], 'A Stop', '#c48c31'],
+      [[121.52, 25.0005], '', '#c48c31'],
+      [[121.519, 25], 'C Stop', '#e3002c'],
+      [[121.51, 25], 'B Stop', '#e3002c'],
+    ]);
+  });
+  it('gives every mark its own id', () => {
+    const ids = optionMarks(rides([LOCS.A, LOCS.C], [D, LOCS.B], [E, LOCS.A]), index, 'en').map(h => h.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  it("marks the known ends; a start at the rider's own location is not drawn", () => {
+    const kinds = (hs: ReturnType<typeof endMarks>) => hs.map(h => [h.kind, h.selected]);
+    expect(kinds(endMarks({ lat: 25, lon: 121.5 }, { lat: 25, lon: 121.6 }))).toEqual([
+      ['planStart', true],
+      ['planDestination', undefined],
+    ]);
+    expect(kinds(endMarks({ lat: 25, lon: 121.5, you: true }, null))).toEqual([['planStart', false]]);
+    expect(endMarks(null, null)).toEqual([]);
   });
 });

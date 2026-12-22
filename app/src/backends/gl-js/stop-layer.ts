@@ -289,6 +289,22 @@ export class StopLayer {
     this.sig = '';
     this.schedule(0);
   }
+  private hidden = false;
+  /**
+   * Hide every stop and name (a trip is open, contract §22). The layers go, not only their opacity: a stop drawn at opacity 0 still takes
+   * its place in the label collision, which kept the base map's place names off the map at city zoom.
+   */
+  setHidden(on: boolean) {
+    if (on === this.hidden) return;
+    this.hidden = on;
+    this.applyHidden();
+    if (!on) this.schedule(0);
+  }
+  private applyHidden() {
+    if (!styleWritable(this.map)) return; // restoreMapState applies it
+    for (const id of ['stop-halo', 'stop-dot', 'stop-bus', 'stop-label'])
+      this.map.setLayoutProperty(id, 'visibility', this.hidden ? 'none' : 'visible');
+  }
   routeHas(lid: string) {
     return !!this.ctx.route?.has(lid);
   }
@@ -326,6 +342,7 @@ export class StopLayer {
     const m = this.map;
     this.writePlaces();
     m.setGlobalStateProperty('markers', 1);
+    this.applyHidden();
     this.applied.clear(); // the new style has no feature state
     this.applyStates();
     this.sig = '';

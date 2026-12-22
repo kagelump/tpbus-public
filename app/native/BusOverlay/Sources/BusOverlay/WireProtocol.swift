@@ -247,8 +247,10 @@ public struct WireSemanticHighlight: Codable, Equatable {
   public var towardStart: Bool? = nil
   /** A lane or bay as wide as its road, in metres; nil uses the lane width. */
   public var widthMetres: Double? = nil
-  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), drawn over `colorIndex`'s slot. */
+  /** `planLeg` and `planStop`: a train ride's official line colour (`#RRGGBB`), drawn over `colorIndex`'s slot. */
   public var colour: String? = nil
+  /** `planStop` only: the stop's name as drawn. */
+  public var label: String? = nil
 
   /** `colour` when it is a well-formed `#RRGGBB`, else nil (the slot colour is used). */
   public var lineHex: String? {

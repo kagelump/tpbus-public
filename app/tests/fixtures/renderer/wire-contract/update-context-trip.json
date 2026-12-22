@@ -1,0 +1,94 @@
+{
+  "protocolVersion": 2,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 5,
+    "replace": {
+      "context": {
+        "highlights": [
+          {
+            "id": "plan-0-plan-1",
+            "kind": "planLeg",
+            "points": [
+              [
+                121.5172,
+                25.0477
+              ],
+              [
+                121.5185,
+                25.0481
+              ]
+            ],
+            "colorIndex": 0,
+            "selected": true
+          },
+          {
+            "id": "plan-0-plan-2",
+            "kind": "planLeg",
+            "points": [
+              [
+                121.5185,
+                25.0481
+              ],
+              [
+                121.52,
+                25.05
+              ]
+            ],
+            "colorIndex": 1,
+            "colour": "#e3002c",
+            "selected": true
+          },
+          {
+            "id": "stop-0",
+            "kind": "planStop",
+            "points": [
+              [
+                121.5172,
+                25.0477
+              ]
+            ],
+            "label": "臺北車站",
+            "colorIndex": 0
+          },
+          {
+            "id": "stop-1",
+            "kind": "planStop",
+            "points": [
+              [
+                121.5185,
+                25.0481
+              ]
+            ],
+            "label": "西門",
+            "colorIndex": 1,
+            "colour": "#e3002c"
+          },
+          {
+            "id": "plan-start",
+            "kind": "planStart",
+            "points": [
+              [
+                121.517,
+                25.0476
+              ]
+            ],
+            "selected": true
+          },
+          {
+            "id": "plan-destination",
+            "kind": "planDestination",
+            "points": [
+              [
+                121.5201,
+                25.0501
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
