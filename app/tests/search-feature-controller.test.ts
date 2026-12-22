@@ -10,6 +10,7 @@ import { groupPlaces } from '../src/core/group';
 import type { AnalyticsEvent } from '../src/analytics';
 import { buildSearchIndex, type SearchHit } from '../src/core/search';
 import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/features/search/controller';
+import type { PlaceRow } from '../src/features/search/places';
 
 // A path, not new URL(…, import.meta.url): under happy-dom the global URL is the DOM's.
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), '../fixtures');
@@ -265,5 +266,52 @@ describe('SearchController', () => {
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     ctl.closeTransient();
     expect(events[0]?.properties).toMatchObject({ outcome: 'abandoned', last: 'loading' });
+  });
+
+  it('redraws an open list when the house numbers arrive, and never reopens one closed since (a stop was chosen)', async () => {
+    let loaded = (_: boolean) => {};
+    const row = (pending: boolean): PlaceRow => ({
+      key: 'a',
+      kind: 'address',
+      name: '松仁路1號',
+      sub: '',
+      lat: 25.03,
+      lon: 121.56,
+      approx: true,
+      pending,
+      inArea: true,
+      distM: null,
+      credit: '',
+    });
+    let rows = [row(true)];
+    const { ctl, d, calls } = setup({
+      places: {
+        wants: () => true,
+        state: () => 'ready',
+        ensure: () => {},
+        rows: () => rows,
+        refine: () => new Promise(r => (loaded = r)),
+        choose: () => {},
+      },
+    });
+    const search = () => {
+      rows = [row(true)];
+      type(d.input, '信義敦化');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      rows = [row(false)];
+    };
+    search();
+    loaded(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctl.placeRows[0]!.pending).toBe(false);
+    expect(ctl.isOpen).toBe(true);
+
+    search();
+    ctl.closeTransient(); // what opening a stop does; the box keeps its text for Back
+    const opened = calls.open;
+    loaded(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctl.isOpen).toBe(false);
+    expect(calls.open).toBe(opened);
   });
 });
