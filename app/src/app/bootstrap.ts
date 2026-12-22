@@ -1754,8 +1754,7 @@ export function bootstrap(env: AppEnv): void {
       schedRegions.catalogChanged(); // a restarted worker lost its regions: ask again
       prewarmSearch(500);
     };
-    // A refreshed index waits until the router is idle (no stop open, no card motion, no close finishing): ids and places must not change
-    // under the sheet. The adoption gate (src/app/catalog-adoption.ts) adopts it then; router.settle() is where the screens say it may be.
+    // A refreshed index waits until the router is idle: ids and places must not change under the sheet (src/app/catalog-adoption.ts).
     router.setBusy(() => !!stopSession.place || routeScreen.cardMotionEpoch !== null);
     staticCatalog.latest.subscribe(s => {
       if (s)
@@ -1768,6 +1767,7 @@ export function bootstrap(env: AppEnv): void {
       catalog: staticCatalog,
       router,
       applied: () => applyCatalog(),
+      openStop: () => (router.closing || routeScreen.cardMotionEpoch !== null ? null : (stopSession.place?.id ?? null)),
       // routeIdByPath is purely additive: safe to adopt under an open stop
       held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });

@@ -1,7 +1,7 @@
 // services/static-catalog (step 4.4): the catalog's loading, ready and failed states with Retry, refreshed indexes held as
 // `latest` until adopted, and the data worker's restart. The worker client is a fake by shape; the adoption gate over the router
 // (src/app/catalog-adoption.ts) is tested with a real Router.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Place, StaticIndex, StopLocation } from '../src/core/types';
 import type { PackRef } from '../src/core/packs';
 import { buildCatalog } from '../src/core/catalog';
@@ -253,6 +253,81 @@ describe('catalog adoption gate (src/app/catalog-adoption)', () => {
     expect(catalog.current?.index.builtAt).toBe(3);
     router.settle(); // once
     expect(applied).toEqual([3]);
+  });
+
+  describe('a region that arrives while a scheduled stop is open', () => {
+    const laid = (builtAt: number, ids: string[], regions: string[]) => ({
+      ...idx(builtAt, ids),
+      visitsByLocation: {},
+      intercity: { regions, builds: {}, live: {}, timetable: {} },
+    });
+    const opened = async () => {
+      const s = setup();
+      const loaded = s.catalog.load();
+      s.inits[0]!.resolve({ index: laid(1, ['kl:a'], ['kl']), source: 'cache' });
+      await loaded;
+      const router = new Router(map);
+      let open: string | null = 'place:kl:a',
+        busy = true;
+      router.setBusy(() => busy);
+      const applied: string[][] = [];
+      installCatalogAdoption({
+        catalog: s.catalog,
+        router,
+        applied: c => applied.push(c.places.map(p => p.id).sort()),
+        openStop: () => open,
+      });
+      const close = () => {
+        open = null;
+        busy = false;
+        router.settle();
+      };
+      return { ...s, applied, close, moving: () => (open = null) };
+    };
+    const lazy = () => vi.dynamicImportSettled();
+
+    it('is used around the stop at once, and adopted whole when the stop closes', async () => {
+      const { push, applied, catalog, close } = await opened();
+      const place = catalog.current!.placeById.get('place:kl:a');
+      const next = laid(2, ['kl:a', 'txg:b'], ['kl', 'txg']);
+      push(next);
+      await lazy();
+      expect(applied).toEqual([['place:kl:a', 'place:txg:b']]);
+      expect(catalog.current!.placeById.get('place:kl:a')).toBe(place);
+      expect(catalog.latest.get()?.index).toBe(next);
+      close();
+      expect(applied).toHaveLength(2);
+      expect(catalog.current!.index).toBe(next);
+      expect(catalog.latest.get()).toBeNull();
+    });
+
+    it('only the newest of two is used', async () => {
+      const { push, applied } = await opened();
+      push(laid(2, ['kl:a', 'txg:b'], ['kl', 'txg']));
+      push(laid(3, ['kl:a', 'txg:b', 'cha:c'], ['kl', 'txg', 'cha']));
+      await lazy();
+      expect(applied).toEqual([['place:cha:c', 'place:kl:a', 'place:txg:b']]);
+    });
+
+    it('a stop that closes, or starts to move, before it is laid leaves the wait as it was', async () => {
+      const a = await opened();
+      a.push(laid(2, ['kl:a', 'txg:b'], ['kl', 'txg']));
+      a.close();
+      await lazy();
+      expect(a.applied).toHaveLength(1); // the adoption at the close, nothing after it
+      const b = await opened();
+      b.push(laid(2, ['kl:a', 'txg:b'], ['kl', 'txg']));
+      b.moving();
+      await lazy();
+      expect(b.applied).toEqual([]);
+    });
+
+    it('a refresh without a new region waits', async () => {
+      const { push, applied } = await opened();
+      push(laid(2, ['kl:a', 'kl:z'], ['kl']));
+      await lazy();
+      expect(applied).toEqual([]);
+    });
   });
 
   it('a deferred close keeps it waiting until the close finishes', async () => {

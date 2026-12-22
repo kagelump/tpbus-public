@@ -580,6 +580,7 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       fleet.syncIndex();
     },
     // bootstrap.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
+    openStop: () => (router.closing ? null : (stopSession.place?.id ?? null)),
     held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, current(), stopSession.place),
   });
   // bootstrap.ts after the first load: live buses switched on before the stop data was in start now. The journey's GPS starts too, with live
