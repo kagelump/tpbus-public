@@ -2201,8 +2201,7 @@ export function bootstrap(env: AppEnv): void {
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        // The picker closes to half; and half for the full sheet (progress below 0), which leaves no map to fit in.
-        detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))),
+        detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
         back: () => goBack(),
       });
       const picker = new PlanPicker($('plan-picker'), {
