@@ -201,10 +201,16 @@ describe('realize and the oracle', () => {
 
 describe('hopStats', () => {
   it('compares observed ride times with the planner estimate', () => {
-    const est = NET.patterns[0]!.at[4]! - NET.patterns[0]!.at[0]!;
-    const passes = run('1', 'b', 'ABCDE', [0, null, null, null, (2 * est) / 60]);
-    const s = hopStats(NET, buildTrips(NET, [...passes, ...run('1', 'b', 'C', [est / 60])]).trips);
-    expect(s.all.n).toBeGreaterThan(0);
+    // Every ride takes twice the estimate, the first one too.
+    const est = NET.patterns[0]!.at;
+    const passes = run(
+      '1',
+      'b',
+      'ABCDE',
+      [...est].map(s => (2 * s) / 60),
+    );
+    const s = hopStats(NET, buildTrips(NET, passes).trips);
+    expect(s.all.n).toBe(4);
     expect(s.all.p50).toBeCloseTo(2, 0);
   });
 });

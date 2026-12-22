@@ -30,6 +30,35 @@ export const RIDE_DETOUR = 1.2;
 export const RIDE_M_PER_S = 5.5;
 /** Time spent at each intermediate stop (doors, pulling out). */
 export const DWELL_S = 20;
+/**
+ * A hop longer than this (straight line, m) is an express stretch: what is over it runs at EXPRESS_M_PER_S. Fitted to the scheduled
+ * coaches' published times, December 2026 (27 km in 36 min, 45 km in 54); the city speed made such hops three times too long.
+ */
+const EXPRESS_FROM_M = 4000;
+/** Straight-line speed of an express stretch (no detour factor on top). */
+const EXPRESS_M_PER_S = 18;
+
+/** Estimated seconds of a bus's hop of `m` metres in a straight line, without the dwell. */
+export const hopRideS = (m: number): number =>
+  (Math.min(m, EXPRESS_FROM_M) * RIDE_DETOUR) / RIDE_M_PER_S + Math.max(0, m - EXPRESS_FROM_M) / EXPRESS_M_PER_S;
+
+/** Two timed stops of one trip further apart than this (minutes) are a mistake in the timetable (a day added on the way). */
+const MAX_TIMED_GAP_MIN = 6 * 60;
+
+/**
+ * The minutes of one published trip at each index of its direction's sequence, or null when none is published: of the trips that time the
+ * most stops (as published rather than interpolated, where there are both), the one of middling length.
+ */
+function typicalTrip(tt: IntercityTimetable | undefined): (number | null)[] | null {
+  const timed = (tt?.trips ?? []).flatMap(t => {
+    const known = t.at.filter(x => x !== null);
+    if (known.length < 2 || known.some((x, i) => i > 0 && x - known[i - 1]! > MAX_TIMED_GAP_MIN)) return [];
+    return [{ at: t.at, n: known.length, est: t.est ? 1 : 0, len: known.at(-1)! - known[0]! }];
+  });
+  timed.sort((a, b) => b.n - a.n || a.est - b.est || a.len - b.len);
+  const same = timed.filter(t => t.n === timed[0]!.n && t.est === timed[0]!.est);
+  return same[(same.length - 1) >> 1]?.at ?? null;
+}
 /** The farthest straight-line walk between two stops that the router treats as a transfer. */
 export const TRANSFER_MAX_M = 400;
 
@@ -59,6 +88,8 @@ export interface Pattern {
    * into it (its visit's `seq`): its waits are read from the next departure (timing.ts), not guessed. Absent where none is published.
    */
   timetable?: { tt: IntercityTimetable; seq: Int32Array };
+  /** 1 where the ride to this position from the one before is timed by the published timetable, not estimated. Absent: nowhere. */
+  published?: Uint8Array;
 }
 
 export interface TransitNetwork {
@@ -176,24 +207,33 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
     const stops = new Int32Array(visits.length);
     const at = new Float64Array(visits.length);
     const boardable = new Uint8Array(visits.length);
-    let prev = -1;
+    const tt = index.intercity?.timetable[key];
+    const trip = typicalTrip(tt);
+    const published = trip ? new Uint8Array(visits.length) : undefined;
+    let prev = -1,
+      timed = -1; // the last position the published trip times
     for (let i = 0; i < visits.length; i++) {
       const v = visits[i]!;
       const s = isPassBy(v) ? -1 : (indexOf.get(v.locationId) ?? -1);
       stops[i] = s;
       boardable[i] = s >= 0 && !v.alightOnly ? 1 : 0;
-      if (i === 0) continue;
-      if (isPassBy(v)) {
-        at[i] = at[i - 1]!; // driven past without a stop: the next stop's hop covers the whole way
-        continue;
+      const min = trip?.[v.seq] ?? null;
+      if (i > 0) {
+        const was = timed >= 0 ? trip![visits[timed]!.seq]! : null;
+        if (min !== null && was !== null) {
+          at[i] = Math.max(at[i - 1]!, at[timed]! + (min - was) * 60);
+          published!.fill(1, timed + 1, i + 1);
+        } else if (isPassBy(v)) {
+          at[i] = at[i - 1]!; // driven past without a stop: the next stop's hop covers the whole way
+        } else {
+          at[i] = at[i - 1]! + (prev >= 0 && s >= 0 ? hopRideS(distM(lat[prev]!, lon[prev]!, lat[s]!, lon[s]!)) : 60) + DWELL_S;
+        }
       }
-      const hop = prev >= 0 && s >= 0 ? (distM(lat[prev]!, lon[prev]!, lat[s]!, lon[s]!) * RIDE_DETOUR) / RIDE_M_PER_S : 60;
-      at[i] = at[i - 1]! + hop + DWELL_S;
+      if (min !== null) timed = i;
       if (s >= 0) prev = s;
     }
     const service = route.service?.[direction] ?? null;
     const legacyHeadway = !service && (route.variants?.length ?? 0) <= 1 ? (route.headway ?? null) : null;
-    const tt = index.intercity?.timetable[key];
     patterns.push({
       routeId,
       direction,
@@ -203,6 +243,7 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
       boardable,
       service,
       legacyHeadway,
+      ...(published ? { published } : {}),
       ...(tt ? { timetable: { tt, seq: Int32Array.from(visits, v => v.seq) } } : {}),
     });
   }

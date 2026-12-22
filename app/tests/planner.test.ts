@@ -95,6 +95,14 @@ describe('buildTransitNetwork', () => {
     expect(v.at[0]).toBe(0);
     expect(v.at[4]).toBeGreaterThan(v.at[1]! * 3);
   });
+  it('times the first hop by its length, like the others', () => {
+    const v = NET.patterns.find(p => p.routeId === 'tpe:V')!;
+    expect(v.at[1]).toBeCloseTo(v.at[2]! - v.at[1]!, 0); // both 600 m
+    // An express that runs 13 km before its second stop is not there in a minute, nor at a city bus's pace.
+    const far = buildTransitNetwork(index({ A: [0, 0], B: [13_000, 0], C: [13_600, 0] }, { E: { stops: ['A', 'B', 'C'] } }));
+    expect(far.patterns[0]!.at[1]! / 60).toBeGreaterThan(15);
+    expect(far.patterns[0]!.at[1]! / 60).toBeLessThan(30);
+  });
   it('links stops a short walk apart as transfers, and only those', () => {
     const s = NET.indexOf.get('tpe:V4')!;
     const to = Array.from(NET.transferTo.subarray(NET.transfersAt[s], NET.transfersAt[s + 1]), t => NET.ids[t]);

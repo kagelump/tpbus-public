@@ -41,6 +41,38 @@ const tracking = (extra: Partial<RideStatus> = {}): RideStatus => ({
 });
 
 describe('journeyView', () => {
+  it('counts and names stops only, not the freeway points the tracker follows', () => {
+    for (const [lang, point] of [
+      ['zh-Hant', '國道3號42Km(虛擬站不停靠)'],
+      ['en', 'Virtual Stop'],
+    ] as const) {
+      const stops = ['A', 'B', point, point, 'E', 'F'].map((name, occurrence) => ({ occurrence, stopId: `s${occurrence}`, name }));
+      const on = (extra: Partial<RideStatus>) => journeyView(tracking(extra), { ...snapshot, stops }, NOW, lang)!;
+      // On the freeway: two rows ahead of E, and F after it.
+      const v = on({ destinationOccurrence: 5, lastPassedOccurrence: 1, nextOccurrence: 2, remainingStops: 4 });
+      expect(v.headline).toBe(lang === 'en' ? '2 stops' : '2 站');
+      expect(v.nextStop).toBe('E');
+      expect(v.line).toMatchObject({ ahead: 2, hidden: 0 });
+      // Getting off at E: it is the next stop, so no other is named.
+      const last = on({ destinationOccurrence: 4, lastPassedOccurrence: 1, nextOccurrence: 2, remainingStops: 3 });
+      expect(last.headline).toBe(lang === 'en' ? '1 stop' : '1 站');
+      expect(last.nextStop).toBeUndefined();
+      expect(last.label).not.toContain(point);
+    }
+  });
+  it('runs the bus on through those points, never back', () => {
+    const point = '國道3號42Km(虛擬站不停靠)';
+    const at = [0, 1000, 4000, 8000, 12_000, 13_000];
+    const stops = ['A', 'B', point, point, 'E', 'F'].map((name, i) => ({ occurrence: i, stopId: `s${i}`, name, distanceM: at[i]! }));
+    const bus = (m: number) => {
+      const last = at.filter(x => x <= m).length - 1;
+      const status = tracking({ destinationOccurrence: 5, lastPassedOccurrence: last, nextOccurrence: last + 1, remainingStops: 5 - last });
+      return journeyBusFraction({ ...status, remainingDistanceM: 13_000 - m }, { ...snapshot, stops });
+    };
+    // B at 1 km to E at 12 km.
+    expect([1000, 3900, 4100, 7900, 8100, 11_900].map(m => +bus(m).toFixed(2))).toEqual([0, 0.26, 0.28, 0.63, 0.65, 0.99]);
+    expect(bus(12_500)).toBe(0.5);
+  });
   it('names the bar with every word it shows, in each state (WCAG 2.5.3)', () => {
     const states: Array<Partial<RideStatus>> = [{}, { state: 'acquiring' }, { state: 'alerted' }, { state: 'missed' }];
     for (const lang of ['zh-Hant', 'en'] as const)

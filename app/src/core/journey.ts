@@ -7,6 +7,7 @@
 //
 // The big number is always the stops left, on every surface (design review v2): it is what the tracker counts. The minutes are only
 // the distance left at the bus's current speed (no lights, no dwell), so they stay small and approximate ("~6 min").
+import { isPassBy, passBysBetween } from './pass-by';
 import { distM } from './geo';
 import { tr, type Lang } from './i18n';
 import type { RideRouteSnapshot, RideStatus } from './ride-reminder';
@@ -86,11 +87,20 @@ export function freshJourneyProgress(status: RideStatus, now: number): boolean {
   return !!match && estimateRider({ evidence: [match], boarding: 'unknown', purpose: 'display', now }).confidence === 'high';
 }
 
+/** `next`, or the first stop after it when it is a point the bus only drives past; never beyond the destination. */
+function nextStopFrom(stops: RideRouteSnapshot['stops'] | undefined, next: number | undefined, to: number): number | undefined {
+  while (next !== undefined && next !== to && stops?.[next] && isPassBy(stops[next]!)) next++;
+  return next;
+}
+
 /** Where the bus is between the last stop passed and the next, from road distances; 0 (at the last stop) when they are unknown. */
 export function journeyBusFraction(status: RideStatus, snapshot: RideRouteSnapshot | undefined): number {
   const stops = snapshot?.stops;
-  const last = status.lastPassedOccurrence,
+  let last = status.lastPassedOccurrence,
     next = status.nextOccurrence;
+  // Between stops, not the points the bus only drives past on the way: the line has no dot for those, so the bus runs on through them.
+  while (last !== undefined && last > 0 && stops?.[last] && isPassBy(stops[last]!)) last--;
+  next = nextStopFrom(stops, next, status.destinationOccurrence);
   if (!stops || last === undefined || next === undefined || status.remainingDistanceM === undefined) return 0;
   const from = stops[last]?.distanceM,
     to = stops[next]?.distanceM,
@@ -156,12 +166,16 @@ export function journeyView(
     return view('off-route', tr(lang, '目前不在這條路線上', 'Not on this route right now'), destinationOnly);
   if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), destinationOnly);
 
-  const left = Math.max(1, status.remainingStops ?? 1);
+  // The tracker counts the snapshot's rows, points the bus only drives past among them; the bar counts and names stops only.
+  const stops = snapshot?.stops,
+    to = status.destinationOccurrence,
+    counted = status.remainingStops ?? 1;
+  const left = Math.max(1, counted - (to === undefined ? 0 : passBysBetween(stops, to - counted, to)));
   const min = minutes(status);
   const headline = tr(lang, `${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'}`);
   const eta = min !== undefined ? tr(lang, `約 ${min} 分`, `~${min} min`) : undefined;
-  const next = status.nextOccurrence;
-  const nextStop = next !== undefined && next !== status.destinationOccurrence ? snapshot?.stops[next]?.name : undefined;
+  const next = nextStopFrom(stops, status.nextOccurrence, to);
+  const nextStop = next !== undefined && next !== to ? stops?.[next]?.name : undefined;
   const ahead = left <= JOURNEY_MAX_DOTS ? left : 3;
   const line: JourneyLine = {
     passed: status.lastPassedOccurrence !== undefined,
