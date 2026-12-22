@@ -886,12 +886,20 @@ function rideArrival(net: TransitNetwork, ride: RideParent): number {
 /** A published ride longer than this (minutes) is a mistake in the timetable (a day added on the way), not a ride. */
 const MAX_TRIP_RIDE_MIN = 12 * 60;
 
-/** Seconds on board from position `from` to `to`: by the trip ridden where it times both, else by the pattern's own times. */
+/**
+ * Seconds on board from position `from` to `to`: by the trip ridden as far as it times the stops, then by the pattern's own times (a stop
+ * it leaves untimed comes after the ones before it, however slow the trip).
+ */
 function rideS(p: Pattern, from: number, to: number, tripAt?: readonly (number | null)[]): number {
   const seq = tripAt && p.timetable?.seq;
-  const a = seq ? tripAt[seq[from]!] : null,
-    b = seq ? tripAt[seq[to]!] : null;
-  if (typeof a === 'number' && typeof b === 'number' && b >= a && b - a <= MAX_TRIP_RIDE_MIN) return (b - a) * 60;
+  const a = seq ? tripAt[seq[from]!] : null;
+  if (seq && typeof a === 'number')
+    for (let q = to; q > from; q--) {
+      const b = tripAt[seq[q]!];
+      if (typeof b !== 'number') continue;
+      if (b < a || b - a > MAX_TRIP_RIDE_MIN) break;
+      return (b - a) * 60 + p.at[to]! - p.at[q]!;
+    }
   return p.at[to]! - p.at[from]!;
 }
 

@@ -865,6 +865,21 @@ describe('a scheduled coach beside the MRT', () => {
     expect((ride('10:00').arriveAt - ride('10:00').departAt) / 60_000).toBe(6);
   });
 
+  it('reaches a stop the trip leaves untimed after the ones before it', () => {
+    const idx = coachIndex(true, 1);
+    // A third stop 1.5 km on with no published time, and a slow 10:02.
+    idx.locations['tpe:K2'] = { ...idx.locations['tpe:K1']!, id: 'tpe:K2', name: 'K2', ...at(2060, 3000) };
+    const seq = idx.sequences['kl:K:0']!;
+    seq.push({ ...seq[1]!, stopId: 'kl:K:2', seq: 2, locationId: 'tpe:K2', name: 'K2' });
+    idx.intercity!.timetable['kl:K:0']!.trips.forEach((t, i) => (t.at = [t.at[0]!, t.at[0]! + (i ? 1 : 12), null]));
+    const net = buildTransitNetwork(idx);
+    const leg = plan(net, { from: at(60, 0), to: at(2060, 3000), departAt: WED_10 })
+      .itineraries.flatMap(it => it.legs)
+      .find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
+    const k = coach(net);
+    expect((leg.arriveAt - leg.departAt) / 1000).toBeCloseTo(12 * 60 + k.at[2]! - k.at[1]!);
+  });
+
   it('a timetabled ride shows its departure time, not "?"', () => {
     const p = plan(NET_FAST, { from: FROM, to: TO, departAt: WED_10 });
     const leg = p.itineraries.flatMap(it => it.legs).find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
