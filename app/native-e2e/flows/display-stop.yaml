@@ -1,0 +1,13 @@
+# display-settings, first phase: a stop open. The runner then changes the text size (flows.mjs).
+appId: org.hinoka.tpbus
+name: display-stop
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/open-stop.yaml
+- waitForAnimationToEnd

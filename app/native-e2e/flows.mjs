@@ -6,6 +6,7 @@ import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, colourPixels, decodePng, meanColour } from './lib/png.mjs';
 import { served } from './lib/replay.mjs';
+import { cutTimes, TIMES } from '../e2e/large-text-lib.mjs';
 
 export const XINYI_DUNHUA = [25.0335, 121.5487];
 /**
@@ -51,7 +52,9 @@ const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
  *   at?: [number, number], known?: Partial<Record<'ios'|'android', Known>>,
  *   replay?: { dataset?: string, ota?: string },
  *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { replay: object }
- *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined })[],
+ *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined }
+ *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number } }
+ *     | { screen: 'portrait'|'landscape', shot: string } | { page: string, shot?: string })[],
  *   after?: (driver: object, dev: object, dir: string, replay: object) => Promise<{ status: number, reason: string } | undefined>,
  * }} Flow
  */
@@ -129,6 +132,51 @@ const dotWentGrey = (/** @type {string} */ before, /** @type {string} */ after) 
   console.log(`dot check: ${before} ${JSON.stringify(live)}, ${after} ${JSON.stringify(old)}`);
   if (reason) return { status: 1, reason };
 };
+/**
+ * A page step's script (run in the app's page): why the open `sheet` is not as the rider left it, or '' when it is. `larger`: its text is
+ * larger than at `rememberText` (else the same); `dpi`: the display's density, once the page has it; `noTimes`: it may show none. The marker on `window` is gone if the app or its page started again.
+ */
+const sheetKept = (
+  /** @type {string} */ sheet,
+  /** @type {string} */ times,
+  { larger = false, dpi = 420, noTimes = false } = {},
+) => `(() => {
+  if (!window.__e2eText) return 'the page started again';
+  const sheet = document.querySelector('${sheet}');
+  if (!sheet?.checkVisibility()) return '${sheet} is no longer open';
+  if (Math.abs(devicePixelRatio - ${dpi} / 160) > 0.01) return 'the page is not at ${dpi} dpi (' + devicePixelRatio + ')';
+  const grown = (${textHeight})() / window.__e2eText;
+  if (${larger ? 'grown < 1.2' : 'Math.abs(grown - 1) > 0.05'}) return 'the text is ' + grown.toFixed(2) + ' times its first size';
+  const lines = [...document.querySelectorAll('#tabs .tab i')].filter(i => i.checkVisibility() && Math.abs(i.clientHeight / parseFloat(getComputedStyle(i).lineHeight) - 2) > 0.1);
+  if (lines.length) return 'a side tab does not keep two whole lines';
+  const { seen, cut } = (${cutTimes})(${JSON.stringify(times)});
+  return seen || ${noTimes} ? cut.join('; ') : 'no time to look at';
+})()`;
+/** The height of one line of the page's text, as laid out. Self-contained: it runs in the page. */
+function textHeight() {
+  const probe = document.createElement('i');
+  probe.textContent = '0';
+  probe.style.cssText = 'position:fixed;visibility:hidden;font-size:50px';
+  document.body.append(probe);
+  const height = probe.getBoundingClientRect().height;
+  probe.remove();
+  return height;
+}
+const rememberText = `(() => { window.__e2eText = (${textHeight})(); return ''; })()`;
+/** The planner has no bus to time at night (the emulator runs on the real clock). */
+const atNight = { noTimes: true };
+/** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
+const pickDestination = `(() => {
+  if (document.querySelector('#plan-sheet')?.checkVisibility()) return '';
+  const row = [...document.querySelectorAll('#plan-picker .pk-row')].find(r => /Daan Junior High School/.test(r.textContent));
+  const box = document.querySelector('#plan-picker .pk-input');
+  if (row && box.value) row.click();
+  else if (box && !box.value) {
+    box.value = 'Daan Junior High School';
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  return 'no plan yet';
+})()`;
 
 /** @type {Flow[]} */
 export const FLOWS = [
@@ -261,6 +309,54 @@ export const FLOWS = [
     covers: 'reminder on, the WebView process killed (memory pressure): page back, map drawn, journey reattached, the alert still comes',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'portrait',
+    file: 'portrait.yaml',
+    covers: 'a phone turned on its side: the app stays upright, home as it was',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+    // An app that turned would be drawn across the same screen, or give a screenshot of another shape (which fails the comparison).
+    after: cameraChecks([['map-upright', 'map-turned', 'same']]),
+  },
+  {
+    name: 'display-settings',
+    file: 'display-stop.yaml',
+    phases: [
+      'display-stop.yaml',
+      { page: rememberText, shot: 'stop-before' },
+      { display: { fontScale: 1.3 } },
+      { page: sheetKept('#cards', TIMES.stop, { larger: true }), shot: 'stop-large-text' },
+      'display-route.yaml',
+      // Display size, one step larger (the gate's screen is 420 dpi)
+      { display: { density: 480 } },
+      { page: sheetKept('#route-sheet', TIMES.route, { larger: true, dpi: 480 }), shot: 'route-large-display' },
+      { display: { fontScale: 1, density: 420 } },
+      { page: sheetKept('#route-sheet', TIMES.route), shot: 'route-text-back' },
+      'display-plan.yaml',
+      { page: pickDestination },
+      { display: { fontScale: 1.3 } },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true }), shot: 'plan-large-text' },
+      // Turned on its side, a phone stays upright; unfolded into a large screen (800 dp), the same running app turns.
+      { display: { rotation: 1 } },
+      { screen: 'portrait', shot: 'plan-phone-turned' },
+      { display: { size: '1600x2560', density: 320 } },
+      { screen: 'landscape', shot: 'plan-large-screen-turned' },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true, dpi: 320 }) },
+      { display: { size: 'reset', density: 420 } },
+      { screen: 'portrait', shot: 'plan-folded-again' },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true }) },
+    ],
+    covers:
+      'font size, display size, a turn and a fold changed while a stop, a route and a plan are open: the app does not start again, the sheet stays, the text grows with no time cut; upright on a phone, turning on a large screen',
+    platforms: ['android'],
+    unsupported: {
+      ios: 'the page does not follow the iPhone text size, and the Simulator has no fold',
+      'android-native': 'this renderer builds itself afresh at a new display size, which starts the page again',
+    },
+    permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
   },
   {

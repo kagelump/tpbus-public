@@ -1,0 +1,24 @@
+# display-settings: from the route, the map is still drawn at the density changed under it; then on to the planner's destination picker.
+appId: org.hinoka.tpbus
+name: display-plan
+---
+- assertVisible: 'Back to Xinyi & Dunhua Intersection'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-route-display-changed
+- tapOn: 'Back to Xinyi & Dunhua Intersection'
+- extendedWaitUntil:
+    visible: 'Close stop and return to the map'
+    timeout: 10000
+- tapOn: 'Close stop and return to the map'
+- extendedWaitUntil:
+    notVisible: 'Close stop and return to the map'
+    timeout: 10000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+      ID: planbtn
+- extendedWaitUntil:
+    visible: 'Choose on map.*'
+    timeout: 20000

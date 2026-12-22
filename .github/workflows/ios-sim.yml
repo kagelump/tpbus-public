@@ -97,7 +97,7 @@ jobs:
       - run: npm run native-e2e -- --platform ios --flows "$FLOWS"
         working-directory: app
         env:
-          FLOWS: ${{ inputs.flows || 'launch,stop-journey,map-tap,location-denied,location-stale,menus,route-camera,route-stop-back,reminder,reminder-restart,background-resume,webview-reset' }}
+          FLOWS: ${{ inputs.flows || 'launch,portrait,stop-journey,map-tap,location-denied,location-stale,menus,route-camera,route-stop-back,reminder,reminder-restart,background-resume,webview-reset' }}
           TPBUS_E2E_IOS_CONFIG: ${{ inputs.configuration || 'Debug' }}
       - if: always() && steps.spm.outputs.cache-hit != 'true' # a missing folder (the build never got that far) is only a warning
         uses: actions/cache/save@v4

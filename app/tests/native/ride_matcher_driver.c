@@ -2,6 +2,7 @@
    and the TypeScript reference matcher (tests/ride-matcher-native.test.ts). Reads commands from stdin, one per line; prints one line each.
      route <vertices> <stops> <destination> <boarding> <stopSequence 0|1>, then <vertices> lines "lon lat", then <stops> lines "vertex metres"
                                                    -> "ok" or "refused"
+     passby <stop>                                 -> "ok"
      proximity <lon> <lat> <fromLon> <fromLat>     -> "ok" or "refused"
      fix <lon> <lat> <accuracy> <timestamp> <now> <speed|nan> <bearing|nan>
                                                    -> "state reason alert lastPassed next remaining highConfidence"
@@ -33,6 +34,11 @@ int main(void) {
             free(metres);
             free(vertices);
             puts(m ? "ok" : "refused");
+        } else if (!strcmp(cmd, "passby")) {
+            int stop;
+            if (scanf("%d", &stop) != 1 || !m) return 2;
+            ride_matcher_mark_pass_by(m, stop);
+            puts("ok");
         } else if (!strcmp(cmd, "proximity")) {
             double lon, lat, from_lon, from_lat;
             if (scanf("%lf %lf %lf %lf", &lon, &lat, &from_lon, &from_lat) != 4) return 2;
