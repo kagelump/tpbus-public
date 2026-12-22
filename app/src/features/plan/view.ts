@@ -174,7 +174,7 @@ function actionHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
       lang,
       '開始',
       'Start',
-    )}</span>${rideCompactHtml(first.ride, lang, 2)}</button>`;
+    )}</span>${rideCompactHtml(first.ride, lang)}</button>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);

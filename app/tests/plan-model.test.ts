@@ -219,6 +219,18 @@ describe('presentPlan', () => {
     expect(p.hidden).toBe(1);
     expect(presentPlan({ itineraries: [slower, twin, direct] }, INDEX2, 'zh-Hant', true).options).toHaveLength(3);
   });
+  it('calls no option the fastest while a sooner one is folded away as similar', () => {
+    const direct = trip('live'); // arrives 10:24, no change
+    const sooner = { ...change(), arriveAt: direct.arriveAt - 4 * 60_000 }; // 4 minutes sooner with a change: folded into it
+    const later = { ...change(), arriveAt: direct.arriveAt + 15 * 60_000 };
+    const plan = { itineraries: [sooner, direct, later] };
+    const p = presentPlan(plan, INDEX2, 'zh-Hant');
+    expect(p.hidden).toBe(1);
+    expect(p.options.map(o => o.itinerary)).toEqual([direct, later]);
+    expect(p.options.map(o => o.row.label)).not.toContain('fastest');
+    const all = presentPlan(plan, INDEX2, 'zh-Hant', true).options;
+    expect(all.find(o => o.row.label === 'fastest')?.itinerary).toBe(sooner);
+  });
 });
 
 describe('optionLines', () => {
