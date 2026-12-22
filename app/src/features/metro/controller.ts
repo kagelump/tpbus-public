@@ -144,7 +144,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       centre = (top + height - bottom) / 2,
       y = centre - heightAbove(mark, cam, eye),
       far = frame || cam.zoom < STATION_ZOOM - 1;
-    if (far || y > cardTop - STATION_ROOM_PT || y < top) {
+    if (far || y > cardTop - STATION_ROOM_PT || y < top + STATION_ROOM_PT) {
       const zoom = far ? Math.max(cam.zoom, STATION_ZOOM) : cam.zoom;
       d.reveal(above(mark, zoom, centre - (top + cardTop) / 2, cam, eye), zoom);
     }

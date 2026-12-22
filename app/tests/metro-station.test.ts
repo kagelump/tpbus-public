@@ -288,6 +288,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     expect(moves(-40)).toBe(1); // at 380 pt: its ring runs under the card
     expect(moves(100)).toBe(1); // under the card
     expect(moves(-340)).toBe(1); // at 80 pt: under the search bar
+    expect(moves(-300)).toBe(1); // at 120 pt: its ring runs under the search bar
   });
   it('names the open station on the map, again when the language changes', () => {
     const { s, sels } = make(16.8);
