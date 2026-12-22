@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SearchScreenController, type SearchScreenDeps } from '../src/features/search/screen';
 import { Router } from '../src/shell/router';
 import type { CameraSnapshot, MapFrame, NavigationFrame } from '../src/core/navigation';
-import type { SearchHit, SearchIndex } from '../src/core/search';
+import { buildSearchIndex, type SearchHit, type SearchIndex } from '../src/core/search';
 import type { Place, StaticIndex } from '../src/core/types';
 
 const CAM: CameraSnapshot = { center: [121.5, 25], zoom: 14, pitch: 0, bearing: 0 };
@@ -109,6 +109,35 @@ describe('features/search screen', () => {
     h.s.enterNavigation();
     expect(h.router.nav.current.kind).toBe('map');
   });
+  it('names the city on rows in more than one once the outlines are in, redrawing a list already open', async () => {
+    vi.useRealTimers();
+    const place = (id: string, lat: number, lon: number) =>
+      ({ id, name: '市政府', lat, lon, locations: [{ id, address: '', bearing: 'E', lat, lon }] }) as unknown as Place;
+    const index = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
+      place('tpe:L1', 25.0409, 121.5655),
+      place('txg:L1', 24.162, 120.6483),
+    ]);
+    const { s } = harness({ searchIndex: () => index });
+    s.qi.value = '市政府';
+    s.qi.focus();
+    expect(s.res.textContent).toContain('1 個站位');
+    expect(s.res.textContent).not.toContain('臺北市 ·');
+    await vi.waitFor(() => expect(s.res.textContent).toContain('臺北市 · 1 個站位'));
+    expect(s.res.textContent).toContain('臺中市 · 1 個站位');
+  });
+
+  it('does not redraw the loading line for the outlines while the stop data is still on its way', async () => {
+    vi.useRealTimers();
+    const { s } = harness({ dataLoaded: () => false, dataReady: new Promise(() => {}) });
+    s.qi.value = '市政府';
+    s.qi.focus();
+    const line = s.res.textContent;
+    expect(line).toContain('載入站牌資料中');
+    await import('../src/core/stop-city');
+    await new Promise(r => setTimeout(r, 20));
+    expect(s.res.textContent).toBe(line);
+  });
+
   it('leaves search: the query and keypad go, and a search destination goes back', () => {
     const h = harness();
     h.s.qi.value = '307';
