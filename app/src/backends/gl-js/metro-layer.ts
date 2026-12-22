@@ -42,6 +42,8 @@ const ABOVE_STOP_DOTS = [
 const STOP_NAMES = 'stop-label';
 /** The interchange and terminus names start here (core/metro-style.ts). */
 const NAME_MIN_ZOOM = 11.5;
+/** The open station's exits show from here (core/metro-style.ts `metro-sel-exit`). */
+const EXIT_MIN_ZOOM = 15.5;
 
 type Rect = { x0: number; y0: number; x1: number; y1: number };
 type AnyLayer = { id: string; type?: string; source?: unknown; 'source-layer'?: string; filter?: unknown; layout?: unknown };
@@ -157,9 +159,9 @@ export class MetroLayer {
   }
 
   /**
-   * Screen boxes of the interchange and terminus names (interchanges only on the faint set): the stop names keep clear of them, so these
-   * win where both would go (MRT design, collision order). From the source's own points, not the drawn names: a name the stop names
-   * pushed out would never be drawn to be found.
+   * Screen boxes of the interchange and terminus names (interchanges only on the faint set), and of the open station's ring and exits: the
+   * stop names keep clear of them, so these win where both would go (MRT design, collision order). From the source's own points, not the
+   * drawn names: a name the stop names pushed out would never be drawn to be found.
    */
   obstacleRects(): Rect[] {
     const m = this.map,
@@ -170,6 +172,16 @@ export class MetroLayer {
       r = size * 0.9, // the disc and the gap to the name
       { width, height } = m.getCanvas().getBoundingClientRect(),
       out: Rect[] = [];
+    // The open station: its ring, and from their zoom its exits (core/metro-style.ts `metro-sel-…`), which a stop name must not cover.
+    const sel = this.state.selected;
+    if (sel) {
+      const box = (at: readonly [number, number], half: number) => {
+        const q = m.project([at[0], at[1]]);
+        out.push({ x0: q.x - half, y0: q.y - half, x1: q.x + half, y1: q.y + half });
+      };
+      box(sel.at, z < 15 ? 14 : z < 17 ? 16 : 17);
+      if (z >= EXIT_MIN_ZOOM) for (const e of sel.exits) box(e.at, z < 17 ? 11 : 12);
+    }
     for (const f of this.onMap.style.source.data.features) {
       const p = f.properties;
       if (!p?.name || !(p.rank <= maxRank) || f.geometry.type !== 'Point') continue;

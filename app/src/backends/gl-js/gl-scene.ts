@@ -1248,6 +1248,7 @@ export class GlScene {
       rects = vp.inputExclusionRects.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }));
     if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
     this.viewportRoom = { band, rects };
+    this.bikes.labelTop = band.y0;
     // The stop labels and the route view's pills keep a margin round the controls (a pill flush against a FAB's edge read as part of it),
     // and the labels keep clear of the "you" dot (a marker over the map, which the viewport, measuring the page's chrome, leaves out): the
     // room the page gave them before the renderer contract.

@@ -344,9 +344,11 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       'text-max-width': 8,
       // beside the disc, right first, then left, then below and above (MapLibre's anchor is the side of the text at the point)
       'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+      // (clear of the open station's ring too, `metro-sel-ring`: 15.5 px at z16)
       'text-radial-offset': zoomed([
         [12, 0.6],
-        [16, 0.9],
+        [14, 0.8],
+        [16, 1.25],
       ]),
       'text-justify': 'auto',
       'symbol-sort-key': rank,

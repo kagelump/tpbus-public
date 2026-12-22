@@ -14,8 +14,8 @@ export type { NativeMetroInjector };
 
 /** Bump with any change to the fragment's layers or sources: a fragment kept under the old key (an OTA bundle keeps its version
  *  number when only the page changed) is then rebuilt, not reused. v2: the open station's ring and exits (`metro-sel-*`). v3: the faint lines over
- *  the 3D buildings (`metro-over-*`). */
-export const METRO_STYLE_KEY = 'tpbus.metroStyle.v3';
+ *  the 3D buildings (`metro-over-*`). v4: the names stand clear of the open station's ring. */
+export const METRO_STYLE_KEY = 'tpbus.metroStyle.v4';
 
 export interface NativeMetroSource {
   /** This app bundle's version: a kept fragment from another bundle is rebuilt. */

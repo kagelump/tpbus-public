@@ -89,7 +89,7 @@ try {
   await page.locator('#keysidechoice label', { hasText: 'Right' }).click();
   assert.equal((await saved()).keypadSide, 'right');
 
-  // ---- Switches: the 3D switch is greyed out until live buses are on; a switch flips its state, ⋯ and the saved setting.
+  // ---- Switches: the 3D switch is greyed out until live buses are on; a switch flips its state and the saved setting.
   assert.equal(await checked('busesbtn'), 'false');
   assert.equal(await page.locator('#bus3dbtn').getAttribute('aria-disabled'), 'true');
   assert.match(await page.locator('#bus3dbtn .lab-desc').innerText(), /Turn on .Predict bus locations. first/);
@@ -99,11 +99,9 @@ try {
   await page.locator('#lowpowerbtn').click();
   assert.equal(await checked('lowpowerbtn'), 'true');
   assert.equal((await saved()).lowPowerRide, true);
-  assert.equal(await page.locator('#menubtn.live').count(), 0, 'low-power follow does not light ⋯');
   await page.locator('#busesbtn').click();
   assert.equal(await checked('busesbtn'), 'true');
   assert.equal((await saved()).showBuses, true);
-  assert.equal(await page.locator('#menubtn.live').count(), 1, 'live buses on lights ⋯');
   assert.equal(await page.locator('#bus3dbtn').getAttribute('aria-disabled'), 'false', 'the 3D switch is available once buses are on');
   assert.match(await page.locator('#bus3dbtn .lab-desc').innerText(), /Draw buses as 3D models/);
   await page.locator('#bus3dbtn').click();
@@ -124,15 +122,13 @@ try {
 
   // Saved across a reload: reopen Settings and see the same switches.
   await boot();
-  assert.equal(await page.locator('#menubtn.live').count(), 1, 'live buses stay on after a reload');
   await menuBtn.click();
   await page.locator('#settingsbtn').click();
   await page.locator('#settings[open]').waitFor();
   assert.deepEqual([await checked('busesbtn'), await checked('bus3dbtn'), await checked('lowpowerbtn')], ['true', 'true', 'true']);
-  // Turn live buses off again: ⋯ goes dark and the 3D switch is greyed out again, though its saved choice stays.
+  // Turn live buses off again: the 3D switch is greyed out again, though its saved choice stays.
   await page.locator('#busesbtn').click();
   assert.equal(await checked('busesbtn'), 'false');
-  assert.equal(await page.locator('#menubtn.live').count(), 0);
   assert.equal(await page.locator('#bus3dbtn').getAttribute('aria-disabled'), 'true');
   // Language: a radio pair, each name in its own language; the page re-labels in place and the choice keeps focus.
   assert.equal(await page.locator('#langchoice input[value="en"]').isChecked(), true);

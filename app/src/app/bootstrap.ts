@@ -4137,9 +4137,7 @@ export function bootstrap(env: AppEnv): void {
     keypad.refresh();
   }
   function applyBusesButtons() {
-    const buses = settings.get().showBuses;
-    $('busesbtn').setAttribute('aria-checked', String(buses));
-    $('menubtn').classList.toggle('live', buses);
+    $('busesbtn').setAttribute('aria-checked', String(settings.get().showBuses));
   }
   /** The Experiments switches and the buses' 3D models (live buses and 3D both decide it). */
   function applyBusLook() {
