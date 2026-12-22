@@ -67,7 +67,7 @@ import {
 } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { responsivenessSync, wireUsage } from './usage-wiring';
-import { work } from '../measurement/work';
+import { onOwnTask, work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder, openLocationSettings } from '../platform/ride-reminder';
@@ -1468,7 +1468,7 @@ export function bootstrap(env: AppEnv): void {
       mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
-    const dataInit = data.init(dataChoice);
+    const dataInit = data.init(dataChoice).then(onOwnTask('worker_reply')); // building and drawing it is a task apart from reading it
     dataInit.catch(() => {}); // awaited below, after the map is on screen
     // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { AnalyticsEvent } from '../src/analytics';
 import { cleanEvent } from '../src/analytics/catalog';
 import { TICK_MS, watchStalls } from '../src/measurement/responsiveness';
-import { instrumentMethod, recordWork, work, workDuring } from '../src/measurement/work';
+import { instrumentMethod, onOwnTask, recordWork, work, workDuring } from '../src/measurement/work';
 
 let t = 0;
 const busy = (ms: number) => (t += ms);
@@ -48,6 +48,27 @@ describe('work spans', () => {
       }),
     ).toThrow('bad pack');
     expect(workDuring(0, 400)).toBe('catalog_build');
+  });
+
+  it('onOwnTask hands a value on in a later task, whose work is named by the turn', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    recordWork(true, () => t);
+    t = 0;
+    const seen: string[] = [];
+    const resumed = Promise.resolve('index')
+      .then(onOwnTask('worker_reply'))
+      .then(v => {
+        busy(100);
+        seen.push(v);
+      });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(seen).toEqual([]); // not in the settling task's microtasks
+    vi.advanceTimersByTime(0);
+    await resumed;
+    expect(seen).toEqual(['index']);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(workDuring(0, 100)).toBe('worker_reply');
   });
 
   it('wraps a prototype method, keeping this and the return value', () => {
