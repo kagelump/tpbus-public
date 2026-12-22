@@ -146,6 +146,17 @@ async function check(locale) {
     }),
   );
   assert.deepEqual(spill, [], `${locale}: nothing runs out of the options or the Start button`);
+  const cutNames = await page
+    .locator('#plan-sheet .pl-steps .pl-rseg')
+    .evaluateAll(els =>
+      els
+        .filter(
+          el =>
+            el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 0.5,
+        )
+        .map(el => el.textContent),
+    );
+  assert.deepEqual(cutNames, [], `${locale}: the steps give every route's name whole`);
   const word = await page
     .locator('#plan-sheet .pl-start > span:not(.pl-rp)')
     .evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).fontSize));

@@ -24,7 +24,7 @@ import {
   farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
-import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, startRoutes, walkMarkHtml, whenHtml } from './ride-view';
+import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
 export interface PlanSheetUi {
@@ -174,7 +174,7 @@ function actionHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
       lang,
       '開始',
       'Start',
-    )}</span>${rideCompactHtml(first.ride, lang, startRoutes(first.ride))}</button>`;
+    )}</span>${rideCompactHtml(first.ride, lang)}</button>`;
   } else if (walkOnly) {
     const walk = v.steps.find(s => s.kind === 'walk');
     if (walk?.kind === 'walk' && walk.maps) action = mapsLinkHtml(walk.maps, ui, lang, true);

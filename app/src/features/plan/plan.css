@@ -675,6 +675,11 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   flex-wrap: wrap;
   max-width: 100%;
 }
+/* The steps are where a name shortened above can be read whole: one longer than the line goes on below. */
+:is(#plan-sheet, #trip-sheet) .pl-rline .pl-rseg:not(.is-more) {
+  min-width: 0;
+  white-space: normal;
+}
 :is(#plan-sheet, #trip-sheet) .pl-stops {
   margin-left: auto;
   flex: none;
