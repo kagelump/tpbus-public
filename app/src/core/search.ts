@@ -290,11 +290,15 @@ const TERMINAL_SCORE = 40;
 const TERMINAL_MAX = 3;
 
 /** An address without what every row around it shares: its postcode and city or county (臺中市西屯區…), its village and neighbourhood
- *  (only between a district and a road, and never the road's own start: 八里區八里大道, 番路鄉阿里山公路), and the way its buses go, (向西). */
+ *  (only between a district and a road, and never the road's own start: 八里區八里大道, 番路鄉阿里山公路), a district
+ *  the feed wrote twice, and the way its buses go, (向西). */
 const localAddress = (a: string) =>
   a
     .replace(/^\d*(?:..縣|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)/u, '')
-    .replace(/^(.{1,3}?[區鄉鎮市])[^\d路街]{1,3}?[里村](?:\d+鄰)?(?![路街大村里山]|[一二三四五六七八九十]+[路街])(?=\D{1,6}[路街])/u, '$1')
+    .replace(
+      /^(.{1,3}?[區鄉鎮市])(?:\1)?(?:[^\d路街]{1,3}?[里村](?:\d+鄰)?(?![路街大村里山]|[一二三四五六七八九十]+[路街])(?=\D{1,6}[路街]))?/u,
+      '$1',
+    )
     .replace(/[(（]向.*/u, '');
 /** Its district and road, without the house number. */
 const road = (a: string) => a.replace(/\d[\d\-~之]*\s*號.*/u, '') || a;
