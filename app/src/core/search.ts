@@ -396,20 +396,22 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
     if (en && !h.subEn.includes(en)) h.subEn = `${en} · ${h.subEn}`;
   };
-  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? '' : a);
-  // Stops in more than one city: each row says which, first.
   const cities = new Map<SearchHit, CityName>();
   for (const h of out) {
     const p = placeOf.get(h),
       c = p && opts.cityOf?.(p);
     if (c) cities.set(h, c);
   }
-  if (new Set([...cities.values()].map(c => c.zh)).size > 1) for (const [h, c] of cities) prefix(h, c.zh, c.en);
-  // Two English rows that still read the same (two 加油站, both NE SW): the Chinese street is the only thing that tells them apart.
+  if (new Set([...cities.values()].map(c => c.zh)).size < 2) cities.clear();
+  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? '' : a);
+  // Two English rows that still read the same (two 加油站, both NE SW, in one city): the Chinese street is the only thing that tells
+  // them apart.
   if (lang === 'en')
-    for (const h of out.filter(h => twins(h).some(o => o.sub === h.sub))) {
+    for (const h of out.filter(h => twins(h).some(o => o.sub === h.sub && cities.get(o)?.en === cities.get(h)?.en))) {
       const a = where.get(h);
       if (a && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
     }
+  // Stops in more than one city: each row says which, first.
+  for (const [h, c] of cities) prefix(h, c.zh, c.en);
   return out;
 }

@@ -349,6 +349,15 @@ describe('stop rows riders can tell apart', () => {
       expect(rows('en', taipei, taichung)).toEqual(['Taipei · 1 boarding side · E', 'Taichung · 1 boarding side · E']);
     });
 
+    it('in English, put the city before the Chinese street of two rows in one city that would read the same', () => {
+      const near = at('txg:L2', '市政府', 'MRT City Hall', 24.1615, 120.6486, '臺中市西屯區文心路二段588號');
+      expect(rows('en', taipei, taichung, near)).toEqual([
+        'Taipei · 1 boarding side · E',
+        'Taichung · 西屯區臺灣大道三段 · 1 boarding side · E',
+        'Taichung · 西屯區文心路二段 · 1 boarding side · E',
+      ]);
+    });
+
     it('name no city when every row is in the same one, or the outlines are not loaded', () => {
       const other = at('tpe:L2', '市政府', 'City Hall', 25.0375, 121.5637, '市府路1號(向北)', 'N');
       expect(rows('zh-Hant', taipei, other)).toEqual(['1 個站位 · 北', '1 個站位 · 東']);
