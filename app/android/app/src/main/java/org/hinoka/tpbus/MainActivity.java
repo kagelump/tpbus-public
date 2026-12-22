@@ -92,6 +92,7 @@ public class MainActivity extends BridgeActivity {
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         holdPhoneInPortrait(); // a foldable opened or closed
+        getWindow().getDecorView().requestApplyInsets(); // the page's safe areas are in dp: again for a new density
         WebView webView = bridge == null ? null : bridge.getWebView();
         int zoom = ScreenPolicy.textZoom(config.fontScale);
         if (webView == null || webView.getSettings().getTextZoom() == zoom) return;

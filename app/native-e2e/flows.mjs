@@ -111,17 +111,24 @@ export const cameraChecks = (/** @type {CameraCheck[]} */ checks) => async (_dri
 };
 
 /**
- * A page step's script (run in the app's page): why the open `sheet` is not as the rider left it, or '' when it is. `larger`: its text has
- * grown since `rememberSheet`. The marker on `window` is gone if the app or its page started again.
+ * A page step's script (run in the app's page): why the open `sheet` is not as the rider left it, or '' when it is. `larger`: its text is
+ * larger than at `rememberText` (else the same); `dpi`: the display's density, once the page has it; `noTimes`: it may show none. The marker on `window` is gone if the app or its page started again.
  */
-const sheetKept = (/** @type {string} */ sheet, /** @type {string} */ times, { larger = false } = {}) => `(() => {
+const sheetKept = (
+  /** @type {string} */ sheet,
+  /** @type {string} */ times,
+  { larger = false, dpi = 420, noTimes = false } = {},
+) => `(() => {
   if (!window.__e2eText) return 'the page started again';
   const sheet = document.querySelector('${sheet}');
   if (!sheet?.checkVisibility()) return '${sheet} is no longer open';
-  ${larger ? `const grown = (${textHeight})() / window.__e2eText; if (grown < 1.2) return 'the text did not grow (' + grown.toFixed(2) + ')';` : ''}
+  if (Math.abs(devicePixelRatio - ${dpi} / 160) > 0.01) return 'the page is not at ${dpi} dpi (' + devicePixelRatio + ')';
+  const grown = (${textHeight})() / window.__e2eText;
+  if (${larger ? 'grown < 1.2' : 'Math.abs(grown - 1) > 0.05'}) return 'the text is ' + grown.toFixed(2) + ' times its first size';
   const lines = [...document.querySelectorAll('#tabs .tab i')].filter(i => i.checkVisibility() && Math.abs(i.clientHeight / parseFloat(getComputedStyle(i).lineHeight) - 2) > 0.1);
   if (lines.length) return 'a side tab does not keep two whole lines';
-  return (${cutTimes})(${JSON.stringify(times)}).cut.join('; ');
+  const { seen, cut } = (${cutTimes})(${JSON.stringify(times)});
+  return seen || ${noTimes} ? cut.join('; ') : 'no time to look at';
 })()`;
 /** The height of one line of the page's text, as laid out. Self-contained: it runs in the page. */
 function textHeight() {
@@ -134,6 +141,8 @@ function textHeight() {
   return height;
 }
 const rememberText = `(() => { window.__e2eText = (${textHeight})(); return ''; })()`;
+/** The planner has no bus to time at night (the emulator runs on the real clock). */
+const atNight = { noTimes: true };
 /** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
 const pickDestination = `(() => {
   if (document.querySelector('#plan-sheet')?.checkVisibility()) return '';
@@ -289,22 +298,22 @@ export const FLOWS = [
       'display-route.yaml',
       // Display size, one step larger (the gate's screen is 420 dpi)
       { display: { density: 480 } },
-      { page: sheetKept('#route-sheet', TIMES.route, { larger: true }), shot: 'route-large-display' },
+      { page: sheetKept('#route-sheet', TIMES.route, { larger: true, dpi: 480 }), shot: 'route-large-display' },
       { display: { fontScale: 1, density: 420 } },
       { page: sheetKept('#route-sheet', TIMES.route), shot: 'route-text-back' },
       'display-plan.yaml',
       { page: pickDestination },
       { display: { fontScale: 1.3 } },
-      { page: sheetKept('#plan-sheet', TIMES.plan, { larger: true }), shot: 'plan-large-text' },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true }), shot: 'plan-large-text' },
       // Turned on its side, a phone stays upright; unfolded into a large screen (800 dp), the same running app turns.
       { display: { rotation: 1 } },
       { screen: 'portrait', shot: 'plan-phone-turned' },
       { display: { size: '1600x2560', density: 320 } },
       { screen: 'landscape', shot: 'plan-large-screen-turned' },
-      { page: sheetKept('#plan-sheet', TIMES.plan, { larger: true }) },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true, dpi: 320 }) },
       { display: { size: 'reset', density: 420 } },
       { screen: 'portrait', shot: 'plan-folded-again' },
-      { page: sheetKept('#plan-sheet', TIMES.plan, { larger: true }) },
+      { page: sheetKept('#plan-sheet', TIMES.plan, { ...atNight, larger: true }) },
     ],
     covers:
       'font size, display size, a turn and a fold changed while a stop, a route and a plan are open: the app does not start again, the sheet stays, the text grows with no time cut; upright on a phone, turning on a large screen',

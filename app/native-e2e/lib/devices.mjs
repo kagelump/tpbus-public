@@ -379,8 +379,9 @@ export const android = {
           ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
           ws.onerror = () => settle(reject, Error('could not reach the page over DevTools'));
           ws.onmessage = ({ data }) => {
-            const { id, result } = JSON.parse(data);
+            const { id, result, error } = JSON.parse(data);
             if (id !== 1) return;
+            if (error) return settle(reject, Error(`DevTools: ${error.message}`));
             const thrown = result?.exceptionDetails;
             if (thrown) settle(reject, Error(thrown.exception?.description ?? thrown.text));
             else settle(resolve, result?.result?.value);

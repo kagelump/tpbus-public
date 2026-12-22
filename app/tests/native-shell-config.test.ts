@@ -7,8 +7,8 @@ const list = (plist: string, key: string) => {
 };
 
 describe('the native shells and the screen', () => {
-  it('holds iPhones in portrait and lets iPads rotate', () => {
-    const plist = readFileSync('ios/App/App/Info.plist', 'utf8');
+  it.each(['Info.plist', 'Info-Debug.plist'])('holds iPhones in portrait, and lists every orientation for iPads (%s)', file => {
+    const plist = readFileSync(`ios/App/App/${file}`, 'utf8');
     expect(list(plist, 'UISupportedInterfaceOrientations')).toEqual(['Portrait']);
     expect(list(plist, 'UISupportedInterfaceOrientations~ipad')).toHaveLength(4);
   });

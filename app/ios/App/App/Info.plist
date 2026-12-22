@@ -58,7 +58,7 @@
     <array>
       <string>arm64</string>
     </array>
-    <!-- iPhones stay in portrait. An iPad, and an unfolded iPhone (which does not honour this list), rotate. -->
+    <!-- iPhones stay in portrait. An iPad has its own list below; an unfolded iPhone does not honour either and rotates. -->
     <key>UISupportedInterfaceOrientations</key>
     <array>
       <string>UIInterfaceOrientationPortrait</string>
