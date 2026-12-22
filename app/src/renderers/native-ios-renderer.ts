@@ -74,6 +74,29 @@ export function themedPosting(
   };
 }
 
+/**
+ * A tap this soon after a map gesture ended belongs to that gesture's touch. iOS's tap recogniser allows a finger about 45 pt of travel,
+ * so a short drag pans the map and also counts as a tap; and it reports a tap only after the double-tap wait (~0.3 s after the lift). A
+ * new touch cannot report one this soon: it needs its own time down and then that same wait.
+ */
+export const DRAG_TAP_MS = 350;
+
+/** The events without the taps that were short map drags: a tap during a gesture (or its glide), or within DRAG_TAP_MS of its end. */
+export function withoutDragTaps(fn: (e: RendererEvent) => void, now: () => number = () => performance.now()): (e: RendererEvent) => void {
+  let moving = false;
+  let endedAt = -Infinity;
+  return e => {
+    if (e.kind === 'cameraGestureStarted') moving = true;
+    else if (e.kind === 'cameraGestureEnded') {
+      moving = false;
+      endedAt = now();
+    } else if (e.kind === 'status' && e.status.phase !== 'ready')
+      moving = false; // a renderer that went away ends no gesture
+    else if (e.kind === 'tap' && (moving || now() - endedAt < DRAG_TAP_MS)) return;
+    fn(e);
+  };
+}
+
 function defaultNativeBridge(): NativeRendererBridge {
   const listeners = new Set<(e: RendererEvent) => void>();
   const win = window as DirectWindow;
@@ -118,6 +141,7 @@ export class NativeIOSRenderer extends NativeRendererClient {
   constructor(
     opts: { bridge?: NativeRendererBridge; loadBaseStyleJson?: (theme: string, stopTheme?: string) => Promise<string | undefined> } = {},
   ) {
-    super(opts.bridge ?? defaultNativeBridge(), opts);
+    const bridge = opts.bridge ?? defaultNativeBridge();
+    super({ ...bridge, subscribeDirect: fn => bridge.subscribeDirect(withoutDragTaps(fn)) }, opts);
   }
 }

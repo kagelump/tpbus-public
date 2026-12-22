@@ -204,6 +204,14 @@ describe('HomeController', () => {
     expect(h.writes[0]).toEqual({ marks: { ...NO_MARKS, active: L2.id } });
     expect(h.c.cardLanes).toBe(L2.id);
   });
+  it('an opened station takes the map off you: ◎ is free again, so the next tap ranks the sheet around you', () => {
+    const h = harness();
+    h.s.mode = 'centered';
+    h.c.station(null);
+    expect(h.s.mode).toBe('centered');
+    h.c.station({ lat: 25.04, lon: 121.51 });
+    expect(h.s.mode).toBe('free');
+  });
   it('marks the card in view and draws its lanes, dropping an answer for a card no longer in view or under an open stop', async () => {
     const h = harness();
     h.c.marks({ ...NO_MARKS, active: L1.id });

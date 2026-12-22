@@ -16,7 +16,7 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
   return [kind, h.label, h.sub, walkMin === null ? '' : walkWords(walkMin, lang)].filter(Boolean).join(tr(lang, '，', ', '));
 }
 
-/** A query with no result: what it was, or, while other cities' routes are still loading, only that. */
+/** The query, for when nothing matched; `loading`: other cities' routes are still loading, which the list says with or without results. */
 export interface NoResults {
   q: string;
   loading?: boolean;
@@ -32,6 +32,7 @@ export function searchResultsStatus(
   none: NoResults = { q: '' },
 ): string {
   if (!hits.length && !places && !stations) return noResultsLine(none, lang);
+  const more = none.loading ? tr(lang, '。', '. ') + noResultsLine(none, lang) : '';
   if (places || stations) {
     const n = (k: number, zh: string, en: string) => tr(lang, `${k} 個${zh}`, `${k} ${en}${k === 1 ? '' : 's'}`);
     const parts = [
@@ -39,13 +40,13 @@ export function searchResultsStatus(
       ...(stations ? [n(stations, '捷運站', 'MRT station')] : []),
       ...(places ? [n(places, '地點', 'place')] : []),
     ];
-    return tr(lang, `找到 ${parts.join('、')}`, `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)} found`);
+    return tr(lang, `找到 ${parts.join('、')}`, `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)} found`) + more;
   }
-  return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`);
+  return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`) + more;
 }
 
 /** `walkMin`: minutes on foot to each hit, from the search session's fix; rows without one show none. */
-/** `none`: the query, for the one line and hint shown when nothing matched. */
+/** `none`: the query, for the one line and hint shown when nothing matched, or the line under the results while other cities load. */
 export function renderSearchResultsHtml(
   hits: readonly SearchHit[],
   lang: Lang = DEFAULT_LANG,
@@ -64,5 +65,7 @@ export function renderSearchResultsHtml(
     })
     .join('');
   const note = walked ? tr(lang, '。', '. ') + walkNote(lang) : '';
-  return rows + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>`;
+  // Some matched, but a city still loading may hold more (and better) ones.
+  const more = none.loading ? `<li class="none">${esc(noResultsLine(none, lang))}</li>` : '';
+  return rows + more + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>`;
 }

@@ -183,6 +183,17 @@ describe('the fallback notice', () => {
     expect(both).toContain('Tainan bus live times are not updating; showing the timetable');
     expect(both).toContain('Keelung eBus live times are not updating; showing the timetable');
   });
+
+  it('names the routes it is about when others at the stop still have live times', () => {
+    const live: Arrival = { ...row('tpe:R1', 'stale'), routeName: '1', tier: 'mid', etaSeconds: 300, fallback: undefined };
+    const coach = (n: string) => ({ ...row(`kl:R${n}`, 'stale'), routeName: n });
+    expect(notices([live, coach('2088'), coach('1813')])).toContain(
+      'Keelung eBus 1813, 2088: live times are not updating; showing the timetable',
+    );
+    const many = ['1813', '2088', '1579', '9006'].map(coach);
+    const zh = presentLocation({ result: { ...empty(), arrivals: [live, ...many] }, locationId: 'L', now: T0, lang: 'zh-Hant' }).notices;
+    expect(zh.map(n => n.text)).toContain('基隆客運（1579、1813、2088 等 4 條路線）即時資料暫停更新，顯示時刻表');
+  });
 });
 
 describe('region route names keep their variant tag', () => {

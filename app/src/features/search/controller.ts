@@ -336,9 +336,10 @@ export class SearchController {
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
     this.metroTop = !!metro?.top;
-    // No bus result: show the places and stations alone (or the places' loading line) rather than "no match".
+    // No bus result: show the places and stations alone (or the places' loading line) rather than "no match";
+    // under places or stations, still that other cities are loading.
     const busHtml =
-      !this.hits.length && (this.placeRows.length || placeState === 'loading' || this.metroCount)
+      !this.hits.length && (placeState === 'loading' || (!none.loading && (this.placeRows.length || this.metroCount)))
         ? ''
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none);
     results.innerHTML = metro?.top ? metro.html + busHtml + placeHtml : busHtml + (metro?.html ?? '') + placeHtml;

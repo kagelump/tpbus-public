@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { RENDERER_PROTOCOL_VERSION, type RendererEvent } from '../src/renderer-api';
-import { NativeIOSRenderer, themedPosting } from '../src/renderers/native-ios-renderer';
+import { DRAG_TAP_MS, NativeIOSRenderer, themedPosting, withoutDragTaps } from '../src/renderers/native-ios-renderer';
 import { THEMES } from '../src/core/theme';
 import { cssColorRgba, NATIVE_CROSSING_LAYER } from '../src/renderers/native-theme-paints';
 import { createWireMockBridge } from './fixtures/renderer/native-wire';
@@ -28,6 +28,42 @@ runRendererConformanceSuite('NativeIOSRenderer (typed wire bridge)', async (opts
     actualCamera: () => core.actualCamera(),
     maxCachedPaths: opts.maxCachedPaths,
   };
+});
+
+describe('withoutDragTaps', () => {
+  const ev = (kind: string, more = {}) => ({ kind, ...more }) as unknown as RendererEvent;
+  const setup = () => {
+    let t = 1000;
+    const out: string[] = [];
+    const send = withoutDragTaps(
+      e => void out.push(e.kind),
+      () => t,
+    );
+    return { out, send, wait: (ms: number) => void (t += ms) };
+  };
+
+  it('drops the tap a short drag also counts as: during the gesture or its glide, and just after it', () => {
+    const { out, send, wait } = setup();
+    send(ev('cameraGestureStarted'));
+    send(ev('tap'));
+    send(ev('cameraGestureEnded'));
+    wait(DRAG_TAP_MS - 1);
+    send(ev('tap'));
+    expect(out).toEqual(['cameraGestureStarted', 'cameraGestureEnded']);
+  });
+
+  it('keeps a tap with no gesture, one of its own after a gesture, and one after a renderer that went away mid-gesture', () => {
+    const { out, send, wait } = setup();
+    send(ev('tap'));
+    send(ev('cameraGestureStarted'));
+    send(ev('cameraGestureEnded'));
+    wait(DRAG_TAP_MS);
+    send(ev('tap'));
+    send(ev('cameraGestureStarted'));
+    send(ev('status', { status: { phase: 'failed' } }));
+    send(ev('tap'));
+    expect(out.filter(k => k === 'tap')).toHaveLength(3);
+  });
 });
 
 describe('NativeIOSRenderer bridge guards', () => {

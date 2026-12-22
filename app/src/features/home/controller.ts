@@ -112,7 +112,12 @@ export class HomeController {
   station(at: { lat: number; lon: number } | null): void {
     const was = this._stationOpen;
     this._stationOpen = !!at;
-    if (at) this.d.home.showPlace(at); // gives new marks, with the station already open
+    if (at) {
+      this.d.home.showPlace(at); // gives new marks, with the station already open
+      // The map is at the station now, not on you: the next ◎ finds you and ranks the sheet there again, as after a carousel reveal.
+      // Left centred, ◎ switched to 3D: the map went back to you with the station's stops still listed.
+      if (this.d.mapMode() !== 'free') this.d.setMapMode('free');
+    }
     if (was !== this._stationOpen && this._marks) this.marks(this._marks);
   }
 
