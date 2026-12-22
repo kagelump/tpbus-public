@@ -1382,8 +1382,8 @@ export function bootstrap(env: AppEnv): void {
    *  A fix on its way (the watch, or ◎'s own request) is not off. */
   function locateAvailability(): LocateAvailability {
     if (!locationSupported()) return 'unsupported';
-    if (nearby.isOff(userFix()?.at)) return 'off'; // location services switched off: a fix of before is not you now
     const st = locationService.state.get();
+    if (st.problem !== 'denied' && nearby.isOff(userFix()?.at)) return 'off'; // an older fix is not you now; a refusal since then wins
     // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
     if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
     if (st.problem === 'denied' || nearby.lastFailure === 'denied') return 'denied';
@@ -2152,7 +2152,11 @@ export function bootstrap(env: AppEnv): void {
       });
       // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
       const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
-      const locate = (then: () => void) => void locationService.request({ ...LOCATE_NOW, purpose: 'locate' }).then(then, then);
+      const locate = (then: () => void) =>
+        void locationService
+          .request({ ...LOCATE_NOW, purpose: 'locate' })
+          .catch(nearby.toastFailure)
+          .then(then);
       const planScreen = new PlanScreen({
         controller: planController,
         trip: tripController,
