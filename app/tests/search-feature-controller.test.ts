@@ -77,6 +77,14 @@ describe('SearchController', () => {
     expect(d.status.textContent).toBe('其他縣市的路線還在載入…');
   });
 
+  it('with stations but no bus result, says other cities are loading under the stations, so they stay put when it goes', () => {
+    const section = () => ({ html: '<li id="st">西門</li>', count: 1, top: false });
+    const { d } = setup({ regionsLoading: () => true, metro: { section } as never });
+    type(d.input, 'zzqq');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect([...d.results.children].map(li => li.id || li.className)).toEqual(['st', 'none']);
+  });
+
   it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {
     const { ctl, d } = setup();
     d.input.value = '信義敦化';

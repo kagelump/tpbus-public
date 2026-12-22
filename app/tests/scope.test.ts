@@ -99,9 +99,16 @@ describe('source scope in search', () => {
   it('while other cities are still loading, says only that', () => {
     for (const lang of langs) {
       const none = { q: 'zz', loading: true };
+      const hit = { kind: 'place' as const, placeId: 'p1', label: '甲', labelEn: 'Alpha', sub: '', subEn: '', score: 1 };
       const loading = lang === 'en' ? 'Other cities are still loading…' : '其他縣市的路線還在載入…';
       expect(renderSearchResultsHtml([], lang, undefined, none)).toBe(`<li class="none">${loading}</li>`);
       expect(searchResultsStatus([], lang, 0, 0, none)).toBe(loading);
+      // Some matched already: the rows stay, and the list still says more may come.
+      const html = renderSearchResultsHtml([hit], lang, undefined, none);
+      expect(html).toContain('<button');
+      expect(html).toContain(`<li class="none">${loading}</li>`);
+      expect(searchResultsStatus([hit], lang, 0, 0, none)).toContain(loading);
+      expect(renderSearchResultsHtml([hit], lang, undefined, { q: 'zz' })).not.toContain(loading);
     }
   });
 });

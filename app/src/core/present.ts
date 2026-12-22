@@ -10,7 +10,7 @@
 //   claim like "no buses within 30 minutes".
 import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
 import { busNearbyLabel, etaLabel, freshness, heldEstimateOverdue, tierOf, type EtaLabel } from './status';
-import { type Lang, tr, DEFAULT_LANG } from './i18n';
+import { type Lang, routeNameText, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
 import { failedFetchAgeText } from './refresh';
 import { feedClocksOf, judgeFeedClock } from './eta-clock';
@@ -80,6 +80,16 @@ function locationClock(rows: PresentRow[], r: ArrivalsResult, city: City | undef
 
 const sortRows = (x: PresentRow, y: PresentRow) =>
   x.label.sortKey - y.label.sortKey || x.arrival.routeName.localeCompare(y.arrival.routeName, 'en', { numeric: true });
+
+/** The routes a feed notice is about, by number (at most three, then how many more). */
+function pausedRoutes(rows: readonly PresentRow[], lang: Lang): string {
+  const names = [...new Set(rows.map(({ arrival: a }) => routeNameText(lang, a.routeName, a.routeNameEn)))].sort((a, b) =>
+    a.localeCompare(b, 'en', { numeric: true }),
+  );
+  const shown = names.slice(0, 3).join(tr(lang, '、', ', ')),
+    n = names.length;
+  return n > 3 ? tr(lang, `${shown} 等 ${n} 條路線`, `${shown} and ${n - 3} more`) : shown;
+}
 
 export function presentLocation(input: {
   result: ArrivalsResult | null;
@@ -194,13 +204,22 @@ export function presentLocation(input: {
       [a => !CITY_SITES.some(([pre]) => a.routeId.startsWith(pre)), '基隆客運', 'Keelung eBus'],
     ];
     for (const [mine, zh, en] of SITES) {
-      const fallbacks = new Set(rows.filter(x => mine(x.arrival)).map(x => x.arrival.fallback));
-      if (fallbacks.has('failed') || fallbacks.has('stale'))
+      const own = rows.filter(x => mine(x.arrival));
+      const paused = own.filter(x => x.arrival.fallback === 'failed' || x.arrival.fallback === 'stale');
+      // Other routes here still have their live times: name the ones that do not, or the notice reads as about the whole stop.
+      const routes = rows.some(x => !x.arrival.fallback) ? pausedRoutes(paused, lang) : '';
+      if (paused.length)
         notices.push({
           kind: 'stale',
-          text: tr(lang, `${zh}即時資料暫停更新，顯示時刻表`, `${en} live times are not updating; showing the timetable`),
+          text: routes
+            ? tr(
+                lang,
+                `${zh}（${routes}）即時資料暫停更新，顯示時刻表`,
+                `${en} ${routes}: live times are not updating; showing the timetable`,
+              )
+            : tr(lang, `${zh}即時資料暫停更新，顯示時刻表`, `${en} live times are not updating; showing the timetable`),
         });
-      else if (fallbacks.has('unavailable'))
+      else if (own.some(x => x.arrival.fallback === 'unavailable'))
         notices.push({
           kind: 'unknown',
           text: tr(lang, `此版本無${zh}即時資料，顯示時刻表`, `No ${en} live times in this version; showing the timetable`),

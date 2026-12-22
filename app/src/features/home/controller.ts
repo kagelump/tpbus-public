@@ -112,7 +112,9 @@ export class HomeController {
   station(at: { lat: number; lon: number } | null): void {
     const was = this._stationOpen;
     this._stationOpen = !!at;
-    if (at) this.d.home.showPlace(at); // gives new marks, with the station already open
+    // Gives new marks, with the station already open. Ranked from a station away from you, the next ◎ finds you and ranks there again (left
+    // centred, it switched to 3D with the station's stops still listed). One near you leaves the ranking, and ◎'s mode, alone.
+    if (at && this.d.home.showPlace(at) && this.d.mapMode() !== 'free') this.d.setMapMode('free');
     if (was !== this._stationOpen && this._marks) this.marks(this._marks);
   }
 
