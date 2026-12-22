@@ -110,6 +110,15 @@ describe('MRT map layer style (contract §21)', () => {
     expect(JSON.stringify(ms.layers)).not.toMatch(/icon-image|global-state/);
   });
 
+  it('draws the names by the ranks the iOS renderer filters by (WireMetroLayerState.freeNameRanks)', () => {
+    const swift = readFileSync(new URL('../native/BusOverlay/Sources/BusOverlay/WireProtocol.swift', import.meta.url), 'utf8');
+    const ranks = JSON.parse(`{${/freeNameRanks = \[(.*?)\]/.exec(swift)![1]}}`) as Record<string, number>;
+    const names = ids.filter(id => /^metro-name/.test(id));
+    expect(Object.keys(ranks).sort()).toEqual([...names].sort());
+    for (const id of names)
+      expect(ms.layers.find(l => l.id === id)!.filter).toEqual(['all', ['has', 'name'], ['==', ['get', 'rank'], ranks[id]]]);
+  });
+
   it('picks one set by the scene part', () => {
     expect(metroLayerVisible('metro-line', { visible: true })).toBe(true);
     expect(metroLayerVisible('metro-dim-line', { visible: true })).toBe(false);

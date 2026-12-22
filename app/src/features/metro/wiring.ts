@@ -5,7 +5,7 @@ import type { MapCard } from '../../ui/map-card';
 import type { MetroStations, MetroStationsDeps } from './controller';
 
 /** What the station card needs from the app (app/metro-map hands it over). */
-export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'room'> {
+export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'room' | 'settled'> {
   /** The bottom card over the map, created on demand. */
   card(): MapCard;
   /** A station's card opened (usage). */
@@ -20,6 +20,29 @@ export interface MetroStationWiring {
   section(q: string): { html: string; count: number; top: boolean } | null;
   choose(i: number): void;
 }
+
+/** Still for this long is settled; after this long it is taken as it is (ms). */
+const STILL_MS = 120,
+  STILL_MAX_MS = 600;
+
+/** Runs a callback once `read` has kept its value for STILL_MS, looked at each frame. */
+export function whenStill(read: () => unknown): (then: () => void) => void {
+  return then => {
+    const start = performance.now();
+    let since = start,
+      last = read();
+    const look = () => {
+      const now = performance.now(),
+        v = read();
+      if (v !== last) [last, since] = [v, now];
+      if (now - since >= STILL_MS || now - start >= STILL_MAX_MS) then();
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  };
+}
+
+const cardEl = () => document.getElementById('mapcard');
 
 export function wireStations(
   make: (deps: MetroStationsDeps) => MetroStations,
@@ -52,7 +75,9 @@ export function wireStations(
       },
     },
     select: app.select,
-    room: () => ({ height: innerHeight, cardTop: document.getElementById('mapcard')?.getBoundingClientRect().top ?? innerHeight }),
+    // The card's place in the layout, not on screen: it slides in.
+    room: () => ({ height: innerHeight, cardTop: cardEl()?.offsetTop ?? innerHeight }),
+    settled: whenStill(() => cardEl()?.offsetTop),
   });
   let live = false;
   let lang = app.lang();

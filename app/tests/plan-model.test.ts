@@ -164,6 +164,12 @@ const INDEX2 = {
 };
 
 describe('optionSteps', () => {
+  it("marks the start as the rider's own location only when it is", () => {
+    const start = (originYou: boolean) =>
+      optionSteps(change(), INDEX2, 'zh-Hant', { origin: '起點', originYou, destination: '目的地' })[0] as { you?: boolean };
+    expect(start(true).you).toBe(true);
+    expect(start(false)).not.toHaveProperty('you');
+  });
   it('lays a trip out as a rail of places, walks and rides, with the change folded into the ride it leads to', () => {
     const steps = optionSteps(change(), INDEX2, 'zh-Hant', { origin: '你的位置', originYou: true, destination: '目的地' });
     expect(steps.map(s => s.kind)).toEqual(['place', 'walk', 'ride', 'ride', 'place', 'walk', 'place']);
