@@ -173,7 +173,7 @@ function harness(over: Partial<StopScreenDeps> = {}) {
     closeMapCard: () => void log.push('closeMapCard'),
     mapMode: () => mapMode,
     setMapMode: m => void log.push(`setMapMode:${(mapMode = m)}`),
-    placeOf: id => PLACES.find(p => p.id === id),
+    placeOf: (id, loc) => PLACES.find(p => p.id === id) ?? PLACES.find(p => p.locations.some(l => l.id === loc)),
     catIndex: () => INDEX,
     uiLang: () => 'zh-Hant',
     reportWindow: () => {},
@@ -315,6 +315,17 @@ describe('StopScreenController', () => {
     expect(h.router.nav.current.kind).toBe('map');
     expect(h.stopSession.place).toBeNull();
     expect(h.watches).toHaveLength(0);
+  });
+
+  it("opens a frame whose place id changed with newer data by its boarding side, under the place's id now", () => {
+    const { screen, stopSession, router } = harness();
+    const p = PLACES[0]!,
+      side = p.locations[0]!.id;
+    router.push({ ...screen.frameFor(p, side), placeId: 'place:its-old-id' });
+    router.show(router.nav.current, 'back');
+    expect(stopSession.place).toBe(p);
+    expect(stopSession.selLoc).toBe(side);
+    expect(router.nav.current).toMatchObject({ kind: 'stop', placeId: p.id, locationId: side });
   });
 
   it('opens Stop B over Stop A without A’s arrivals, and a side keeps the stop’s watch', async () => {
