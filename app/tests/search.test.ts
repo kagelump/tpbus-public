@@ -3,6 +3,7 @@
 // Labels are real Taipei / New Taipei route names; the table is query -> expected top results.
 import { describe, expect, it } from 'vitest';
 import { abbreviationGap, buildSearchIndex, search } from '../src/core/search';
+import { cityOf } from '../src/core/stop-city';
 import type { Place, Route, StaticIndex } from '../src/core/types';
 
 const LABELS = [
@@ -299,11 +300,7 @@ describe('stop rows riders can tell apart', () => {
   const subs = (q: string, lang: 'zh-Hant' | 'en' = 'zh-Hant') => search(index, q, 20, lang).map(h => `${h.label}: ${h.sub}`);
 
   it('give two stops of one name each the street they are on; a stop with a name of its own keeps its plain line', () => {
-    expect(subs('西門')).toEqual([
-      '西門: 中華路一段166號 · 2 個站位 · 南 北',
-      '西門: 龍米路三段40號對向 · 2 個站位 · 東 西',
-      '西門市場: 1 個站位 · 西',
-    ]);
+    expect(subs('西門')).toEqual(['西門: 中華路一段 · 2 個站位 · 南 北', '西門: 龍米路三段 · 2 個站位 · 東 西', '西門市場: 1 個站位 · 西']);
   });
 
   it('in English, name the street only when the address is English; else the sides tell the two apart, with no Chinese', () => {
@@ -323,9 +320,97 @@ describe('stop rows riders can tell apart', () => {
       { ...stop('g2', '加油站', loc('n3', '淡金路100號(向東北)', 'NE'), loc('n4', '淡金路101號(向西南)', 'SW')), nameEn: 'Gas Station' },
     ]);
     expect(search(gas, 'gas station', 20, 'en').map(h => h.sub)).toEqual([
-      '寶橋路156號前 · 2 boarding sides · NE SW',
-      '淡金路100號 · 2 boarding sides · NE SW',
+      '寶橋路 · 2 boarding sides · NE SW',
+      '淡金路 · 2 boarding sides · NE SW',
     ]);
+  });
+
+  describe('in more than one city', () => {
+    const none = { routes: {}, visitsByLocation: {} } as unknown as StaticIndex;
+    const at = (id: string, name: string, nameEn: string, lat: number, lon: number, address = '', bearing = 'E'): Place => ({
+      ...stop(id, name, loc(id, address, bearing)),
+      nameEn,
+      lat,
+      lon,
+    });
+    const taipei = at('tpe:L1', '捷運市政府站', 'MRT City Hall', 25.0409, 121.5655, '忠孝東路五段2號(向東)');
+    const taichung = at('txg:L1', '捷運市政府站', 'MRT City Hall', 24.162, 120.6483, '臺中市西屯區臺灣大道三段251號');
+    const rows = (lang: 'zh-Hant' | 'en', ...stops: Place[]) =>
+      search(buildSearchIndex(none, stops), lang === 'en' ? 'city hall' : '市政府', 20, lang, { cityOf }).map(h => h.sub);
+
+    it('say which city each stop is in, first, then its district and road', () => {
+      expect(rows('zh-Hant', taipei, taichung)).toEqual([
+        '臺北市 · 忠孝東路五段 · 1 個站位 · 東',
+        '臺中市 · 西屯區臺灣大道三段 · 1 個站位 · 東',
+      ]);
+    });
+
+    it('in English, name it in English, with no Chinese at all when the city tells the two apart', () => {
+      expect(rows('en', taipei, taichung)).toEqual(['Taipei · 1 boarding side · E', 'Taichung · 1 boarding side · E']);
+    });
+
+    it('in English, put the city before the Chinese street of two rows in one city that would read the same', () => {
+      const near = at('txg:L2', '市政府', 'MRT City Hall', 24.1615, 120.6486, '臺中市西屯區文心路二段588號');
+      expect(rows('en', taipei, taichung, near)).toEqual([
+        'Taipei · 1 boarding side · E',
+        'Taichung · 西屯區臺灣大道三段 · 1 boarding side · E',
+        'Taichung · 西屯區文心路二段 · 1 boarding side · E',
+      ]);
+    });
+
+    it('name the city first even when the address has it further in, and never in Chinese in an English row', () => {
+      const odd = (id: string) => at(id, '市政府', 'MRT City Hall', 24.8016, 120.9717, '玄奘路98號附近新竹市路燈編號183008對面');
+      expect(rows('zh-Hant', taipei, odd('hsz:L1'))[0]).toMatch(/^新竹市 · /);
+      expect(rows('en', taipei, odd('hsz:L1'), odd('hsz:L2')).join()).not.toMatch(/新竹市/);
+      const plain = search(buildSearchIndex(none, [odd('hsz:L1'), odd('hsz:L2')]), 'city hall', 20, 'en').map(h => h.sub);
+      expect(plain.join()).not.toMatch(/新竹市/);
+    });
+
+    it('name no city when every row is in the same one, or the outlines are not loaded', () => {
+      const other = at('tpe:L2', '市政府', 'City Hall', 25.0375, 121.5637, '市府路1號(向北)', 'N');
+      expect(rows('zh-Hant', taipei, other)).toEqual(['1 個站位 · 北', '1 個站位 · 東']);
+      const bare = search(buildSearchIndex(none, [taipei, taichung]), '市政府', 20, 'en').map(h => h.sub);
+      expect(bare.join()).not.toMatch(/Taipei|Taichung|臺中市/);
+    });
+  });
+
+  it('shorten an address to its district and road, and keep the house number when a namesake is on the same road', () => {
+    const sub = (...addresses: string[]) =>
+      search(
+        buildSearchIndex(
+          { routes: {}, visitsByLocation: {} } as unknown as StaticIndex,
+          addresses.map((a, i) => stop(`p${i}`, '站', loc(`p${i}`, a, 'E'))),
+        ),
+        '站',
+      ).map(h => h.sub.split(' · ')[0]);
+    expect(sub('嘉義縣朴子市平和里四維路一段300號', '600臺南市東區1鄰中華東路二段77巷5之2號對面')).toEqual([
+      '朴子市四維路一段',
+      '東區1鄰中華東路二段77巷',
+    ]);
+    // Written twice, with a county road, or in forms the feeds mix.
+    expect(sub('嘉義市西區嘉義市西區文化路456號', '宜蘭縣頭城鎮宜蘭縣頭城鎮金盈里宜三路一段203號對面')).toEqual([
+      '西區文化路',
+      '頭城鎮宜三路一段',
+    ]);
+    expect(sub('南投縣道152線', '高雄市前鎮區草衙里翠亨北路３９２號')).toEqual(['南投縣道152線', '前鎮區翠亨北路']);
+    expect(sub('新店路101‐1號', '中正路5、7號')).toEqual(['新店路', '中正路']);
+    // A road named like a village is not cut.
+    expect(sub('新北市八里區八里大道10號', '嘉義縣番路鄉阿里山公路5號', '花蓮縣花蓮市國聯一路98號')).toEqual([
+      '八里區八里大道',
+      '番路鄉阿里山公路',
+      '花蓮市國聯一路',
+    ]);
+    expect(sub('新北市金山區金山區中正路65號東', '')[0]).toBe('金山區中正路');
+    expect(sub('新北市新店區新烏路二段198巷口對面候車亭', '')[0]).toBe('新店區新烏路二段198巷');
+    expect(sub('桃園市桃園區永安路176號', '桃園市桃園區永安路900號對面')).toEqual(['桃園區永安路176號', '桃園區永安路900號對面']);
+  });
+
+  it('say the address of a stop with no known side without its city, and in English leave a Chinese one out', () => {
+    const one = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
+      { ...stop('q1', '廟口', loc('q1', '臺中市北屯區中清路二段346號', '')), nameEn: 'Temple' },
+    ]);
+    expect(search(one, '廟口')[0]!.sub).toBe('1 個站位 · 北屯區中清路二段346號');
+    expect(search(one, 'temple', 20, 'en')[0]!.sub).toBe('1 boarding side');
   });
 
   it('read the sides in Chinese as the compass does, and keep the letters in English', () => {

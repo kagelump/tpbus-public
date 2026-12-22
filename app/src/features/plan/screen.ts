@@ -31,6 +31,10 @@ export interface PlanScreenDeps {
   frame(points: readonly (readonly [number, number])[], detent: Detent, maxZoom?: number): void;
   /** Record the shown option in the current frame (no history). */
   updateFrame(fn: (f: PlanFrame) => PlanFrame): void;
+  /**
+   * The detent the planner's sheet rests at, is moving to, or comes back to when the trip-end picker closes: a fit for the height it is
+   * passing through leaves the trip under the sheet.
+   */
   detent(): Detent;
   /** Back out of the planner. */
   back(): void;
@@ -45,11 +49,6 @@ export class PlanScreen {
   private tripFramed: string | null = null;
   /** The trip's ends the map was last framed on before there was a plan. */
   private endsKey: string | null = null;
-  /**
-   * The detent the sheet is opening to, until the first plan is framed: during the sheet's opening move `detent()` still reads the
-   * height it started from (the peek), and a fit for that put the trip under the half sheet.
-   */
-  private opening: Detent | null = null;
 
   constructor(private readonly d: PlanScreenDeps) {}
 
@@ -59,7 +58,6 @@ export class PlanScreen {
     this.unsub?.();
     this.framedKey = null;
     this.endsKey = null;
-    this.opening = frame.detent;
     if (frame.trip && d.trip.active) return this.showTrip(frame.detent);
     d.tripView.hidden = true;
     d.view.hidden = false;
@@ -70,19 +68,17 @@ export class PlanScreen {
   }
 
   /** Change the trip in place (no history: Back still leaves the planner) and plan it. */
-  private replanWith(trip: PlanTrip, detent: Detent | null = null): void {
+  private replanWith(trip: PlanTrip): void {
     this.framedKey = null;
     this.endsKey = null;
-    this.opening = detent; // null: the rider has the sheet where they want it by now
     this.d.updateFrame(f => ({ ...f, origin: trip.from, destination: trip.to, departAt: trip.departAt, selectedKey: null }));
     void this.d.controller.start(trip);
   }
 
   /** Set one end of the trip (the picker, a dropped pin). */
-  /** A trip end chosen in the place search, which closes to half height: frame for that, not for the full sheet it is leaving. */
   setEnd(end: 'from' | 'to', e: PlanEndpoint): void {
     const t = this.d.controller.view.get().trip;
-    this.replanWith(end === 'from' ? { ...t, from: e } : { ...t, to: e }, 'half');
+    this.replanWith(end === 'from' ? { ...t, from: e } : { ...t, to: e });
   }
 
   swap(): void {
@@ -159,7 +155,6 @@ export class PlanScreen {
   private showTrip(detent: Detent): void {
     const d = this.d;
     this.tripFramed = null;
-    this.opening = null;
     d.view.hidden = true;
     d.tripView.hidden = false;
     d.showSheet(detent);
@@ -242,8 +237,7 @@ export class PlanScreen {
     // Frame the shown option once per option (not on the live pass's redraw, which would move the map under the rider's thumb).
     if (v.selectedKey && optionShape(v.selectedKey) !== this.framedKey && v.from && v.to) {
       this.framedKey = optionShape(v.selectedKey);
-      d.frame([...selectedPoints, [v.from.lon, v.from.lat], [v.to.lon, v.to.lat]], this.opening ?? d.detent());
-      this.opening = null;
+      d.frame([...selectedPoints, [v.from.lon, v.from.lat], [v.to.lon, v.to.lat]], d.detent());
     }
   }
 
@@ -268,7 +262,7 @@ export class PlanScreen {
     this.endsKey = key;
     this.d.frame(
       ends.map(e => [e.lon, e.lat] as const),
-      this.opening ?? this.d.detent(),
+      this.d.detent(),
       ends.length === 1 ? END_ZOOM : undefined,
     );
   }
