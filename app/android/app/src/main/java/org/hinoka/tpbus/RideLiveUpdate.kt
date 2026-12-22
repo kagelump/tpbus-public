@@ -113,7 +113,7 @@ internal fun stopNumber(value: Any?): Int? {
  * - The bar is the whole ride, from where it began (the boarding stop) on the left to the get-off stop on the right, drawn by the
  *   style's end icon, the iOS card's ring (the system draws no point at either end of a bar). Its scale is fixed for the ride, so the
  *   bus only moves right.
- * - One dot, amber: the stop before the get-off stop, where the get-off alert fires. No other stop is drawn; the text counts them.
+ * - One dot, amber: the stop before the get-off stop, where the get-off alert fires (later on a long freeway leg). No other stop is drawn; the text counts them.
  * - The last few stops get even steps and a long ride's early stretch is drawn no longer than they are, so the dot keeps clear of the
  *   ring however long the ride.
  * - The dot fades while ahead of the bus and fills once passed (the style's own styling by progress); under the bus pill it is not drawn.
@@ -159,9 +159,12 @@ internal class RideCardCopy(val card: RideCard, private val zh: Boolean) {
     /** The stops left, only while progress is fresh. */
     private val stops: Int? get() = card.remainingStops?.takeIf { card.fresh && !card.locationOnly }
 
-    /** One stop left (or none: the bus is stopped at the get-off stop) is the next stop, never "1 stop" or "0 stops". */
+    /**
+     * None left (the bus is stopped at the get-off stop) is "Get off next", never "0 stops". One left is "1 stop left", as on iOS: a last
+     * leg by freeway keeps this line for up to 27 km before the alert, whose own words "get off next" are.
+     */
     private fun remaining(stops: Int) =
-        if (stops <= 1) text("下一站下車", "Get off next") else text("剩 $stops 站", "$stops stops left")
+        if (stops < 1) text("下一站下車", "Get off next") else text("剩 $stops 站", if (stops == 1) "1 stop left" else "$stops stops left")
 
     /** The big line: the get-off stop, as on iOS. */
     val title: String get() = card.destination
@@ -190,7 +193,7 @@ internal class RideCardCopy(val card: RideCard, private val zh: Boolean) {
     val chip: String?
         get() = when {
             card.phase == RideCardPhase.BOARDING -> text("候車", "At stop")
-            else -> stops?.let { if (it <= 1) text("下一站", "Next") else text("$it 站", "$it stops") }
+            else -> stops?.let { if (it < 1) text("下一站", "Next") else text("$it 站", if (it == 1) "1 stop" else "$it stops") }
         }
 
     /** The small line (the notification's subtext): the next stop while progress is fresh and it is not the get-off stop. */

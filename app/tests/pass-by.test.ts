@@ -4,6 +4,7 @@ import { groupPlaces } from '../src/core/group';
 import { directionPhrase, nextStopLabel } from '../src/core/label';
 import { isPassBy, passBysBetween } from '../src/core/pass-by';
 import { rideBanner, type RideBannerInput } from '../src/core/ride-banner';
+import { buildAdaptiveRideSnapshot, buildProximityRideSnapshot } from '../src/core/ride-reminder';
 import { routeDistances } from '../src/core/route-keys';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { buildRouteDetail } from '../src/core/route-detail';
@@ -135,6 +136,14 @@ describe('points a bus only drives past', () => {
       });
     expect(b(null)).toMatchObject({ next: 4, title: 'Next: E · About 15.5 km' });
     expect(b(4).title).toMatch(/^Next stop is yours: E/);
+  });
+  it('are marked, not removed, in the route the get-off reminder hands the phone', () => {
+    const d = buildRouteDetail(index, 'ntpc:R1', 'en')!;
+    for (const result of [buildAdaptiveRideSnapshot(d, 0), buildProximityRideSnapshot(d, 0, 4)]) {
+      if (!('snapshot' in result)) throw new Error(result.reason);
+      expect(result.snapshot.stops.map(s => s.occurrence)).toEqual([0, 1, 2, 3, 4]);
+      expect(result.snapshot.stops.map(s => s.passBy)).toEqual([undefined, undefined, true, true, undefined]);
+    }
   });
   it('are not counted between two stops, and nearby routes need a stop to board at', () => {
     expect(passBysBetween(visits, 1, 4)).toBe(2);

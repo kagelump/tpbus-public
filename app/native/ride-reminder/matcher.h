@@ -19,6 +19,8 @@ RideMatcher *ride_matcher_create(const double *lon_lat, int count, const int *ve
                                 const double *metres, int stops, int destination, int boarding);
 /* The vertices are stop locations. Require a verified previous stop and suppress chord-derived ETA. */
 void ride_matcher_use_stop_sequence(RideMatcher *matcher);
+/* The bus only drives past this stop index: it is matched like the others, but "next stop" counts from the last stop not marked. */
+void ride_matcher_mark_pass_by(RideMatcher *matcher, int stop);
 /* A location-only alert never reports stop order or ETA. Set the approach to NaN if unknown. */
 RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_lon, double from_lat);
 void ride_matcher_destroy(RideMatcher *matcher);

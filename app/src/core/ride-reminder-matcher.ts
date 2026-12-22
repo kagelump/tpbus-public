@@ -50,6 +50,13 @@ const MIN_ADVANCE_M = 5;
  */
 const ADVANCE_WINDOW_MS = 4_000;
 const MIN_ALERT_DISTANCE_M = 12;
+/**
+ * Where points the bus only drives past (`passBy`) lie between the last stop and the destination, that leg is a freeway run of 4 to 27 km:
+ * "get off next" as it starts would come up to half an hour early. It waits until the destination is this near, by distance or, at the
+ * bus's present speed, by time, whichever comes first. A leg without such points alerts as it starts.
+ */
+const LONG_LEG_LEAD_M = 2_000;
+const LONG_LEG_LEAD_S = 180;
 const MAX_CANDIDATES = 12;
 
 /** Deterministic reference matcher. The native runtime owns its location input and any alert side effects. */
@@ -231,8 +238,9 @@ export class RideReminderMatcher {
     this.boardingOccurrence = undefined;
 
     const destination = this.shape.stopS[this.destinationOccurrence]!;
-    const preceding = this.shape.stopS[this.destinationOccurrence - 1]!;
-    const departureMargin = this.departureMargin(this.destinationOccurrence - 1);
+    const before = this.stopBefore(this.destinationOccurrence);
+    const preceding = this.shape.stopS[before]!;
+    const departureMargin = this.departureMargin(before);
     const remainingDistanceM = Math.max(0, destination - match.progressM);
     const lastPassed = match.lastPassedOccurrence;
     const next = lastPassed + 1;
@@ -254,13 +262,23 @@ export class RideReminderMatcher {
     if (match.reliable && moving && match.progressM >= arrivalThreshold) return { ...progress, state: 'missed', remainingStops: 0 };
 
     if (moving && remainingDistanceM >= MIN_ALERT_DISTANCE_M) {
-      if (match.reliable && match.progressM >= preceding + departureMargin)
+      const near =
+        (before === this.destinationOccurrence - 1 && !this.route.stops[before]!.passBy) ||
+        remainingDistanceM <= Math.max(LONG_LEG_LEAD_M, match.speedMps * LONG_LEG_LEAD_S);
+      if (match.reliable && near && match.progressM >= preceding + departureMargin)
         return { ...progress, state: 'approaching', alert: 'next-stop' };
       const imminent = remainingDistanceM <= Math.min(210, match.speedMps * 20);
-      const approachingPrecedingStop = next >= this.destinationOccurrence - 1;
+      const approachingPrecedingStop = next >= before;
       if (approachingPrecedingStop && imminent && match.lateralM <= 22) return { ...progress, state: 'approaching', alert: 'qualified' };
     }
     return { ...progress, state: remainingDistanceM <= 210 ? 'approaching' : 'tracking' };
+  }
+
+  /** The last stop before `occurrence` the bus serves (the snapshot's first row when it serves none). */
+  private stopBefore(occurrence: number): number {
+    let before = occurrence - 1;
+    while (before > 0 && this.route.stops[before]!.passBy) before--;
+    return before;
   }
 
   private departureMargin(occurrence: number): number {

@@ -43,6 +43,8 @@ private final class RideSession {
     var revision: Int { status["destinationRevision"] as? Int ?? 0 }
     var notificationId: String { rideAlertPrefix + id }
     var stops: [JSObject] { route["stops"] as? [JSObject] ?? [] }
+    /// Which stops the bus only drives past, as the page marked them (none from an older page).
+    var passBy: [Bool] { stops.map { $0["passBy"] as? Bool == true } }
 
     static func parse(_ config: JSObject) -> RideSession? {
         let now = rideNow()
@@ -107,8 +109,12 @@ private final class RideSession {
             vertices.append(intVertex)
             distances.append(distance)
         }
-        return ride_matcher_create(coords.flatMap { $0 }, Int32(coords.count), vertices, distances, Int32(stops.count),
-                                   Int32(destination), Int32(boarding))
+        let matcher = ride_matcher_create(coords.flatMap { $0 }, Int32(coords.count), vertices, distances, Int32(stops.count),
+                                          Int32(destination), Int32(boarding))
+        if let matcher {
+            for (i, stop) in stops.enumerated() where stop["passBy"] as? Bool == true { ride_matcher_mark_pass_by(matcher, Int32(i)) }
+        }
+        return matcher
     }
 }
 
@@ -243,27 +249,31 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
               let raw = session.status["state"] as? String,
               let phase = RideLiveActivityPhase(rawValue: raw) else { return }
         let attributes = RideLiveActivityAttributes(session: id, route: route, chinese: session.zh)
-        let occurrence = RideLiveActivityContent.stopNumber(session.status["nextOccurrence"])
-        let nextStop = occurrence.flatMap { next in
-            session.stops.indices.contains(next) && next != session.status["destinationOccurrence"] as? Int
-                ? session.stops[next]["name"] as? String : nil
+        let stops = session.stops
+        let destinationIndex = RideLiveActivityContent.stopNumber(session.status["destinationOccurrence"])
+        // Stops the bus serves only: the matcher's rows include points on freeways it just drives past.
+        let served = RideReminderPolicy.served(
+            lastPassed: RideLiveActivityContent.stopNumber(session.status["lastPassedOccurrence"]),
+            next: RideLiveActivityContent.stopNumber(session.status["nextOccurrence"]),
+            remaining: RideLiveActivityContent.stopNumber(session.status["remainingStops"]),
+            destination: destinationIndex, passBy: session.passBy)
+        let nextStop = served.next.flatMap { next in
+            stops.indices.contains(next) && next != destinationIndex ? stops[next]["name"] as? String : nil
         }
-        let lastPassed = RideLiveActivityContent.stopNumber(session.status["lastPassedOccurrence"])
         // The bus between stops, in tenths: a finer position would update the activity on every fix for no visible change.
         let fraction = RideLiveActivityContent.busFraction(
-            lastPassed: lastPassed, next: occurrence,
-            destination: RideLiveActivityContent.stopNumber(session.status["destinationOccurrence"]),
+            lastPassed: served.lastPassed, next: served.next, destination: destinationIndex,
             remainingDistance: session.status["remainingDistanceM"] as? Double,
-            distances: session.stops.map { $0["distanceM"] as? Double })
+            distances: stops.map { $0["distanceM"] as? Double })
         let progress = RideLiveActivityContent.make(
             destination: destination, phase: phase, nextStop: nextStop,
-            remainingStops: RideLiveActivityContent.stopNumber(session.status["remainingStops"]),
+            remainingStops: served.remaining,
             estimatedSeconds: session.status["estimatedSeconds"] as? Double,
             highConfidence: session.status["confidence"] as? String == "high",
             fix: (session.status["lastFixAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
             expires: Date(timeIntervalSince1970: session.expiry / 1000), now: Date(),
             locationOnly: session.status["mode"] as? String == "proximity" ? true : nil,
-            passed: lastPassed != nil, busFraction: (fraction * 10).rounded() / 10
+            passed: served.lastPassed != nil, busFraction: (fraction * 10).rounded() / 10
         )
         if starting { liveActivity.start(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
         else { liveActivity.update(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
@@ -580,7 +590,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let (title, body) = (text.title, text.body)
             let final = RideLiveActivityContent.alerted(destination: destination, qualified: !next, locationOnly: proximity)
             session.status["alert"] = next ? "next" : "qualified"
-            for (key, value) in RideReminderPolicy.alertValues(RideReminderPolicy.Match(latest.result)) { session.status[key] = value }
+            let values = RideReminderPolicy.alertValues(
+                RideReminderPolicy.Match(latest.result),
+                destination: RideLiveActivityContent.stopNumber(session.status["destinationOccurrence"]), passBy: session.passBy)
+            for (key, value) in values { session.status[key] = value }
             // One alert: the Live Activity alerts when it can (the app is in the background and the rider kept the activity);
             // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
             let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,
