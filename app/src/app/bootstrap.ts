@@ -2201,7 +2201,7 @@ export function bootstrap(env: AppEnv): void {
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        detent: () => detentOf(ctl.p),
+        detent: () => (plan?.picker.open ? 'half' : detentOf(ctl.settleMotion()?.to ?? ctl.p)), // the picker closes to half
         back: () => goBack(),
       });
       const picker = new PlanPicker($('plan-picker'), {
