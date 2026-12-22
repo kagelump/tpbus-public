@@ -32,8 +32,8 @@ export interface PlanScreenDeps {
   /** Record the shown option in the current frame (no history). */
   updateFrame(fn: (f: PlanFrame) => PlanFrame): void;
   /**
-   * The detent the planner's sheet rests at, is moving to, or comes back to when the trip-end picker closes: a fit for the height it is
-   * passing through leaves the trip under the sheet.
+   * The detent to fit for: the one the planner's sheet rests at, is moving to, or comes back to when the trip-end picker closes (a fit for
+   * the height it is passing through leaves the trip under the sheet). Half for the full sheet, which leaves no map to fit in.
    */
   detent(): Detent;
   /** Back out of the planner. */

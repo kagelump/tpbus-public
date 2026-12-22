@@ -2193,15 +2193,15 @@ export function bootstrap(env: AppEnv): void {
           const stops = points.map(
             ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat }, terminal: true }) as unknown as routeMapCore.RouteMapStop,
           );
-          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10, maxZoom });
-          // After the sheet's opening move: a fit requested during it would be cut short by it.
-          if (cam)
+          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, maxZoom });
+          // After the sheet's opening move: a fit requested during it would be cut short by it. No room for a fit: the map stays.
+          if (cam?.fits)
             void planOpening.then(() => {
               if (router.mounted === 'plan') void cameraDirector.request(sceneFit('route', cam, routeMap.ROUTE_FIT_DURATION_MS));
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        detent: () => (plan?.picker.open ? 'half' : detentOf(ctl.settleMotion()?.to ?? ctl.p)), // the picker closes to half
+        detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
         back: () => goBack(),
       });
       const picker = new PlanPicker($('plan-picker'), {
