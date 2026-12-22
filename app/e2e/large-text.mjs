@@ -112,7 +112,8 @@ async function check(locale) {
     window.__tpbus.openPlan(end(s[6]), end(s[0]));
   });
   await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 60_000 });
-  await page.locator('#plan-sheet .pl-option .pl-rwhen.is-est').first().waitFor({ timeout: 15_000 }); // the wide line is there to check
+  const wide = page.locator('#plan-sheet .pl-option').first().locator('.pl-rwhen', { hasText: /every \d+ min|每 \d+ 分/ });
+  await wide.waitFor({ timeout: 15_000 }); // the wide line is there to check
   await whole('plan', 'half');
   await settle(-1);
   await whole('plan', 'full');
