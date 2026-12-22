@@ -10,6 +10,11 @@
 #define ETA_HOLD_MS 20000
 #define MAX_SPEED 32
 #define MIN_ALERT_DISTANCE 12
+/* Where points the bus only drives past lie between the last stop and the destination, that leg is a freeway run of 4 to 27 km: "get off
+   next" as it starts would come up to half an hour early. It waits until the destination is this near, by distance or, at the bus's
+   present speed, by time, whichever comes first. A leg without such points alerts as it starts. */
+#define LONG_LEG_LEAD 2000
+#define LONG_LEG_LEAD_SECONDS 180
 /* Forward movement counts once it adds up to 5 m at walking pace or faster within this window, so a bus crawling in traffic at
    3-4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up. */
 #define ADVANCE_WINDOW_MS 4000
@@ -27,6 +32,7 @@ typedef struct {
 
 struct RideMatcher {
     Vertex *vertices;
+    bool *pass_by; /* per stop: the bus only drives past it */
     /* last_fix: the newest fix taken (fixes must arrive in order); last_match: the fix the hypotheses come from. */
     double *stops, lon, lat, lon_scale, last_fix, last_match;
     int vertex_count, stop_count, destination, boarding, hypothesis_count;
@@ -58,7 +64,8 @@ RideMatcher *ride_matcher_create(const double *coordinates, int count, const int
     if (!m) return NULL;
     m->vertices = calloc((size_t)count, sizeof(Vertex));
     m->stops = calloc((size_t)stops, sizeof(double));
-    if (!m->vertices || !m->stops) goto invalid;
+    m->pass_by = calloc((size_t)stops, sizeof(bool));
+    if (!m->vertices || !m->stops || !m->pass_by) goto invalid;
     m->vertex_count = count;
     m->stop_count = stops;
     m->destination = destination;
@@ -92,10 +99,22 @@ void ride_matcher_destroy(RideMatcher *m) {
     if (!m) return;
     free(m->vertices);
     free(m->stops);
+    free(m->pass_by);
     free(m);
 }
 
 void ride_matcher_use_stop_sequence(RideMatcher *m) { m->stop_sequence = true; }
+
+void ride_matcher_mark_pass_by(RideMatcher *m, int stop) {
+    if (m->pass_by && stop >= 0 && stop < m->stop_count) m->pass_by[stop] = true;
+}
+
+/* The last stop before the destination that the bus serves (the first row when it serves none). */
+static int stop_before(const RideMatcher *m) {
+    int before = m->destination - 1;
+    while (before > 0 && m->pass_by[before]) before--;
+    return before;
+}
 
 RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_lon, double from_lat) {
     if (!coordinate(lon, lat) || (lon == 0 && lat == 0)) return NULL;
@@ -374,8 +393,10 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
         out.state = RIDE_MISSED;
         out.remaining = 0;
     } else if (moving && remaining >= MIN_ALERT_DISTANCE) {
-        if (h->reliable && h->progress >= m->stops[dest - 1] + margin(m, dest - 1)) out.alert = RIDE_NEXT_STOP;
-        else if (upcoming >= dest - 1 && remaining <= fmin(210, h->speed * 20) && h->lateral <= 22) out.alert = RIDE_QUALIFIED;
+        int before = stop_before(m);
+        bool near = before == dest - 1 || remaining <= fmax(LONG_LEG_LEAD, h->speed * LONG_LEG_LEAD_SECONDS);
+        if (h->reliable && near && h->progress >= m->stops[before] + margin(m, before)) out.alert = RIDE_NEXT_STOP;
+        else if (upcoming >= before && remaining <= fmin(210, h->speed * 20) && h->lateral <= 22) out.alert = RIDE_QUALIFIED;
         if (out.alert) out.state = RIDE_APPROACHING;
     }
     return out;

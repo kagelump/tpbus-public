@@ -10,14 +10,14 @@ import type { JourneyRuntime } from '../../src/services/journey';
 
 const loc = (id: string, lat: number): StopLocation => ({ id, name: id, address: '', lat, lon: 121.5, bearing: 'N' });
 const LOCS = [loc('tpe:L1', 25.0), loc('tpe:L2', 25.01), loc('tpe:L3', 25.02), loc('tpe:L4', 25.03)];
-function index(withLocation = true): StaticIndex {
+function index(withLocation = true, names?: readonly string[]): StaticIndex {
   const sequence = LOCS.map((l, seq) => ({
     routeId: 'tpe:R1',
     stopId: `tpe:S${seq}`,
     direction: 0,
     seq,
     locationId: !withLocation && seq === 3 ? null : l.id,
-    name: `Stop ${seq}`,
+    name: names?.[seq] ?? `Stop ${seq}`,
   }));
   return {
     builtAt: 1,
@@ -28,8 +28,14 @@ function index(withLocation = true): StaticIndex {
   } as unknown as StaticIndex;
 }
 
-export function mount(state: Partial<JourneyState>, withLocation = true, selected = 2, host: Partial<JourneyHost> = {}) {
-  const detail = buildRouteDetail(index(withLocation), 'tpe:R1', 'en')!;
+export function mount(
+  state: Partial<JourneyState>,
+  withLocation = true,
+  selected = 2,
+  host: Partial<JourneyHost> = {},
+  names?: readonly string[],
+) {
+  const detail = buildRouteDetail(index(withLocation, names), 'tpe:R1', 'en')!;
   document.body.innerHTML = `<div id="bar"></div><section id="scope"><div class="rd-panel" data-route-id="tpe:R1" data-direction="0"><div class="rd-stops"><ol class="rd-stop-list">${detail.directions[0].stops
     .map(
       s =>

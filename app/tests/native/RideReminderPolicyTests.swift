@@ -68,6 +68,9 @@ struct RideReminderPolicyTests {
     // The alert's distances: what its fix left to go; unknown (negative) is left out.
     precondition(P.alertValues(match(alert: 1, remaining: 1, distance: 320, seconds: 45))
       == ["alertStops": 1, "alertDistanceM": 320, "alertSeconds": 45])
+    // Its stops are those the bus serves: freeway points at 7 and 8 do not count.
+    precondition(P.alertValues(match(alert: 1, remaining: 3, distance: 1900, seconds: 170), destination: 9,
+                               passBy: (0..<10).map { $0 == 7 || $0 == 8 })["alertStops"] == 1)
     precondition(P.alertValues(match(alert: 2, remaining: -1, distance: -1, seconds: -1)).isEmpty)
   }
 
@@ -231,6 +234,12 @@ struct RideReminderPolicyTests {
     for c in cases("setAside") { check(match(c["result"]).setAside == c["expect"] as! Bool, c) }
     for c in cases("keepsAlert") { check(P.keepsAlert(match(c["result"])) == c["expect"] as! Bool, c) }
     for c in cases("decisive") { check(P.decisive((c["results"] as! [Any]).map(match)) == c["expect"] as? Int, c) }
+    for c in cases("served") {
+      let want = c["expect"] as! [String: Any]
+      let got = P.served(lastPassed: c["lastPassed"] as? Int, next: c["next"] as? Int, remaining: c["remaining"] as? Int,
+                         destination: c["destination"] as? Int, passBy: (c["passBy"] as! [Int]).map { $0 == 1 })
+      check(got == P.Served(lastPassed: want["lastPassed"] as? Int, next: want["next"] as? Int, remaining: want["remaining"] as? Int), c)
+    }
     for c in cases("stopConflicts") { check(P.stopConflicts(current(c), sessionId: c["sessionId"] as? String) == c["expect"] as! Bool, c) }
     for c in cases("startConflicts") {
       check(P.startConflicts(current(c), replaceSessionId: str(c["replaceSessionId"]), sessionId: c["sessionId"] as? String) == c["expect"] as! Bool, c)

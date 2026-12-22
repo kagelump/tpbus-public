@@ -56,6 +56,11 @@ export interface RideRouteSnapshot {
     name: string;
     vertex?: number;
     distanceM?: number;
+    /**
+     * A point the bus only drives past (core/pass-by), kept so occurrences and road shapes match the source sequence. Native neither counts
+     * nor names it, and takes the last stop without the mark as the one before the get-off stop. An older binary ignores the field.
+     */
+    passBy?: true;
   }[];
 }
 
@@ -204,6 +209,13 @@ export type RideSnapshotResult =
       reason: 'ambiguous-branch' | 'missing-stops' | 'unsupported-geometry' | 'stop-alignment' | 'ambiguous-proximity' | 'early-pass';
     };
 
+/** What a snapshot says of a stop beside its place in the order. */
+const rideStop = ({ stopId, name, passBy }: { stopId: string; name: string; passBy?: boolean }) => ({
+  stopId,
+  name,
+  ...(passBy ? { passBy: true as const } : {}),
+});
+
 /** Keep occurrence numbers identical to the selected direction in route mode. */
 export function buildRideRouteSnapshot(
   detail: RouteDetail,
@@ -281,8 +293,7 @@ export function buildRideRoadSnapshot(
       coordinates: pts.map(({ lon, lat }) => [lon, lat]),
       stops: stops.map((stop, i) => ({
         occurrence: i,
-        stopId: stop.stopId,
-        name: stop.name,
+        ...rideStop(stop),
         vertex: stopIdx[i]!,
         distanceM: path.stopS[i]!,
       })),
@@ -359,7 +370,7 @@ export function buildAdaptiveRideSnapshot(
       directionName: destination ?? origin ?? detail.name,
       ...(detail.variants.length === 1 ? { variantName: routeNameText(language, detail.variants[0]!, detail.variantsEn[0]) } : {}),
       coordinates: points.map(({ lon, lat }) => [lon, lat]),
-      stops: stops.map((stop, i) => ({ occurrence: i, stopId: stop.stopId, name: stop.name, vertex: i, distanceM: shape.stopS[i]! })),
+      stops: stops.map((stop, i) => ({ occurrence: i, ...rideStop(stop), vertex: i, distanceM: shape.stopS[i]! })),
     },
   };
 }
@@ -418,7 +429,7 @@ export function buildProximityRideSnapshot(
             [approach.lon, approach.lat],
           ]
         : [[point.lon, point.lat]],
-      stops: stops.map(({ occurrence, name, stopId }) => ({ occurrence, name, stopId })),
+      stops: stops.map(stop => ({ occurrence: stop.occurrence, ...rideStop(stop) })),
     },
   };
 }
@@ -522,8 +533,7 @@ export function buildRideWindowSnapshot(
         coordinates,
         stops: stops.map((stop, k) => ({
           occurrence: k,
-          stopId: stop.stopId,
-          name: stop.name,
+          ...rideStop(stop),
           vertex: stop.vertex! - offset,
           distanceM: shape.stopS[k]!,
         })),
@@ -547,7 +557,7 @@ export function buildRideWindowSnapshot(
       ...base,
       mode: 'stop-sequence',
       coordinates: points.map(({ lon, lat }) => [lon, lat]),
-      stops: stops.map((stop, k) => ({ occurrence: k, stopId: stop.stopId, name: stop.name, vertex: k, distanceM: shape.stopS[k]! })),
+      stops: stops.map((stop, k) => ({ occurrence: k, ...rideStop(stop), vertex: k, distanceM: shape.stopS[k]! })),
     },
   };
 }
