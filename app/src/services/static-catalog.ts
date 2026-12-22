@@ -140,13 +140,15 @@ export class StaticCatalog {
 
   /**
    * Make `latest` the catalog in use, if it is still the snapshot of `generation` and the first load has finished. Returns the new
-   * catalog, or null when there was nothing to adopt.
+   * catalog, or null when there was nothing to adopt. `beside` is what to use of it while a stop stays open (core/catalog-beside): the
+   * snapshot then stays `latest`, to be adopted whole once the stop closes.
    */
-  adopt(generation: number): CatalogState | null {
+  adopt(generation: number, beside?: { index: StaticIndex; places: readonly Place[] }): CatalogState | null {
     const snapshot = this.l.get();
     if (!snapshot || snapshot.generation !== generation || this.s.get().status !== 'ready') return null;
-    const catalog = this.build(snapshot.index, snapshot.places);
-    this.l.set(null);
+    const { index, places } = beside ?? snapshot;
+    const catalog = this.build(index, places);
+    if (!beside) this.l.set(null);
     this.s.set({ status: 'ready', generation: ++this.generations, catalog, source: snapshot.source, packs: snapshot.packs, error: null });
     return catalog;
   }
