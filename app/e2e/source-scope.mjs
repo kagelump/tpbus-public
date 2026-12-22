@@ -81,10 +81,12 @@ async function journey(locale, lang) {
     await page.locator('#q').fill(en ? 'Xinyi & Dunhua' : '信義敦化路口');
     await page.waitForFunction(() => !document.querySelector('#results').hidden && document.querySelector('#results .search-hit'));
     assert.equal(await page.locator('#results > li').first().locator('.search-hit').count(), 1, 'the first result is actionable');
-    assert.match(await text('#results .scope-label'), source);
+    // A place result, when its data is in by now, adds its own map credit below the source label.
+    const sourceLabel = '#results .scope-label:not(.place-credit)';
+    assert.match(await text(sourceLabel), source);
     assert.equal(await page.locator('#results .scope-note').count(), 0);
     assert.ok(
-      await page.locator('#results .scope-label').evaluate(el => !!el.previousElementSibling?.querySelector('.search-hit')),
+      await page.locator(sourceLabel).evaluate(el => !!el.previousElementSibling?.querySelector('.search-hit')),
       'the source label follows the results',
     );
     assert.match(await text('#searchstatus'), RESULTS_STATUS[en ? 'en' : 'zh']);

@@ -8,6 +8,7 @@
 import assert from 'node:assert/strict';
 import {
   ROUTE,
+  STOP_BUSY,
   frame,
   launch,
   near,
@@ -84,6 +85,60 @@ async function stopMidScrollRoundTrip() {
     assert.ok(sameCamera(after.frame.camera, before.frame.camera), 'stop camera restored');
     // The route came from a card, so focus returns to that card (by its logical key).
     await page.waitForFunction(k => document.activeElement?.getAttribute('data-focus-key') === k, saved.focusKey, { timeout: 15000 });
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Back opens the stop on times it already has, and the side tabs can be shorter with those than with the first poll's answer: the cards
+ * then have more room, and the saved scroll is cut short. It comes back with the answer, but not over a scroll of the person's own.
+ */
+async function scrollCutShortByHandedOnTimes(scrollsMeanwhile) {
+  const { context, page } = await open(browser, errors);
+  try {
+    await openStop(page, STOP_BUSY); // several sides, so it has tabs
+    await waitCards(page, 8);
+    await waitSettled(page, 0);
+    const saved = await page.evaluate(() => {
+      const cards = document.getElementById('cards');
+      cards.scrollTop = cards.scrollHeight;
+      return cards.scrollTop;
+    });
+    assert.ok(saved > 40, `the fixture stop must overflow at mid: ${saved}`);
+    await page.evaluate(() => document.querySelector('#card-content .bus:not(.ph)').click());
+    await page.waitForFunction(() => window.__tpbus.screen === 'route');
+    // More room for the cards while the stop's poll runs, and that poll held until released: so much that they do not scroll at all (a
+    // partial cut also came back without the app's help here), or, for the person's own scroll, only 30 px.
+    const room = scrollsMeanwhile ? 30 : 160;
+    await page.addStyleTag({ content: `#sheet:has(#stoprefresh[aria-busy="true"]) #tabs { margin-top: -${room}px; }` });
+    let release;
+    const held = new Promise(r => (release = r));
+    let asked = false;
+    await context.route('**/fixtures/GetEstimateTime.json', async r => {
+      asked = true;
+      await held;
+      await r.continue();
+    });
+    await page.waitForTimeout(13_000); // past the feed's 12 s reuse window (data/eta-gate), so Back's poll waits for a download
+    await page.evaluate(() => window.__tpbus.back());
+    await page.waitForFunction(() => window.__tpbus.screen === 'stop');
+    await waitCards(page, 8);
+    await waitSettled(page, 0);
+    const scroll = () => page.evaluate(() => document.getElementById('cards').scrollTop);
+    assert.ok(asked, "the stop's first poll is the one held");
+    assert.equal(await page.evaluate(() => window.__tpbus.stopState.refresh?.phase), 'loading');
+    if (scrollsMeanwhile) {
+      assert.ok((await scroll()) <= saved - 20, `not cut short while the poll runs: ${await scroll()}/${saved}`);
+      await page.evaluate(() => (document.getElementById('cards').scrollTop = 5));
+    } else assert.equal(await scroll(), 0, 'cut to the top while the poll runs');
+    release();
+    await page.waitForFunction(() => window.__tpbus.stopState.refresh?.phase !== 'loading');
+    // As far as the cards scroll with this answer's tabs, which can be a few pixels off the first visit's.
+    const max = await page.evaluate(() => (c => c.scrollHeight - c.clientHeight)(document.getElementById('cards')));
+    assert.ok(max > saved - 10, `the answer brings the tabs back: ${max}/${saved}`);
+    const want = scrollsMeanwhile ? 5 : Math.min(saved, max);
+    assert.ok(near(await scroll(), want, 2), `card scroll after the poll: ${await scroll()}/${want}`);
   } finally {
     await context.close();
   }
@@ -173,6 +228,9 @@ async function routePeekRestoreAtExpand() {
 try {
   await stopMidScrollRoundTrip();
   console.log('stop at mid: card scroll, detent, camera and card focus survive a route round trip: passed');
+  await scrollCutShortByHandedOnTimes(false);
+  await scrollCutShortByHandedOnTimes(true);
+  console.log('a scroll cut short by the times a stop opens on comes back with its first poll, not over a newer scroll: passed');
   await backFocusWithoutCard();
   console.log('Back to a stop with no card key focuses the selected side: passed');
   await routePeekRestoreAtExpand();

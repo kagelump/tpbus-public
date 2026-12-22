@@ -33,8 +33,8 @@ import { sideDirection } from '../../core/zero-state';
 
 /** Back's saved card focus, applied once the arrivals render (#52). */
 export type PendingStopFocus = { placeId: string; key: string; fallbackKey?: string; epoch: number };
-/** Back's saved card scroll, applied once the arrivals render. */
-export type PendingStopScroll = { placeId: string; locationId: string | null; epoch: number; top: number; left: number };
+/** Back's saved card scroll, applied once the arrivals render. `at`: where a first try, still short of `top`, left the cards. */
+export type PendingStopScroll = { placeId: string; locationId: string | null; epoch: number; top: number; left: number; at?: number };
 
 /** bootstrap.ts's objects and functions, under the names the moved bodies use. */
 export interface StopSheetViewDeps {
@@ -214,7 +214,7 @@ export class StopSheetView {
     // A visible control elsewhere in the sheet was chosen deliberately; stop following the saved card.
     this.pendingStopFocus = null;
   }
-  /** A restored card strip has no height until its arrivals render; reapply the saved scroll then, once. */
+  /** A restored card strip has no height until its arrivals render; reapply the saved scroll then. */
   restorePendingStopScroll(): void {
     const d = this.d;
     const pending = this.pendingStopScroll;
@@ -228,10 +228,17 @@ export class StopSheetView {
       this.pendingStopScroll = null;
       return;
     }
-    if (!d.stopSession.arrivals.result) return;
+    const { result, refresh } = d.stopSession.arrivals;
+    if (!result) return;
     const cards = $('cards');
-    cards.scrollTop = pending.top;
-    cards.scrollLeft = pending.left;
+    if (pending.at === undefined || pending.at === cards.scrollTop) {
+      cards.scrollTop = pending.top;
+      cards.scrollLeft = pending.left;
+      // Times handed on while the first poll runs can leave the cards more room than its answer will (the side tabs grow with their
+      // times), which cuts the scroll short: once more on that answer, unless the person has scrolled since.
+      pending.at = cards.scrollTop;
+      if (refresh?.phase === 'loading' && pending.at < pending.top) return;
+    }
     this.pendingStopScroll = null;
   }
 
