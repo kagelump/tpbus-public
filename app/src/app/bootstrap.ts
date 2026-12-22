@@ -2107,12 +2107,12 @@ export function bootstrap(env: AppEnv): void {
         here: planHere,
         waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
-        // The walking map (about 6.4 MB gzipped, shipped in the app) loads on the first plan, in its own chunk.
+        // Loaded with the first plan, each in its own chunk: the walking map (about 6.4 MB gzipped, shipped in the app), fares, ride times, today's departures. A failed load is tried again.
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')).catch(rethrow(failed('data', 'walk'))),
-        // Fares: both cities' fare feeds, loaded with the first plan (a failed load leaves fares unknown and is tried again next plan).
         loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
         metro: metroMap.network,
         rideTimes: () => import('./ride-times-load').then(m => m.loadRideTimes()),
+        departures: at => import('./departures-load').then(m => m.load(at, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null)),
       });
       // A tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
       const openPlanRide = (s: { routeId: string; direction: Direction; boarding: number; fromLocationId: string }) => {

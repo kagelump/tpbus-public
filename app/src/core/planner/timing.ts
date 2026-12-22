@@ -3,6 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { scheduledAt } from '../intercity-schedule';
+import type { Departures } from './departures';
 import type { Pattern } from './network';
 import { railWait } from './rail';
 
@@ -42,8 +43,24 @@ const TAIPEI_OFFSET_S = 8 * 3600;
  * measure for as many again), so a shorter guess sends riders to stops where no bus comes.
  */
 export const UNKNOWN_HEADWAY_MIN = 60;
-/** A measured headway longer than this (a route seen once or twice in a band) is planned as this. */
-const MAX_GUESSED_HEADWAY_MIN = 90;
+/**
+ * A guessed wait is planned as this much of the gap between buses, not half: on the replay, with half, 36% of the trips that rely on a
+ * guess arrive over ten minutes later than shown; with this, about 20%, and as many of them reach the end.
+ */
+const GUESS_SHARE = 0.75;
+/**
+ * A bus can reach a stop ahead of the planner's time for it (its ride times are on the slow side), by this share of the ride there from
+ * its first stop and EARLY_MIN minutes: the rider is not planned onto one due sooner than that. Observed, December 2026: a quarter of
+ * the buses are earlier than a fifth of the ride.
+ */
+const EARLY_SHARE = 0.15;
+const EARLY_MIN = 3;
+/** The most a bus the rider may just miss is planned to cost, however rare. */
+const MAX_CHARGE_S = 45 * 60;
+/** Nothing follows the day's last bus, so it needs this much time in hand. */
+const LAST_MARGIN_S = 10 * 60;
+/** A bus listed further off than this is no way to make the trip. */
+const MAX_LISTED_WAIT_S = 3 * 3600;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
 
@@ -111,6 +128,11 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
     !yesterday.off && yesterday.first !== null && yesterday.last !== null && yesterday.last < yesterday.first && terminal <= yesterday.last;
   const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
   if (t.off) return null;
+  // No published headway, but the day's departures: the next one (after midnight, yesterday's late buses are not in them).
+  if (!t.peak && !t.offPeak && !late && pattern.departures) {
+    const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt);
+    if (w !== undefined) return w;
+  }
   const first = t.first;
   let last = t.last;
   let firstWaitS = 0;
@@ -121,7 +143,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
       // Today's last bus has gone; tomorrow's first may still be close (early morning).
       if (first + 24 * 60 - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
       firstWaitS = (first + 24 * 60 - terminal) * 60;
-    } else if (terminal < first) {
+      // A first bus that may already have passed is not one to wait minutes for: from then on the route counts as running.
+    } else if (terminal + fromStartMin * EARLY_SHARE < first) {
       if (first - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
       firstWaitS = (first - terminal) * 60;
     }
@@ -132,11 +155,44 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
   if (firstWaitS > 0) return { waitS: firstWaitS, source: h ? 'headway' : 'unknown' };
   if (!h) {
     // No published headway: how often its buses were seen at this time of day, else the hourly guess. Either way a guess (`unknown`).
-    const guess = Math.min(pattern.measuredHeadwayMin ?? UNKNOWN_HEADWAY_MIN, MAX_GUESSED_HEADWAY_MIN);
-    return { waitS: (guess * 60) / 2, maxS: guess * 60, source: 'unknown' };
+    const guess = pattern.measuredHeadwayMin ?? UNKNOWN_HEADWAY_MIN;
+    return { waitS: guess * 60 * GUESS_SHARE, maxS: guess * 60, source: 'unknown' };
   }
   return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
+
+/**
+ * The wait by a city route's published departures (core/planner/departures.ts) at a stop `fromStartS` along: until the next bus listed
+ * that the rider can count on catching, but at least half the gap to the bus after it (up to MAX_CHARGE_S), and not the day's last bus
+ * with under LAST_MARGIN_S to spare. The rider and the bus both reach the stop by an
+ * estimate, and one who misses a bus that comes three times a day has lost the trip. On the replay (weekdays and a Saturday, December
+ * 2026) planning to catch every bus listed did worse than guessing; this does better. Null: none left today. Undefined: the departures are
+ * for another day.
+ */
+function departuresWait(d: Departures, fromStartS: number, readyAt: number): WaitEstimate | null | undefined {
+  // Everything in minutes after the service day's midnight.
+  const now = (readyAt - d.dayAt) / 60_000;
+  if (now < 0 || now >= 24 * 60) return undefined;
+  const left = now - fromStartS / 60;
+  let best: WaitEstimate | null = null;
+  const i = d.leave.findIndex((t, k) => t - (fromStartS / 60 + d.outMin[k]!) * EARLY_SHARE - EARLY_MIN >= left);
+  if (i >= 0) {
+    const waitS = (d.leave[i]! - left) * 60;
+    const gapS = i + 1 < d.leave.length ? (d.leave[i + 1]! - d.leave[i]!) * 60 : null;
+    const least = gapS === null ? LAST_MARGIN_S : Math.min(gapS / 2, MAX_CHARGE_S);
+    if (waitS >= least) best = { waitS, maxS: waitS, source: 'timetable' };
+    else if (gapS !== null) best = { waitS: least, maxS: gapS, headwayS: gapS, source: 'headway' };
+  }
+  for (const w of d.windows) {
+    if (w.end < left) continue;
+    const headwayS = ((w.min + w.max) / 2) * 60;
+    const untilS = Math.max(0, w.start - left) * 60;
+    const waitS = untilS || headwayS / 2;
+    if (best && best.waitS <= waitS) continue;
+    best = untilS ? { waitS, source: 'headway' } : { waitS, maxS: w.max * 60, headwayS, source: 'headway' };
+  }
+  return best && best.waitS <= MAX_LISTED_WAIT_S ? best : null;
+}
 
 /**
  * The wait by a published timetable (core/intercity-schedule.ts scheduledAt, as the route page reads it): the next trip at this stop,

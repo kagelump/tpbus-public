@@ -24,7 +24,9 @@ import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { MetroNetwork } from '../../core/metro';
+import { withDepartures, type CityDays } from '../../core/planner/departures';
 import { rideBucket, timedNetwork, type RideTimes } from '../../core/planner/ride-times';
+import { taipeiServiceDay } from '../../core/timetable';
 import {
   endpointName,
   fareSummaryText,
@@ -157,6 +159,11 @@ export interface PlanControllerDeps {
    * plan; until they are in (or if they fail) the network's own estimates plan. Absent: the estimates.
    */
   rideTimes?: () => Promise<RideTimes | null>;
+  /**
+   * The departures the cities publish for the service day of `at` (epoch ms), for the waits of routes that publish no headway
+   * (core/planner/departures.ts); null when they cannot be read, and those waits are guessed. Absent: guessed.
+   */
+  departures?: (at: number) => Promise<CityDays | null>;
 }
 
 /** The first plan waits this long for the MRT network (a 90 KB file the app ships); a later arrival plans the trip shown again. */
@@ -212,12 +219,15 @@ export class PlanController {
   /** A load came back empty or failed: later plans ask again in the background but no longer wait for it. */
   private metroMissed = false;
   private run = 0;
-  /** Measured ride times once in, their load, and the network timed for each bucket asked for (cleared with a new network). */
+  /** Measured ride times once in, and their load. */
   private rideTimes: RideTimes | null = null;
   private rideTimesLoad: Promise<unknown> | null = null;
   /** A load came back empty or failed: asked for again at the next start, not at every plan or network() call. */
   private rideTimesMissed = false;
-  private timed: { base: TransitNetwork; byBucket: Map<number, TransitNetwork> } | null = null;
+  /** The published departures of the last service day planned for (`city` null: not in yet, or not readable), and their load. */
+  private departures: { date: string; city: CityDays | null; load: Promise<unknown> | null } | null = null;
+  /** The network timed for each time bucket and service day asked for, from one set of measurements (cleared when any of it changes). */
+  private timed: { base: TransitNetwork; rt: RideTimes | null; city: CityDays | null; by: Map<string, TransitNetwork> } | null = null;
   /** The walking map: loading, loaded, or failed (null: not asked for yet). */
   private walkLoad: Promise<WalkProvider | null> | null = null;
   /** The network whose walking transfers are being prepared. */
@@ -286,18 +296,44 @@ export class PlanController {
     return { net: this.timedFor(net, at), ...(walks ? { walks } : {}) };
   }
 
-  /** The network with each bus route's ride times as measured for `at`'s time of day, once the measurements are in. */
+  /** The network with each bus route's ride times as measured for `at`'s time of day, and its day's departures, once those are in. */
   private timedFor(net: TransitNetwork, at: number): TransitNetwork {
     const rt = this.rideTimes;
-    if (!rt) {
-      this.loadRideTimes();
-      return net;
-    }
-    if (this.timed?.base !== net) this.timed = { base: net, byBucket: new Map() };
+    if (!rt) this.loadRideTimes();
+    const day = taipeiServiceDay(at);
+    const city = this.departuresOf(day.date, at);
+    if (!rt && !city) return net;
+    if (this.timed?.base !== net || this.timed.rt !== rt || this.timed.city !== city) this.timed = { base: net, rt, city, by: new Map() };
     const b = rideBucket(at);
-    let t = this.timed.byBucket.get(b);
-    if (!t) this.timed.byBucket.set(b, (t = timedNetwork(net, rt, b)));
+    const key = `${b}|${day.date}`;
+    let t = this.timed.by.get(key);
+    if (!t) {
+      t = rt ? timedNetwork(net, rt, b) : net;
+      if (city) t = withDepartures(t, this.d.index(), city, day);
+      this.timed.by.set(key, t);
+    }
     return t;
+  }
+
+  /**
+   * The published departures for a service day, once in; else null, and they are loaded once (a failed load is asked for again at the
+   * next start). When they come in, the trip shown is planned again.
+   */
+  private departuresOf(date: string, at: number): CityDays | null {
+    const load = this.d.departures;
+    if (!load) return null;
+    if (this.departures?.date !== date) {
+      const mine: NonNullable<typeof this.departures> = { date, city: null, load: null };
+      this.departures = mine;
+      mine.load = load(at)
+        .catch(() => null)
+        .then(city => {
+          mine.city = city;
+          mine.load = null;
+          if (city && this.departures === mine && this.s.get().plan) this.replanWithWalks();
+        });
+    }
+    return this.departures.city;
   }
 
   /** Loads the ride-time pack once (a failed load is asked for again at a later plan); once in, the trip shown is planned again. */
@@ -426,6 +462,7 @@ export class PlanController {
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
     this.rideTimesMissed = false;
+    if (this.departures && !this.departures.city && !this.departures.load) this.departures = null;
     const run = ++this.run;
     this.wanted = null;
     const d = this.d;
@@ -478,11 +515,13 @@ export class PlanController {
     // Timed for the departure (measured ride times by time of day).
     const planAt = departAt ?? d.now();
     let planning = this.planning(planAt);
-    // Straight-line walks would be shown as final and then change: wait a little for the walking map, which is on its way.
-    if (!planning.walks && this.walkReady && !this.walkWaited) {
+    // Straight-line walks and guessed waits would be shown as final and then change: wait a little for the walking map and the
+    // published departures, which are on their way.
+    const coming = [planning.walks ? null : this.walkReady, this.departures?.load].filter(p => !!p);
+    if (coming.length && !this.walkWaited) {
       this.walkWaited = true;
       this.s.set({ ...resolved, status: 'loading', close });
-      await Promise.race([this.walkReady, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
+      await Promise.race([Promise.all(coming), new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
       if (run !== this.run) return;
       planning = this.planning(planAt);
     }

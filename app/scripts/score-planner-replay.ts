@@ -5,7 +5,7 @@
 // worst cases. Trains run to their timetable (no rail GPS).
 // Read-only; never commit its output. The passes file comes from the observatory's GPS archive (observatory: obs/planner_passes.py in
 // the private repo); its static feeds should be from the same week (--dir, or the live feeds).
-//   npx vite-node scripts/score-planner-replay.ts -- --passes passes-2026-12-10.csv.gz [--dir /tmp/feeds] [--json out.json] [--times 07:45,17:45]
+//   npx vite-node scripts/score-planner-replay.ts -- --passes passes-2026-12-10.csv.gz [--dir /tmp/feeds] [--json out.json] [--times 07:45,17:45] [--ride-times pack.json] [--timetables /tmp/feeds]
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import type { TransitNetwork } from '../src/core/planner/network';
@@ -13,7 +13,8 @@ import { accessLocations } from '../src/core/planner/live';
 import { parseRideTimes, rideBucket, timedNetwork } from '../src/core/planner/ride-times';
 import { ACCESS_MAX_M, plan } from '../src/core/planner/router';
 import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
-import { loadPlannerFeeds } from './planner-feeds';
+import { withDepartures } from '../src/core/planner/departures';
+import { loadPlannerFeeds, readDepartures } from './planner-feeds';
 import {
   buildTrips,
   hopStats,
@@ -118,15 +119,28 @@ const timedAt = (at: number, rides: boolean) => {
   }
   return t;
 };
-const measured = rideTimes ? ['measured', 'measuredLive', 'measuredRides'] : [];
+// --timetables dir (the cities' GetTimeTable and GetSemiTimeTable, named as --dir's files): measuredDepartures and
+// measuredDeparturesLive also wait by the departures listed for the day (core/planner/departures.ts), as the phone does.
+const TIMETABLES = arg('--timetables');
+const listed = new Map<TransitNetwork, TransitNetwork>();
+const cityDays = TIMETABLES ? readDepartures(TIMETABLES, `${day}T12:00:00+08:00`) : null;
+const listedOn = (t: TransitNetwork) => {
+  let l = listed.get(t);
+  if (!l) listed.set(t, (l = withDepartures(t, index, cityDays!.days, cityDays!.day)));
+  return l;
+};
+const measured = rideTimes
+  ? ['measured', 'measuredLive', 'measuredRides', ...(cityDays ? ['measuredDepartures', 'measuredDeparturesLive'] : [])]
+  : [];
 for (const mode of [...Object.keys(modes), ...Object.keys(live), ...measured]) {
   const { wait, net: fixedNet } = modes[mode] ?? { net };
   const results: (ReplayResult & { time: string; band: string })[] = [];
   for (const time of od.times)
     for (const c of od.cases) {
       const departAt = Date.parse(`${day}T${time}:00+08:00`);
-      const planNet = mode.startsWith('measured') ? timedAt(departAt, mode === 'measuredRides') : fixedNet;
-      const liveWaits = mode === 'measuredLive' ? live.liveFirst! : live[mode];
+      const timedNet = mode.startsWith('measured') ? timedAt(departAt, mode === 'measuredRides') : fixedNet;
+      const planNet = mode.startsWith('measuredDepartures') ? listedOn(timedNet) : timedNet;
+      const liveWaits = mode === 'measuredLive' || mode === 'measuredDeparturesLive' ? live.liveFirst! : live[mode];
       const p = plan(planNet, { from: c.from, to: c.to, departAt }, { wait: liveWaits?.(c, departAt) ?? wait });
       results.push({ ...replayCase(net, tripIndex, oracle, { id: c.id, departAt, plan: p }, c), time, band: c.band });
     }

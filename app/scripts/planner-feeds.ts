@@ -6,6 +6,8 @@ import { gunzipSync } from 'node:zlib';
 import { fareRegistry, type FareRegistry } from '../src/core/fares/engine';
 import { greaterTaipeiScheme } from '../src/core/fares/greater-taipei';
 import { buildTransitNetwork, type TransitNetwork } from '../src/core/planner/network';
+import type { CityDays } from '../src/core/planner/departures';
+import { parseCityDay, taipeiServiceDay, type ServiceDay } from '../src/core/timetable';
 import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import type { StaticIndex } from '../src/core/types';
 import { parseFareFeed } from '../src/data/fare-feed';
@@ -27,6 +29,19 @@ export interface PlannerFeeds {
 }
 
 const METRO_FILE = new URL('../public/geo/metro.json', import.meta.url);
+
+/** The departures listed for the service day of `at` (an ISO time), from the timetable feeds in `dir` (<ns>-<Feed>.gz). */
+export function readDepartures(dir: string, at: string): { day: ServiceDay; days: CityDays } {
+  const day = taipeiServiceDay(Date.parse(at));
+  const rows = (file: string) =>
+    JSON.parse(
+      gunzipSync(readFileSync(`${dir}/${file}.gz`))
+        .toString('utf8')
+        .replace(/^\uFEFF/, ''),
+    ).BusInfo;
+  const city = (ns: 'tpe' | 'ntpc') => parseCityDay(rows(`${ns}-GetTimeTable`), rows(`${ns}-GetSemiTimeTable`), day);
+  return { day, days: { tpe: city('tpe'), ntpc: city('ntpc') } };
+}
 
 export async function loadPlannerFeeds(dir: string | null, opts: { metro?: boolean } = {}): Promise<PlannerFeeds> {
   const raw = async (ns: 'tpe' | 'ntpc', name: string): Promise<string> => {
