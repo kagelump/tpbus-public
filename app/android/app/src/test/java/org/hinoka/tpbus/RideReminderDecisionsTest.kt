@@ -63,6 +63,15 @@ class RideReminderDecisionsTest {
         }
     }
 
+    @Test fun servedProgress() {
+        fun JSONObject.int(key: String): Int? = if (isNull(key)) null else getInt(key)
+        for (c in cases("served")) {
+            val marks = c.getJSONArray("passBy").let { a -> List(a.length()) { a.getInt(it) == 1 } }
+            val want = c.getJSONObject("expect").let { RideReminderPolicy.Served(it.int("lastPassed"), it.int("next"), it.int("remaining")) }
+            assertEquals(c.getString("name"), want, p.served(c.int("lastPassed"), c.int("next"), c.int("remaining"), c.int("destination"), marks))
+        }
+    }
+
     @Test fun requests() {
         for (c in cases("stopConflicts")) {
             val (id, active) = c.current()

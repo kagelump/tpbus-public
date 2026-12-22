@@ -113,6 +113,34 @@ enum RideReminderPolicy {
         return .progress(state: states[m.state], reason: reasons[m.reason], confidence: confidence, values: values)
     }
 
+    // MARK: - Points the bus only drives past
+
+    /// Progress in stops the bus serves, as the rider is told it.
+    struct Served: Equatable {
+        var lastPassed: Int?
+        var next: Int?
+        var remaining: Int?
+    }
+
+    /// How many rows strictly between two occurrences the bus only drives past (`passBy` in the snapshot).
+    static func passBysBetween(_ passBy: [Bool], after: Int, before: Int) -> Int {
+        passBy.indices.filter { $0 > after && $0 < before && passBy[$0] }.count
+    }
+
+    /**
+     The matcher's progress without the points the bus only drives past, for everything the rider sees or hears. The status keeps the
+     matcher's rows, which the page reads against the same snapshot and corrects the same way (`journeyView` in src/core/journey.ts).
+     Without marks, as from an older page, nothing changes.
+     */
+    static func served(lastPassed: Int?, next: Int?, remaining: Int?, destination: Int?, passBy: [Bool]) -> Served {
+        func marked(_ i: Int) -> Bool { passBy.indices.contains(i) && passBy[i] }
+        var last = lastPassed, next = next, left = remaining
+        while let i = last, i > 0, marked(i) { last = i - 1 }
+        while let i = next, i != destination, marked(i) { next = i + 1 }
+        if let destination, let rows = remaining { left = rows - passBysBetween(passBy, after: destination - rows, before: destination) }
+        return Served(lastPassed: last, next: next, remaining: left)
+    }
+
     // MARK: - Field telemetry
 
     /// The matcher's fix reasons that `rideStats` counts, by `RideFixReason`.
@@ -133,9 +161,10 @@ enum RideReminderPolicy {
     }
 
     /// What the fix that raised the alert left to go, for the status (`alertStops`, `alertDistanceM`, `alertSeconds`); unknown is left out.
-    static func alertValues(_ m: Match) -> [String: Double] {
+    static func alertValues(_ m: Match, destination: Int? = nil, passBy: [Bool] = []) -> [String: Double] {
+        let stops = served(lastPassed: nil, next: nil, remaining: m.remaining, destination: destination, passBy: passBy).remaining ?? -1
         var values: [String: Double] = [:]
-        for (key, value) in [("alertStops", Double(m.remaining)), ("alertDistanceM", m.distance), ("alertSeconds", m.estimatedSeconds)]
+        for (key, value) in [("alertStops", Double(stops)), ("alertDistanceM", m.distance), ("alertSeconds", m.estimatedSeconds)]
         where value >= 0 && value.isFinite {
             values[key] = value
         }

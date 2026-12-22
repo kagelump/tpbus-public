@@ -221,7 +221,9 @@ export class RideReminderUi {
     const placement = journeyBell();
     const view = this.currentView;
     const stops = detail.directions[direction].stops;
-    const bellable = (occurrence: number) => occurrence > 0 && occurrence !== context;
+    // Never the first stop, points the bus only drives past aside: no stop comes before it to alert from.
+    const first = stops.find(s => !s.passBy)?.occurrence ?? 0;
+    const bellable = (occurrence: number) => occurrence > first && occurrence !== context;
     // The row variant prepares the selected stop when its row opens, so its bell starts in one tap.
     const { reminder, starting, problem: shownProblem, busy: operating } = this.state;
     // No reply on screen: the next one, even the same words, is new.
