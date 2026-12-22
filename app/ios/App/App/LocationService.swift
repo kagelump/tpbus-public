@@ -32,6 +32,21 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
   var accuracyAuthorization: CLAccuracyAuthorization { manager.accuracyAuthorization }
   var isLocationServicesEnabled: Bool { CLLocationManager.locationServicesEnabled() }
 
+  var isAuthorized: Bool { manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways }
+
+  /**
+   Whether location is unavailable because Location Services is off for the whole phone (LocationPolicy.isOff). Asked only when this app is
+   not authorized, and off the main queue: `locationServicesEnabled()` can block. `completion` runs on the main queue, at once when
+   authorized.
+   */
+  func checkServicesOff(completion: @escaping (Bool) -> Void) {
+    if isAuthorized { return completion(false) }
+    DispatchQueue.global(qos: .userInitiated).async {
+      let enabled = CLLocationManager.locationServicesEnabled()
+      DispatchQueue.main.async { completion(LocationPolicy.isOff(authorized: self.isAuthorized, servicesEnabled: enabled)) }
+    }
+  }
+
   private override init() {
     super.init()
     manager.delegate = self
@@ -89,12 +104,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
   }
 
   func requestCurrentFix(highAccuracy: Bool, timeoutMs: Double, completion: @escaping (Result<CLLocation, Error>) -> Void) {
-    guard isLocationServicesEnabled else {
-      completion(.failure(CLError(.denied)))
-      return
-    }
-    let status = manager.authorizationStatus
-    guard status == .authorizedWhenInUse || status == .authorizedAlways else {
+    guard isAuthorized else {
       completion(.failure(CLError(.denied)))
       return
     }
@@ -238,16 +248,27 @@ public final class LocationServicePlugin: CAPPlugin, CAPBridgedPlugin {
     return obj
   }
 
+  /** `location` as ever, plus `off` when it is the whole phone's switch: a page that does not know `off` still reads a refusal. */
+  private func resolvePermission(_ call: CAPPluginCall) {
+    LocationService.shared.checkServicesOff { off in
+      var answer: [String: Any] = ["location": self.permissionString(LocationService.shared.authorizationStatus)]
+      if off { answer["off"] = true }
+      call.resolve(answer)
+    }
+  }
+
   @objc public override func checkPermissions(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
-      call.resolve(["location": self.permissionString(LocationService.shared.authorizationStatus)])
+      self.resolvePermission(call)
     }
   }
 
   @objc public override func requestPermissions(_ call: CAPPluginCall) {
     DispatchQueue.main.async {
-      LocationService.shared.requestWhenInUseAuthorization { status in
-        call.resolve(["location": self.permissionString(status)])
+      LocationService.shared.checkServicesOff { off in
+        // With Location Services off nobody answers the request: the status stays undecided, and the call would never return.
+        if off { return self.resolvePermission(call) }
+        LocationService.shared.requestWhenInUseAuthorization { _ in self.resolvePermission(call) }
       }
     }
   }
@@ -260,8 +281,14 @@ public final class LocationServicePlugin: CAPPlugin, CAPBridgedPlugin {
         switch result {
         case let .success(loc): call.resolve(self.serializeFix(loc))
         case let .failure(err):
-          let code = (err as? CLError)?.code == .denied ? 1 : 3
-          call.reject(err.localizedDescription, "\(code)")
+          guard (err as? CLError)?.code == .denied else { return call.reject(err.localizedDescription, "3") }
+          LocationService.shared.checkServicesOff { off in
+            if off {
+              call.reject(LocationPolicy.offMessage, LocationPolicy.offCode)
+            } else {
+              call.reject(err.localizedDescription, "1")
+            }
+          }
         }
       }
     }
@@ -288,8 +315,15 @@ public final class LocationServicePlugin: CAPPlugin, CAPBridgedPlugin {
           self.notifyListeners("permission", data: ["location": self.permissionString(status)])
         },
         onError: { [weak self] err in
-          let code = (err as? CLError)?.code == .denied ? 1 : 2
-          self?.notifyListeners("error", data: ["code": code, "message": err.localizedDescription])
+          guard (err as? CLError)?.code == .denied else {
+            self?.notifyListeners("error", data: ["code": 2, "message": err.localizedDescription])
+            return
+          }
+          LocationService.shared.checkServicesOff { off in
+            var data: [String: Any] = ["code": 1, "message": off ? LocationPolicy.offMessage : err.localizedDescription]
+            if off { data["off"] = true }
+            self?.notifyListeners("error", data: data)
+          }
         }
       )
       call.resolve()

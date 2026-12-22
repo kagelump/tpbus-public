@@ -46,7 +46,8 @@ export interface FabLook {
   icon: 'locate' | 'locate-off' | 'compass';
   label: string;
 }
-export function fabLook(mode: MapMode, lang: Lang, availability: LocateAvailability = 'ok'): FabLook {
+/** `askAgain`: `denied`, but the OS would still ask (Android after one refusal), so a tap brings the prompt back, not instructions. */
+export function fabLook(mode: MapMode, lang: Lang, availability: LocateAvailability = 'ok', askAgain = false): FabLook {
   if (availability !== 'ok')
     return {
       centered: false,
@@ -56,7 +57,9 @@ export function fabLook(mode: MapMode, lang: Lang, availability: LocateAvailabil
         availability === 'off'
           ? tr(lang, '定位未開啟，顯示附近站牌', 'Location off. Show nearby stops')
           : availability === 'denied'
-            ? tr(lang, '定位未允許，查看開啟方式', 'Location not allowed. How to turn it on')
+            ? askAgain
+              ? tr(lang, '定位未允許，再次詢問', 'Location not allowed. Ask again')
+              : tr(lang, '定位未允許，查看開啟方式', 'Location not allowed. How to turn it on')
             : tr(lang, '此裝置無法定位', 'Location unavailable on this device'),
     };
   const label =

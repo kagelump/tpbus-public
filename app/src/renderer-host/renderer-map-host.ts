@@ -1096,7 +1096,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
 
   /**
    * The rider's dot (bootstrap.ts, both renderers). `stale` (an old or saved fix) reaches GL JS as
-   * `LocationPresentation.stale`, its grey dot; the native location scene has no staleness styling, so it is not sent there.
+   * `LocationPresentation.stale`, its grey dot; a native renderer draws its own fixes and iOS ages them itself, so it is not sent there.
    */
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}): void {
     if (!lonLat) return this.clearYou();
@@ -1237,7 +1237,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
       trackedBusAvailable: this.trackedBusAvailable,
       nowMs: Date.now(),
     });
-    // Never a stale fix drawn as live: on gl, a shown device dot carries its staleness (not on the native wire, which has no styling for it).
+    // Never a stale fix drawn as live: on gl, a shown device dot carries its staleness (not on the native wire: iOS ages its own dot).
     const loc =
       this.kind !== 'native' && this.youStale && computed.source === 'device' && computed.visibility === 'visible'
         ? { ...computed, stale: true }

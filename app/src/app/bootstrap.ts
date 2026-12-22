@@ -54,7 +54,7 @@ import {
 import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
 import { journeyGps, stopEtaNeed } from '../core/live-demand';
-import { LaunchView, NearbyController, NearbyHintView, youDot } from '../features/location';
+import { LaunchView, NearbyController, NearbyHintView, YouDotPainter } from '../features/location';
 import { FollowController, NO_SUSPEND, RideSearchPanel, suspendSummary } from '../features/follow';
 import {
   afterGesture,
@@ -966,7 +966,7 @@ export function bootstrap(env: AppEnv): void {
     flushPendingClose,
     clearNearby,
     clearStopLayers,
-    paintYou,
+    paintYou: () => paintYou(),
     updateCompass,
     placeCompass,
     sheetHandleLabel: () => sheetHandleLabel(),
@@ -1374,7 +1374,7 @@ export function bootstrap(env: AppEnv): void {
   function homeLocationState(): HomeLocation {
     if (!locationSupported() || PERF_SCENARIO) return 'unsupported';
     if (userFix()) return 'ok';
-    if (locationService.state.get().permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
+    if (locationService.state.get().problem === 'denied' || nearby.lastFailure === 'denied') return 'denied';
     if (nearby.pending || (!nearby.lastFailure && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
   }
@@ -1386,7 +1386,7 @@ export function bootstrap(env: AppEnv): void {
     const st = locationService.state.get();
     // Granted or watching wins over an old ◎ refusal: back from Settings with location allowed, the first fix may still be on its way.
     if (userFix() || nearby.pending || st.watching || st.permission === 'granted') return 'ok';
-    if (st.permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
+    if (st.problem === 'denied' || nearby.lastFailure === 'denied') return 'denied';
     return locationSettled ? 'off' : 'ok';
   }
   /** The sheet's location state and ◎'s look follow every location change together. */
@@ -4295,20 +4295,18 @@ export function bootstrap(env: AppEnv): void {
   const stopLaunchOnTouch = () => launch.stop();
   document.addEventListener('pointerdown', stopLaunchOnTouch, { capture: true, once: true }); // someone is already using the map: never yank it away
   trackInputModality(); // no focus rings after a touch or click until a key moves focus
-  /** The "you" dot to show (features/location's `youDot`: the live fix wins over the nearby search's origin); null for no dot. */
-  function youView() {
-    return youDot({
+  /** The "you" dot (features/location: the live fix wins over the nearby search's origin; grey once its fix is old); null for no dot. */
+  const youPainter = new YouDotPainter(
+    () => ({
       live: locationService.state.get().fix,
       fix: userFix(),
       origin: nearby.origin,
       originAccuracyM: nearby.accuracy,
       now: Date.now(),
-    });
-  }
-  function paintYou() {
-    const v = youView();
-    mapIntent.writeLocation({ you: v ? { lonLat: v.lonLat, accuracyM: v.accuracyM, stale: v.stale } : null });
-  }
+    }),
+    you => mapIntent.writeLocation({ you }),
+  );
+  const paintYou = () => youPainter.paint();
   /** The compass is ignored for this long after a GPS course drove the heading (services/location keeps when: `courseAt`). */
   const COURSE_HOLD_MS = 5000;
   function setUserHeading(h: number) {
@@ -4329,6 +4327,7 @@ export function bootstrap(env: AppEnv): void {
     if (f.courseDeg != null) mapIntent.writeLocation({ heading: f.courseDeg }); // moving: direction of travel beats the compass (applied with the camera below)
     const fix = userFix()!; // its age counts from when it was measured
     if (f.source !== 'saved') {
+      nearby.fixArrived(f.takenAt);
       journey?.riderSample(fix);
       syncJourneyFeed();
     }
@@ -4371,7 +4370,7 @@ export function bootstrap(env: AppEnv): void {
   function setMapMode(m: MapMode) {
     mapMode = m;
     const b = $('locate'),
-      look = fabLook(m, uiLang(), locateAvailability());
+      look = fabLook(m, uiLang(), locateAvailability(), locationService.state.get().permission === 'prompt');
     b.classList.toggle('centered', look.centered);
     b.classList.toggle('mode3d', look.mode3d);
     b.classList.toggle('off', look.icon === 'locate-off');
@@ -4662,7 +4661,7 @@ export function bootstrap(env: AppEnv): void {
             fix: userFix(),
             heading: userHeading(),
             pending: nearby.pending,
-            you: youView(),
+            you: youPainter.view(),
             camera: snapshotCamera(),
           };
         },

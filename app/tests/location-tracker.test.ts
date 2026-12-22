@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocationTracker, type LocationProvider, type PermissionState } from '../src/data/location-tracker';
-import { InvalidFixError, LocateError, LocationOffError, type LocationFix } from '../src/data/location';
+import { InvalidFixError, LocateError, LocationOffError, NotAllowedError, type LocationFix } from '../src/data/location';
 import { acceptFix, LAST_FIX_KEY, LAST_FIX_MAX_AGE_MS, readLastFix, serializeLastFix, type Fix } from '../src/core/fix-policy';
 
 const T = Date.UTC(2026, 10, 25, 8);
@@ -266,6 +266,43 @@ describe('location tracker', () => {
     dev.fail(new LocateError(1, 'denied'));
     expect(seen.at(-1)).toBeNull();
     expect(dev.state.watching).toBe(0);
+  });
+  it('Location Services off for the whole phone is not a refusal: no fix and no watch, and following again once it is back on', async () => {
+    const store = kv({ [LAST_FIX_KEY]: serializeLastFix({ ...HERE, accuracy: 20, takenAt: T - 1000 })! });
+    const { dev, vis, tracker, seen } = make('off', store);
+    await tracker.start();
+    expect([tracker.denied, tracker.watching, tracker.latest]).toEqual([false, false, null]);
+    expect(store.m.has(LAST_FIX_KEY)).toBe(false);
+    await expect(tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 10_000, prompt: false })).rejects.toBeInstanceOf(
+      LocationOffError,
+    );
+    dev.state.perm = 'granted';
+    await vis.set(true);
+    await vis.set(false);
+    dev.push(fix(15, now));
+    expect([tracker.watching, seen.at(-1)]).toEqual([true, 'watch:15']);
+    // Switched off while away: the old position goes, and the app still does not claim it was refused.
+    await vis.set(true);
+    dev.state.perm = 'off';
+    await vis.set(false);
+    expect([tracker.denied, tracker.watching, tracker.latest, seen.at(-1)]).toEqual([false, false, null, null]);
+  });
+  it('a refusal says whether the OS would ask again: Android after one, or a permission set back to ask in Settings', async () => {
+    const { dev, vis, tracker } = make('prompt');
+    await tracker.start();
+    const ask = async (e: LocateError) => {
+      const r = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 10_000, prompt: true }).catch(() => {});
+      await flush();
+      dev.state.onces.at(-1)!.reject(e);
+      await r;
+      return [tracker.denied, tracker.askAgain];
+    };
+    expect(await ask(new NotAllowedError('prompt'))).toEqual([true, true]);
+    expect(await ask(new NotAllowedError('denied'))).toEqual([true, false]);
+    expect(await ask(new LocateError(1, 'denied'))).toEqual([true, false]);
+    await vis.set(true);
+    await vis.set(false); // back from Settings, where it was set to ask
+    expect([tracker.denied, tracker.askAgain]).toEqual([true, true]);
   });
   it('observe: hears the watch start and stop, and a revoke once, after the fix is forgotten and before listeners hear null', async () => {
     const { dev, vis, tracker, seen } = make('granted');

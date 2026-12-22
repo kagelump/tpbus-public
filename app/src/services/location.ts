@@ -18,6 +18,8 @@ import type { DeviceFix, LocationLease, LocationNeed, LocationRequestNeed, Locat
 export interface FixTracker {
   readonly latest: TrackedFix | null;
   readonly denied: boolean;
+  /** Denied, but a prompting request would show the OS prompt again. */
+  readonly askAgain: boolean;
   readonly watching: boolean;
   /** Every accepted fix, and null when the fix is forgotten (permission revoked). */
   subscribe(fn: (f: TrackedFix | null) => void): () => void;
@@ -113,7 +115,7 @@ export class PageLocationService implements LocationService {
     const next: LocationState = {
       fix: base.fix,
       heading: base.heading,
-      permission: t.denied ? 'denied' : t.watching ? 'granted' : 'unknown',
+      permission: t.denied ? (t.askAgain ? 'prompt' : 'denied') : t.watching ? 'granted' : 'unknown',
       watching: t.watching,
     };
     if (t.denied) next.problem = 'denied';

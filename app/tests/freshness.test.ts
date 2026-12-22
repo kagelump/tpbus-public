@@ -11,7 +11,7 @@ describe('FRESHNESS', () => {
   it('pins each purpose to its value', () => {
     expect(FRESHNESS).toEqual({
       rideBannerQuietMs: 60_000,
-      youDotStaleMs: 60_000,
+      youDotStaleMs: 30_000,
       deviceDotMs: 600_000,
       estimatedJourneyMs: 90_000,
       originFixMs: 600_000,
@@ -29,7 +29,7 @@ describe('FRESHNESS', () => {
 
   it('is what the modules that use each limit read', () => {
     expect(RIDE_STALE_S).toBe(60);
-    expect(FIX_STALE_MS).toBe(60_000);
+    expect(FIX_STALE_MS).toBe(30_000);
     expect(DEVICE_FIX_MAX_AGE_MS).toBe(600_000);
     expect(ESTIMATED_JOURNEY_MAX_AGE_MS).toBe(90_000);
     expect(USER_FIX_MAX_AGE_MS).toBe(600_000);

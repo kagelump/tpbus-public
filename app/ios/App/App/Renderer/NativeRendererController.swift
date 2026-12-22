@@ -38,8 +38,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   // Direct LocationService observation for rider dot + heading cone
   private let locationClientId: String
-  private var liveDeviceCoordinate: CLLocationCoordinate2D?
-  private var liveDeviceAccuracy: Double = 0
+  private let deviceDot = DeviceDot()
   private var liveDeviceHeadingDeg: Double?
 
   // Diagnostics counters (negligible integer increments)
@@ -1711,7 +1710,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     // 7. Rider GPS / estimatedJourney dot
     let rDot = MLNCircleStyleLayer(identifier: Layer.riderDot, source: rDotSrc)
     rDot.circleRadius = NSExpression(forConstantValue: 7)
-    rDot.circleColor = NSExpression(forConstantValue: UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 1))
+    rDot.circleColor = NSExpression(format: "TERNARY(stale == 1, %@, %@)", UIColor(red: 0.54, green: 0.60, blue: 0.66, alpha: 1), UIColor(red: 0.16, green: 0.50, blue: 1.0, alpha: 1))
     rDot.circleStrokeColor = NSExpression(forConstantValue: UIColor.white)
     rDot.circleStrokeWidth = NSExpression(forConstantValue: 2.5)
     addBelowCallouts(rDot)
@@ -2531,8 +2530,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       requirement: req,
       onFix: { [weak self] fixes in
         guard let self, let loc = fixes.last else { return }
-        self.liveDeviceCoordinate = loc.coordinate
-        self.liveDeviceAccuracy = max(0, loc.horizontalAccuracy)
+        self.deviceDot.accept(loc) { [weak self] in if self?.styleLoaded == true { self?.syncRiderLayer() } }
         if self.styleLoaded { self.syncRiderLayer() }
       },
       onHeading: { [weak self] deg in
@@ -2563,9 +2561,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       accM = scene.location.accuracyMetres ?? 0
       headingDeg = nil // Heading cone only applies to raw device source
     } else {
-      if let live = liveDeviceCoordinate {
-        coord = live
-        accM = liveDeviceAccuracy
+      if let live = deviceDot.fix {
+        coord = live.coordinate
+        accM = max(0, live.horizontalAccuracy)
       } else if let c = scene.location.coordinate, c.count == 2 {
         coord = CLLocationCoordinate2D(latitude: c[1], longitude: c[0])
         accM = scene.location.accuracyMetres ?? 0
@@ -2573,7 +2571,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
         coord = nil
         accM = 0
       }
-      headingDeg = (scene.location.showHeading ?? true) ? (liveDeviceHeadingDeg ?? scene.location.headingConeDeg) : nil
+      headingDeg = (scene.location.showHeading ?? true) && !deviceDot.isStale ? (liveDeviceHeadingDeg ?? scene.location.headingConeDeg) : nil
     }
 
     guard let c = coord else {
@@ -2585,6 +2583,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
     let dot = MLNPointFeature()
     dot.coordinate = c
+    dot.attributes = ["stale": scene.location.source == "device" && deviceDot.isStale ? 1 : 0]
     writeSource(style, Src.riderDot, shape: dot)
 
     if accM >= 8 && accM <= 250 {

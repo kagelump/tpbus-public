@@ -230,7 +230,7 @@ describe('map hint (no modal, no list)', () => {
     // The web is unchanged.
     expect(nearbyHint({ kind: 'error', reason: 'denied', permission: 'prompt' }, 'en').action?.id).toBe('search');
   });
-  it('location services off: one short line; Android opens Settings, iOS and the web try again', () => {
+  it('location services off: one short line; Android opens Settings, iOS says where the switch is, the web tries again', () => {
     expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'android' })).toMatchObject({
       text: '定位服務已關閉。',
       action: { id: 'settings', label: '開啟設定' },
@@ -240,7 +240,14 @@ describe('map hint (no modal, no list)', () => {
       action: { id: 'settings', label: 'Open Settings' },
     });
     expect(nearbyHint({ kind: 'error', reason: 'off', repeat: 1 }).text).toBe('定位服務仍未開啟。');
-    expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'ios' }, 'en').action?.id).toBe('locate');
+    // iOS: the path in words, and no Settings button (it would open this app's page, where the switch is not).
+    expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'ios' }, 'en')).toMatchObject({
+      text: 'Location Services is off. Turn it on in Settings → Privacy & Security → Location Services.',
+      action: { id: 'locate' },
+    });
+    expect(nearbyHint({ kind: 'error', reason: 'off', repeat: 1, native: true, platform: 'ios' }).text).toBe(
+      '定位服務仍未開啟。請到「設定」→「隱私權與安全性」→「定位服務」開啟。',
+    );
     expect(nearbyHint({ kind: 'error', reason: 'off' }, 'en')).toMatchObject({ text: 'Location is off.', action: { id: 'locate' } });
   });
 });

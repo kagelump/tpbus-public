@@ -4,9 +4,15 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 
+/** `off`: the phone's Location Services switch is off, for every app (iOS, which reports that as a refusal: `location` is then
+ *  'denied' or 'prompt'). Older iOS builds and Android leave it out. */
+interface NativePermission {
+  location: string;
+  off?: boolean;
+}
 interface TPBusLocationPlugin {
-  checkPermissions(): Promise<{ location: string }>;
-  requestPermissions(): Promise<{ location: string }>;
+  checkPermissions(): Promise<NativePermission>;
+  requestPermissions(): Promise<NativePermission>;
   getCurrentPosition(opts: { enableHighAccuracy: boolean; timeout: number }): Promise<{
     lat: number;
     lon: number;
@@ -22,7 +28,7 @@ interface TPBusLocationPlugin {
     fn: (f: { lat: number; lon: number; accuracy: number | null; course?: number; speed?: number; takenAt?: number }) => void,
   ): Promise<PluginListenerHandle>;
   addListener(eventName: 'heading', fn: (h: { deg: number }) => void): Promise<PluginListenerHandle>;
-  addListener(eventName: 'error', fn: (e: { code: number; message: string }) => void): Promise<PluginListenerHandle>;
+  addListener(eventName: 'error', fn: (e: { code: number; message: string; off?: boolean }) => void): Promise<PluginListenerHandle>;
 }
 
 let _tpbusLocation: TPBusLocationPlugin | null = null;
@@ -106,8 +112,9 @@ export class NotAllowedError extends LocateError {
   }
 }
 
-/** @capacitor/geolocation's location-disabled errors: services off, the enable request refused, network and location both off. */
-const OFF_CODES = new Set(['OS-PLUG-GLOC-0007', 'OS-PLUG-GLOC-0009', 'OS-PLUG-GLOC-0017']);
+/** @capacitor/geolocation's location-disabled errors: services off, the enable request refused, network and location both off. The
+ *  last is the iOS TPBusLocation one-shot's (LocationPolicy.swift). */
+const OFF_CODES = new Set(['OS-PLUG-GLOC-0007', 'OS-PLUG-GLOC-0009', 'OS-PLUG-GLOC-0017', 'LOCATION_OFF']);
 /** Whether a plugin error says location services are off. The Android TPBusLocation plugin rejects a one-shot with "Location
  *  unavailable" when no location provider is switched on (`androidService`: only that plugin's one-shot answers are read this way). */
 export function isLocationOff(e: unknown, androidService = false): boolean {
@@ -183,8 +190,10 @@ export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } =
   if (hasNativeLocationService()) {
     try {
       const loc = tpbusLocation();
-      let state = (await loc.checkPermissions()).location;
-      if (state === 'prompt') state = (await loc.requestPermissions()).location;
+      let answer = await loc.checkPermissions();
+      if (answer.location === 'prompt') answer = await loc.requestPermissions();
+      const state = answer.location;
+      if (answer.off && state !== 'granted') throw new LocationOffError();
       if (state !== 'granted') throw new NotAllowedError(state === 'denied' ? 'denied' : 'prompt');
       const p = await loc.getCurrentPosition({ enableHighAccuracy: !opts.quick, timeout });
       return toFix({ latitude: p.lat, longitude: p.lon, accuracy: p.accuracy ?? undefined, speed: p.speed, heading: p.course }, p.takenAt);
@@ -224,11 +233,12 @@ export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } =
   });
 }
 
-export async function locationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'unknown'> {
+/** 'off': Location Services are switched off for the whole phone (iOS builds that say so), which is not this app being refused. */
+export async function locationPermission(): Promise<'granted' | 'denied' | 'prompt' | 'off' | 'unknown'> {
   try {
     if (hasNativeLocationService()) {
-      const s = (await tpbusLocation().checkPermissions()).location;
-      return s === 'granted' ? 'granted' : s === 'denied' ? 'denied' : 'prompt';
+      const { location: s, off } = await tpbusLocation().checkPermissions();
+      return s === 'granted' ? 'granted' : off ? 'off' : s === 'denied' ? 'denied' : 'prompt';
     }
     if (isNativeApp()) {
       const s = (await Geolocation.checkPermissions()).location;
@@ -269,7 +279,7 @@ export function watchLocation(onFix: (f: LocationFix) => void, onError: (e: Loca
           );
       }),
       loc.addListener('error', e => {
-        if (!stopped) onError(new LocateError(codeOf(e), e.message));
+        if (!stopped) onError(toLocateError(e));
       }),
     ]).then(([fh, eh]) => {
       if (stopped) {

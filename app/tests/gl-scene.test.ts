@@ -268,12 +268,18 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
   });
 
   it('the location: an old or saved fix is drawn grey (stale), a fresh one live', () => {
-    const { scene, feed } = setup();
+    const { scene, feed, data } = setup();
     const you = vi.spyOn(scene, 'setYou');
     feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05], stale: true });
     expect(you).toHaveBeenLastCalledWith([121.5, 25.05], { accuracyM: null, stale: true });
     feed.setLocation({ source: 'device', visibility: 'visible', coordinate: [121.5, 25.05] });
     expect(you).toHaveBeenLastCalledWith([121.5, 25.05], { accuracyM: null, stale: false });
+    // An old position has no cone: which way the phone faces now says nothing about where it was.
+    const facing = { source: 'device', visibility: 'visible', coordinate: [121.5, 25.05], headingConeDeg: 90, showHeading: true } as const;
+    feed.setLocation({ ...facing, coordinate: [...facing.coordinate] });
+    expect(data('you-cone').features.length).toBeGreaterThan(0);
+    feed.setLocation({ ...facing, coordinate: [...facing.coordinate], stale: true });
+    expect(data('you-cone').features).toHaveLength(0);
   });
 
   it('the base map: its themes and language', () => {

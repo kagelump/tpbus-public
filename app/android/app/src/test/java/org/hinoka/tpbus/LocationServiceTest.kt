@@ -4,6 +4,7 @@ import org.hinoka.tpbus.LocationService.Companion.due
 import org.hinoka.tpbus.LocationService.Companion.headingDue
 import org.hinoka.tpbus.LocationService.Companion.needsProvider
 import org.hinoka.tpbus.LocationService.Companion.supersededByGps
+import org.hinoka.tpbus.LocationService.Companion.takenAt
 import org.hinoka.tpbus.LocationService.Companion.trueHeading
 import org.hinoka.tpbus.LocationService.Companion.unavailableWhenDisabled
 import org.junit.Assert.assertEquals
@@ -50,6 +51,12 @@ class LocationServiceTest {
         assertTrue(unavailableWhenDisabled(gpsOnly = true, otherProviderEnabled = true))
         assertTrue(unavailableWhenDisabled(gpsOnly = false, otherProviderEnabled = false))
         assertFalse(unavailableWhenDisabled(gpsOnly = false, otherProviderEnabled = true))
+    }
+
+    @Test fun aFixIsDatedOnThePhonesClockFromItsAge() {
+        assertEquals(1_000_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 5_000_000_000, fixElapsedNanos = 5_000_000_000, fixWallMs = 900_000))
+        assertEquals(960_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 45_000_000_000, fixElapsedNanos = 5_000_000_000, fixWallMs = 900_000))
+        assertEquals(900_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 45_000_000_000, fixElapsedNanos = 0, fixWallMs = 900_000)) // no monotonic stamp
     }
 
     @Test fun compassReadingsAreThrottledAndTurnedToTrueNorth() {

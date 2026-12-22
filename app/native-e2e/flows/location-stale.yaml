@@ -1,0 +1,23 @@
+# The "you" dot when fixes stop arriving, on the renderer that draws its own dot. The Simulator sends a fix only when its position
+# changes: move it a few metres for a new one, and the map must show the live (blue) dot. The runner then waits past the 30 s limit
+# with the position left alone, and location-stale-after.yaml takes the second screenshot; flows.mjs compares the dot's colour in both.
+appId: org.hinoka.tpbus
+name: location-stale
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- setLocation:
+    latitude: 25.03352
+    longitude: 121.54873
+- setLocation:
+    latitude: 25.03356
+    longitude: 121.54869
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: map-dot-live

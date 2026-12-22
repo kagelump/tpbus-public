@@ -1,6 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { NEARBY_MAX_RADIUS_M, NEARBY_RADIUS_M, type NearbyResult } from '../src/core/nearby';
-import { FIX_STALE_MS, failureRepeat, nearbyWithin, youDot } from '../src/features/location/model';
+import { FIX_STALE_MS, failureRepeat, nearbyWithin, youDot, YouDotPainter, type YouDot } from '../src/features/location/model';
 import { NEARBY_WATCHDOG_MS, NearbyController, type NearbyDeps } from '../src/features/location/nearby';
 import type { HintView } from '../src/ui/nearby';
 import type { DeviceFix } from '../src/ports/location';
@@ -52,6 +52,52 @@ describe('features/location model', () => {
     });
     expect(youDot({ live: { source: 'watch', takenAt: 0 }, fix: f, origin, originAccuracyM: 50, now: FIX_STALE_MS + 1 })?.stale).toBe(true);
     expect(youDot({ live: { source: 'saved', takenAt: 0 }, fix: f, origin, originAccuracyM: 50, now: 0 })?.stale).toBe(true);
+  });
+});
+
+describe('YouDotPainter', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const setupDot = () => {
+    let live: { source: string; takenAt: number } | null = null;
+    const painted: (YouDot | null)[] = [];
+    const p = new YouDotPainter(
+      () => ({
+        live,
+        fix: live && { lat: 3, lon: 4, accuracy: 10, at: live.takenAt },
+        origin: null,
+        originAccuracyM: null,
+        now: Date.now(),
+      }),
+      you => painted.push(you),
+    );
+    return { p, stale: () => painted.map(y => y && y.stale), fix: (l: typeof live) => ((live = l), p.paint()) };
+  };
+
+  it('turns grey by itself when fixes stop, counted from when the last one was measured', () => {
+    const { stale, fix } = setupDot();
+    fix({ source: 'watch', takenAt: Date.now() - 10_000 });
+    vi.advanceTimersByTime(FIX_STALE_MS - 10_000);
+    expect(stale()).toEqual([false]);
+    vi.advanceTimersByTime(1);
+    expect(stale()).toEqual([false, true]);
+    vi.advanceTimersByTime(10 * FIX_STALE_MS);
+    expect(stale()).toEqual([false, true]); // once: nothing more to say until a fix
+    fix({ source: 'watch', takenAt: Date.now() });
+    expect(stale()).toEqual([false, true, false]);
+  });
+
+  it('stays live while fixes come, and has nothing to wait for with a saved fix or none', () => {
+    const { stale, fix } = setupDot();
+    for (let i = 0; i < 5; i++) {
+      fix({ source: 'watch', takenAt: Date.now() });
+      vi.advanceTimersByTime(FIX_STALE_MS - 1000);
+    }
+    expect(stale()).toEqual([false, false, false, false, false]);
+    fix({ source: 'saved', takenAt: Date.now() });
+    fix(null);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(stale().slice(-2)).toEqual([true, null]);
   });
 });
 
@@ -288,6 +334,34 @@ describe('NearbyController', () => {
     r.answer().fail(new NotAllowedError('prompt'));
     await flush();
     expect(r.calls.at(-1)).toBe('toast Location not allowed.');
+  });
+
+  it('a fix that arrives after a failed ◎ takes the card away, without moving the map', async () => {
+    const { ctl, calls, answer } = setup();
+    ctl.locate();
+    answer().fail({ code: 3 });
+    await flush();
+    expect([ctl.hint?.kind, ctl.lastFailure]).toEqual(['error', 'timeout']);
+    calls.length = 0;
+    ctl.fixArrived(Date.now());
+    expect([ctl.hint, ctl.lastFailure]).toEqual([null, null]);
+    expect(calls).toEqual(['hint none']);
+    ctl.fixArrived(Date.now()); // the next fix has nothing to do
+    expect(calls).toEqual(['hint none']);
+  });
+
+  it('"location is off" stays until a fix measured after it; a ◎ in flight keeps its own answer', async () => {
+    const { ctl, answer } = setup();
+    ctl.locate();
+    answer().fail(new LocationOffError());
+    await flush();
+    ctl.fixArrived(Date.now() - 5000);
+    expect(ctl.lastFailure).toBe('off');
+    ctl.fixArrived(Date.now() + 1000);
+    expect([ctl.hint, ctl.lastFailure]).toEqual([null, null]);
+    ctl.locate();
+    ctl.fixArrived(Date.now() + 2000);
+    expect(ctl.pending).toBe(true);
   });
 
   it('the hint ✕ and a language change', async () => {

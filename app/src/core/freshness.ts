@@ -23,7 +23,8 @@ export interface EstimateFreshness {
 export interface FreshnessPolicy {
   /** Follow-a-bus banner: past this without a bus fix it says the GPS is quiet (and GL JS Smart Follow holds). `core/ride-banner.ts`. */
   readonly rideBannerQuietMs: number;
-  /** "You" dot: a fix older than this (by when it was measured) is drawn grey, as provisional. `features/location/model.ts`. */
+  /** "You" dot: a fix older than this (by when it was measured) is drawn grey and without its cone. `features/location/model.ts`;
+   *  the iPhone's native dot keeps the same limit in LocationPolicy.swift. */
   readonly youDotStaleMs: number;
   /** Renderer location: the device dot is hidden once its fix is older than this. `core/journey-position.ts`. */
   readonly deviceDotMs: number;
@@ -46,7 +47,7 @@ export interface FreshnessPolicy {
 /** Today's values: the starting table of active-journey.md, unchanged by moving them here. */
 export const FRESHNESS: FreshnessPolicy = {
   rideBannerQuietMs: 60_000,
-  youDotStaleMs: 60_000,
+  youDotStaleMs: 30_000,
   deviceDotMs: 10 * 60_000,
   estimatedJourneyMs: 90_000,
   originFixMs: 10 * 60_000,

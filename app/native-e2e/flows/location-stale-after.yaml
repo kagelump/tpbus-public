@@ -1,0 +1,5 @@
+# After location-stale.yaml and the runner's wait: the same map, its fix now over 30 s old.
+appId: org.hinoka.tpbus
+name: location-stale-after
+---
+- takeScreenshot: map-dot-old

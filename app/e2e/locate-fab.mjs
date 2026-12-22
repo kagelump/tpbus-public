@@ -49,7 +49,7 @@ const fakeDevice = perm => {
   });
   // No iOS motion prompt: the compass listens at once, as on Android.
   Object.defineProperty(DeviceOrientationEvent, 'requestPermission', { value: undefined });
-  const pos = c => ({ coords: { accuracy: 10, ...c }, timestamp: Date.now() });
+  const pos = ({ ageMs = 0, ...c }) => ({ coords: { accuracy: 10, ...c }, timestamp: Date.now() - ageMs });
   window.__geo = {
     st,
     resolve: c => st.onces.shift().ok(pos(c)),
@@ -256,6 +256,22 @@ try {
   assert.equal(await page.locator('#route-recenter').isHidden(), false, 'the recenter button offers the route back');
   await page.close();
 
+  // ---- No fix in time, then one after all: the card goes when it arrives. Fixes that stop then turn the dot grey by themselves.
+  const late = await makePage('granted');
+  await late.waitForFunction(() => window.__geo.st.watches.size === 1, null, { timeout: 15000 });
+  await late.locator('#locate').click();
+  await late.locator('#maphint').waitFor({ timeout: 20000 });
+  assert.match(await late.locator('#maphinttext').innerText(), /定位逾時|Location timed out/);
+  await geo(late, 'heading', 40);
+  await geo(late, 'push', { ...F, ageMs: 26000 });
+  await late.locator('#maphint').waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal((await loc(late)).you.stale, false);
+  assert.equal(await late.locator('.you.stale').count(), 0);
+  await late.locator('.you.stale').waitFor({ state: 'attached', timeout: 10000 }); // no event: its age alone
+  await geo(late, 'push', F);
+  await late.waitForFunction(() => !document.querySelector('.you.stale'), null, { timeout: 5000 });
+  await late.close();
+
   // ---- Location not allowed yet: no "Location is off" note on the sheet; ◎ is slashed and says so, a fix on its way is
   // not shown as off, and the fix puts ◎ back.
   const off = await makePage('prompt');
@@ -293,7 +309,9 @@ try {
   await denied.close();
 
   assert.deepEqual(errors, []);
-  console.log('ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, ◎ in a route');
+  console.log(
+    'ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, a late fix, a dot gone grey, ◎ in a route',
+  );
 } catch (e) {
   console.error(e);
   process.exitCode = 1;

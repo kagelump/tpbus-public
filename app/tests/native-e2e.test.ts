@@ -5,13 +5,22 @@ import { join } from 'node:path';
 import { deflateSync, gunzipSync, gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shouldUpdate, verifyManifest } from '../src/ota';
-// @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
-import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from '../native-e2e/lib/png.mjs';
+import {
+  CAMERA_MOVED_MIN,
+  CAMERA_SAME_MAX,
+  changedShare,
+  colourPixels,
+  decodePng,
+  detailShare,
+  MAP_DRAWN_MIN_DETAIL,
+  // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
+} from '../native-e2e/lib/png.mjs';
 import {
   cameraChecks,
   cameraFailure,
   DEFAULT_TARGETS,
   exitCode,
+  dotFailure,
   FLOWS,
   noBundleDownload,
   summarize,
@@ -158,6 +167,19 @@ describe('native gate screenshot check', () => {
     expect(readFileSync(join(dir, 'camera-checks.txt'), 'utf8')).toMatch(
       /^map-a → map-b: moved, 1\.000 changed\nmap-a → map-gone: same, not compared/,
     );
+  });
+
+  it('tells a live dot from an old one by its colour', () => {
+    const dot = (c: number[]) =>
+      decodePng(png(400, 400, (x: number, y: number) => (Math.hypot(x - 200, y - 200) < 20 ? [...c, 255] : [230, 230, 225, 255])));
+    const count = (p: ReturnType<typeof dot>) => ({ blue: colourPixels(p, [41, 128, 255]), grey: colourPixels(p, [138, 153, 168]) });
+    const live = count(dot([41, 128, 255])),
+      old = count(dot([138, 153, 168]));
+    expect(live.blue).toBeGreaterThan(1200);
+    expect(old).toEqual({ blue: 0, grey: live.blue });
+    expect(dotFailure(live, old)).toBeUndefined();
+    expect(dotFailure(live, live)).toContain('did not go away');
+    expect(dotFailure(live, { blue: 0, grey: 0 })).toContain('no grey dot');
   });
 
   it('rejects images it cannot read rather than passing them', () => {

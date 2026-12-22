@@ -91,6 +91,14 @@ export class NearbyController {
   isOff(fixAt?: number): boolean {
     return this.lastFailureNow === 'off' && !this.pendingNow && !(fixAt !== undefined && fixAt > this.failedAt);
   }
+  /** A live fix measured at `takenAt` arrived. A failed ◎ is over then: its card ("Location timed out") would contradict the nearby
+   *  stops now listed. "Off" stays until a fix measured after it. The map is left where the person has it. */
+  fixArrived(takenAt: number): void {
+    if (this.pendingNow || this.hintNow?.kind !== 'error' || this.isOff(takenAt)) return;
+    this.lastFailureNow = null;
+    this.failRepeat = 0;
+    this.showHint(null);
+  }
   /** The hint card on screen, or null. */
   get hint(): HintView | null {
     return this.hintNow;
