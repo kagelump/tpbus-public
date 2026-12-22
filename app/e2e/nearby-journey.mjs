@@ -25,7 +25,7 @@ const errors = [];
 
 /** A fake device: the permission state the page reads, one-shot requests the flow answers in order, and watches it pushes fixes into. */
 const fakeDevice = perm => {
-  const st = { perm, calls: 0, onces: [], watches: new Map(), nextId: 1 };
+  const st = { perm, calls: 0, onces: [], watches: new Map(), nextId: 1, watchedAt: 0 };
   const query = navigator.permissions?.query?.bind(navigator.permissions);
   Object.defineProperty(navigator, 'permissions', {
     configurable: true,
@@ -39,6 +39,7 @@ const fakeDevice = perm => {
         st.onces.push({ ok, err, opts });
       },
       watchPosition(ok, err) {
+        st.watchedAt ||= Date.now();
         st.watches.set(st.nextId, { ok, err });
         return st.nextId++;
       },
@@ -275,6 +276,27 @@ try {
   assert.equal(await calls(granted), 1, '◎ reuses the fresh launch fix');
   assert.equal((await loc(granted)).mode, 'centered');
   await granted.close();
+
+  // Permission granted but no fix comes: ◎ times out (12 s) while the launch's own wait (20 s) is still running. The card says so, and
+  // the sheet no longer says it is getting your location; a retry says it again.
+  const silent = await makePage('granted');
+  const locating = () => silent.locator('#home-glance .home-note').filter({ hasText: /正在取得位置|Getting your location/ });
+  await silent.waitForFunction(() => window.__geo.st.watchedAt > 0, null, { timeout: 15000 });
+  // However long the page took to load, the launch wait has only just begun by its clock: ◎ always gives up inside it.
+  await silent.evaluate(() => {
+    const now = Date.now.bind(Date),
+      late = now() - window.__geo.st.watchedAt;
+    Date.now = () => now() - late;
+  });
+  await silent.locator('#locate').click();
+  await locating().waitFor({ timeout: 2000 });
+  await silent.locator('#maphint').waitFor({ timeout: 15000 });
+  assert.match(await silent.locator('#maphinttext').innerText(), /定位逾時|Location timed out/);
+  assert.ok(await silent.evaluate(() => Date.now() - window.__geo.st.watchedAt < 19000), 'still inside the launch wait');
+  assert.equal(await locating().count(), 0, 'the sheet does not claim a fix is on its way after ◎ gave up');
+  await silent.locator('#maphintaction').click();
+  await locating().waitFor({ timeout: 2000 });
+  await silent.close();
 
   assert.deepEqual(errors, []);
   console.log('ok: nearby journey (ranking, framing, dot, nearest side, failure hints, stale guard, launch fix)');
