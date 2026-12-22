@@ -1,7 +1,8 @@
 import type { Place, Route, StaticIndex } from './types';
-import { type Lang, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
+import { type Lang, englishName, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 import { labelParts, type LabelParts } from './route-label';
 import { formerNote, formerNumber } from './former-routes';
+import { operatorText } from './operator-name';
 import { COMPASS } from './label';
 
 export const norm = (s: string) =>
@@ -50,8 +51,6 @@ export interface SearchOptions {
   /** A small per-route boost (0–3, core/route-keys nearbyBoost): reorders routes of the same match quality, never above a better match. */
   routeBoost?: (routeId: string) => number;
 }
-
-const english = (s: string | undefined | null) => (s ?? '').trim();
 
 /** A label named by its ends: two or more parts joined by a dash outside brackets, each with a Chinese character (林口-臺北車站,
  *  汐止-台北101, 湯泉-十四張-大坪林). Not a departure-time variant (F151-0605), whose second part is a time, and not a dash inside a
@@ -145,7 +144,7 @@ export function* searchIndexSteps(
     placeKeys.push({
       p,
       k: norm(p.name),
-      kEn: norm(p.nameEn ? english(p.nameEn) : ''),
+      kEn: norm((p.nameEn ?? '').trim()),
       aliases: [
         ...new Set(
           p.locations
@@ -173,11 +172,11 @@ export function* searchIndexSteps(
 }
 
 function routeKey(r: Route): SearchIndex['routes'][number] {
-  const nameEn = english(r.nameEn),
-    departureEn = english(r.departureEn),
-    destinationEn = english(r.destinationEn);
+  const nameEn = englishName(r.nameEn),
+    departureEn = englishName(r.departureEn),
+    destinationEn = englishName(r.destinationEn);
   const parts = [r.operator, `${r.departure} ⇄ ${r.destination}`].map(s => (s ?? '').trim()).filter(Boolean);
-  const partsEn = [r.operator, `${departureEn || r.departure} ⇄ ${destinationEn || r.destination}`]
+  const partsEn = [r.operator && operatorText('en', r.operator), `${departureEn || r.departure} ⇄ ${destinationEn || r.destination}`]
     .map(s => (s ?? '').trim())
     .filter(Boolean);
   if ((r.variants?.length ?? 0) > 1) {

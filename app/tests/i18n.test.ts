@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { longRouteName, nameFor, routeNameText } from '../src/core/i18n';
+import { englishName, longRouteName, nameFor, routeNameText } from '../src/core/i18n';
 
 describe('route names', () => {
   it('sets the English branch off the number', () => {
@@ -24,6 +24,22 @@ describe('route names', () => {
   it('is nameFor otherwise: Chinese as is, and the Chinese name when the feed has no English', () => {
     expect(routeNameText('zh-Hant', '307西藏三民', '307Xizang Sanmin')).toBe('307西藏三民');
     expect(routeNameText('en', '307西藏三民', '')).toBe(nameFor('en', '307西藏三民', ''));
+  });
+});
+
+describe('englishName: names a feed writes in lower case', () => {
+  it('capitalises each word when the first is all lower case, but not a joining word inside', () => {
+    expect(nameFor('en', '空軍總部', 'air force headquarters')).toBe('Air Force Headquarters');
+    expect(englishName(' futai Park ')).toBe('Futai Park');
+    expect(englishName('língfong Temple')).toBe('Língfong Temple');
+    expect(englishName('bank of taiwan')).toBe('Bank of Taiwan');
+    expect(englishName('wenhua 3rd & Fuxing 2nd Intersection')).toBe('Wenhua 3rd & Fuxing 2nd Intersection');
+    expect(englishName('jilong-shijie(Mingde 3rd Rd.)')).toBe('Jilong-Shijie(Mingde 3rd Rd.)');
+  });
+  it('leaves every other name as the feed wrote it', () => {
+    for (const n of ['Taipei main station', 'iBus Loop', 'MRT Yuanshan Sta.', 'to Neihu', '1st Market', '']) expect(englishName(n)).toBe(n);
+    expect(englishName(null)).toBe('');
+    expect(nameFor('zh-Hant', '空軍總部', 'air force headquarters')).toBe('空軍總部');
   });
 });
 

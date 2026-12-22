@@ -8,7 +8,7 @@ import { FixtureAssets, MemoryLog } from '../src/sim';
 
 type Answer = GeoResponse | 'throw';
 const ok = (body: unknown): GeoResponse => ({ ok: true, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)) });
-const notFound: GeoResponse = { ok: false, text: async () => '' };
+const notFound: GeoResponse = { ok: false, status: 404, text: async () => '' };
 
 /** A GeoBundles over `answer` (path → reply), recording every path fetched and every timing line. */
 function make(answer: (path: string) => Answer | Promise<Answer>) {
@@ -151,7 +151,25 @@ describe('GeoBundles: road shapes', () => {
     expect(Object.keys((await geo.cityShapes('ntpc'))!.patterns)).toEqual(['n']);
     expect(assets.requests).toEqual(['/geo/route-shapes.json', '/geo/route-shapes-ntpc.json']);
   });
-  it('the learned overlay is null (not an error) when missing, per city, and never cached', async () => {
+  it('asks only once a session for a learned overlay the app does not ship, and again after any other failure', async () => {
+    const html: GeoResponse = { ok: true, status: 200, text: async () => '<!doctype html><title>app</title>' };
+    for (const missing of [notFound, html]) {
+      const { geo, paths } = make(() => missing);
+      for (let i = 0; i < 3; i++) expect(await geo.learnedOverlay('ntpc')).toBeNull();
+      expect(paths).toEqual(['/geo/route-shapes-learned-ntpc.json']);
+      await geo.learnedOverlay('tpe'); // each city is its own file
+      expect(paths).toHaveLength(2);
+    }
+    let answer: Answer = 'throw';
+    const { geo, paths } = make(() => answer);
+    expect(await geo.learnedOverlay('tpe')).toBeNull();
+    answer = { ok: false, status: 503, text: async () => '' };
+    expect(await geo.learnedOverlay('tpe')).toBeNull();
+    answer = ok(bundle('t'));
+    expect(await geo.learnedOverlay('tpe')).toMatchObject({ v: 1 });
+    expect(paths).toHaveLength(3);
+  });
+  it('the learned overlay is null (not an error) when missing, per city, and a shipped one is not cached here', async () => {
     const { geo, assets } = fromAssets({ '/geo/route-shapes-learned-ntpc.json': bundle('n') });
     expect(await geo.learnedOverlay('tpe')).toBeNull();
     expect(await geo.learnedOverlay('ntpc')).toMatchObject({ v: 1 });

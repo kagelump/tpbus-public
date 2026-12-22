@@ -30,6 +30,9 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
     reason: 'source route names of renamed routes, each with its English name',
     texts: ['紅32', '232副', '綠16', '棕9', '綠1'],
   },
+  'core/operator-name.ts': {
+    reason: 'source operator names (each with its English name), the district-office ending and the mark between joint operators',
+  },
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
   'core/metro-station.ts': { reason: 'MRT station search folds 臺 to 台 before matching', texts: ['台'] },
   'core/ty-eta.ts': {
