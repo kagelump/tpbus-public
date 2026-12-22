@@ -81,11 +81,11 @@ export function routeChipHtml(r: Ride, max: number): string {
     .join('')}${more > 0 ? `<span class="pl-rseg is-more">+${more}</span>` : ''}</span>`;
 }
 
-/** The ride at compact size (an option row, the Start button): chip and WHEN as one unit. */
-export function rideCompactHtml(r: Ride, lang: Lang, max = 1): string {
+/** The ride at compact size (an option row, the Start button): one route and "+n", and WHEN, as one unit. */
+export function rideCompactHtml(r: Ride, lang: Lang): string {
   // An unknown wait has no compact form: the route chip stands alone.
   const fam = !r.when || r.when.kind === 'unknown' ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
-  return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, max)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
+  return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, 1)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
 }
 
 /** A station exit as a small ring beside the station's name (`中山 ③`, MRT design §4). */
