@@ -157,6 +157,21 @@ describe('SearchController', () => {
     expect(calls.enter).toBe(1);
   });
 
+  it('stop data arriving never reopens a list closed while it loaded; the kept query is searched on returning to the box', async () => {
+    let loaded = false,
+      ready!: () => void;
+    const { ctl, d, calls } = setup({ dataLoaded: () => loaded, dataReady: new Promise<void>(r => (ready = r)) });
+    type(d.input, '信義');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    ctl.setOpen(false); // a tap on the map
+    loaded = true;
+    ready();
+    await vi.runAllTimersAsync();
+    expect([ctl.isOpen, calls.enter]).toEqual([false, 0]);
+    d.input.dispatchEvent(new Event('focus'));
+    expect([ctl.isOpen, calls.enter]).toEqual([true, 1]);
+  });
+
   it('an emptied query closes the list and clears the map marks (bootstrap.ts enterSearchNavigation ignores the empty query)', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');

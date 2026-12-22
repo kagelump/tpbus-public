@@ -388,7 +388,7 @@ export class SearchController {
         this.attempt.noStops = true;
       }
       void this.d.dataReady.then(() => {
-        if (input.value.trim()) this.show();
+        if (!results.hidden && input.value.trim()) this.show(); // never reopens a list closed while it loaded
       });
       return;
     }

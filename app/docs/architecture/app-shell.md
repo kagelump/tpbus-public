@@ -258,6 +258,7 @@ An iOS edge swipe would be another `system` press.
 | 60       | `menu`           | —                                                                                 | —                                          | closes the ⋯ menu                                       |
 | 50       | `search`         | leaves the full-screen search panel (`exitSearch`)                                | the same                                   | the same                                                |
 | 40       | `search-results` | closes the results dropdown (always tried: it drops the input's pending debounce) | the same, refocusing the box from the list | —                                                       |
+| 30       | `pin-card`       | closes the dropped pin's card (with focus in it, the card's own Escape does)      | —                                          | the same                                                |
 | 10       | `home-raised`    | —                                                                                 | —                                          | lowers the zero-state sheet to peek, or brings it back to peek from put away (#465) |
 | 0        | `router`         | `goBack` on search, route or stop                                                 | the same                                   | `goBack` off the root (at the root the press leaves)    |
 
