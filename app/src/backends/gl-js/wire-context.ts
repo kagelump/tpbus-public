@@ -15,7 +15,13 @@ import { sameData } from '../../core/same-data';
 import { memoLast, type RouteChannel, type SceneChannels } from '../../presentation/scene-channels';
 import type { PillVisits } from '../../presentation/context-channels';
 import { routeStopKey } from '../../presentation/tap-policy';
-import type { RouteGeometry, SemanticHighlight, StopPresentation, TransitContext } from '../../renderer-api';
+import {
+  isPlanHighlight,
+  type RouteGeometry,
+  type SemanticHighlight,
+  type StopPresentation,
+  type TransitContext,
+} from '../../renderer-api';
 import { NO_PLACE_STOP_STATES, type PlaceStopStates } from './context-draw';
 import type { ContextExtras } from './gl-scene';
 
@@ -154,10 +160,7 @@ export class WireContext {
         was?.nextBus,
         part(h => h.id === 'next-bus'),
       ),
-      planLegs: keep(
-        was?.planLegs,
-        part(h => h.kind === 'planLeg'),
-      ),
+      planLegs: keep(was?.planLegs, part(isPlanHighlight)),
     };
     this.last = channels;
     const selectedSide = placeStops.find(s => s.selected)?.locationId ?? null;

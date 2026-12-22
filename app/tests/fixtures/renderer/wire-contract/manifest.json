@@ -49,6 +49,16 @@
       "expect": "accept"
     },
     {
+      "file": "update-context-trip.json",
+      "entry": "submit",
+      "about": "a planner trip: a bus and a train leg, the stops they use by name, the start's ring and the destination's pin",
+      "bytes": 772,
+      "parts": [
+        "context"
+      ],
+      "expect": "accept"
+    },
+    {
       "file": "update-fleet.json",
       "entry": "submit",
       "about": "fleet: a path by road shape reference, a path with points, compact route-matched and off-route tracks",
@@ -118,7 +128,7 @@
       "file": "resume.json",
       "entry": "resume",
       "about": "resume: a whole scene replay (route lines by shape reference)",
-      "bytes": 4129,
+      "bytes": 4130,
       "expect": "accept"
     },
     {

@@ -179,10 +179,10 @@ const WALK_WAIT_MS = 2500;
 type WalkTransfers = Parameters<typeof withWalkTransfers>[1];
 
 /** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
-/** Days of published departures kept: today's, and those the rider plans for. */
-const MAX_DEPARTURE_DAYS = 3;
 const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
 const WALK_TRANSFER_MAX_M = TRANSFER_MAX_M * 1.3;
+/** Days of published departures kept: today's, and those the rider plans for. */
+const MAX_DEPARTURE_DAYS = 3;
 
 const IDLE: PlanView = {
   trip: { from: null, to: null, departAt: null },
@@ -481,7 +481,7 @@ export class PlanController {
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
     this.rideTimesMissed = false;
-    for (const day of this.departures.values()) day.ask = !day.city?.tpe || !day.city.ntpc;
+    for (const day of this.departures.values()) if (!day.load) day.ask = !day.city?.tpe || !day.city.ntpc;
     const run = ++this.run;
     this.wanted = null;
     const d = this.d;

@@ -662,6 +662,11 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   align-items: center;
   gap: 4px;
 }
+/* Routes that do not fit beside the stop count (a large text size) go to a second line of the chip, never under the count. */
+:is(#plan-sheet, #trip-sheet) .pl-rline .pl-rchip {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
 :is(#plan-sheet, #trip-sheet) .pl-stops {
   margin-left: auto;
   flex: none;

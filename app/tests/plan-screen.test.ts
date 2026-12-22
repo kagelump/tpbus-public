@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { PlanScreen, type PlanScreenDeps } from '../src/features/plan/screen';
 import type { PlanView } from '../src/features/plan/controller';
 import type { Detent, PlanFrame } from '../src/core/navigation';
+import type { SemanticHighlight } from '../src/renderer-api';
 import { store } from '../src/core/store';
 
 const FROM = { lat: 25.08, lon: 121.55, name: 'A', you: false };
@@ -14,15 +15,16 @@ function setup() {
   const view = store({ status: 'idle', trip: {}, plan: null, from: null, to: null, rows: [], itineraries: [] } as unknown as PlanView);
   const frames: { points: number; detent: Detent }[] = [];
   let detent: Detent = 'peek';
+  let legs: readonly SemanticHighlight[] = [];
   const screen = new PlanScreen({
-    controller: { view, start: async () => {} },
-    view: { render: () => {}, hidden: true },
+    controller: { view, start: async () => {}, release: () => {} },
+    view: { render: () => {}, reset: () => {}, hidden: true },
     trip: { active: false },
     tripView: { hidden: true },
     lang: () => 'en',
     index: () => ({ sequences: {}, locations: {} }),
     shapes: async () => null,
-    writeLegs: () => {},
+    writeLegs: (l: readonly SemanticHighlight[]) => (legs = l),
     showSheet: (d: Detent) => (detent = d),
     frame: (points: readonly unknown[], d: Detent) => frames.push({ points: points.length, detent: d }),
     updateFrame: () => {},
@@ -31,7 +33,15 @@ function setup() {
   } as unknown as PlanScreenDeps);
   const show = (selectedKey: string) =>
     view.set({ ...view.get(), status: 'live', plan: {}, from: FROM, to: TO, selectedKey } as unknown as PlanView);
-  return { screen, frames, show, sheet: (d: Detent) => (detent = d) };
+  return {
+    screen,
+    view,
+    drawn: () => legs.map(h => h.id),
+    marks: () => legs.filter(h => h.kind === 'planStop'),
+    frames,
+    show,
+    sheet: (d: Detent) => (detent = d),
+  };
 }
 
 describe('PlanScreen framing', () => {
@@ -48,5 +58,28 @@ describe('PlanScreen framing', () => {
     t.sheet('peek');
     t.show('w|tpe:R1:0:1-9|w');
     expect(t.frames.at(-1)!.detent).toBe('peek');
+  });
+});
+
+describe("PlanScreen's marks on the map", () => {
+  const ride = (from: number, to: number) => {
+    const at = (lon: number) => ({ kind: 'stop', lat: 25.05, lon });
+    const path = [
+      [from, 25.05],
+      [to, 25.05],
+    ];
+    return { legs: [{ kind: 'rail', colour: '#e3002c', from: at(from), to: at(to), path }] };
+  };
+  it('marks both ends before there is a plan, then the stops of the option shown only, and nothing once closed', () => {
+    const t = setup();
+    t.screen.apply(FRAME);
+    t.view.set({ ...t.view.get(), status: 'planning', from: FROM, to: TO } as unknown as PlanView);
+    expect(t.drawn()).toEqual(['plan-start', 'plan-destination']);
+    const options = { rows: [{ key: 'a' }, { key: 'b' }], itineraries: [ride(121.5, 121.51), ride(121.6, 121.61)] };
+    t.view.set({ ...t.view.get(), ...options, status: 'live', plan: {}, selectedKey: 'b' } as unknown as PlanView);
+    expect(t.drawn()).toEqual(['plan-0-plan-0', 'plan-1-plan-0', 'stop-0', 'stop-1', 'plan-start', 'plan-destination']);
+    expect(t.marks().map(h => h.points[0]![0])).toEqual([121.6, 121.61]);
+    t.screen.release();
+    expect(t.drawn()).toEqual([]);
   });
 });

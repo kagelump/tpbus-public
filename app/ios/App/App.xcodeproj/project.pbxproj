@@ -39,6 +39,8 @@
 		7A0000000000000000001003 /* TransitOverlayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002003 /* TransitOverlayView.swift */; };
 		7A0000000000000000001021 /* LaneChevronView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002021 /* LaneChevronView.swift */; };
 		7A0000000000000000001020 /* MapDrawProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002020 /* MapDrawProbe.swift */; };
+		7A0000000000000000001031 /* UIColor+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002031 /* UIColor+Hex.swift */; };
+		7A0000000000000000001030 /* TripMarkLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002030 /* TripMarkLayers.swift */; };
 		7A0000000000000000001005 /* LocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002005 /* LocationService.swift */; };
 		7A0000000000000000005003 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000005002 /* MapLibre */; };
 		7A0000000000000000005006 /* BusOverlay in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000005005 /* BusOverlay */; };
@@ -106,6 +108,8 @@
 		7A0000000000000000002003 /* TransitOverlayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransitOverlayView.swift; sourceTree = "<group>"; };
 		7A0000000000000000002021 /* LaneChevronView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaneChevronView.swift; sourceTree = "<group>"; };
 		7A0000000000000000002020 /* MapDrawProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDrawProbe.swift; sourceTree = "<group>"; };
+		7A0000000000000000002031 /* UIColor+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIColor+Hex.swift"; sourceTree = "<group>"; };
+		7A0000000000000000002030 /* TripMarkLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripMarkLayers.swift; sourceTree = "<group>"; };
 		7A0000000000000000002005 /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		7A0000000000000000003002 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -214,6 +218,8 @@
 				7A0000000000000000002003 /* TransitOverlayView.swift */,
 				7A0000000000000000002021 /* LaneChevronView.swift */,
 				7A0000000000000000002020 /* MapDrawProbe.swift */,
+				7A0000000000000000002031 /* UIColor+Hex.swift */,
+				7A0000000000000000002030 /* TripMarkLayers.swift */,
 			);
 			path = Renderer;
 			sourceTree = "<group>";
@@ -372,6 +378,8 @@
 				7A0000000000000000001003 /* TransitOverlayView.swift in Sources */,
 				7A0000000000000000001021 /* LaneChevronView.swift in Sources */,
 				7A0000000000000000001020 /* MapDrawProbe.swift in Sources */,
+				7A0000000000000000001031 /* UIColor+Hex.swift in Sources */,
+				7A0000000000000000001030 /* TripMarkLayers.swift in Sources */,
 				7A0000000000000000001005 /* LocationService.swift in Sources */,
                 202611280000000000000001 /* RideReminder.swift in Sources */,
 				7A0000000000000000001439 /* SupportIntegrity.swift in Sources */,

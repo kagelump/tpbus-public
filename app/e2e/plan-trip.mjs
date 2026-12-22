@@ -77,6 +77,20 @@ try {
       timeout: 60000,
     });
   const title = () => page.locator('#pl-title').textContent();
+  // What the map draws of stops and of the trip: the city's stop layers, and the marks (contract §22) by kind.
+  const mapMarks = () =>
+    page.evaluate(() => {
+      const gl = window.__tpbus.view.gl;
+      const marks = gl
+        .getSource('plan-marks')
+        .serialize()
+        .data.features.map(f => f.properties);
+      return {
+        cityStops: gl.getLayoutProperty('stop-dot', 'visibility') !== 'none',
+        kinds: [...new Set(marks.map(p => p.kind))].sort(),
+        names: marks.filter(p => p.kind === 'planStop' && p.label).map(p => p.label),
+      };
+    });
 
   // ---- ⋯ → Plan a trip: the planner opens on its destination picker; ‹ goes back to the plan sheet.
   await page.locator('#menubtn').click();
@@ -122,6 +136,11 @@ try {
   assert.match((await page.locator('#plan-sheet .pl-fare-line').textContent()) ?? '', /NT\$\d+/);
   const firstBus = v.plan.itineraries[0].legs.find(l => l.kind === 'bus');
   assert.ok(firstBus, 'the first option rides a bus');
+  // The map shows the trip's own stops, named, and the pin; none of the city's, and no ring over your own dot.
+  let marks = await mapMarks();
+  assert.equal(marks.cityStops, false, "the city's stops are hidden while a trip is shown");
+  assert.deepEqual(marks.kinds, ['planDestination', 'planStop']);
+  assert.ok(marks.names.length >= 2, `the trip's stops are named (${marks.names})`);
 
   // ---- ⇅ swaps the ends and plans again; swapping back restores the trip.
   await page.locator('#plan-sheet .pl-swap').click();
@@ -148,11 +167,16 @@ try {
   await page.waitForFunction(() => window.__tpbus.tripState && !document.getElementById('trip-sheet').hidden, null, { timeout: 30000 });
   assert.equal(await page.locator('#plan-sheet').isHidden(), true);
   assert.equal(await page.locator('#trip-pill').isHidden(), false);
+  marks = await mapMarks();
+  assert.equal(marks.cityStops, false, "the city's stops stay hidden during the trip");
+  assert.ok(marks.kinds.includes('planDestination'));
   await page.locator('#trip-pill .tp-end').click();
   await page.waitForFunction(() => !window.__tpbus.tripState && window.__tpbus.screen === 'map', null, { timeout: 30000 });
   assert.equal(await page.locator('#trip-sheet').isHidden(), true);
   assert.equal(await page.locator('#trip-pill').isHidden(), true);
   assert.equal(await page.locator('#plan-sheet').isHidden(), true);
+  await page.waitForFunction(() => window.__tpbus.view.gl.getLayoutProperty('stop-dot', 'visibility') !== 'none', null, { timeout: 15000 });
+  assert.deepEqual((await mapMarks()).kinds, [], 'no mark is left once the trip has ended');
 
   // ---- A plan from a stop (not your location) arms the trip: its detail (status line, first stop, the plan's steps) with no guidance,
   // until the rider is in position. You are 2 km away; walking to the first stop starts the guidance by itself. "Start now" does it at
@@ -172,6 +196,7 @@ try {
     await page.waitForFunction(() => !window.__tpbus.tripState && window.__tpbus.screen === 'map', null, { timeout: 30000 });
   };
   await armTrip();
+  assert.deepEqual((await mapMarks()).kinds, ['planDestination', 'planStart', 'planStop'], 'a trip from elsewhere has a ring at its start');
   assert.match((await page.locator('#trip-sheet .tp-status').textContent()) ?? '', /^Guidance starts when you reach /);
   assert.equal(await page.locator('#trip-sheet .tp-steps .pl-steps').count(), 1);
   assert.equal(await page.locator('#trip-sheet .tp-steps button.pl-ride').count(), 0, 'the trip detail opens no route');

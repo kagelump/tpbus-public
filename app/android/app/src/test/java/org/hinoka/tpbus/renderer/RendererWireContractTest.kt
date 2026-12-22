@@ -25,6 +25,8 @@ class RendererWireContractTest {
         "scene.context.routeStops[].routeOccurrence.isLoop" to "no loop marker on route stops",
         "scene.context.highlights[].towardStart" to "no lane chevrons",
         "scene.context.highlights[].widthMetres" to "lanes and bays draw at one width",
+        "scene.context.highlights[].colour" to "a train leg draws in its palette slot",
+        "scene.context.highlights[].label" to "no trip marks: a mark is a single point, which draws nothing",
         "scene.fleet.tracks[].approachToMetres" to "no next-bus road moving with the bus",
         "scene.fleet.tracks[].muted" to "no faint buses in the stop view",
         "scene.fleet.tracks[].lastReportEpochMs" to "no debug report-age label",

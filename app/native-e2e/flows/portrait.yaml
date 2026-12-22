@@ -1,0 +1,25 @@
+# A phone turned on its side: the app stays upright (iOS: Info.plist; Android: ScreenPolicy), with home as it was. The runner compares the
+# two screenshots (flows.mjs, portrait).
+appId: org.hinoka.tpbus
+name: portrait
+# Also after a failure: a simulator left on its side fails every flow after this one (see below).
+onFlowComplete:
+  - setOrientation: PORTRAIT
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-upright
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+# On iOS, Maestro measures the turned device (852x393) and not the upright app (393x852), so it finds only what is near the top.
+- assertVisible: 'Search stops or routes'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-turned
+- setOrientation: PORTRAIT
+- assertVisible: 'Show nearby stops'

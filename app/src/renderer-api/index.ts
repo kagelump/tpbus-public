@@ -212,12 +212,30 @@ export interface SemanticHighlight {
    *
    * `planLeg`: one leg of a journey-planner option (features/plan): a bus leg along its road, or a walk as a straight line, in palette slot
    * `colorIndex`. A backend without its own style draws it as a generic highlight line (the iOS renderer's fallthrough does).
+   *
+   * `planStop`, `planStart`, `planDestination`: the marks of a journey-planner trip (contract §22), each with one point. `planStop`: a stop
+   * or station the chosen option boards, changes or gets off at, ringed in its ride's colour with its name (`label`). `planStart`: a
+   * hollow ring where the trip starts (`selected: false`: from the rider's own location, which has its own dot, so nothing is drawn).
+   * `planDestination`: the red pin. A backend that does not know them draws nothing for a single point.
    */
-  kind: 'boardingArea' | 'approach' | 'lane' | 'bay' | 'island' | 'crossing' | 'nextBus' | 'planLeg';
+  kind:
+    | 'boardingArea'
+    | 'approach'
+    | 'lane'
+    | 'bay'
+    | 'island'
+    | 'crossing'
+    | 'nextBus'
+    | 'planLeg'
+    | 'planStop'
+    | 'planStart'
+    | 'planDestination';
   points: readonly LonLat[];
   polygon?: readonly LonLat[];
   colorIndex?: number;
-  /** `planLeg` only: a train ride's official line colour (`#RRGGBB`), over `colorIndex`; a backend that does not know it uses the slot. */
+  /** `planStop` only: the stop's name as drawn (empty: a mark without a name). */
+  label?: string;
+  /** `planLeg` and `planStop`: a train ride's official line colour (`#RRGGBB`), over `colorIndex`; a backend that does not know it uses the slot. */
   colour?: string;
   selected?: boolean;
   /** A lane whose buses travel towards its first point (the approach to a stop): its chevrons point back along `points`. */
@@ -225,6 +243,16 @@ export interface SemanticHighlight {
   /** A lane or bay as wide as its road (metres), for narrow service roads; omitted uses the backend's lane width. */
   widthMetres?: number;
 }
+
+/** Whether `h` belongs to the journey planner's trip (its lines and marks). */
+export const isPlanHighlight = (h: SemanticHighlight): boolean => h.kind.startsWith('plan');
+
+/**
+ * Whether a trip is on the map: a line of it, or both its ends while it is planned. The map then shows the trip's own stops and none of
+ * the city's (contract §22; `WireTransitContext.tripOpen` in Swift).
+ */
+export const tripOpen = (highlights: readonly SemanticHighlight[]): boolean =>
+  highlights.some(h => h.kind === 'planLeg') || ['planStart', 'planDestination'].every(k => highlights.some(h => h.kind === k));
 
 /** What a callout stands for; a tap on the callout acts on this target (ScenePresenter resolves it). */
 export type CalloutTarget =
