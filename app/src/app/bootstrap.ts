@@ -2193,7 +2193,7 @@ export function bootstrap(env: AppEnv): void {
           const stops = points.map(
             ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat }, terminal: true }) as unknown as routeMapCore.RouteMapStop,
           );
-          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, minZoom: 10, maxZoom });
+          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, maxZoom });
           // After the sheet's opening move: a fit requested during it would be cut short by it.
           if (cam)
             void planOpening.then(() => {

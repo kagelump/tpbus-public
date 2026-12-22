@@ -196,7 +196,7 @@ try {
     };
     return { from: end(s[0]), to: end(s[s.length - 1]) };
   });
-  const framed = async () => {
+  const framed = async (trip = far) => {
     // The map and sheet at rest first, so the check is not of the camera before a fit, or passing through one.
     await page.evaluate(() => (window.__rest = null));
     await page.waitForFunction(
@@ -218,7 +218,7 @@ try {
           return x >= 0 && x <= innerWidth && y >= 0 && y <= top;
         });
       },
-      far,
+      trip,
       { timeout: 15000 },
     );
   };
@@ -235,6 +235,20 @@ try {
   }
   await page.locator('#plan-sheet .pl-close').click();
   await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });
+
+  // ---- Trips out of the city, too long for a city zoom: the map zooms out until both ends are in view, whether or not the fixture's
+  // buses go there (the ends are framed before there is an option).
+  const cityHall = { kind: 'place', name: 'City Hall', lat: 25.041, lon: 121.5652 };
+  for (const to of [
+    { kind: 'place', name: 'Yilan', lat: 24.7547, lon: 121.7584 },
+    { kind: 'place', name: 'Taoyuan Airport', lat: 25.0777, lon: 121.2328 },
+  ]) {
+    await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), { from: cityHall, to });
+    await page.waitForFunction(n => window.__tpbus.planView?.to?.name === n, to.name, { timeout: 30000 });
+    await framed({ from: cityHall, to });
+    await page.locator('#plan-sheet .pl-close').click();
+    await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });
+  }
 
   // ---- The option shown changes while the sheet is still opening (live arrivals make another one the fastest; here, a tap): the map
   // frames it for the height the sheet is opening to, not the one it is passing.
