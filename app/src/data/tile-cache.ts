@@ -270,10 +270,14 @@ export class TileIndex {
   repair(): Promise<string> {
     return this.hosts[this.active]!.repair();
   }
+  /** The phone went offline or came back, or the app was left or returned to: failures before it say nothing about ones after it. */
+  interrupted(): void {
+    this.down = null;
+  }
   /** A download failed. Offline, or in the background, it says nothing about the host. True when it starts a new run of failures. */
   private missed(): boolean {
     if (navigator.onLine === false || (typeof document !== 'undefined' && document.hidden)) {
-      this.down = null;
+      this.interrupted();
       return false;
     }
     const t = this.now(),
@@ -298,7 +302,7 @@ export class TileIndex {
     );
     if (answered) this.down = null;
     else {
-      if (this.missed()) setTimeout(() => void this.check(), DOWN_AFTER_MS);
+      if (this.missed()) setTimeout(() => this.active === from && void this.check(), DOWN_AFTER_MS);
       if (this.active === from && this.hosts.length > 1 && this.now() >= this.quietUntil) await this.failover();
     }
   }
@@ -327,7 +331,13 @@ export class TileIndex {
   }
   /** Tries the next host's index; moves there if it answers. */
   private failover(): Promise<string | null> {
-    return this.moving ?? this.moveTo((this.active + 1) % this.hosts.length);
+    return (
+      this.moving ??
+      this.moveTo((this.active + 1) % this.hosts.length).then(t => {
+        if (t !== null) this.onDown?.(); // the next host answers, so it is not the device that is offline
+        return t;
+      })
+    );
   }
   /** Moves to host `next` if a new download of its index answers (an index kept from earlier proves nothing: the device may be offline
    *  now); otherwise stays, and tries no move for FAILOVER_COOLDOWN_MS. One at a time: every failure meanwhile waits for this one. */
@@ -338,7 +348,6 @@ export class TileIndex {
         this.active = next;
         this.fails = 0;
         this.down = null;
-        if (next > 0) this.onDown?.(); // the next host answers, so it is not the device that is offline
         this.hosts[next]!.resetRepair(); // a repair from before the outage may be stale
         this.holdUntil = next === 0 ? Infinity : this.now() + FAILOVER_HOLD_MS;
         try {

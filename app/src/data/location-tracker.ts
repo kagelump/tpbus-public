@@ -52,13 +52,15 @@ const SAVE_EVERY_MS = 15_000;
 export class LocationTracker {
   latest: TrackedFix | null = null;
   denied = false;
-  /** A request for a fix ended with none (a timeout, an invalid answer, …; not a refused permission). The watch's own errors are not
+  /** A request for a fix ended with none (a timeout, an invalid answer, …). The watch's own errors are not
    *  told: it keeps trying, and what it reports is a passing gap or location switched off. */
   onFailed: ((e: unknown) => void) | null = null;
   private listeners = new Set<(f: TrackedFix | null) => void>();
   private observers = new Set<() => void>();
   private stopWatch: (() => void) | null = null;
   private started = false;
+  /** How many times the app went to the background. */
+  private left = 0;
   private savedAt = 0;
   private waiters = new Set<{ req: LocationRequest; resolve: (f: TrackedFix) => void }>();
   private t0 = 0;
@@ -121,9 +123,11 @@ export class LocationTracker {
 
   /** A fix good enough for `req` (`answer`); a request that ends with none is also told to `onFailed`. */
   request(req: LocationRequest): Promise<TrackedFix> {
-    const p = this.answer(req);
+    const { denied, left } = this,
+      p = this.answer(req);
     p.catch(e => {
-      if (!this.denied && !this.doc?.hidden) this.onFailed?.(e); // refused, or left while waiting: no failure
+      // Permission revoked, or the app left (its watch stops), while waiting: no failure (nor is a refusal, code 1, however it gets here).
+      if (this.left === left && (denied || !this.denied)) this.onFailed?.(e);
     });
     return p;
   }
@@ -241,7 +245,10 @@ export class LocationTracker {
   }
 
   private async onVisibility() {
-    if (this.doc?.hidden) return this.unfollow(); // no GPS use in the background
+    if (this.doc?.hidden) {
+      this.left++;
+      return this.unfollow(); // no GPS use in the background
+    }
     if (!this.started) return;
     const perm = await this.provider.permission();
     if (perm === 'denied') return this.revoked();

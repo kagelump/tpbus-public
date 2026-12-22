@@ -1,5 +1,5 @@
 // app/failure-reports: recovered failures as named failures, once per outage, wired to the data client, intercity and place search.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { failureReports, feedDown, reportedStorage, rethrow, wireAppFailures } from '../src/app/failure-reports';
 import { HomeStore, HOME_STORAGE_KEY } from '../src/core/home-store';
 import { InvalidFixError, LocateError, LocationOffError, NotAllowedError } from '../src/data/location';
@@ -20,7 +20,13 @@ function setup() {
 }
 
 describe('failure reports', () => {
-  beforeEach(() => void Object.assign(gate, { seen: new Map() })); // one page's gate across tests
+  const page = new EventTarget();
+  beforeEach(() => {
+    Object.assign(gate, { seen: new Map() }); // one page's gate across tests
+    vi.stubGlobal('document', page);
+    vi.stubGlobal('addEventListener', page.addEventListener.bind(page));
+  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('reports a feed once per outage, however many watches see it, and again after the quiet time', async () => {
     const { failed, sent, advance, settle } = setup();
@@ -86,7 +92,7 @@ describe('failure reports', () => {
     const intercity: Parameters<typeof wireAppFailures>[0]['intercity'] = { onFeedDown: () => {} };
     const placeSource = { onFailed: (_e: unknown) => {} };
     const tracker = { onFailed: null as ((e: unknown) => void) | null };
-    const tiles = { onDown: null as (() => void) | null };
+    const tiles = { onDown: null as (() => void) | null, interrupted: vi.fn() };
     wireAppFailures({ data, intercity, placeSource, tracker, homeStore: { loadStatus: 'ok' }, tiles }, r);
     data.refreshProblem = { kind: 'rejected' };
     data.onRefreshProblem();
@@ -97,6 +103,8 @@ describe('failure reports', () => {
     placeSource.onFailed(new SyntaxError('bad JSON'));
     tiles.onDown!();
     tiles.onDown!();
+    for (const e of ['online', 'offline', 'visibilitychange']) page.dispatchEvent(new Event(e));
+    expect(tiles.interrupted).toHaveBeenCalledTimes(3);
     rendererStartup.state(true, { phase: 'failed', basemap: 'unavailable' });
     rendererStartup.state(true, { phase: 'ready', basemap: 'usable' });
     rendererStartup.onFailed = null;
@@ -123,7 +131,7 @@ describe('failure reports', () => {
         placeSource: { onFailed: () => {} },
         tracker,
         homeStore: { loadStatus },
-        tiles: { onDown: null },
+        tiles: { onDown: null, interrupted: () => {} },
       },
       r,
     );
@@ -206,7 +214,26 @@ describe('failure reports', () => {
     expect(() => s.getItem('tpbus.home')).toThrow('unreadable');
     await r.settle();
     expect(r.sent.at(-1)).toEqual(['storage_failed', 'other']);
-    expect(reportedStorage(() => null, r.failed)).toBeNull();
+    r.advance(FAILURE_QUIET_MS + 1);
+    expect(reportedStorage(() => null, r.failed)).toBeNull(); // no storage at all
+    await r.settle();
+    expect(r.sent).toHaveLength(3);
+  });
+
+  it('reports a tile, storage or location outage once however long it lasts, and the next one again', async () => {
+    const { failed, sent, advance, settle } = setup();
+    for (let m = 0; m < 35; m++) {
+      failed('tiles')(null);
+      failed('storage')(new Error('x'));
+      failed('location')('timeout');
+      await settle();
+      advance(60_000);
+    }
+    expect(sent.map(([code]) => code).sort()).toEqual(['location_failed', 'static_data_failed', 'storage_failed']);
+    advance(FAILURE_QUIET_MS);
+    failed('tiles')(null);
+    await settle();
+    expect(sent).toHaveLength(4);
   });
 
   it('sends the code, the cause and the fixed source, and nothing else', () => {

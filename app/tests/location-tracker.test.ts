@@ -399,12 +399,26 @@ describe('location tracker: a request that finds no fix', () => {
     refused.dev.state.onces.at(-1)!.reject(new LocateError(1, 'denied'));
     expect(await r).toBe('refused');
     expect(refused.failed).toEqual([]);
+    // Asked again and allowed, but no fix comes: that is a failure.
+    const again = refused.tracker.request(ask).catch(() => 'late');
+    await flush();
+    refused.dev.state.onces.at(-1)!.reject(new LocateError(3, 'timeout'));
+    expect(await again).toBe('late');
+    expect(refused.failed).toEqual([expect.objectContaining({ code: 3 })]);
     const left = watched('granted');
     await left.tracker.start();
     const l = left.tracker.request(ask).catch(() => 'left');
     await left.vis.set(true);
     await tick(12_000);
     expect(await l).toBe('left');
+    expect(left.failed).toEqual([]);
+    await left.vis.set(false);
+    const back = left.tracker.request(ask).catch(() => 'back'); // left and back before the time is up
+    await left.vis.set(true);
+    await tick(10_000);
+    await left.vis.set(false);
+    await tick(2_000);
+    expect(await back).toBe('back');
     expect(left.failed).toEqual([]);
   });
 });

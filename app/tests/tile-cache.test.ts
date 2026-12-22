@@ -698,6 +698,30 @@ describe('a tile host that stops answering', () => {
     }
   });
 
+  it('starts over when the phone was offline, or the app away, between two failures', async () => {
+    const s = setup();
+    s.up.p = false;
+    await s.tiles();
+    await s.wait(1.5 * DOWN_AFTER_MS);
+    s.index.interrupted(); // back online: the retry fails, the network is not routable yet
+    await s.tiles();
+    expect(s.onDown).not.toHaveBeenCalled();
+    await s.wait(DOWN_AFTER_MS);
+    await s.tiles();
+    expect(s.onDown).toHaveBeenCalled(); // it really is down
+  });
+
+  it('for a native map that moved to the next host, does not check that one again by itself', async () => {
+    const s = setup([HOST, BACKUP]);
+    s.up.p = false;
+    await s.index.check();
+    expect(s.index.host().id).toBe('two');
+    s.up.b = false;
+    s.up.p = true;
+    await s.wait(3 * DOWN_AFTER_MS);
+    expect(s.index.host().id).toBe('two');
+  });
+
   it('is told at once when the next host answers and this one does not', async () => {
     const s = setup([HOST, BACKUP]);
     await s.tiles();

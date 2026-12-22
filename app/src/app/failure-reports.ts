@@ -39,6 +39,7 @@ export const rethrow =
  *  without it. Which key it was, and what it held, stay here. */
 export function reportedStorage(open: () => Storage | null, failed: Failed): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null {
   const s = open();
+  if (!s) failed('storage')(null);
   const tried = <T>(f: () => T): T => {
     try {
       return f();
@@ -83,7 +84,7 @@ export function wireAppFailures(
     placeSource: { onFailed: (e: unknown) => void };
     tracker: { onFailed: ((e: unknown) => void) | null };
     homeStore: { readonly loadStatus: HomeLoadStatus };
-    tiles?: { onDown: (() => void) | null };
+    tiles?: { onDown: (() => void) | null; interrupted(): void };
   },
   { fail, failed }: { fail: Fail; failed: Failed },
 ): void {
@@ -91,7 +92,11 @@ export function wireAppFailures(
   placeSource.onFailed = failed('data', 'places');
   tracker.onFailed = e => failed('location')(locateFailure(e));
   tiles.onDown = () => failed('tiles')(null);
-  if (homeStore.loadStatus === 'corrupt' || homeStore.loadStatus === 'unrecognized') failed('storage')(homeStore.loadStatus);
+  const interrupted = () => tiles.interrupted();
+  addEventListener('online', interrupted);
+  addEventListener('offline', interrupted);
+  document.addEventListener('visibilitychange', interrupted);
+  if (homeStore.loadStatus === 'corrupt' || homeStore.loadStatus === 'unrecognized') failed('storage', 'home')(homeStore.loadStatus);
   const refreshProblem = data.onRefreshProblem.bind(data);
   data.onRefreshProblem = () => {
     refreshProblem();

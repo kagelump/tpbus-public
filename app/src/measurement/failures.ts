@@ -101,14 +101,19 @@ export function namedFailure(kind: FailureKind, e: unknown, source: unknown): Er
  *  many watches, directions or reopened screens see it. */
 export const FAILURE_QUIET_MS = 10 * 60_000;
 
-/** Which failures are reported: the `after`-th of a kind and source within FAILURE_QUIET_MS, then none of it for FAILURE_QUIET_MS. */
+/** Which failures are reported: the `after`-th of a kind and source within FAILURE_QUIET_MS, then none of it for FAILURE_QUIET_MS.
+ *  A feed or file is told once per run of failures by its caller; the others tell each failure, so there the quiet time starts again with
+ *  each one, and an outage of any length is reported once. */
 export class FailureGate {
   private seen = new Map<string, { n: number; since: number; quietUntil: number }>();
   pass(kind: FailureKind, source: unknown, after = 1, t: number): boolean {
     const key = `${kind}:${String(source)}`;
     let s = this.seen.get(key);
     if (!s || (s.n > 0 && t - s.since > FAILURE_QUIET_MS)) this.seen.set(key, (s = { n: 0, since: t, quietUntil: s?.quietUntil ?? 0 }));
-    if (t < s.quietUntil) return false;
+    if (t < s.quietUntil) {
+      if (kind !== 'feed' && kind !== 'data') s.quietUntil = t + FAILURE_QUIET_MS;
+      return false;
+    }
     if (s.n === 0) s.since = t;
     if (++s.n < after) return false;
     s.n = 0;
