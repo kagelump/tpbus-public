@@ -295,6 +295,13 @@ public struct WireTransitContext: Codable, Equatable {
     guard let r = routeStops, !r.isEmpty else { return stops }
     return stops + r
   }
+
+  /**
+   * Whether a route is open: the map then draws the route's own stops and none of the city's. Following a bus sends the route without its
+   * lines (the road ahead is drawn instead) but with its stops, so the lines alone do not say so: the city's stops came back during a
+   * ride, and each stop of the route was named twice.
+   */
+  public var routeOpen: Bool { !routes.isEmpty || !(routeStops ?? []).isEmpty }
 }
 
 /**
