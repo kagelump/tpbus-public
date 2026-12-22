@@ -121,8 +121,21 @@ describe('features/search screen', () => {
     s.qi.value = '市政府';
     s.qi.focus();
     expect(s.res.textContent).toContain('1 個站位');
+    expect(s.res.textContent).not.toContain('臺北市 ·');
     await vi.waitFor(() => expect(s.res.textContent).toContain('臺北市 · 1 個站位'));
     expect(s.res.textContent).toContain('臺中市 · 1 個站位');
+  });
+
+  it('does not redraw the loading line for the outlines while the stop data is still on its way', async () => {
+    vi.useRealTimers();
+    const { s } = harness({ dataLoaded: () => false, dataReady: new Promise(() => {}) });
+    s.qi.value = '市政府';
+    s.qi.focus();
+    const line = s.res.textContent;
+    expect(line).toContain('載入站牌資料中');
+    await import('../src/core/stop-city');
+    await new Promise(r => setTimeout(r, 20));
+    expect(s.res.textContent).toBe(line);
   });
 
   it('leaves search: the query and keypad go, and a search destination goes back', () => {

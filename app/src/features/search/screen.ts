@@ -247,7 +247,8 @@ export class SearchScreenController {
     import('../../core/stop-city').then(
       m => {
         this.cityOf = m.cityOf;
-        this.searchCtl.placesChanged();
+        // Before the stop data is in, the list says so and searches by itself when it arrives.
+        if (this.d.dataLoaded()) this.searchCtl.placesChanged();
       },
       () => (this.citiesAsked = false),
     );

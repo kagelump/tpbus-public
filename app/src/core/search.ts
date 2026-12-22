@@ -289,19 +289,25 @@ const TERMINAL_SCORE = 40;
  *  station's own stop lists every route that serves it. */
 const TERMINAL_MAX = 3;
 
-/** An address without what every row around it shares: its postcode and city or county (臺中市西屯區…), its village and neighbourhood
- *  (only between a district and a road, and never the road's own start: 八里區八里大道, 番路鄉阿里山公路), a district
- *  the feed wrote twice, and the way its buses go, (向西). */
+/** A city or county as addresses write it (not the 縣 of a county road, 南投縣道). */
+const CITY = '(?:..縣(?!道)|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)';
+const CITY_NAMED = new RegExp(CITY, 'u');
+/** The start of an address: a postcode, 臺灣, and its city, which some feeds write twice with the district between (嘉義市西區嘉義市西區). */
+const CITY_START = new RegExp(`^\\s*\\d*(?:[臺台]灣省?)?(?:${CITY}.{1,3}[區鄉鎮市](?=${CITY}))?${CITY}`, 'u');
+/** An address without what every row around it shares: its city, its village and neighbourhood (only between a district and a road, and
+ *  never the road's own start: 八里區八里大道, 番路鄉阿里山公路), a district written twice, and the way its buses go, (向西). */
 const localAddress = (a: string) =>
   a
-    .replace(/^\d*(?:..縣|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)/u, '')
+    .normalize('NFKC')
+    .replace(CITY_START, '')
     .replace(
-      /^(.{1,3}?[區鄉鎮市])(?:\1)?(?:[^\d路街]{1,3}?[里村](?:\d+鄰)?(?![路街大村里山]|[一二三四五六七八九十]+[路街])(?=\D{1,6}[路街]))?/u,
+      /^((?:前鎮|平鎮|左鎮|新市)區|.{1,3}?[區鄉鎮市])(?:\1)?(?:[^\d路街]{1,3}?[里村](?:\d+鄰)?(?![路街大村里山]|[一二三四五六七八九十]+[路街])(?=\D{1,6}[路街]))?/u,
       '$1',
     )
-    .replace(/[(（]向.*/u, '');
+    .replace(/\(向.*/su, '')
+    .trim();
 /** Its district, road and lane, without the house number or what the stop faces. */
-const road = (a: string) => a.replace(/\d[\d\-~之]*\s*號.*|(?<=\d巷).*/u, '') || a;
+const road = (a: string) => a.replace(/\d[\d\-‐~、之\s]*號.*|(?<=\d巷).*/su, '') || a;
 
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
@@ -391,7 +397,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       same = twins(h);
     if (same.length) where.set(h, same.some(o => road(address(o)) === road(a)) ? a : road(a));
   }
-  const prefix = (h: SearchHit, zh: string | undefined, en: string | undefined) => {
+  const prefix = (h: SearchHit, zh: string, en: string) => {
     const own = lang === 'en' ? en : zh;
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
     if (en && !h.subEn.includes(en)) h.subEn = `${en} · ${h.subEn}`;
@@ -405,13 +411,16 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   if (new Set([...cities.values()].map(c => c.zh)).size < 2) cities.clear();
   for (const [h, a] of where) prefix(h, a, HAN.test(a) ? '' : a);
   // Two English rows that still read the same (two 加油站, both NE SW, in one city): the Chinese street is the only thing that tells
-  // them apart.
+  // them apart (unless it still names a city, which an English row never does in Chinese).
   if (lang === 'en')
     for (const h of out.filter(h => twins(h).some(o => o.sub === h.sub && cities.get(o)?.en === cities.get(h)?.en))) {
       const a = where.get(h);
-      if (a && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
+      if (a && !CITY_NAMED.test(a) && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
     }
   // Stops in more than one city: each row says which, first.
-  for (const [h, c] of cities) prefix(h, c.zh, c.en);
+  for (const [h, c] of cities) {
+    h.sub = `${lang === 'en' ? c.en : c.zh} · ${h.sub}`;
+    h.subEn = `${c.en} · ${h.subEn}`;
+  }
   return out;
 }

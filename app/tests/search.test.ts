@@ -358,6 +358,14 @@ describe('stop rows riders can tell apart', () => {
       ]);
     });
 
+    it('name the city first even when the address has it further in, and never in Chinese in an English row', () => {
+      const odd = (id: string) => at(id, '市政府', 'MRT City Hall', 24.8016, 120.9717, '玄奘路98號附近新竹市路燈編號183008對面');
+      expect(rows('zh-Hant', taipei, odd('hsz:L1'))[0]).toMatch(/^新竹市 · /);
+      expect(rows('en', taipei, odd('hsz:L1'), odd('hsz:L2')).join()).not.toMatch(/新竹市/);
+      const plain = search(buildSearchIndex(none, [odd('hsz:L1'), odd('hsz:L2')]), 'city hall', 20, 'en').map(h => h.sub);
+      expect(plain.join()).not.toMatch(/新竹市/);
+    });
+
     it('name no city when every row is in the same one, or the outlines are not loaded', () => {
       const other = at('tpe:L2', '市政府', 'City Hall', 25.0375, 121.5637, '市府路1號(向北)', 'N');
       expect(rows('zh-Hant', taipei, other)).toEqual(['1 個站位 · 北', '1 個站位 · 東']);
@@ -379,6 +387,13 @@ describe('stop rows riders can tell apart', () => {
       '朴子市四維路一段',
       '東區1鄰中華東路二段77巷',
     ]);
+    // Written twice, with a county road, or in forms the feeds mix.
+    expect(sub('嘉義市西區嘉義市西區文化路456號', '宜蘭縣頭城鎮宜蘭縣頭城鎮金盈里宜三路一段203號對面')).toEqual([
+      '西區文化路',
+      '頭城鎮宜三路一段',
+    ]);
+    expect(sub('南投縣道152線', '高雄市前鎮區草衙里翠亨北路３９２號')).toEqual(['南投縣道152線', '前鎮區翠亨北路']);
+    expect(sub('新店路101‐1號', '中正路5、7號')).toEqual(['新店路', '中正路']);
     // A road named like a village is not cut.
     expect(sub('新北市八里區八里大道10號', '嘉義縣番路鄉阿里山公路5號', '花蓮縣花蓮市國聯一路98號')).toEqual([
       '八里區八里大道',
