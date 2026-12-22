@@ -19,19 +19,20 @@
    3-4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up. */
 #define ADVANCE_WINDOW_MS 4000
 #define MIN_ADVANCE 5
-/* Stop order (no road shape): a fix this near a stop's point has been at that stop. The order may skip up to ROW_WINDOW - 1 rows
-   whose points the bus went by at a distance. */
-#define ROW_RADIUS 35
-#define ROW_WINDOW 4
+/* Stop order (no road shape). The stops are joined by straight lines, which the road leaves, so the ride is followed as a cost per leg:
+   how badly the movement so far fits a bus now between that stop and the next. The cost is counted per metre moved, so that waiting and
+   the rate of fixes do not matter, and no single stop has to be seen. */
+#define LEG_STEP 25 /* Movement counts once it adds up to this many metres, or the fix's accuracy if that is more. */
+#define LEG_UNIT 50 /* Moving this far straight away from the next stop costs 1. */
+#define LEG_DETOUR 100 /* So does a way past the stops between that is this much longer than the straight move. */
+#define LEG_MAX_COST 8 /* No leg is ever further behind than this, so a wrong guess can be put right. */
+#define LEG_LEAD .5 /* The leg to the destination must fit better than every earlier one by this much. */
+#define LEG_WIDTH 150 /* How far a road may run from the straight line, at least; a third of its length on long legs. */
 /* The bus has left the stop before the destination once it is this far from it (less on a short leg). */
-#define ROW_LEFT 60
-/* How far a road may run from the straight line between two stops, at least; a quarter of the line's length on long ones. */
-#define CORRIDOR 150
-/* Without any stop seen, the bus must have come this much closer to the destination. */
-#define CLOSING 200
-/* Average speed over GROUND_MS or more that no walk to the stop reaches. */
-#define RIDING_SPEED 3
-#define GROUND_MS 5000
+#define LEG_LEFT 60
+/* On the bus: this far in at most RIDING_MS. No walk is that fast, and a GPS jump is shorter. */
+#define RIDING_DISTANCE 60
+#define RIDING_MS 20000
 #define RAD 0.017453292519943295
 
 typedef struct { double x, y, s, distance, progress; } Vertex;
@@ -42,10 +43,6 @@ typedef struct {
     int consecutive, steps, passed, anchored;
     bool reliable;
 } Hypothesis;
-
-/* The rows of the stop list the bus may be at, from the order in which it came near their points. A place the route visits twice gives
-   two rows until a later stop fits only one of them. */
-typedef struct { bool *at, started; int first, steps; } Rows;
 
 struct RideMatcher {
     Vertex *vertices;
@@ -64,12 +61,11 @@ struct RideMatcher {
     double eta, eta_at;
     bool has_previous;
     int closing_steps;
-    /* Stop order only. `rows` is the order followed so far; `other` is one that contradicts it, and replaces it after two steps.
-       `waiting` is the boarding stop until the rider has been there (-1: none, or a ride started on board). */
-    Rows rows, other;
-    bool *near, riding, has_start;
-    int waiting;
-    double start_x, start_y, ground_x, ground_y, ground_at, ground_speed;
+    /* Stop order only. leg_cost[k]: the leg from stop k to stop k + 1. `leg_*` is where movement was last counted, `from_*` where it was before that, `ride_*` where the
+       present measure of riding began. */
+    double *leg_cost, leg_x, leg_y, from_x, from_y, ride_x, ride_y, ride_at, last_x, last_y, last_at, ground_speed;
+    int board, alerted; /* alerted: the destination the alert was given for, or -1 */
+    bool riding, spiked;
     Hypothesis hypotheses[CANDIDATES];
 };
 
@@ -88,18 +84,17 @@ RideMatcher *ride_matcher_create(const double *coordinates, int count, const int
     m->vertices = calloc((size_t)count, sizeof(Vertex));
     m->stops = calloc((size_t)stops, sizeof(double));
     m->pass_by = calloc((size_t)stops, sizeof(bool));
-    m->rows.at = calloc((size_t)stops, sizeof(bool));
-    m->other.at = calloc((size_t)stops, sizeof(bool));
-    m->near = calloc((size_t)stops, sizeof(bool));
-    if (!m->vertices || !m->stops || !m->pass_by || !m->rows.at || !m->other.at || !m->near) goto invalid;
+    m->leg_cost = calloc((size_t)stops, sizeof(double));
+    if (!m->vertices || !m->stops || !m->pass_by || !m->leg_cost) goto invalid;
     m->vertex_count = count;
     m->stop_count = stops;
     m->destination = destination;
-    m->boarding = m->waiting = boarding;
+    m->boarding = m->board = boarding;
+    m->alerted = -1;
     m->lon = coordinates[0];
     m->lat = coordinates[1];
     m->lon_scale = 111320 * cos(m->lat * RAD);
-    m->last_fix = m->last_match = m->ground_at = -INFINITY;
+    m->last_fix = m->last_match = m->last_at = m->ride_at = -INFINITY;
     for (int i = 0; i < count; ++i) {
         double lon = coordinates[i * 2], lat = coordinates[i * 2 + 1];
         if (!coordinate(lon, lat)) goto invalid;
@@ -126,9 +121,7 @@ void ride_matcher_destroy(RideMatcher *m) {
     free(m->vertices);
     free(m->stops);
     free(m->pass_by);
-    free(m->rows.at);
-    free(m->other.at);
-    free(m->near);
+    free(m->leg_cost);
     free(m);
 }
 
@@ -358,108 +351,91 @@ static double from_stop(const RideMatcher *m, int stop, double x, double y) {
     return hypot(x - at.x, y - at.y);
 }
 
-/* Moves `rows` on to the rows near this fix (`m->near`) that continue it in order. Unchanged, and false, when none does. */
-static bool follow(const RideMatcher *m, Rows *rows) {
-    bool found = false;
-    for (int k = 0; k < m->stop_count && !found; ++k)
-        for (int from = k; from >= 0 && from > k - ROW_WINDOW && !found; --from) found = m->near[k] && (!rows->started || rows->at[from]);
-    if (!found) return false;
-    int first = -1;
-    /* From the end, so that the rows it reads are still the old ones. */
-    for (int k = m->stop_count - 1; k >= 0; --k) {
-        bool at = false;
-        for (int from = k; from >= 0 && from > k - ROW_WINDOW && !at; --from) at = m->near[k] && (!rows->started || rows->at[from]);
-        /* A row reached over others may be one the bus only drives by on its way to them: the row it came from stays possible too. */
-        if (!at && rows->at[k] && k + 1 < m->stop_count && !m->near[k + 1])
-            for (int to = k + 2; to < m->stop_count && to < k + ROW_WINDOW; ++to) at = at || m->near[to];
-        rows->at[k] = at;
-        if (at) first = k;
-    }
-    rows->steps += rows->started && first > rows->first;
-    rows->first = first;
-    rows->started = true;
-    return true;
+/* How far off the straight line of this leg a point is, as a share of what a road may be. */
+static double off_leg(const RideMatcher *m, int leg, double x, double y, double accuracy) {
+    if (leg + 1 >= m->stop_count) return from_stop(m, leg, x, y) / (LEG_WIDTH + accuracy);
+    Vertex a = point(m, m->stops[leg]), b = point(m, m->stops[leg + 1]);
+    double dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy);
+    double u = length > 0 ? fmin(1, fmax(0, ((x - a.x) * dx + (y - a.y) * dy) / (length * length))) : 0;
+    return hypot(x - a.x - dx * u, y - a.y - dy * u) / (fmax(LEG_WIDTH, length / 3) + accuracy);
 }
 
-static void forget(const RideMatcher *m, Rows *rows) {
-    memset(rows->at, 0, sizeof(bool) * (size_t)m->stop_count);
-    rows->started = false;
-    rows->steps = 0;
+static void start_legs(RideMatcher *m, double x, double y, double accuracy) {
+    for (int k = 0; k < m->stop_count; ++k) {
+        double off = off_leg(m, k, x, y, accuracy);
+        m->leg_cost[k] = fmin(LEG_MAX_COST, 2 * off * off);
+        /* The boarding stop is where the rider stood, or had just left. */
+        if (m->board >= 0 && (k < m->board - 1 || k > m->board)) m->leg_cost[k] = fmin(LEG_MAX_COST, m->leg_cost[k] + (k < m->board ? 6 : 2));
+    }
 }
 
-static void track_rows(RideMatcher *m, double x, double y, double accuracy, double timestamp) {
-    if (!m->has_start) {
-        m->has_start = true;
-        m->start_x = x;
-        m->start_y = y;
+/* Counts the movement from the last counted point to this one. A leg is reached from an earlier one by way of the stops between. */
+static void follow_legs(RideMatcher *m, double x, double y, double accuracy) {
+    double moved = hypot(x - m->leg_x, y - m->leg_y), units = fmin(moved, 200) / LEG_UNIT;
+    double best = INFINITY, before = INFINITY, way = INFINITY; /* before: the old cost of leg k - 1; way: of having come to stop k */
+    for (int k = 0; k < m->stop_count; ++k) {
+        if (k) way = fmin(way + (m->stops[k] - m->stops[k - 1]) / LEG_DETOUR, before + from_stop(m, k, m->leg_x, m->leg_y) / LEG_DETOUR);
+        before = m->leg_cost[k];
+        double cost = fmin(before, way + (from_stop(m, k, x, y) - moved) / LEG_DETOUR), off = off_leg(m, k, x, y, accuracy);
+        double away = k + 1 < m->stop_count ? (from_stop(m, k + 1, x, y) - from_stop(m, k + 1, m->leg_x, m->leg_y)) / moved : 0;
+        m->leg_cost[k] = cost + units * (fmin(1.5, off * off / 2) + fmax(0, away));
+        best = fmin(best, m->leg_cost[k]);
     }
-    double elapsed = timestamp - m->ground_at;
-    if (accuracy <= 24 && !(elapsed < GROUND_MS)) {
-        double speed = hypot(x - m->ground_x, y - m->ground_y) / (elapsed / 1000);
-        m->ground_speed = speed <= MAX_SPEED ? speed : 0;
-        m->riding = m->riding || m->ground_speed >= RIDING_SPEED;
-        m->ground_x = x;
-        m->ground_y = y;
-        m->ground_at = timestamp;
-    }
-    bool any = false;
-    for (int k = 0; k < m->stop_count; ++k) any = (m->near[k] = from_stop(m, k, x, y) <= ROW_RADIUS) || any;
-    if (!any) return;
-    if (m->waiting >= 0 && m->near[m->waiting]) {
-        forget(m, &m->rows);
-        forget(m, &m->other);
-        m->rows.at[m->waiting] = m->rows.started = true;
-        m->rows.first = m->waiting;
-        m->waiting = -1;
-        m->riding = false; /* the way to the stop does not count */
-        return;
-    }
-    if (follow(m, &m->rows)) {
-        forget(m, &m->other);
-        return;
-    }
-    if (!follow(m, &m->other)) {
-        forget(m, &m->other);
-        follow(m, &m->other);
-    }
-    if (m->other.steps < 2) return;
-    Rows old = m->rows;
-    m->rows = m->other;
-    m->other = old;
-    forget(m, &m->other);
+    for (int k = 0; k < m->stop_count; ++k) m->leg_cost[k] = fmin(LEG_MAX_COST, m->leg_cost[k] - best);
+    m->from_x = m->leg_x;
+    m->from_y = m->leg_y;
+    m->leg_x = x;
+    m->leg_y = y;
 }
 
-/* Whether the bus may be on its way from this row to the next two, on the way to the row `before`. */
-static bool toward(const RideMatcher *m, int row, int before, double x, double y) {
-    for (int k = row; k < row + 2 && k < before; ++k) {
-        Vertex a = point(m, m->stops[k]), b = point(m, m->stops[k + 1]);
-        double dx = b.x - a.x, dy = b.y - a.y, length = hypot(dx, dy);
-        double u = length > 0 ? fmin(1, fmax(0, ((x - a.x) * dx + (y - a.y) * dy) / (length * length))) : 0;
-        if (hypot(x - a.x - dx * u, y - a.y - dy * u) <= fmax(CORRIDOR, length * .25)) return true;
+static void track_legs(RideMatcher *m, double x, double y, double accuracy, double timestamp) {
+    /* A jump no bus can make is a GPS spike, unless the next fix is out there too. */
+    bool jump = hypot(x - m->last_x, y - m->last_y) > MAX_SPEED * (timestamp - m->last_at) / 1000 + accuracy + 20;
+    m->spiked = jump && !m->spiked;
+    if (m->spiked) return;
+    m->last_x = x;
+    m->last_y = y;
+    m->last_at = timestamp;
+    double ridden = hypot(x - m->ride_x, y - m->ride_y), elapsed = timestamp - m->ride_at;
+    if (!isfinite(elapsed) || ridden >= fmax(RIDING_DISTANCE, 1.5 * accuracy) || elapsed > RIDING_MS) {
+        bool rides = ridden >= fmax(RIDING_DISTANCE, 1.5 * accuracy) && elapsed <= RIDING_MS;
+        if (rides && !m->riding) {
+            m->riding = true;
+            m->leg_x = m->ride_x;
+            m->leg_y = m->ride_y;
+            start_legs(m, m->ride_x, m->ride_y, accuracy);
+        }
+        m->ground_speed = isfinite(elapsed) ? fmin(MAX_SPEED, ridden / (elapsed / 1000)) : 0;
+        m->ride_x = x;
+        m->ride_y = y;
+        m->ride_at = timestamp;
     }
-    return false;
+    if (m->riding && hypot(x - m->leg_x, y - m->leg_y) >= fmax(LEG_STEP, accuracy)) {
+        follow_legs(m, x, y, accuracy);
+    } else if (!m->riding) {
+        m->leg_x = x;
+        m->leg_y = y;
+    }
 }
 
-/* The alert by straight-line distance, for a ride tracked by stop order: chords between stops leave the road, so the matched progress
-   seldom reaches the destination, and never on a long leg. True on every fix from the moment the bus is on its way from the last stop
-   before the destination, and near enough by the long-leg rule. `row` gets the last row known passed, or -1. */
-static bool leg_alert(const RideMatcher *m, double x, double y, int *row) {
+/* The alert by straight-line distance: true on every fix from the moment the bus has left the last stop before the destination and is
+   near enough by the long-leg rule. `leg` gets the leg it is on. */
+static bool leg_alert(const RideMatcher *m, double x, double y, double accuracy, int *leg) {
     const int dest = m->destination, before = stop_before(m);
     double left = from_stop(m, dest, x, y);
-    *row = -1;
-    if (!m->riding || m->waiting >= 0 || left < MIN_ALERT_DISTANCE ||
-        left > fmax(LONG_LEG_LEAD, m->ground_speed * LONG_LEG_LEAD_SECONDS)) return false;
-    for (int k = 0; k < dest; ++k) {
-        /* Of rows side by side the bus is at the last. The destination itself does not count: the bus has not come from there. */
-        if (m->rows.started && (!m->rows.at[k] || (k + 1 < dest && m->rows.at[k + 1]))) continue;
-        if (k < before && toward(m, k, before, x, y)) return false;
-        if (k >= before && m->rows.started) *row = k;
+    if (!m->riding || left < MIN_ALERT_DISTANCE || left > fmax(LONG_LEG_LEAD, m->ground_speed * LONG_LEG_LEAD_SECONDS)) return false;
+    double earlier = INFINITY, here = INFINITY, later = INFINITY;
+    for (int k = 0; k < m->stop_count; ++k) {
+        double cost = m->leg_cost[k];
+        if (k < before) earlier = fmin(earlier, cost);
+        else if (k >= dest) later = fmin(later, cost);
+        else if (cost < here) { here = cost; *leg = k; }
     }
-    /* No stop seen yet: the ride began on this leg, or far from the route. */
-    if (!m->rows.started) return left <= from_stop(m, dest, m->start_x, m->start_y) - CLOSING;
-    if (*row < 0) return false;
+    if (here + LEG_LEAD > earlier || here > later + LEG_LEAD || off_leg(m, *leg, x, y, accuracy) > 1.5) return false;
+    /* Coming nearer, which someone on the way to the stop before the destination does not. Once given, the alert stays. */
+    if (m->alerted != dest && left >= from_stop(m, dest, m->from_x, m->from_y)) return false;
     Vertex from = point(m, m->stops[before]), to = point(m, m->stops[dest]);
-    return from_stop(m, before, x, y) >= fmin(ROW_LEFT, fmax(20, hypot(to.x - from.x, to.y - from.y) * .3));
+    return from_stop(m, before, x, y) >= fmin(LEG_LEFT, fmax(20, hypot(to.x - from.x, to.y - from.y) * .3));
 }
 
 static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy, double timestamp, double speed, double bearing);
@@ -481,15 +457,16 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
     if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
     RideMatchResult out = match(m, x, y, accuracy, timestamp, speed, bearing);
     if (!m->stop_sequence) return out;
-    track_rows(m, x, y, accuracy, timestamp);
-    int row;
-    if (out.state == RIDE_MISSED || out.alert || !leg_alert(m, x, y, &row)) return out;
-    if (out.last_passed < 0 && row >= 0) {
-        out.last_passed = row;
-        out.next = row + 1;
-        out.remaining = m->destination - row;
+    track_legs(m, x, y, accuracy, timestamp);
+    int leg;
+    if (out.state == RIDE_MISSED || out.alert || !leg_alert(m, x, y, accuracy, &leg)) return out;
+    if (out.last_passed < 0) {
+        out.last_passed = leg;
+        out.next = leg + 1;
+        out.remaining = m->destination - leg;
         out.high_confidence = true;
     }
+    m->alerted = m->destination;
     out.state = RIDE_APPROACHING;
     out.reason = RIDE_VALID;
     out.alert = RIDE_QUALIFIED;

@@ -455,6 +455,65 @@ describe.skipIf(!hasCc)('tracking by stop order, without a road shape', () => {
     expect(alert.y).toBe(600);
     expect(alert.x).toBeLessThan(660);
   });
+  /** Nine stops 400 m apart on a straight road; the destination is the last. The road bends off the line on the last leg. */
+  const NINE = stopsAt(...Array.from({ length: 9 }, (_, i): [number, number] => [i * 400, 0]));
+  const LAST_BEND: [number, number][] = [
+    [0, 8],
+    [2_830, 8],
+    [2_900, 120],
+    [3_100, 120],
+    [3_195, 8],
+  ];
+  const nine = (fixes: Row[], extra: Partial<Ride> = {}): Ride => ({ name: 'nine stops', line: NINE, destination: 8, sequence: true, fixes, ...extra }); // prettier-ignore
+  const onTheLastLeg = (ride: Ride) => {
+    const alert = alertAt(ride);
+    expect(alert).toBeDefined();
+    expect(alert!.x).toBeGreaterThan(2_820);
+    expect(alert!.x).toBeLessThan(3_100);
+  };
+  it.each([
+    ['around the stop before the destination', 2_740, 2_860],
+    ['over the last four stops', 1_000, 2_860],
+    ['until just before the stop before the destination', 1_000, 2_700],
+  ])('alerts when GPS is lost %s', (_, from, to) => onTheLastLeg(nine(follow(LAST_BEND, 8).filter(([, x]) => x < from || x > to))));
+  it('alerts when the stop before the destination is drawn 45 m off the road', () => {
+    const line = stopsAt(...NINE.vertices.map(([x, y], i): [number, number] => [x, i === 7 ? 53 : y]));
+    onTheLastLeg(nine(follow(LAST_BEND, 8), { line }));
+  });
+  it('alerts when every fix is only good to 40 m', () => onTheLastLeg(nine(follow(LAST_BEND, 8).map(([t, x, y]): Row => [t, x, y, 40]))));
+  it('ignores one fix 2 km away', () => {
+    const fixes = follow(LAST_BEND, 8);
+    fixes[60] = [fixes[60]![0], 3_000, 0];
+    onTheLastLeg(nine(fixes));
+  });
+  it.each([45, 79])('alerts when the reminder starts %d m past the boarding stop', past =>
+    onTheLastLeg(nine(follow([[400 + past, 8], ...LAST_BEND.slice(1)], 8), { boarding: 1 })),
+  );
+  it('alerts when the boarding stop is drawn 45 m off the road', () => {
+    const line = stopsAt(...NINE.vertices.map(([x, y], i): [number, number] => [x, i === 1 ? 53 : y]));
+    onTheLastLeg(nine(follow([[400, 8], ...LAST_BEND.slice(1)], 8), { line, boarding: 1 }));
+  });
+  it.each([
+    ['walking', 1.4],
+    ['cycling', 4],
+    ['by another bus', 8],
+  ])('says nothing to a rider %s to the stop, with no boarding stop known, then alerts on the ride', (_, speed) => {
+    for (const from of [
+      [2_000, 700],
+      [1_600, 10],
+      [2_390, 10],
+    ] as [number, number][]) {
+      // prettier-ignore
+      const there = follow([from, [2_000, 10]], speed);
+      if (speed < 2) for (const row of there.slice(-30)) row[1] += 20; // a GPS jump that lasts
+      const t0 = there.at(-1)![0];
+      const waiting = Array.from({ length: 40 }, (_, i): Row => [t0 + 2 + i * 2, 2_002, 8]);
+      const ride = nine([...there, ...waiting], { destination: 6 });
+      expect(alertAt(ride), `from ${from}`).toBeUndefined();
+      ride.fixes.push(...drive(2_005, 2_390, 8, 2, 5, t0 + 84));
+      expect(alertAt(ride)!.x, `from ${from}`).toBeGreaterThan(2_055);
+    }
+  });
   it('says nothing to a rider still on the way to the boarding stop, then alerts on the ride', () => {
     const line = stopsAt([0, 0], [500, 0], [1_000, 0], [1_500, 0]);
     const ride: Ride = { name: 'waiting', line, destination: 2, boarding: 1, sequence: true, fixes: [] };
