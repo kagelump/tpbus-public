@@ -190,8 +190,20 @@ try {
     };
     return { from: end(s[0]), to: end(s[s.length - 1]) };
   });
-  const framed = () =>
-    page.waitForFunction(
+  const framed = async () => {
+    // The map and sheet at rest first, so the check is not of the camera before a fit, or passing through one.
+    await page.evaluate(() => (window.__rest = null));
+    await page.waitForFunction(
+      () => {
+        const c = JSON.stringify([window.__tpbus.view.camera(), document.getElementById('sheet').getBoundingClientRect().top]);
+        const now = performance.now();
+        if (window.__rest?.c !== c) window.__rest = { c, at: now };
+        return now - window.__rest.at > 700;
+      },
+      null,
+      { timeout: 15000 },
+    );
+    await page.waitForFunction(
       e => {
         const view = window.__tpbus.view;
         const top = document.getElementById('sheet').getBoundingClientRect().top;
@@ -203,6 +215,7 @@ try {
       far,
       { timeout: 15000 },
     );
+  };
   await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), far);
   await planned();
   await framed();
@@ -219,32 +232,36 @@ try {
 
   // ---- The option shown changes while the sheet is still opening (live arrivals make another one the fastest; here, a tap): the map
   // frames it for the height the sheet is opening to, not the one it is passing.
-  await page.evaluate(
+  const atTap = await page.evaluate(
     e =>
       new Promise(done => {
         window.__tpbus.openPlan(e.to, e.from);
         const pick = () => {
           const other = document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]');
           if (!other) return void requestAnimationFrame(pick);
+          const top = document.getElementById('sheet').getBoundingClientRect().top;
           other.click();
-          done();
+          done(top);
         };
         pick();
       }),
     far,
   );
   await planned();
-  // At rest, so the check is not of a camera passing through.
-  await page.waitForFunction(
-    () => {
-      const c = JSON.stringify([window.__tpbus.view.camera(), document.getElementById('sheet').getBoundingClientRect().top]);
-      const now = performance.now();
-      if (window.__rest?.c !== c) window.__rest = { c, at: now };
-      return now - window.__rest.at > 700;
-    },
-    null,
-    { timeout: 15000 },
-  );
+  await framed();
+  const rest = await page.evaluate(() => document.getElementById('sheet').getBoundingClientRect().top);
+  if (atTap - rest < 100)
+    console.log(`not-run: an option changed while the sheet opens (it was already open: ${atTap} px, rests at ${rest})`);
+
+  // ---- The option shown changes behind the place picker's map (a late plan does this): Cancel brings the half sheet back, trip above it.
+  await page.locator('#plan-sheet .pl-end[data-end="to"]').click();
+  await page.locator('#plan-picker .pk-row.is-map').click();
+  await page.locator('.mp-cancel').waitFor();
+  await page.waitForFunction(t => document.getElementById('sheet').getBoundingClientRect().top > t + 100, rest, { timeout: 15000 });
+  await page.evaluate(() => document.querySelector('#plan-sheet .pl-option[aria-pressed="false"]').click());
+  await page.locator('.mp-cancel').click();
+  if (await page.locator('#plan-picker').isVisible()) await page.locator('#plan-picker .pk-back').click();
+  await page.locator('#plan-sheet:not([hidden])').waitFor();
   await framed();
 
   assert.deepEqual(errors, [], 'no page errors');

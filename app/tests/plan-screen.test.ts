@@ -1,4 +1,5 @@
-// features/plan/screen: which options the map is framed on, and for which sheet height.
+// features/plan/screen: when the map is framed on an option, and that each fit asks for the sheet's detent (e2e/plan-trip.mjs
+// checks the detent itself, while the sheet moves).
 import { describe, expect, it } from 'vitest';
 import { PlanScreen, type PlanScreenDeps } from '../src/features/plan/screen';
 import type { PlanView } from '../src/features/plan/controller';
@@ -34,11 +35,11 @@ function setup() {
 }
 
 describe('PlanScreen framing', () => {
-  it('frames each option shown once, every time for the height the sheet rests at or is moving to', () => {
+  it('frames each option shown once, at the detent the page gives at that moment', () => {
     const t = setup();
     t.screen.apply(FRAME);
     t.show('w|tpe:R1:0:1-9|w');
-    // The live pass picks another option while the sheet may still be opening.
+    // The live pass picks another option.
     t.show('w|tpe:R2:0:1-9|metro:R:0:0:2-8|w');
     expect(t.frames.map(f => f.detent)).toEqual(['half', 'half']);
     // The same rides boarded elsewhere: a redraw, not another option.

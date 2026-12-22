@@ -31,7 +31,10 @@ export interface PlanScreenDeps {
   frame(points: readonly (readonly [number, number])[], detent: Detent, maxZoom?: number): void;
   /** Record the shown option in the current frame (no history). */
   updateFrame(fn: (f: PlanFrame) => PlanFrame): void;
-  /** The detent the sheet rests at, or is moving to: a fit for the height it is passing through leaves the trip under the sheet. */
+  /**
+   * The detent the planner's sheet rests at, is moving to, or comes back to when the trip-end picker closes: a fit for the height it is
+   * passing through leaves the trip under the sheet.
+   */
   detent(): Detent;
   /** Back out of the planner. */
   back(): void;
