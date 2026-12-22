@@ -447,6 +447,21 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   display: inline-flex;
   align-items: center;
   border-radius: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+/* A route name too long for the line is shortened; the "+n" and the time beside it stay whole. */
+:is(#plan-sheet, #trip-sheet) .pl-rp .pl-rchip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+:is(#plan-sheet, #trip-sheet) .pl-rp .pl-rseg {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:is(#plan-sheet, #trip-sheet) .pl-rp :is(.pl-rseg.is-more, .pl-rwhen) {
+  flex: none;
 }
 :is(#plan-sheet, #trip-sheet) .pl-rp.is-live {
   background: #e2f3ea;
@@ -694,6 +709,11 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   font-size: 17px;
   font-weight: 600;
+}
+/* The word and its mark keep their width; only a long route name gives way. */
+:is(#plan-sheet, #trip-sheet) .pl-start > :not(.pl-rp) {
+  flex: none;
+  white-space: nowrap;
 }
 :is(#plan-sheet, #trip-sheet) .pl-start .pl-rp {
   background: #fff;

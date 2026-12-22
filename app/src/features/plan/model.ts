@@ -334,14 +334,15 @@ export function presentPlan(
       shown.push(train);
     }
   }
-  const labels = optionLabels(shown);
+  const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)));
   return {
     options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),
     hidden: all.length - shown.length,
   };
 }
 
-function optionLabels(its: readonly Itinerary[]): (OptionLabel | null)[] {
+/** `soonest`: when the soonest option arrives, shown or folded away as similar. */
+function optionLabels(its: readonly Itinerary[], soonest: number): (OptionLabel | null)[] {
   const out: (OptionLabel | null)[] = its.map(() => null);
   if (its.length < 2) return out;
   const take = (label: OptionLabel, score: (it: Itinerary) => number) => {
@@ -352,7 +353,8 @@ function optionLabels(its: readonly Itinerary[]): (OptionLabel | null)[] {
     const i = winners.find(w => out[w] === null);
     if (i !== undefined) out[i] = label;
   };
-  take('fastest', it => it.arriveAt);
+  // "Fastest" must hold against the folded options too: no label when one of them arrives a minute or more before every shown one.
+  if (Math.min(...its.map(it => it.arriveAt)) - soonest < 60_000) take('fastest', it => it.arriveAt);
   const fewest = Math.min(...its.map(it => it.transfers));
   take(fewest === 0 && its.some(it => busesOf(it).length > 0) ? 'direct' : 'fewestChanges', it => (busesOf(it).length ? it.transfers : 99));
   take('leastWalking', it => Math.round(walkM(it) / 50));

@@ -78,6 +78,9 @@ export function routeChipHtml(r: Ride, max: number): string {
     .join('')}${more > 0 ? `<span class="pl-rseg is-more">+${more}</span>` : ''}</span>`;
 }
 
+/** How many routes the Start button names: two when both are short enough to read there, else one and "+n". */
+export const startRoutes = (r: Ride): number => (r.routes.slice(0, 2).join('').length > 14 ? 1 : 2);
+
 /** The ride at compact size (an option row, the Start button): chip and WHEN as one unit. */
 export function rideCompactHtml(r: Ride, lang: Lang, max = 1): string {
   // An unknown wait has no compact form: the route chip stands alone.
