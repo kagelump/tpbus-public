@@ -213,6 +213,8 @@ for (const signal of ['SIGINT', 'SIGTERM'])
     process.exit(signal === 'SIGINT' ? 130 : 143);
   });
 const results = [];
+/** How long a `page` or `screen` step waits for its check to hold (a changed setting takes the slow emulator a few seconds to lay out). */
+const PAGE_CHECK_MS = 30_000;
 const env = { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true' };
 
 // The map's drawing is not in the accessibility tree, and `waitForAnimationToEnd` returns while basemap tiles are still downloading (a
@@ -337,9 +339,6 @@ async function runFlow(platform, driver, dev, flow, attempt) {
     await log?.stop();
   }
 }
-
-/** How long a `page` step waits for its check to hold (a changed setting takes the slow emulator a few seconds to lay out). */
-const PAGE_CHECK_MS = 30_000;
 
 async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
   driver.install(dev, appPath(platform, variantOf(flow)));
