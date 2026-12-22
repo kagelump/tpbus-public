@@ -23,6 +23,8 @@ export interface WaitEstimate {
   tight?: boolean;
   /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
   lastAt?: number;
+  /** A scheduled coach: the minutes of the published trip waited for, at each index of its timetable (`Pattern.timetable.seq`). */
+  tripAt?: readonly (number | null)[];
   source: WaitSource;
 }
 
@@ -146,7 +148,7 @@ function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyA
   switch (s.kind) {
     case 'trip': {
       const waitS = Math.max(0, (s.at - readyAt) / 1000);
-      return waitS > MAX_FIRST_BUS_WAIT_S ? null : { waitS, maxS: waitS, source: 'timetable' };
+      return waitS > MAX_FIRST_BUS_WAIT_S ? null : { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}) };
     }
     case 'headway': {
       const headwayS = ((s.min + s.max) / 2) * 60;

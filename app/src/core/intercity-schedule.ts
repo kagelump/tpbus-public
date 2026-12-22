@@ -1,7 +1,7 @@
 // The intercity timetable at one stop (core/intercity.ts IntercityTimetable): the next published time, or the headway window running
 // now. Times are Taipei wall-clock (UTC+8, no daylight saving) whatever the device's zone. A service day's trips can run past midnight
 // (minutes of 1440 and over), so the day before still counts early in the morning. Pure.
-import type { IntercityTimetable } from './intercity';
+import type { IntercityTimetable, IntercityTrip } from './intercity';
 
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
 const DAY_MS = 86_400_000;
@@ -38,7 +38,8 @@ const runs = (days: number, weekday: number) => (days & (1 << weekday)) !== 0;
 
 /** What the timetable says at sequence index `i` from `now`. */
 export type ScheduledAt =
-  | { kind: 'trip'; at: number }
+  /** `trip`: the published trip; absent for the start of a headway window. */
+  | { kind: 'trip'; at: number; trip?: IntercityTrip }
   | { kind: 'headway'; min: number; max: number; until: number }
   /** No published time left at this stop on today's service day (it ran today). */
   | { kind: 'done' }
@@ -73,6 +74,7 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
   const serviceDays = [yesterday, today].filter(d => !tt!.noService.includes(d.date));
   const from = now - graceMs;
   let next: number | null = null,
+    nextTrip: IntercityTrip | undefined,
     ranToday = false;
   for (const d of serviceDays)
     for (const trip of tt!.trips) {
@@ -81,7 +83,10 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
       if (m === null || m === undefined) continue;
       const t = d.midnight + m * 60_000;
       if (d === today) ranToday = true;
-      if (t >= from && (next === null || t < next)) next = t;
+      if (t >= from && (next === null || t < next)) {
+        next = t;
+        nextTrip = trip;
+      }
     }
   const off = offsetAt(tt!, i) ?? 0;
   for (const d of serviceDays)
@@ -91,8 +96,11 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
       const start = d.midnight + (h.start + off) * 60_000,
         end = d.midnight + (h.end + off) * 60_000;
       if (now >= start && now < end) return { kind: 'headway', min: h.min, max: h.max, until: end };
-      if (start >= from && (next === null || start < next)) next = start;
+      if (start >= from && (next === null || start < next)) {
+        next = start;
+        nextTrip = undefined;
+      }
     }
-  if (next !== null) return { kind: 'trip', at: next };
+  if (next !== null) return { kind: 'trip', at: next, ...(nextTrip ? { trip: nextTrip } : {}) };
   return ranToday && !tt!.noService.includes(today.date) ? { kind: 'done' } : { kind: 'none' };
 }

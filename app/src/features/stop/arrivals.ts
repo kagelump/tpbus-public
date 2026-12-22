@@ -35,6 +35,7 @@ export interface StopArrivalsDeps {
   watch(
     request: { purpose: 'stop'; locationIds: Id[]; city: City | undefined },
     handlers: {
+      onSeed(r: ArrivalsResult): void;
       onResult(r: ArrivalsResult, meta: { unchanged: boolean }): void;
       onError(e: unknown, meta: { retryAt: number }): void;
       onState(s: { phase: string }): void;
@@ -43,6 +44,18 @@ export interface StopArrivalsDeps {
   /** Paint the stop's cards after the session changed: a result, an error, or a request starting. */
   render(why: 'result' | 'error' | 'loading'): void;
   clock: Clock;
+}
+
+/** Another watch's answer older than this does not open a stop: the first poll's is worth the wait. */
+const SEED_MAX_AGE_MS = 60_000;
+
+/** `r` cut down to the rows of these locations. */
+function seedFor(r: ArrivalsResult, index: Pick<StaticIndex, 'visitsByLocation'>, locationIds: readonly Id[]): ArrivalsResult {
+  const keys = new Set(locationIds.flatMap(l => (index.visitsByLocation[l] ?? []).map(v => `${v.routeId}|${v.stopId}`)));
+  const arrivals = r.arrivals.filter(a => keys.has(`${a.routeId}|${a.stopId}`));
+  // With no Taipei row left, the result's clock is New Taipei's, as a request for these locations alone would have it.
+  const ntpc = cityOfLocations(index, locationIds) === 'ntpc' ? r.ntpcSourceUpdatedAt : undefined;
+  return { ...r, arrivals, ...(ntpc !== undefined ? { sourceUpdatedAt: ntpc } : {}) };
 }
 
 export class StopArrivalsController {
@@ -97,6 +110,12 @@ export class StopArrivalsController {
     const poller = this.d.watch(
       { purpose: 'stop', locationIds, city: cityOfLocations(this.d.index(), locationIds) },
       {
+        onSeed: r => {
+          // The home cards' answer, so the stop opens on the times just seen on its card, not on "loading". Its first poll follows.
+          const age = this.d.clock.now() - r.fetchedAt;
+          if (this.d.placeId() !== p.id || this._result || age < 0 || age > SEED_MAX_AGE_MS) return;
+          this._result = seedFor(r, this.d.index(), locationIds);
+        },
         onResult: (r, meta) => {
           // A search overlay may be active over the stop; the mounted place still owns this poller.
           if (this.d.placeId() !== p.id) return;

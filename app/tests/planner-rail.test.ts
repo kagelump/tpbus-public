@@ -782,7 +782,7 @@ describe('replay benchmark trains', () => {
 // A scheduled coach (`kl:K`, no published headway, a timetable) from beside R1 to beside G3, a straight run on the map: on paper it
 // beats R then G a little, with as many changes (coach then G, or R then G).
 const COACH_TRIPS = [602, 632, 662]; // 10:02, 10:32, 11:02 at K0
-function coachIndex(withTimetable = true): StaticIndex {
+function coachIndex(withTimetable = true, rideMin = 9): StaticIndex {
   const base = busIndex({ stops: { K0: [60, 0], K1: [2060, 1500] } });
   const routeId = 'kl:K';
   const seq: RouteVisit[] = ['K0', 'K1'].map((s, i) => ({
@@ -804,7 +804,11 @@ function coachIndex(withTimetable = true): StaticIndex {
             builds: {},
             live: {},
             timetable: {
-              [`${routeId}:0`]: { trips: COACH_TRIPS.map(m => ({ days: 127, at: [m, m + 9], sub: 'K' })), headways: [], noService: [] },
+              [`${routeId}:0`]: {
+                trips: COACH_TRIPS.map(m => ({ days: 127, at: [m, m + rideMin], sub: 'K' })),
+                headways: [],
+                noService: [],
+              },
             },
           },
         }
@@ -815,7 +819,8 @@ function coachIndex(withTimetable = true): StaticIndex {
 describe('a scheduled coach beside the MRT', () => {
   const NET_K = buildTransitNetwork(coachIndex(), metro());
   const coach = (net = NET_K) => net.patterns.find(p => p.routeId === 'kl:K')!;
-  coach().at[1] = 80; // an express run, well under its published 9 minutes, so that the coach is the faster option
+  // An express run, well under its usual 9 minutes, so that the coach is the faster option.
+  const NET_FAST = buildTransitNetwork(coachIndex(true, 1), metro());
   const FROM = at(0, 0),
     TO = at(2000, 3000);
   const rides = (it: Itinerary) => it.legs.filter(l => l.kind !== 'walk');
@@ -835,7 +840,7 @@ describe('a scheduled coach beside the MRT', () => {
   });
 
   it('waits for the next timetabled departure at the stop, not a guessed headway', () => {
-    expect(headwayWait(coach(), 0, WED_10)).toEqual({ waitS: 120, maxS: 120, source: 'timetable' });
+    expect(headwayWait(coach(), 0, WED_10)).toEqual({ waitS: 120, maxS: 120, source: 'timetable', tripAt: [602, 611] });
     expect(headwayWait(coach(), 0, taipei('2026-12-16T10:05'))!.waitS).toBe(27 * 60);
     // At the second stop, by that stop's own times.
     expect(headwayWait(coach(), 1, taipei('2026-12-16T10:05'))!.waitS).toBe(6 * 60);
@@ -846,8 +851,37 @@ describe('a scheduled coach beside the MRT', () => {
     expect(headwayWait(coach(bare), 0, WED_10)!.source).toBe('unknown');
   });
 
+  it('rides the trip it waited for, not the typical one', () => {
+    const idx = coachIndex(true, 1);
+    // The 10:02 is stuck in the morning traffic: 6 minutes, where the others take 1.
+    idx.intercity!.timetable['kl:K:0']!.trips[0]!.at = [602, 608];
+    const net = buildTransitNetwork(idx, metro());
+    expect(coach(net).at[1]).toBe(60);
+    const ride = (h: string) =>
+      plan(net, { from: at(60, 0), to: at(2060, 1500), departAt: taipei(`2026-12-16T${h}`) })
+        .itineraries.flatMap(it => it.legs)
+        .find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
+    expect((ride('10:30').arriveAt - ride('10:30').departAt) / 60_000).toBe(1);
+    expect((ride('10:00').arriveAt - ride('10:00').departAt) / 60_000).toBe(6);
+  });
+
+  it('reaches a stop the trip leaves untimed after the ones before it', () => {
+    const idx = coachIndex(true, 1);
+    // A third stop 1.5 km on with no published time, and a slow 10:02.
+    idx.locations['tpe:K2'] = { ...idx.locations['tpe:K1']!, id: 'tpe:K2', name: 'K2', ...at(2060, 3000) };
+    const seq = idx.sequences['kl:K:0']!;
+    seq.push({ ...seq[1]!, stopId: 'kl:K:2', seq: 2, locationId: 'tpe:K2', name: 'K2' });
+    idx.intercity!.timetable['kl:K:0']!.trips.forEach((t, i) => (t.at = [t.at[0]!, t.at[0]! + (i ? 1 : 12), null]));
+    const net = buildTransitNetwork(idx);
+    const leg = plan(net, { from: at(60, 0), to: at(2060, 3000), departAt: WED_10 })
+      .itineraries.flatMap(it => it.legs)
+      .find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
+    const k = coach(net);
+    expect((leg.arriveAt - leg.departAt) / 1000).toBeCloseTo(12 * 60 + k.at[2]! - k.at[1]!);
+  });
+
   it('a timetabled ride shows its departure time, not "?"', () => {
-    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const p = plan(NET_FAST, { from: FROM, to: TO, departAt: WED_10 });
     const leg = p.itineraries.flatMap(it => it.legs).find((l): l is BusLeg => l.kind === 'bus' && l.routeId === 'kl:K')!;
     expect(leg.wait).toBe('timetable');
     // The trip's first ride: minutes to the departure, as the route page shows them; a later ride: the clock time.
@@ -860,7 +894,7 @@ describe('a scheduled coach beside the MRT', () => {
   });
 
   it('keeps the all-rail option with as many changes beside a coach a little faster', () => {
-    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const p = plan(NET_FAST, { from: FROM, to: TO, departAt: WED_10 });
     const fastest = p.itineraries[0]!;
     expect(rides(fastest).map(l => l.routeId)).toEqual(['kl:K', 'metro:G-1:0']);
     const train = p.itineraries.find(allRail)!;
@@ -873,7 +907,7 @@ describe('a scheduled coach beside the MRT', () => {
   });
 
   it('gives the train a place on a full sheet only when it arrives close to the soonest option', () => {
-    const p = plan(NET_K, { from: FROM, to: TO, departAt: WED_10 });
+    const p = plan(NET_FAST, { from: FROM, to: TO, departAt: WED_10 });
     const bus = p.itineraries[0]!;
     const train = p.itineraries.find(allRail)!;
     // Three bus options 2 min apart, each walking 500 m less than the one before (so none hides as a near-duplicate), all faster than the train.

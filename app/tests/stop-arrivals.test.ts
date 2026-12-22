@@ -10,7 +10,9 @@ import { VirtualClock } from '../src/sim';
 type Handlers = Parameters<StopArrivalsDeps['watch']>[1];
 const place = (id: string, ...locs: string[]): Place =>
   ({ id, name: id, lat: 25, lon: 121.5, locations: locs.map(l => ({ id: l, lat: 25, lon: 121.5 })) }) as unknown as Place;
-const index = { visitsByLocation: { a1: [{ routeId: 'tpe:1' }], a2: [{ routeId: 'tpe:1' }, { routeId: 'tpe:2' }], b1: [] } } as never;
+const index = {
+  visitsByLocation: { a1: [{ routeId: 'tpe:1' }], a2: [{ routeId: 'tpe:1' }, { routeId: 'tpe:2' }], b1: [], n1: [{ routeId: 'ntpc:3' }] },
+} as never;
 const result = (o: Partial<ArrivalsResult> = {}): ArrivalsResult =>
   ({ arrivals: [], sourceUpdatedAt: 1, fetchedAt: 1, provider: 'fixture', simulated: true, fromReuse: false, ...o }) as ArrivalsResult;
 
@@ -39,7 +41,7 @@ function setup() {
     render: why => void renders.push(why),
     clock,
   });
-  return { c, watches, renders, mount: (id: string | null) => (mounted = id) };
+  return { c, clock, watches, renders, mount: (id: string | null) => (mounted = id) };
 }
 
 describe('StopArrivalsController', () => {
@@ -57,6 +59,37 @@ describe('StopArrivalsController', () => {
     s.c.start(place('B', 'b1'));
     expect(s.watches[0]!.log).toEqual(['start', 'stop']);
     expect(s.watches[1]!.request).toEqual({ purpose: 'stop', locationIds: ['b1'], city: undefined });
+  });
+
+  it('opens on the home cards’ last answer, cut to its own rows, until its first poll answers', () => {
+    const s = setup();
+    const at = s.clock.now();
+    const row = (routeId: string, stopId?: string) => ({ routeId, stopId }) as unknown as ArrivalsResult['arrivals'][number];
+    const home = result({ arrivals: [row('tpe:1'), row('tpe:9'), row('ntpc:3')], fetchedAt: at - 20_000 });
+    s.mount('A');
+    s.c.start(place('A', 'a1'));
+    const h = s.watches[0]!.h;
+    h.onSeed(home);
+    expect(s.c.result!.arrivals).toEqual([row('tpe:1')]);
+    expect(s.c.refresh).toBeNull(); // not this watch's own answer
+    h.onResult(result({ fetchedAt: at }), { unchanged: false });
+    h.onSeed(home);
+    expect(s.c.result!.fetchedAt).toBe(at); // never over an answer
+    // Too old, or for a stop no longer open: the loading line, as before.
+    s.c.release();
+    s.c.start(place('A', 'a1'));
+    s.watches[1]!.h.onSeed(result({ fetchedAt: at - 61_000 }));
+    s.mount('B');
+    s.watches[1]!.h.onSeed(home);
+    expect(s.c.result).toBeNull();
+  });
+
+  it('dates a New Taipei stop by New Taipei’s clock, whatever else the home cards held', () => {
+    const s = setup();
+    s.mount('N');
+    s.c.start(place('N', 'n1'));
+    s.watches[0]!.h.onSeed(result({ sourceUpdatedAt: 5, ntpcSourceUpdatedAt: 7, fetchedAt: s.clock.now() }));
+    expect(s.c.result!.sourceUpdatedAt).toBe(7);
   });
 
   it('turns the watch’s answers into the sheet’s state, and renders after each', () => {

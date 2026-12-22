@@ -43,6 +43,43 @@ function setup(answer: (ids: Id[], scope?: ArrivalScope) => Promise<ArrivalsResu
 }
 
 describe('ArrivalsService', () => {
+  it('hands a stop watch the last whole answer that covers its locations, before its first request', async () => {
+    const t = new VirtualClock().now();
+    const answer = (extra: Partial<ArrivalsResult> = {}): ArrivalsResult => ({
+      provider: 'p',
+      simulated: false,
+      arrivals: [],
+      sourceUpdatedAt: t,
+      fetchedAt: t,
+      ...extra,
+    });
+    let next = answer();
+    const s = setup(async () => next);
+    const order: string[] = [];
+    const seeds: ArrivalsResult[] = [];
+    const open = (purpose: 'stop' | 'home', ...locationIds: string[]) =>
+      s.service.watch(
+        { purpose, locationIds },
+        { onSeed: r => void (order.push('seed'), seeds.push(r)), onState: x => order.push(x.phase) },
+      );
+    open('stop', 'L').start(); // nothing asked for yet
+    expect(seeds).toEqual([]);
+    const home = answer();
+    next = home;
+    await s.service.fetch(['L', 'M']);
+    next = answer({ failedSources: ['ntpc'] }); // a partial answer is not kept
+    await s.service.fetch(['L', 'M', 'N']);
+    await s.service.fetch(['L'], { routeId: 'tpe:1', direction: 0 }); // nor one route's rows
+    order.length = 0;
+    open('stop', 'N').start();
+    open('home', 'L').start();
+    expect(seeds).toEqual([]);
+    order.length = 0;
+    open('stop', 'M').start();
+    expect(seeds).toEqual([home]);
+    expect(order[0]).toBe('seed');
+  });
+
   it('publishes each result with its per-city feed clocks and hands the same to onResult', async () => {
     const t = new VirtualClock().now();
     const r: ArrivalsResult = {

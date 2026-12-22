@@ -185,10 +185,11 @@ describe('the timetable at a stop', () => {
 
   it('gives the next trip at that stop, keeps a just-due one for a minute, then says the day is done', () => {
     const tt = timetable();
-    expect(scheduledAt(tt, 0, tpe(8, 0))).toEqual({ kind: 'trip', at: tpe(8, 30) });
-    expect(scheduledAt(tt, 1, tpe(8, 0))).toEqual({ kind: 'trip', at: tpe(9, 0) });
-    expect(scheduledAt(tt, 0, tpe(8, 30) + 30_000)).toEqual({ kind: 'trip', at: tpe(8, 30) });
-    expect(scheduledAt(tt, 0, tpe(8, 32))).toEqual({ kind: 'trip', at: tpe(10, 0) });
+    expect(scheduledAt(tt, 0, tpe(8, 0))).toMatchObject({ kind: 'trip', at: tpe(8, 30) });
+    expect(scheduledAt(tt, 1, tpe(8, 0))).toMatchObject({ kind: 'trip', at: tpe(9, 0) });
+    expect(scheduledAt(tt, 0, tpe(8, 30) + 30_000)).toMatchObject({ kind: 'trip', at: tpe(8, 30) });
+    expect(scheduledAt(tt, 0, tpe(8, 32))).toMatchObject({ kind: 'trip', at: tpe(10, 0) });
+    expect(scheduledAt(tt, 0, tpe(8, 0))).toHaveProperty('trip', tt.trips[0]); // the trip itself, for its times further on
     expect(scheduledAt(tt, 0, tpe(11, 0))).toEqual({ kind: 'done' });
     expect(scheduledAt(tt, 0, tpe(9, 0, 2))).toEqual({ kind: 'none' }); // Saturday
     expect(scheduledAt({ ...tt, noService: ['2026-12-10'] }, 0, tpe(8, 0))).toEqual({ kind: 'none' });
@@ -197,11 +198,11 @@ describe('the timetable at a stop', () => {
 
   it('counts a trip past midnight on the day it left, and shifts a headway window to the stop', () => {
     const late = timetable({ trips: [{ days: MON_FRI, at: [1450, 1470], sub: 'x' }] }); // 00:10 and 00:30 after Thursday
-    expect(scheduledAt(late, 1, tpe(0, 5, 1))).toEqual({ kind: 'trip', at: tpe(0, 30, 1) });
+    expect(scheduledAt(late, 1, tpe(0, 5, 1))).toMatchObject({ kind: 'trip', at: tpe(0, 30, 1) });
     const hw = timetable({ headways: [{ days: MON_FRI, start: 360, end: 480, min: 10, max: 20, sub: 'x' }] });
     // the trips put the second stop 30 min after the first, so the 06:00–08:00 window there runs 06:30–08:30
     expect(scheduledAt(hw, 1, tpe(8, 15))).toMatchObject({ kind: 'headway', min: 10, max: 20, until: tpe(8, 30) });
-    expect(scheduledAt(hw, 0, tpe(8, 15))).toEqual({ kind: 'trip', at: tpe(8, 30) });
+    expect(scheduledAt(hw, 0, tpe(8, 15))).toMatchObject({ kind: 'trip', at: tpe(8, 30) });
   });
 });
 
