@@ -297,6 +297,7 @@ const equipmentWords = (line: string, lang: Lang) =>
 
 const stopRow = (
   s: RouteStopVisit,
+  number: number,
   dir: RouteDirectionDetail,
   state: ResolvedState,
   arrivals: RouteSheetArrivals | null,
@@ -357,8 +358,8 @@ const stopRow = (
     .join(tr(lang, '，', ', '));
   const aria = tr(
     lang,
-    `第 ${s.occurrence + 1} 站，${s.name}${extras ? `，${extras}` : ''}`,
-    `Stop ${s.occurrence + 1}, ${s.name}${extras ? `, ${extras}` : ''}`,
+    `第 ${number} 站，${s.name}${extras ? `，${extras}` : ''}`,
+    `Stop ${number}, ${s.name}${extras ? `, ${extras}` : ''}`,
   );
   const stateAttrs = [
     selected ? ' aria-current="true"' : '',
@@ -565,12 +566,14 @@ const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArriva
 function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetArrivals | null, lang: Lang): string {
   const dir = detail.directions[state.direction] ?? detail.directions[0];
   const other = detail.directions[dir.direction === 0 ? 1 : 0];
+  // Points the bus only drives past are in the sequence, not in the list, the count or a row's spoken number.
+  const listed = dir.stops.filter(s => !s.passBy);
   const title = destinationText(dir, lang);
   const [badge, rname] = headName(detail.name);
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
-      : `${tr(lang, `${dir.stops.length} 站`, `${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
+      : `${tr(lang, `${listed.length} 站`, `${listed.length} stop${listed.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
   const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
   const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang, state.deviceClock) : null;
   const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
@@ -589,7 +592,12 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
       ? `<span class="rd-arrival-caption">${arrivals.simulated ? tr(lang, '模擬到站時間', 'Simulated arrivals') : tr(lang, '各站下一班', 'Next arrivals by stop')}</span>`
       : '';
   const stopList = dir.available
-    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${dir.stops.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${dir.stops.length} stops`))}">${dir.stops.map(s => stopRow(s, dir, state, arrivals, now, lang)).join('')}${(dir.loop?.stops ?? []).map((s, i) => loopRow(s, dir.loop!.direction, dir.stops.length + i + 1, arrivals, now, lang)).join('')}</ol>`
+    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${listed.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${listed.length} stops`))}">${listed.map((s, i) => stopRow(s, i + 1, dir, state, arrivals, now, lang)).join('')}${(
+        dir.loop?.stops ?? []
+      )
+        .filter(s => !s.passBy)
+        .map((s, i) => loopRow(s, dir.loop!.direction, listed.length + i + 1, arrivals, now, lang))
+        .join('')}</ol>`
     : '';
   // The scroll region contains the semantic stop list and the Route info disclosure, but the
   // disclosure is deliberately outside the <ol> so the list count and list semantics stay true.
@@ -607,7 +615,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   </header>
   ${notice}${alertsBlock}
   ${dir.available ? pinnedCard(dir, state, arrivals, now, lang) : noSequence(other, lang)}
-  <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${dir.stops.length} 站）`, `Stop sequence (${dir.stops.length} stop${dir.stops.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
+  <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${listed.length} 站）`, `Stop sequence (${listed.length} stop${listed.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
   ${stops}
   <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">${esc(tr(lang, '部分路段為示意；站序／跨市可能不完整。', 'Some segments are approximate; stop sequences may be incomplete.'))}</span><span class="rd-note approx rd-truth-approx">${esc(geometryCompactNote(lang))}</span><span class="rd-note scope rd-truth-scope">${esc(routeSequenceScopeNote(lang))}</span></p>
   ${detentActions(lang)}

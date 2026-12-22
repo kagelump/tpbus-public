@@ -2,6 +2,7 @@
 // Route lines use a matching road shape when available and otherwise join the located stops.
 // Everything here is renderer-agnostic so the segment split, dashed-approximation choice, marker identity
 // and camera framing can be unit-tested without MapLibre or the DOM.
+import { isPassBy } from './pass-by';
 import { CAMERA_MS } from './spring';
 import type { Direction, Id, RouteVisit, StopLocation } from './types';
 import { fitStopCamera } from './fit';
@@ -316,7 +317,7 @@ function addLoop(
     (pair.approximate ? out.approx : out.line).features.push(feature);
   }
   for (const s of stops) {
-    if (s.occurrence >= loop.count) continue; // the rejoining platform is the last stop's other side: no second marker
+    if (s.occurrence >= loop.count || isPassBy(s)) continue; // the rejoining platform is the last stop's other side: no second marker
     stopFeatures.push({
       type: 'Feature',
       properties: {
@@ -366,6 +367,7 @@ export function routeMapFeatures(input: RouteMapInput): RouteMapFeatures {
   }
   const stopsByLocation = new Map<Id, RouteMapStop[]>();
   for (const stop of stops) {
+    if (isPassBy(stop)) continue; // the line runs through it; no marker
     const visits = stopsByLocation.get(stop.locationId);
     if (visits) visits.push(stop);
     else stopsByLocation.set(stop.locationId, [stop]);

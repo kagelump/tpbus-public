@@ -1,5 +1,6 @@
 import type { StaticIndex, Id } from './types';
 import { type Lang, englishName, tr } from './i18n';
+import { isPassBy } from './pass-by';
 /**
  * Boarding sides are named by the next station most of their routes head to ("往 X"), with the way buses there travel in front when the
  * feed gives it ("往西 X"): the station tells sides apart, the compass word tells you which way that is on the street.
@@ -31,7 +32,7 @@ function computeNextStopLabel(index: StaticIndex, locationId: Id): NextStopLabel
   for (const v of index.visitsByLocation[locationId] ?? []) {
     const seq = index.sequences[`${v.routeId}:${v.direction}`] ?? [],
       i = seq.findIndex(x => x.stopId === v.stopId),
-      next = seq[i + 1];
+      next = seq.find((x, j) => j > i && !isPassBy(x));
     total++;
     if (!next) continue;
     const en = englishName(next.nameEn ?? (next.locationId ? index.locations[next.locationId]?.nameEn : undefined));

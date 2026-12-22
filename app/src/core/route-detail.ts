@@ -3,6 +3,7 @@
 // keeps each direction's stops exactly as the source lists them, and keeps every stop occurrence (loop routes may visit one
 // location twice). The one link between directions is `loop`: a loop after the last stop that the source lists at the start of
 // the other direction (core/route-loop), carried separately so occurrences, arrivals and road shapes stay per direction.
+import { isPassBy } from './pass-by';
 import type { Direction, Id, Route, RouteService, StaticIndex, StopLocation } from './types';
 import { type Lang, tr, nameFor, routeNameText, DEFAULT_LANG } from './i18n';
 import { loopAfterLastStop } from './route-loop';
@@ -39,6 +40,8 @@ export interface RouteStopVisit {
   repeatOf: number | null;
   /** Riders may only get off here (the visit's `alightOnly`: a coach's set-down stop), so the route view tags it 僅下車. */
   dropOffOnly: boolean;
+  /** A point the bus only drives past (core/pass-by): kept so occurrences match the source sequence, never listed or drawn. */
+  passBy: boolean;
 }
 export interface RouteServiceInfo {
   first: string | null;
@@ -196,6 +199,7 @@ function directionDetail(index: StaticIndex, route: Route, direction: Direction,
       repeated: earlier !== undefined,
       repeatOf: earlier?.occurrence ?? null,
       dropOffOnly: !!v.alightOnly,
+      passBy: isPassBy({ name: nameZh }),
     };
     if (sameSeq) {
       sameSeq.duplicateSequence = true;

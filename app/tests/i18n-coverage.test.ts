@@ -33,6 +33,7 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
   'core/operator-name.ts': {
     reason: 'source operator names (each with its English name), the district-office ending and the mark between joint operators',
   },
+  'core/pass-by.ts': { reason: 'the feed’s mark on points buses only drive past', texts: ['虛擬站'] },
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
   'core/metro-station.ts': { reason: 'MRT station search folds 臺 to 台 before matching', texts: ['台'] },
   'core/ty-eta.ts': {

@@ -246,14 +246,18 @@ function progress(net: TransitNetwork | null, bus: OnBus, reached: number | null
   let best = reached ?? bus.boarding;
   for (let pos = (reached ?? bus.boarding) + 1; pos <= bus.alighting && pos < pat.stops.length; pos++) {
     const s = pat.stops[pos]!;
+    if (s < 0) continue;
     const m = distM(f.lat, f.lon, net.lat[s]!, net.lon[s]!);
     if (m > TRIP.passedM) continue;
-    const next = pat.stops[pos + 1];
+    const next = pat.stops.subarray(pos + 1).find(x => x >= 0);
     const past =
       next !== undefined &&
       distM(f.lat, f.lon, net.lat[next]!, net.lon[next]!) < distM(net.lat[s]!, net.lon[s]!, net.lat[next]!, net.lon[next]!) - 10;
     if (m <= TRIP.atStopPassM || past) best = pos;
   }
+  // Points the bus only drives past are no stop (-1): counted as passed with the stop before them, so "get off next" comes at the last
+  // real stop before the rider's.
+  while (best + 1 < bus.alighting && pat.stops[best + 1]! < 0) best++;
   return best;
 }
 
