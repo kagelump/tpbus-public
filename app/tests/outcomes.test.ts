@@ -3,17 +3,15 @@ import { createAnalytics, type AnalyticsEvent, type AnalyticsRecord } from '../s
 import { CATALOG_FIELDS, OPEN_ENDED_FIELDS } from '../src/analytics/catalog';
 import { ERROR_CAUSES, createObservability, type Observation } from '../src/observability';
 import {
-  LOCATION_CAUSE,
   REMINDER_CAUSE,
   REMINDER_END,
   journeyEndReason,
   REMINDER_REJECTION_CAUSE,
   SCENE_REJECTION_CAUSE,
-  STORAGE_CAUSE,
   reminderCause,
   reminderEnd,
-  type LocationFailure,
 } from '../src/measurement/outcomes';
+import { LOCATION_CAUSE, STORAGE_CAUSE, type LocationFailure } from '../src/measurement/failures';
 import type { NearbyFailure } from '../src/ui/nearby';
 import { measurementTestContext as context, recordingSink } from './support/measurement';
 
@@ -116,6 +114,7 @@ describe('measurement outcomes: every end and failure has a value', () => {
     ]);
     expect(SCENE_REJECTION_CAUSE.staleGeneration).toBeNull();
     expect(SCENE_REJECTION_CAUSE.internalError).toBe('internal');
+    expect(LOCATION_CAUSE).toMatchObject({ denied: null, off: null }); // the person's choice, not a failure
     // The UI's location failures are all covered by the location mapping.
     expectTypeOf<NearbyFailure>().toEqualTypeOf<LocationFailure>();
     expect(Object.keys(LOCATION_CAUSE)).toEqual(['denied', 'off', 'unavailable', 'timeout', 'unsupported', 'invalid']);

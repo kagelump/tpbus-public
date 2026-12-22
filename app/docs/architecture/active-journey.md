@@ -238,7 +238,7 @@ The catalog's journey events ([analytics-and-observability.md](analytics-and-obs
 
 A silent replacement (a new reminder session naming the old one) is one `reminder_armed` and no `reminder_cancelled`, matching the native shells. Following a bus never emits a journey event (D1), and committing a candidate is not a second `journey_started`.
 
-The runtime pieces also report to `Observability`: a failed reminder as `reminder_failed` with its cause (`REMINDER_CAUSE`, which maps every `RideReason`), a refused bridge operation once each, and location `problem` transitions as `location_failed`. No position, route, stop or bus id leaves the device.
+The runtime pieces also report to `Observability`: a failed reminder as `reminder_failed` with its cause (`REMINDER_CAUSE`, which maps every `RideReason`), a refused bridge operation once each, and a location request that finds no fix as `location_failed` (never a refused permission). No position, route, stop or bus id leaves the device.
 
 ## Location: the boundary
 

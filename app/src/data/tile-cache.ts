@@ -192,6 +192,12 @@ export const FAILOVER_COOLDOWN_MS = 60_000;
 /** A device that moved off the primary host starts its launches on the host it moved to for this long, then tries the primary again. */
 export const FAILOVER_HOLD_MS = 3600_000;
 
+/** A host is reported down (`TileIndex.onDown`) once downloads from it have kept failing for this long with none answered between: a dip
+ *  in the signal fails several tiles at once and is over sooner. */
+export const DOWN_AFTER_MS = 30_000;
+/** Failures further apart than this are not one outage (the app was away meanwhile): longer than the longest wait between retries. */
+const DOWN_GAP_MS = 2 * 60_000;
+
 /** The host a launch starts on: the primary, unless a failover within FAILOVER_HOLD_MS moved this device to another. */
 export function startHost(hosts: TileHost[] = tileHosts(), kv: KV | null = safeStorage(), now = Date.now()): number {
   return savedMove(hosts, kv, now).i;
@@ -221,6 +227,11 @@ export class TileIndex {
   private fails = 0;
   private quietUntil = -Infinity;
   private moving: Promise<string | null> | null = null;
+  /** The run of failed downloads under way: its first and its latest failure. */
+  private down: { from: number; last: number } | null = null;
+  /** The current host stopped answering (DOWN_AFTER_MS of failures, or a move to the next host, which did answer). Told on each further
+   *  failure too, and told nothing about the tile: the listener reports it once (app/failure-reports). */
+  onDown: (() => void) | null = null;
   /** On a fallback host: when to try the primary again. */
   private holdUntil = Infinity;
   constructor(
@@ -244,6 +255,7 @@ export class TileIndex {
     const from = this.active;
     return this.hosts[from]!.template().catch(async e => {
       if (this.active !== from) return this.template();
+      this.missed();
       const moved = this.hosts.length > 1 && this.now() >= this.quietUntil ? await this.failover() : null;
       if (moved === null) throw e;
       return moved;
@@ -258,8 +270,25 @@ export class TileIndex {
   repair(): Promise<string> {
     return this.hosts[this.active]!.repair();
   }
+  /** The phone went offline or came back, or the app was left or returned to: failures before it say nothing about ones after it. */
+  interrupted(): void {
+    this.down = null;
+  }
+  /** A download failed. Offline, or in the background, it says nothing about the host. True when it starts a new run of failures. */
+  private missed(): boolean {
+    if (navigator.onLine === false || (typeof document !== 'undefined' && document.hidden)) {
+      this.interrupted();
+      return false;
+    }
+    const t = this.now(),
+      first = !this.down || t - this.down.last > DOWN_GAP_MS;
+    this.down = { from: first ? t : this.down!.from, last: t };
+    if (t - this.down.from >= DOWN_AFTER_MS) this.onDown?.();
+    return first;
+  }
   /** For a map that downloads its own tiles (the native renderers, which name the host's index in their style): this session's index
-   *  download from the current host, and a failover if it fails. Its failed tiles are not seen here, so this is its only signal. */
+   *  download from the current host, and a failover if it fails. Its failed tiles are not seen here, so this is its only signal: a failure
+   *  is checked once more after DOWN_AFTER_MS, to tell a host that is down from a dip in the signal. */
   async check(): Promise<void> {
     // On a fallback past its hold: back to the primary if it answers now (as succeeded() does for GL JS).
     if (this.active > 0 && this.now() >= this.holdUntil && !this.moving) {
@@ -267,13 +296,20 @@ export class TileIndex {
       if ((await this.moveTo(0)) !== null) return;
     }
     const from = this.active;
-    await this.hosts[from]!.probe().catch(async () => {
+    const answered = await this.hosts[from]!.probe().then(
+      () => true,
+      () => false,
+    );
+    if (answered) this.down = null;
+    else {
+      if (this.missed()) setTimeout(() => this.active === from && void this.check(), DOWN_AFTER_MS);
       if (this.active === from && this.hosts.length > 1 && this.now() >= this.quietUntil) await this.failover();
-    });
+    }
   }
   /** A tile downloaded from the current host. */
   succeeded(): void {
     this.fails = 0;
+    this.down = null;
     // On a fallback past its hold: back to the primary if it answers now, else another hold on the fallback.
     if (this.active > 0 && this.now() >= this.holdUntil && !this.moving) {
       this.holdUntil = this.now() + FAILOVER_HOLD_MS;
@@ -286,6 +322,7 @@ export class TileIndex {
     if (this.moving) return this.other(await this.moving, used);
     const now = await this.template().catch(() => null);
     if (now !== null && now !== used) return now;
+    this.missed();
     if (++this.fails < FAILOVER_AFTER || this.hosts.length < 2 || this.now() < this.quietUntil) return null;
     return this.other(await this.failover(), used);
   }
@@ -294,7 +331,13 @@ export class TileIndex {
   }
   /** Tries the next host's index; moves there if it answers. */
   private failover(): Promise<string | null> {
-    return this.moving ?? this.moveTo((this.active + 1) % this.hosts.length);
+    return (
+      this.moving ??
+      this.moveTo((this.active + 1) % this.hosts.length).then(t => {
+        if (t !== null) this.onDown?.(); // the next host answers, so it is not the device that is offline
+        return t;
+      })
+    );
   }
   /** Moves to host `next` if a new download of its index answers (an index kept from earlier proves nothing: the device may be offline
    *  now); otherwise stays, and tries no move for FAILOVER_COOLDOWN_MS. One at a time: every failure meanwhile waits for this one. */
@@ -304,6 +347,7 @@ export class TileIndex {
       t => {
         this.active = next;
         this.fails = 0;
+        this.down = null;
         this.hosts[next]!.resetRepair(); // a repair from before the outage may be stale
         this.holdUntil = next === 0 ? Infinity : this.now() + FAILOVER_HOLD_MS;
         try {
