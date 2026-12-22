@@ -1,10 +1,12 @@
 // Large text: an Android rider raises the system's text size to 1.3 with the app open (the app stays open, MainActivity), then opens a
 // stop, a route and a plan. On each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
-// times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages.
+// times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages,
+// at 08:00 on a weekday whatever the time is: the plan then leads with a long route name and "every 5 min", the widest line it has here.
 //   CHROME=... node e2e/large-text.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
+import { startClockAt } from './clock-lib.mjs';
 import { cutTimes, TIMES, zoomText } from './large-text-lib.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
@@ -31,6 +33,7 @@ async function check(locale) {
     geolocation: { latitude: 25.0335, longitude: 121.5487, accuracy: 10 }, // Xinyi & Dunhua, where the fixture's stops are
   });
   const page = await context.newPage();
+  await startClockAt(page, '08:00');
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 60_000 });
@@ -109,6 +112,7 @@ async function check(locale) {
     window.__tpbus.openPlan(end(s[6]), end(s[0]));
   });
   await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 60_000 });
+  await page.locator('#plan-sheet .pl-option .pl-rwhen.is-est').first().waitFor({ timeout: 15_000 }); // the wide line is there to check
   await whole('plan', 'half');
   await settle(-1);
   await whole('plan', 'full');
