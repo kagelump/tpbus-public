@@ -553,6 +553,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   font-weight: 400;
 }
+/* The timetable's clock mark, at the size of this small text. */
+:is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 3px;
+  vertical-align: -0.05em;
+}
 /* The last train of the night: named instead of a frequency; amber and bold within 15 minutes. */
 :is(#plan-sheet, #trip-sheet) .pl-rwhen.is-last.is-soon {
   color: #8a4b00;

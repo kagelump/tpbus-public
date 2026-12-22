@@ -35,10 +35,12 @@ function rowHtml(r: RowView, first: boolean): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
   const num =
-    t.kind === 'live' ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>` : `<b>${esc(r.timeText)}</b>`;
+    t.kind === 'live'
+      ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>`
+      : `<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}${t.kind === 'listed' ? tierMark('scheduled') : ''}</span></li>`;
+  }" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span></li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[]) =>
