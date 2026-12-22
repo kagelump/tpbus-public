@@ -1,11 +1,14 @@
 // Where a recovered failure happened and why, for the named failures the app reports (observability `ERROR_CAUSES`, sent to PostHog error
-// tracking): a city's live feed that stopped answering, a data file that did not load. Loaded with the first failure, so the launch
-// bundle carries none of it. Only bounded values leave here: an error's text is read to pick a cause, never sent.
-import type { ErrorArgs } from '../observability';
+// tracking): a city's live feed that stopped answering, a data file that did not load, the device location, saved data, the base map's
+// tile host. Loaded with the first failure, so the launch bundle carries none of it. Only bounded values leave here: an error's text is
+// read to pick a cause, never sent.
+import type { ErrorArgs, ErrorCause } from '../observability';
+import type { HomeLoadStatus } from '../core/home-store';
 
 /**
  * Where a failure happened, when it matters which one: each city's or operator's live feed (data/busfeeds `City`, core/intercity
- * `LiveFeed`, `kl` for Keelung's eBus), and each data file the app loads. A city here names a feed that failed, never where the person is.
+ * `LiveFeed`, `kl` for Keelung's eBus), each data file the app loads, and the base map's `tiles`. A city here names a feed that failed,
+ * never where the person is.
  */
 export const FAILURE_SOURCES = [
   'tpe',
@@ -22,6 +25,7 @@ export const FAILURE_SOURCES = [
   'stops',
   'places',
   'walk',
+  'tiles',
   'other',
 ] as const;
 export type FailureSource = (typeof FAILURE_SOURCES)[number];
@@ -49,14 +53,48 @@ export function loadCause(e: unknown): 'fetch' | 'payload' | 'other' {
   return c === 'payload' ? 'payload' : c === 'other' ? 'other' : 'fetch';
 }
 
-/** What failed: a live feed (`feed_unavailable`) or a data file (`static_data_failed`). */
-export type FailureKind = 'feed' | 'data';
+/** Saved favourites: a load that lost the user's data is a storage failure. */
+export const STORAGE_CAUSE: Readonly<Record<HomeLoadStatus, ErrorCause<'storage_failed'> | null>> = {
+  empty: null,
+  ok: null,
+  migrated: null,
+  unrecognized: 'unrecognized',
+  corrupt: 'corrupt',
+};
 
-/** The named failure for a `kind` that failed with `e` at `source`. */
-export function namedFailure(kind: FailureKind, e: unknown, source: unknown): ErrorArgs {
-  return kind === 'feed'
-    ? ['feed_unavailable', fetchCause(e), failureSource(source)]
-    : ['static_data_failed', loadCause(e), failureSource(source)];
+/**
+ * Why a location request failed: ui/nearby's NearbyFailure (lint keeps measurement/ from importing ui/, so tests/outcomes.test.ts
+ * checks that the two unions are equal). A refused permission and location services switched off are the person's choice, not failures.
+ */
+export type LocationFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
+export const LOCATION_CAUSE: Readonly<Record<LocationFailure, ErrorCause<'location_failed'> | null>> = {
+  denied: null,
+  off: null,
+  unavailable: 'unavailable',
+  timeout: 'timeout',
+  unsupported: 'unsupported',
+  invalid: 'invalid',
+};
+
+/** The `storage_failed` cause: how saved data was understood (a HomeLoadStatus), or what a read or write threw. */
+const storageCause = (e: unknown) =>
+  typeof e === 'string' ? STORAGE_CAUSE[e as HomeLoadStatus] : (e as { name?: unknown })?.name === 'QuotaExceededError' ? 'quota' : 'other';
+
+/** What failed: a live feed (`feed_unavailable`), a data file or the map's tile host (`static_data_failed`), a request for the device
+ *  location (`location_failed`; its error is a LocationFailure) or saved data (`storage_failed`). */
+export type FailureKind = 'feed' | 'data' | 'tiles' | 'location' | 'storage';
+
+/** The named failure for a `kind` that failed with `e` at `source`; null when it is not one (a refused location permission). */
+export function namedFailure(kind: FailureKind, e: unknown, source: unknown): ErrorArgs | null {
+  if (kind === 'feed') return ['feed_unavailable', fetchCause(e), failureSource(source)];
+  if (kind === 'data') return ['static_data_failed', loadCause(e), failureSource(source)];
+  if (kind === 'tiles') return ['static_data_failed', 'fetch', 'tiles'];
+  if (kind === 'location') {
+    const cause = LOCATION_CAUSE[e as LocationFailure];
+    return cause && ['location_failed', cause];
+  }
+  const cause = storageCause(e);
+  return cause && ['storage_failed', cause];
 }
 
 /** After a feed or file failure is reported, the same kind and source is not reported again for this long: one report per outage, however

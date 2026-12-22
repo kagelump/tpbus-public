@@ -52,6 +52,9 @@ const SAVE_EVERY_MS = 15_000;
 export class LocationTracker {
   latest: TrackedFix | null = null;
   denied = false;
+  /** A request for a fix ended with none (a timeout, an invalid answer, …; not a refused permission). The watch's own errors are not
+   *  told: it keeps trying, and what it reports is a passing gap or location switched off. */
+  onFailed: ((e: unknown) => void) | null = null;
   private listeners = new Set<(f: TrackedFix | null) => void>();
   private observers = new Set<() => void>();
   private stopWatch: (() => void) | null = null;
@@ -116,8 +119,16 @@ export class LocationTracker {
     this.log('location: not decided, waiting for ◎');
   }
 
-  /** A fix good enough for `req`: the latest at once if it qualifies, else the next one, else (after the timeout) a looser one or an error. */
+  /** A fix good enough for `req` (`answer`); a request that ends with none is also told to `onFailed`. */
   request(req: LocationRequest): Promise<TrackedFix> {
+    const p = this.answer(req);
+    p.catch(e => {
+      if (!this.denied && !this.doc?.hidden) this.onFailed?.(e); // refused, or left while waiting: no failure
+    });
+    return p;
+  }
+  /** The latest fix at once if it qualifies, else the next one, else (after the timeout) a looser one or an error. */
+  private answer(req: LocationRequest): Promise<TrackedFix> {
     if (fixMeets(this.latest, this.now(), req.maxAgeMs, req.maxAccuracyM)) return Promise.resolve(this.latest!);
     return new Promise<TrackedFix>((resolve, reject) => {
       const w = { req, resolve };

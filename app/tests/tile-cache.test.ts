@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  DOWN_AFTER_MS,
   FAILOVER_AFTER,
   FAILOVER_COOLDOWN_MS,
   FAILOVER_HOLD_MS,
@@ -605,5 +606,121 @@ describe('tile host failover', () => {
     await ok.index.check();
     expect(ok.index.host().id).toBe('primary');
     expect(ok.count(BACKUP.index)).toBe(0);
+  });
+});
+
+describe('a tile host that stops answering', () => {
+  const HOST: TileHost = { id: 'one', index: 'https://p/planet', glyphs: 'https://p/fonts/{fontstack}/{range}.pbf' };
+  const BACKUP: TileHost = { id: 'two', index: 'https://b/planet', glyphs: 'https://b/fonts/{fontstack}/{range}.pbf' };
+  const device = { onLine: true };
+  const page = { hidden: false };
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW });
+    Object.assign(device, { onLine: true });
+    Object.assign(page, { hidden: false });
+    vi.stubGlobal('navigator', device);
+    vi.stubGlobal('document', page);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+  function setup(hosts = [HOST]) {
+    const up = { p: true, b: true };
+    const fetchFn = (u: string) => {
+      const host = new URL(u).host as 'p' | 'b';
+      if (!up[host]) return Promise.reject(new TypeError('Failed to fetch'));
+      return u.endsWith('/planet') ? json({ tiles: [`https://${host}/r1/{z}/{x}/{y}.pbf`] }) : bytes('t');
+    };
+    const index = new TileIndex(fetchFn, kv(), () => Date.now(), hosts);
+    const onDown = vi.fn();
+    index.onDown = onDown;
+    const load = makeTileLoader(index, null, undefined, fetchFn);
+    const tiles = (n = 3) => Promise.allSettled(Array.from({ length: n }, (_, i) => load(`tpbus-tile://14/13722/${7000 + i}`)));
+    return { up, index, onDown, tiles, wait: (ms: number) => vi.advanceTimersByTimeAsync(ms) };
+  }
+
+  it('is told once downloads have kept failing for a while, not for each tile, and without the tile', async () => {
+    const s = setup();
+    await s.tiles();
+    s.up.p = false;
+    await s.tiles(8);
+    await s.wait(DOWN_AFTER_MS / 2);
+    await s.tiles(8);
+    expect(s.onDown).not.toHaveBeenCalled();
+    await s.wait(DOWN_AFTER_MS / 2);
+    await s.tiles(1);
+    expect(s.onDown.mock.calls).toEqual([[]]);
+  });
+
+  it('is told when even the index cannot be had', async () => {
+    const s = setup();
+    s.up.p = false;
+    await s.tiles();
+    await s.wait(DOWN_AFTER_MS);
+    await s.tiles(1);
+    expect(s.onDown).toHaveBeenCalled();
+  });
+
+  it('is not told of a dip: a tile answered between starts over, and so does a long gap', async () => {
+    const s = setup();
+    s.up.p = false;
+    await s.tiles();
+    s.up.p = true;
+    await s.wait(DOWN_AFTER_MS / 2);
+    await s.tiles();
+    s.up.p = false;
+    await s.wait(DOWN_AFTER_MS / 2);
+    await s.tiles();
+    await s.wait(3600_000);
+    await s.tiles();
+    expect(s.onDown).not.toHaveBeenCalled();
+  });
+
+  it('is never told while the phone is offline or the app is in the background, nor just after', async () => {
+    for (const [on, off] of [
+      [() => (device.onLine = false), () => (device.onLine = true)],
+      [() => (page.hidden = true), () => (page.hidden = false)],
+    ] as const) {
+      const s = setup();
+      s.up.p = false;
+      on();
+      for (let i = 0; i < 5; i++) {
+        await s.tiles();
+        await s.index.check();
+        await s.wait(DOWN_AFTER_MS);
+      }
+      off();
+      await s.tiles();
+      expect(s.onDown).not.toHaveBeenCalled();
+      await s.tiles();
+      expect(s.onDown).not.toHaveBeenCalled();
+    }
+  });
+
+  it('is told at once when the next host answers and this one does not', async () => {
+    const s = setup([HOST, BACKUP]);
+    await s.tiles();
+    s.up.p = false;
+    await s.tiles(FAILOVER_AFTER);
+    expect(s.index.host().id).toBe('two');
+    expect(s.onDown).toHaveBeenCalledTimes(1);
+  });
+
+  it('for a native map, checks a failed index once more before telling', async () => {
+    const s = setup();
+    s.up.p = false;
+    await s.index.check();
+    expect(s.onDown).not.toHaveBeenCalled();
+    await s.wait(DOWN_AFTER_MS);
+    expect(s.onDown).toHaveBeenCalledTimes(1);
+    await s.wait(10 * DOWN_AFTER_MS);
+    expect(s.onDown).toHaveBeenCalledTimes(1); // no more checks by itself
+    const dip = setup();
+    dip.up.p = false;
+    await dip.index.check();
+    dip.up.p = true;
+    await dip.wait(DOWN_AFTER_MS);
+    expect(dip.onDown).not.toHaveBeenCalled();
   });
 });
