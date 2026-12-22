@@ -6,7 +6,7 @@ import Foundation
 public struct StopRegions {
   /** Below this zoom no stop shows (StopLOD.firstZoom), so none is read. */
   public static let minZoom = StopLOD.firstZoom - 0.5
-  /** As the page asks for its regions (src/core/sched-regions.ts REGION_VIEW_MAX, REGION_VIEW_MIN_OVERLAP), so what is drawn can be opened. */
+  /** As the page asks for its regions (src/core/sched-regions.ts REGION_VIEW_MAX, REGION_VIEW_MIN_OVERLAP), so what is drawn can be opened (contract §17). */
   public static let viewMax = 3
   public static let viewMinOverlap = 0.2
 
@@ -70,6 +70,60 @@ public struct StopRegions {
     }
     return (next.filter { !dropped.contains($0) }, dropped)
   }
+}
+
+/**
+ * Which regions' catalogs are loaded, in view and being read: the bookkeeping of the iOS StopCatalogLoader. One read at a time; what
+ * changes meanwhile (another view, another language) is looked at when it ends, so no read's result is put over a newer one's.
+ */
+public struct StopShelf {
+  /** One read: the features in `language`, with the `wanted` regions; what is loaded already is `order`. */
+  public struct Job: Equatable {
+    public let language: String
+    public let wanted: [String]
+    public let order: [String]
+  }
+
+  /** The loaded regions, the least recently viewed first. */
+  public private(set) var order: [String] = []
+  private var language: String
+  private var inView: [String] = []
+  /** The language of the last read; nil before the first. */
+  private var built: String?
+  /** Regions without a readable file: not tried again. */
+  private var unreadable = Set<String>()
+  private var running: Job?
+
+  public var isReading: Bool { running != nil }
+
+  public init(language: String) { self.language = language }
+
+  public mutating func setLanguage(_ l: String) { language = l }
+
+  /** The map came to rest over these regions. */
+  public mutating func setView(_ regions: [String]) {
+    inView = regions
+    touch()
+  }
+
+  /** The read to start now, if one is needed and none runs. */
+  public mutating func next() -> Job? {
+    let wanted = inView.filter { !unreadable.contains($0) }
+    guard running == nil, built != language || wanted.contains(where: { !order.contains($0) }) else { return nil }
+    running = Job(language: language, wanted: wanted, order: order)
+    return running
+  }
+
+  /** The read ended with these regions loaded (StopRegions.keep), and these files unreadable. */
+  public mutating func finish(order: [String], failed: [String]) {
+    built = running?.language
+    running = nil
+    self.order = order
+    unreadable.formUnion(failed)
+    touch()
+  }
+
+  private mutating func touch() { order = order.filter { !inView.contains($0) } + inView.filter(order.contains) }
 }
 
 public extension StopCatalog {

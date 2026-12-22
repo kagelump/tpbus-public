@@ -1,4 +1,5 @@
 // The iOS map's stop catalogs for the scheduled regions (core/stop-catalog.ts regionCatalogs, scripts/build-region-stops.mjs).
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -61,9 +62,13 @@ describe('build-region-stops', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const gz = (file: string, data: unknown) => writeFileSync(join(dir, file), gzipSync(JSON.stringify(data)));
 
+  /** The Xcode build phase that stops an app without them. */
+  const check = () => spawnSync('/bin/sh', ['ios/App/check-region-stops.sh', dir], { encoding: 'utf8' });
+
   it('writes one catalog a region beside its bundle, and none without scheduled data', async () => {
     mkdirSync(join(dir, 'geo/sched'), { recursive: true });
     expect(await buildRegionStops(dir)).toEqual([]);
+    expect(check().status).toBe(0);
     const m = manifest();
     writeFileSync(
       join(dir, 'geo/sched/regions.json'),
@@ -73,7 +78,9 @@ describe('build-region-stops', () => {
     gz('geo/intercity.json.gz', klBundle());
     gz('geo/sched/aaa.json.gz', aaaBundle());
     gz('geo/sched/bbb.json.gz', bbbBundle());
+    expect(check()).toMatchObject({ status: 1, stderr: expect.stringContaining('region aaa') });
     const written = await buildRegionStops(dir);
+    expect(check().status).toBe(0);
     expect(written.map((w: { region: string }) => w.region)).toEqual(['kl', 'aaa', 'bbb']);
     expect(readdirSync(join(dir, 'geo/sched')).filter(f => f.startsWith('stops-'))).toEqual([
       'stops-aaa.json',
@@ -84,7 +91,9 @@ describe('build-region-stops', () => {
       buildRegionCatalog(cityIndex(), klBundle(), aaaBundle()),
     );
     gz('geo/sched/bbb.json.gz', aaaBundle());
-    await expect(buildRegionStops(dir)).rejects.toThrow('region bbb'); // a bad file stops the build, not the map
+    await expect(buildRegionStops(dir)).rejects.toThrow('region bbb');
+    rmSync(join(dir, 'geo/sched/stops-bbb.json'));
+    expect(check().stderr).toContain('region bbb');
   });
 
   it("makes the native gate's test region a catalog the size of a real one", async () => {

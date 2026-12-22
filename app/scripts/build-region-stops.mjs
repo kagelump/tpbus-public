@@ -4,7 +4,8 @@
 //
 // Capacitor runs this after it copies the web bundle into a native project (package.json `capacitor:copy:after`), so the files always
 // match the scheduled bundles beside them, nothing generated is committed, and the web, OTA and Android bundles do not carry them. A
-// checkout without scheduled data (the public repo) writes none.
+// checkout without scheduled data (the public repo) writes none. Capacitor only logs a hook that fails, so the Xcode project checks that
+// the files are there (ios/App/check-region-stops.sh).
 //   node scripts/build-region-stops.mjs [<dir>]      # <dir>: a copied web bundle (default ios/App/App/public)
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,13 +34,13 @@ export async function buildRegionStops(dir) {
     if (!bundle) throw new Error(`region ${id}: its file is not that region's bundle`);
     return bundle;
   };
-  const written = [];
-  for (const [region, catalog] of regionCatalogs(json('seed-static.json.gz'), boot, regions, read)) {
+  // All built before any is written: a bundle that does not read leaves no file, which the Xcode project's check stops on.
+  const catalogs = [...regionCatalogs(json('seed-static.json.gz'), boot, regions, read)];
+  return catalogs.map(([region, catalog]) => {
     const text = JSON.stringify(catalog);
     writeFileSync(join(dir, 'geo/sched', regionCatalogFile(region)), text);
-    written.push({ region, sides: catalog.sides.length, bytes: Buffer.byteLength(text) });
-  }
-  return written;
+    return { region, sides: catalog.sides.length, bytes: Buffer.byteLength(text) };
+  });
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && (process.env.CAPACITOR_PLATFORM_NAME ?? 'ios') === 'ios') {

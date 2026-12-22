@@ -636,11 +636,11 @@ The Android candidate uses the ratified v1 protocol directly through `RendererMa
 
 **Outside Greater Taipei (iOS, 2026-12-22):** each scheduled region has a catalog of its own, and the boot bundle's coach stops have one (`kl`), in the same format.
 
-- `scripts/build-region-stops.mjs` makes them from the scheduled bundles (`regionCatalogs`, the page's own grouping with the region laid). Capacitor runs it after each copy of the web bundle into the iOS project (`capacitor:copy:after`), so they always match the bundles beside them, `geo/sched/stops-<region>.json`. They are not committed, not in the native fingerprint, and not in the web, OTA or Android bundles. All 21 are 5.4 MB, 1.3 MB compressed.
+- `scripts/build-region-stops.mjs` makes them from the scheduled bundles (`regionCatalogs`, the page's own grouping with the region laid). Capacitor runs it after each copy of the web bundle into the iOS project (`capacitor:copy:after`), so they always match the bundles beside them, `geo/sched/stops-<region>.json`. They are not committed, not in the native fingerprint, and not in the web, OTA or Android bundles. All 21 are 5.4 MB, 1.3 MB compressed. Capacitor only logs a hook that fails, so the Xcode build stops when a region has no file (`ios/App/check-region-stops.sh`).
 - `StopCatalogLoader` reads the city's and `kl` at launch, and a region's when the map comes to rest over it, by the page's own rule (`regionsInView`; Swift `StopRegions.inView`, one fixture checks both). It joins them into one catalog, a region's row replacing the city's for the same side, off the main thread, and the base source is filled once with the result. The layers are the city's.
 - Up to 20,000 region sides are kept; past that the region viewed longest ago is dropped, never one in view.
 - **Why not send them from the page.** The page has the stops, but Taichung's are 730 KB of JSON to build in the web view and decode in Swift, on top of the same fill of the source, and again after each web view restart. A file read costs the page nothing.
-- Between the map drawing a region and the page's own load of it (it asks on the same camera rest), a tap on its stop does nothing, as for any place the page does not know.
+- Between the map drawing a region and the page's own load of it (it asks on the same camera rest), a tap on its stop does nothing, as for any place the page does not know. The page also asks for fewer than three regions of the view when favourites and what is open already need four or more (`MAX_REGIONS`): stops of the ones left out are drawn but do not open.
 
 **Not done yet:**
 

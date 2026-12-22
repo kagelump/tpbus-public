@@ -54,4 +54,46 @@ final class StopRegionsTests: XCTestCase {
     XCTAssertEqual(StopCatalog.merged([city]).sides, city.sides)
     XCTAssertEqual(all.base(language: "zh").filter { !$0.label.isEmpty }.count, 2, "one name for the joined place")
   }
+
+  func testOneReadAtATimeAndNothingWhenAllIsLoaded() throws {
+    var shelf = StopShelf(language: "zh")
+    XCTAssertEqual(shelf.next(), StopShelf.Job(language: "zh", wanted: [], order: []), "the city, at launch")
+    shelf.setView(["a"])
+    XCTAssertNil(shelf.next(), "one is running")
+    shelf.finish(order: [], failed: [])
+    XCTAssertEqual(shelf.next()?.wanted, ["a"], "asked for meanwhile")
+    shelf.finish(order: ["a"], failed: [])
+    XCTAssertNil(shelf.next())
+    shelf.setView(["a", "b"])
+    XCTAssertEqual(shelf.next()?.order, ["a"])
+    shelf.finish(order: ["a"], failed: ["b"])
+    XCTAssertNil(shelf.next(), "a file that cannot be read is not tried again")
+    shelf.setLanguage("en")
+    XCTAssertEqual(shelf.next()?.language, "en")
+    shelf.setLanguage("zh")
+    shelf.finish(order: ["a"], failed: [])
+    XCTAssertEqual(shelf.next()?.language, "zh", "changed back while the other was built")
+  }
+
+  /** Back over a loaded region while a read that drops it runs: it is read again when that ends. */
+  func testARegionDroppedByARunningReadComesBackWhenItIsInView() {
+    var shelf = StopShelf(language: "zh")
+    _ = shelf.next()
+    shelf.finish(order: ["a", "b"], failed: [])
+    shelf.setView(["c"])
+    XCTAssertEqual(shelf.next()?.wanted, ["c"])
+    shelf.setView(["a"])
+    XCTAssertNil(shelf.next())
+    shelf.finish(order: ["c"], failed: [])
+    XCTAssertEqual(shelf.next(), StopShelf.Job(language: "zh", wanted: ["a"], order: ["c"]))
+  }
+
+  func testViewingALoadedRegionMakesItTheLastToBeDropped() {
+    var shelf = StopShelf(language: "zh")
+    _ = shelf.next()
+    shelf.finish(order: ["a", "b", "c"], failed: [])
+    shelf.setView(["a"])
+    XCTAssertNil(shelf.next())
+    XCTAssertEqual(shelf.order, ["b", "c", "a"])
+  }
 }
