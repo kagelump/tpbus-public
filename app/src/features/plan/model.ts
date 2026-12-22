@@ -182,12 +182,13 @@ export function rideOf(
     when = first
       ? { kind: 'live', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), tight: !!l.tight }
       : { kind: 'at', clock: taipeiClock(l.departAt) };
-  // A scheduled coach's published departure: minutes from the trip's start on the first ride (as the route page counts them), else
-  // its clock time. An estimate either way, never a live countdown.
+  // A published departure (a scheduled coach, or a city bus listed for the day): minutes from the trip's start on the first ride (as the
+  // route page counts them) when it is within the hour, else its clock time. An estimate either way, never a live countdown.
   else if (l.wait === 'timetable')
-    when = first
-      ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)) }
-      : { kind: 'at', clock: taipeiClock(l.departAt) };
+    when =
+      first && l.departAt - tripDepartAt < 3600_000
+        ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)) }
+        : { kind: 'at', clock: taipeiClock(l.departAt) };
   else if (l.wait === 'headway')
     when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
   else when = { kind: 'unknown' };

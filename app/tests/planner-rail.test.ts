@@ -891,6 +891,8 @@ describe('a scheduled coach beside the MRT', () => {
     expect(rideSpoken(rideOf(leg, coachIndex(), 'en', 0, true, WED_10), 'en')).toBe('Take K, scheduled in 2 min');
     expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 20_000).when).toEqual({ kind: 'sched', min: 0 });
     expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, false, WED_10).when).toEqual({ kind: 'at', clock: '10:02' });
+    // More than an hour off: the clock time, not a long count of minutes.
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 90 * 60_000).when).toEqual({ kind: 'at', clock: '10:02' });
   });
 
   it('keeps the all-rail option with as many changes beside a coach a little faster', () => {
