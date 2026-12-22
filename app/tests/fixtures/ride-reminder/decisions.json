@@ -1,23 +1,68 @@
 {
   "_comment": "The get-off reminder's decisions, shared by RideReminderPolicy.swift (tests/native/RideReminderPolicyTests.swift), RideReminderPolicy.kt (RideReminderDecisionsTest.kt) and the TypeScript simulator (src/sim/ride-reminder-policy.ts, tests/ride-reminder-decisions.test.ts). A matcher result is RideMatchResult (native/ride-reminder/matcher.h) as an array: [state, reason, alert, lastPassed, next, remaining, highConfidence (0/1), distance, estimatedSeconds]; -1 is unknown. state: 0 acquiring, 1 uncertain, 2 tracking, 3 approaching, 4 missed. reason: 0 valid, 1 stale, 2 inaccurate, 3 off-route, 4 ambiguous, 5 implausible motion. alert: 0 none, 1 next stop, 2 qualified. Change a decision here and in all three. Not shared: iOS also refuses a start while the active session's alert is on its way to the system (submission pending; RideReminderPolicyTests.swift), which Android never has.",
   "outcome": [
-    { "name": "acquiring, nothing known", "result": [0, 0, 0, -1, -1, -1, 0, -1, -1], "expect": { "progress": { "state": "acquiring", "reason": null, "confidence": "low", "values": {} } } },
-    { "name": "uncertain off the route", "result": [1, 3, 0, -1, -1, -1, 0, -1, -1], "expect": { "progress": { "state": "uncertain", "reason": "off-route", "confidence": "low", "values": {} } } },
-    { "name": "uncertain, ambiguous", "result": [1, 4, 0, -1, -1, -1, 0, -1, -1], "expect": { "progress": { "state": "uncertain", "reason": "ambiguous", "confidence": "low", "values": {} } } },
+    {
+      "name": "acquiring, nothing known",
+      "result": [0, 0, 0, -1, -1, -1, 0, -1, -1],
+      "expect": { "progress": { "state": "acquiring", "reason": null, "confidence": "low", "values": {} } }
+    },
+    {
+      "name": "uncertain off the route",
+      "result": [1, 3, 0, -1, -1, -1, 0, -1, -1],
+      "expect": { "progress": { "state": "uncertain", "reason": "off-route", "confidence": "low", "values": {} } }
+    },
+    {
+      "name": "uncertain, ambiguous",
+      "result": [1, 4, 0, -1, -1, -1, 0, -1, -1],
+      "expect": { "progress": { "state": "uncertain", "reason": "ambiguous", "confidence": "low", "values": {} } }
+    },
     {
       "name": "tracking, high confidence, with an estimate",
       "result": [2, 0, 0, 3, 4, 5, 1, 1200, 240],
-      "expect": { "progress": { "state": "tracking", "reason": null, "confidence": "high", "values": { "lastPassedOccurrence": 3, "nextOccurrence": 4, "remainingStops": 5, "remainingDistanceM": 1200, "estimatedSeconds": 240 } } }
+      "expect": {
+        "progress": {
+          "state": "tracking",
+          "reason": null,
+          "confidence": "high",
+          "values": {
+            "lastPassedOccurrence": 3,
+            "nextOccurrence": 4,
+            "remainingStops": 5,
+            "remainingDistanceM": 1200,
+            "estimatedSeconds": 240
+          }
+        }
+      }
     },
     {
       "name": "tracking, medium confidence, no estimate",
       "result": [2, 0, 0, 3, 4, 5, 0, 1200, -1],
-      "expect": { "progress": { "state": "tracking", "reason": null, "confidence": "medium", "values": { "lastPassedOccurrence": 3, "nextOccurrence": 4, "remainingStops": 5, "remainingDistanceM": 1200 } } }
+      "expect": {
+        "progress": {
+          "state": "tracking",
+          "reason": null,
+          "confidence": "medium",
+          "values": { "lastPassedOccurrence": 3, "nextOccurrence": 4, "remainingStops": 5, "remainingDistanceM": 1200 }
+        }
+      }
     },
     {
       "name": "approaching on an inaccurate fix",
       "result": [3, 2, 0, 6, 7, 1, 0, 300, 60],
-      "expect": { "progress": { "state": "approaching", "reason": "location-inaccurate", "confidence": "medium", "values": { "lastPassedOccurrence": 6, "nextOccurrence": 7, "remainingStops": 1, "remainingDistanceM": 300, "estimatedSeconds": 60 } } }
+      "expect": {
+        "progress": {
+          "state": "approaching",
+          "reason": "location-inaccurate",
+          "confidence": "medium",
+          "values": {
+            "lastPassedOccurrence": 6,
+            "nextOccurrence": 7,
+            "remainingStops": 1,
+            "remainingDistanceM": 300,
+            "estimatedSeconds": 60
+          }
+        }
+      }
     },
     { "name": "the destination passed", "result": [4, 0, 0, 8, 9, 0, 0, 0, -1], "expect": { "missed": true } }
   ],
@@ -33,14 +78,71 @@
   ],
   "decisive": [
     { "name": "nothing delivered", "results": [], "expect": null },
-    { "name": "only stale fixes", "results": [[1, 1, 0, -1, -1, -1, 0, -1, -1], [1, 1, 0, -1, -1, -1, 0, -1, -1]], "expect": null },
-    { "name": "the latest of two", "results": [[2, 0, 0, 3, 4, 5, 1, 1200, 240], [2, 0, 0, 3, 4, 5, 1, 1100, 220]], "expect": 1 },
-    { "name": "a stale latest fix does not count", "results": [[2, 0, 0, 3, 4, 5, 1, 1200, 240], [1, 1, 0, -1, -1, -1, 0, -1, -1]], "expect": 0 },
-    { "name": "an alert stands under a later confident fix", "results": [[3, 0, 1, 6, 7, 1, 1, 150, 30], [3, 0, 0, 6, 7, 1, 1, 150, -1]], "expect": 0 },
-    { "name": "an alert stands under a later stale fix", "results": [[3, 0, 1, 6, 7, 1, 1, 150, 30], [1, 1, 0, -1, -1, -1, 0, -1, -1]], "expect": 0 },
-    { "name": "a later fix off the route takes the alert back", "results": [[3, 0, 1, 6, 7, 1, 1, 150, 30], [1, 3, 0, -1, -1, -1, 0, -1, -1]], "expect": 1 },
-    { "name": "a later inaccurate fix takes the alert back", "results": [[3, 0, 1, 6, 7, 1, 1, 150, 30], [3, 2, 0, 6, 7, 1, 0, 150, -1]], "expect": 1 },
-    { "name": "the alert in the middle of a run", "results": [[2, 0, 0, 5, 6, 2, 1, 600, 120], [3, 0, 2, 6, 7, 1, 0, 250, -1], [2, 0, 0, 6, 7, 1, 1, 250, -1]], "expect": 1 }
+    {
+      "name": "only stale fixes",
+      "results": [
+        [1, 1, 0, -1, -1, -1, 0, -1, -1],
+        [1, 1, 0, -1, -1, -1, 0, -1, -1]
+      ],
+      "expect": null
+    },
+    {
+      "name": "the latest of two",
+      "results": [
+        [2, 0, 0, 3, 4, 5, 1, 1200, 240],
+        [2, 0, 0, 3, 4, 5, 1, 1100, 220]
+      ],
+      "expect": 1
+    },
+    {
+      "name": "a stale latest fix does not count",
+      "results": [
+        [2, 0, 0, 3, 4, 5, 1, 1200, 240],
+        [1, 1, 0, -1, -1, -1, 0, -1, -1]
+      ],
+      "expect": 0
+    },
+    {
+      "name": "an alert stands under a later confident fix",
+      "results": [
+        [3, 0, 1, 6, 7, 1, 1, 150, 30],
+        [3, 0, 0, 6, 7, 1, 1, 150, -1]
+      ],
+      "expect": 0
+    },
+    {
+      "name": "an alert stands under a later stale fix",
+      "results": [
+        [3, 0, 1, 6, 7, 1, 1, 150, 30],
+        [1, 1, 0, -1, -1, -1, 0, -1, -1]
+      ],
+      "expect": 0
+    },
+    {
+      "name": "a later fix off the route takes the alert back",
+      "results": [
+        [3, 0, 1, 6, 7, 1, 1, 150, 30],
+        [1, 3, 0, -1, -1, -1, 0, -1, -1]
+      ],
+      "expect": 1
+    },
+    {
+      "name": "a later inaccurate fix takes the alert back",
+      "results": [
+        [3, 0, 1, 6, 7, 1, 1, 150, 30],
+        [3, 2, 0, 6, 7, 1, 0, 150, -1]
+      ],
+      "expect": 1
+    },
+    {
+      "name": "the alert in the middle of a run",
+      "results": [
+        [2, 0, 0, 5, 6, 2, 1, 600, 120],
+        [3, 0, 2, 6, 7, 1, 0, 250, -1],
+        [2, 0, 0, 6, 7, 1, 1, 250, -1]
+      ],
+      "expect": 1
+    }
   ],
   "keepsAlert": [
     { "name": "tracking, valid", "result": [2, 0, 0, 3, 4, 5, 1, 1200, 240], "expect": true },
@@ -48,6 +150,62 @@
     { "name": "approaching, inaccurate", "result": [3, 2, 0, 6, 7, 1, 0, 150, -1], "expect": false },
     { "name": "uncertain", "result": [1, 0, 0, -1, -1, -1, 0, -1, -1], "expect": false },
     { "name": "acquiring", "result": [0, 0, 0, -1, -1, -1, 0, -1, -1], "expect": false }
+  ],
+  "served": [
+    {
+      "name": "no marks: nothing changes",
+      "passBy": [],
+      "destination": 4,
+      "lastPassed": 1,
+      "next": 2,
+      "remaining": 3,
+      "expect": { "lastPassed": 1, "next": 2, "remaining": 3 }
+    },
+    {
+      "name": "two freeway points before the get-off stop",
+      "passBy": [0, 0, 1, 1, 0],
+      "destination": 4,
+      "lastPassed": 1,
+      "next": 2,
+      "remaining": 3,
+      "expect": { "lastPassed": 1, "next": 4, "remaining": 1 }
+    },
+    {
+      "name": "between those points",
+      "passBy": [0, 0, 1, 1, 0],
+      "destination": 4,
+      "lastPassed": 2,
+      "next": 3,
+      "remaining": 2,
+      "expect": { "lastPassed": 1, "next": 4, "remaining": 1 }
+    },
+    {
+      "name": "points passed before are not counted",
+      "passBy": [0, 1, 0, 0, 0],
+      "destination": 4,
+      "lastPassed": 2,
+      "next": 3,
+      "remaining": 2,
+      "expect": { "lastPassed": 2, "next": 3, "remaining": 2 }
+    },
+    {
+      "name": "a real stop after the points is the next one",
+      "passBy": [0, 1, 1, 0, 0],
+      "destination": 4,
+      "lastPassed": 0,
+      "next": 1,
+      "remaining": 4,
+      "expect": { "lastPassed": 0, "next": 3, "remaining": 2 }
+    },
+    {
+      "name": "no stop passed yet",
+      "passBy": [0, 1, 0, 0, 0],
+      "destination": 3,
+      "lastPassed": null,
+      "next": 0,
+      "remaining": 4,
+      "expect": { "lastPassed": null, "next": 0, "remaining": 3 }
+    }
   ],
   "stopConflicts": [
     { "name": "nothing on hand", "current": null, "sessionId": "a", "expect": true },
@@ -58,12 +216,48 @@
   "startConflicts": [
     { "name": "nothing on hand, replacing nothing", "current": null, "replaceSessionId": null, "sessionId": "b", "expect": false },
     { "name": "nothing on hand, naming a session to replace", "current": null, "replaceSessionId": "a", "sessionId": "b", "expect": true },
-    { "name": "an ended session, replacing nothing", "current": { "id": "a", "active": false }, "replaceSessionId": null, "sessionId": "b", "expect": false },
-    { "name": "an ended session started again", "current": { "id": "a", "active": false }, "replaceSessionId": null, "sessionId": "a", "expect": true },
-    { "name": "an ended session named as replaced", "current": { "id": "a", "active": false }, "replaceSessionId": "a", "sessionId": "b", "expect": true },
-    { "name": "a ride active, not named", "current": { "id": "a", "active": true }, "replaceSessionId": null, "sessionId": "b", "expect": true },
-    { "name": "a ride active, named", "current": { "id": "a", "active": true }, "replaceSessionId": "a", "sessionId": "b", "expect": false },
-    { "name": "the same session again", "current": { "id": "a", "active": true }, "replaceSessionId": "a", "sessionId": "a", "expect": true }
+    {
+      "name": "an ended session, replacing nothing",
+      "current": { "id": "a", "active": false },
+      "replaceSessionId": null,
+      "sessionId": "b",
+      "expect": false
+    },
+    {
+      "name": "an ended session started again",
+      "current": { "id": "a", "active": false },
+      "replaceSessionId": null,
+      "sessionId": "a",
+      "expect": true
+    },
+    {
+      "name": "an ended session named as replaced",
+      "current": { "id": "a", "active": false },
+      "replaceSessionId": "a",
+      "sessionId": "b",
+      "expect": true
+    },
+    {
+      "name": "a ride active, not named",
+      "current": { "id": "a", "active": true },
+      "replaceSessionId": null,
+      "sessionId": "b",
+      "expect": true
+    },
+    {
+      "name": "a ride active, named",
+      "current": { "id": "a", "active": true },
+      "replaceSessionId": "a",
+      "sessionId": "b",
+      "expect": false
+    },
+    {
+      "name": "the same session again",
+      "current": { "id": "a", "active": true },
+      "replaceSessionId": "a",
+      "sessionId": "a",
+      "expect": true
+    }
   ],
   "expired": [
     { "name": "tracking at its limit", "state": "tracking", "expiresAtMs": 1000, "now": 1000, "expect": true },
@@ -73,28 +267,117 @@
     { "name": "no session", "state": null, "expiresAtMs": 0, "now": 1000, "expect": false }
   ],
   "announcesEnd": [
-    { "name": "interrupted in the background", "state": "failed", "reason": "session-interrupted", "announce": true, "foreground": false, "expect": true },
-    { "name": "missed in the background", "state": "missed", "reason": "destination-passed", "announce": true, "foreground": false, "expect": true },
-    { "name": "missed with the app open", "state": "missed", "reason": "destination-passed", "announce": true, "foreground": true, "expect": false },
-    { "name": "an ending that does not announce", "state": "failed", "reason": "session-interrupted", "announce": false, "foreground": false, "expect": false },
+    {
+      "name": "interrupted in the background",
+      "state": "failed",
+      "reason": "session-interrupted",
+      "announce": true,
+      "foreground": false,
+      "expect": true
+    },
+    {
+      "name": "missed in the background",
+      "state": "missed",
+      "reason": "destination-passed",
+      "announce": true,
+      "foreground": false,
+      "expect": true
+    },
+    {
+      "name": "missed with the app open",
+      "state": "missed",
+      "reason": "destination-passed",
+      "announce": true,
+      "foreground": true,
+      "expect": false
+    },
+    {
+      "name": "an ending that does not announce",
+      "state": "failed",
+      "reason": "session-interrupted",
+      "announce": false,
+      "foreground": false,
+      "expect": false
+    },
     { "name": "cancelled", "state": "cancelled", "reason": null, "announce": true, "foreground": false, "expect": false },
     { "name": "alerted", "state": "alerted", "reason": null, "announce": true, "foreground": false, "expect": false },
-    { "name": "notifications not allowed", "state": "failed", "reason": "permission-notification", "announce": true, "foreground": false, "expect": false },
-    { "name": "a notification failed", "state": "failed", "reason": "notification-failed", "announce": true, "foreground": false, "expect": false },
-    { "name": "an alert of unknown fate", "state": "failed", "reason": "submission-unknown", "announce": true, "foreground": false, "expect": false }
+    {
+      "name": "notifications not allowed",
+      "state": "failed",
+      "reason": "permission-notification",
+      "announce": true,
+      "foreground": false,
+      "expect": false
+    },
+    {
+      "name": "a notification failed",
+      "state": "failed",
+      "reason": "notification-failed",
+      "announce": true,
+      "foreground": false,
+      "expect": false
+    },
+    {
+      "name": "an alert of unknown fate",
+      "state": "failed",
+      "reason": "submission-unknown",
+      "announce": true,
+      "foreground": false,
+      "expect": false
+    }
   ],
   "alertText": [
-    { "kind": "next", "proximity": false, "zh": false, "destination": "Taipei 101", "expect": { "title": "Get off at the next stop!", "body": "Taipei 101 — Get ready to alight and press the stop button." } },
-    { "kind": "next", "proximity": false, "zh": true, "destination": "台北101", "expect": { "title": "下一站下車！", "body": "台北101 — 請準備下車，並按下下車鈴。" } },
-    { "kind": "qualified", "proximity": false, "zh": false, "destination": "Taipei 101", "expect": { "title": "Your stop may be approaching. Check the stop name.", "body": "Taipei 101" } },
-    { "kind": "qualified", "proximity": false, "zh": true, "destination": "台北101", "expect": { "title": "目的地可能快到了，請留意站名", "body": "台北101" } },
-    { "kind": "qualified", "proximity": true, "zh": false, "destination": "Home", "expect": { "title": "You’re near the saved location", "body": "Home" } },
+    {
+      "kind": "next",
+      "proximity": false,
+      "zh": false,
+      "destination": "Taipei 101",
+      "expect": { "title": "Get off at the next stop!", "body": "Taipei 101 — Get ready to alight and press the stop button." }
+    },
+    {
+      "kind": "next",
+      "proximity": false,
+      "zh": true,
+      "destination": "台北101",
+      "expect": { "title": "下一站下車！", "body": "台北101 — 請準備下車，並按下下車鈴。" }
+    },
+    {
+      "kind": "qualified",
+      "proximity": false,
+      "zh": false,
+      "destination": "Taipei 101",
+      "expect": { "title": "Your stop may be approaching. Check the stop name.", "body": "Taipei 101" }
+    },
+    {
+      "kind": "qualified",
+      "proximity": false,
+      "zh": true,
+      "destination": "台北101",
+      "expect": { "title": "目的地可能快到了，請留意站名", "body": "台北101" }
+    },
+    {
+      "kind": "qualified",
+      "proximity": true,
+      "zh": false,
+      "destination": "Home",
+      "expect": { "title": "You’re near the saved location", "body": "Home" }
+    },
     { "kind": "qualified", "proximity": true, "zh": true, "destination": "家", "expect": { "title": "接近提醒地點", "body": "家" } }
   ],
   "endText": [
     { "missed": true, "zh": false, "destination": "Taipei 101", "expect": { "title": "Destination passed", "body": "Taipei 101" } },
     { "missed": true, "zh": true, "destination": "台北101", "expect": { "title": "已經過目的地", "body": "台北101" } },
-    { "missed": false, "zh": false, "destination": "Taipei 101", "expect": { "title": "Tracking stopped", "body": "No alert will come for Taipei 101. Check the stop names." } },
-    { "missed": false, "zh": true, "destination": "台北101", "expect": { "title": "已停止追蹤", "body": "不會再提醒「台北101」，請自行留意站名。" } }
+    {
+      "missed": false,
+      "zh": false,
+      "destination": "Taipei 101",
+      "expect": { "title": "Tracking stopped", "body": "No alert will come for Taipei 101. Check the stop names." }
+    },
+    {
+      "missed": false,
+      "zh": true,
+      "destination": "台北101",
+      "expect": { "title": "已停止追蹤", "body": "不會再提醒「台北101」，請自行留意站名。" }
+    }
   ]
 }

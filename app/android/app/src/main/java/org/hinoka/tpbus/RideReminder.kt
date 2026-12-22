@@ -55,6 +55,7 @@ import kotlin.math.roundToInt
 internal object RideMatcher {
     init { System.loadLibrary("tpbus_ride_matcher") }
     external fun create(coordinates: DoubleArray, vertices: IntArray, metres: DoubleArray, destination: Int, boarding: Int, stopSequence: Boolean): Long
+    external fun markPassBy(handle: Long, stop: Int)
     external fun createProximity(lon: Double, lat: Double, fromLon: Double, fromLat: Double): Long
     external fun destroy(handle: Long)
     external fun change(handle: Long, destination: Int, now: Double): Boolean
@@ -116,6 +117,8 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
     val expires: Long get() = config.getLong("expiresAtMs")
     val active: Boolean get() = RideReminderPolicy.active(status.optString("state"))
     val zh: Boolean get() = config.optString("language") == "zh-Hant"
+    /** Which stops the bus only drives past, as the page marked them (none from an older page). The route never changes in a session. */
+    val passBy: List<Boolean> by lazy { route.getJSONArray("stops").let { stops -> List(stops.length()) { stops.getJSONObject(it).optBoolean("passBy") } } }
     fun stopName(occurrence: Int) = route.getJSONArray("stops").getJSONObject(occurrence).getString("name")
     fun free() {
         if (handle != 0L) RideMatcher.destroy(handle)
@@ -164,7 +167,9 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
                     vertices[i] = stop.exactInt("vertex")
                     metres[i] = stop.getDouble("distanceM")
                 }
-                RideMatcher.create(coordinates, vertices, metres, destination, boarding, stopSequence)
+                RideMatcher.create(coordinates, vertices, metres, destination, boarding, stopSequence).also {
+                    if (it != 0L) for (i in 0 until stops.length()) if (stops.getJSONObject(i).optBoolean("passBy")) RideMatcher.markPassBy(it, i)
+                }
             }
             if (handle == 0L) return null
             val status = JSONObject().put("sessionId", id).put("destinationRevision", 0)
@@ -653,7 +658,9 @@ class RideReminderService : Service() {
                 return null
             }
         }
-        return RideCard.Companion.Boarding(ride.stopName(boarding), destination - boarding)
+        return RideCard.Companion.Boarding(
+            ride.stopName(boarding), destination - boarding - RideReminderPolicy.passBysBetween(ride.passBy, boarding, destination),
+        )
     }
 
     /**
@@ -666,7 +673,7 @@ class RideReminderService : Service() {
         val remaining = stopNumber(ride.status.opt("remainingStops"))
         if (boarding != null && boarding < destination) ride.origin = boarding
         else if (remaining != null && trusted(ride, now)) ride.origin = minOf(ride.origin ?: Int.MAX_VALUE, destination - remaining)
-        return ride.origin?.let { destination - it }?.takeIf { it >= 1 }
+        return ride.origin?.let { destination - it - RideReminderPolicy.passBysBetween(ride.passBy, it, destination) }?.takeIf { it >= 1 }
     }
 
     /** The ride's card from its status: counts and the line only while the latest fix is fresh (RideLiveUpdate.kt). */
@@ -674,17 +681,21 @@ class RideReminderService : Service() {
         val status = ride.status
         val stops = ride.route.getJSONArray("stops")
         val destination = stopNumber(status.opt("destinationOccurrence"))
-        val next = stopNumber(status.opt("nextOccurrence"))
         val last = stopNumber(status.opt("lastPassedOccurrence"))
+        // Stops the bus serves only: the matcher's rows include points on freeways it just drives past.
+        val served = RideReminderPolicy.served(
+            last, stopNumber(status.opt("nextOccurrence")), stopNumber(status.opt("remainingStops")), destination, ride.passBy,
+        )
+        val next = served.next
         val remainingDistance = status.optDouble("remainingDistanceM").takeIf { it.isFinite() }
         val fraction = if (ride.route.optString("mode") == "proximity") null else RideCard.busFraction(
-            last, next, destination, remainingDistance,
+            served.lastPassed, next, destination, remainingDistance,
             List(stops.length()) { stops.getJSONObject(it).optDouble("distanceM").takeIf { d -> d.isFinite() } },
         )
         return RideCard.make(
             destination = status.optString("destinationName"), state = status.optString("state"),
             nextStop = next?.takeIf { it != destination && it < stops.length() }?.let { ride.stopName(it) },
-            remainingStops = stopNumber(status.opt("remainingStops")),
+            remainingStops = served.remaining,
             estimatedSeconds = status.optDouble("estimatedSeconds").takeIf { it.isFinite() },
             highConfidence = status.optString("confidence") == "high",
             fixMs = if (status.has("lastFixAtMs")) status.optLong("lastFixAtMs") else null, expiresMs = ride.expires, nowMs = now,
@@ -854,7 +865,7 @@ class RideReminderService : Service() {
         val progress = when (val outcome = RideReminderPolicy.outcome(r)) {
             RideReminderPolicy.Outcome.Missed -> { RideRuntime.terminal(ride, "missed", "destination-passed"); return }
             is RideReminderPolicy.Outcome.Alert -> {
-                for ((key, value) in RideReminderPolicy.alertValues(r)) ride.status.put(key, value)
+                for ((key, value) in RideReminderPolicy.alertValues(r, stopNumber(ride.status.opt("destinationOccurrence")), ride.passBy)) ride.status.put(key, value)
                 alert(ride, outcome.next)
                 return
             }

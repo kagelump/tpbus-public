@@ -250,6 +250,13 @@ describe('the reply under the tapped stop', () => {
     expect(row(2).querySelector('.rr-caption')).not.toBeNull();
   });
 
+  it('offers no bell at the first stop, points the bus only drives past before it aside', async () => {
+    const names = ['Virtual Stop', '國道3號50Km(虛擬站不停靠)', 'First', 'Second'];
+    expect(mount({}, true, 2, {}, names).row(2).querySelector('.rr-bell')).toBeNull();
+    expect(mount({}, true, 3, {}, names).row(3).querySelector('.rr-bell')).not.toBeNull();
+    expect(mount({}, true, 2).row(2).querySelector('.rr-bell')).not.toBeNull();
+  });
+
   it('points the bell at no line while Retry checks again', async () => {
     const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 3);
     const { row } = mount({ problem: { key, occurrence: 3, checking: true } }, false, 3);

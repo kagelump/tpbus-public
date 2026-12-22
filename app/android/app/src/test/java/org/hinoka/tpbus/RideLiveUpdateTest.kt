@@ -36,16 +36,19 @@ class RideLiveUpdateTest {
         assertEquals("Next stop: 南京復興", en.nextStop)
     }
 
-    @Test fun oneStopLeftIsTheNextStop() {
-        for (left in listOf(1, 0)) {
-            val zh = RideCardCopy(card(stops = left, next = null), zh = true)
-            assertEquals("下一站下車 · 約 6 分鐘", zh.body)
-            assertEquals("下一站", zh.chip)
-            assertNull(zh.nextStop)
-            val en = RideCardCopy(card(stops = left, next = null, seconds = null), zh = false)
-            assertEquals("Get off next", en.body)
-            assertEquals("Next", en.chip)
-        }
+    @Test fun oneStopLeftIsCountedAndNoneIsGetOffNext() {
+        // "Get off next" is the alert's: a last leg by freeway shows one stop left long before it.
+        val zh = RideCardCopy(card(stops = 1, next = null), zh = true)
+        assertEquals("剩 1 站 · 約 6 分鐘", zh.body)
+        assertEquals("1 站", zh.chip)
+        assertNull(zh.nextStop)
+        val en = RideCardCopy(card(stops = 1, next = null, seconds = null), zh = false)
+        assertEquals("1 stop left", en.body)
+        assertEquals("1 stop", en.chip)
+        val none = RideCardCopy(card(stops = 0, next = null), zh = true)
+        assertEquals("下一站下車 · 約 6 分鐘", none.body)
+        assertEquals("下一站", none.chip)
+        assertEquals("Get off next", RideCardCopy(card(stops = 0, next = null, seconds = null), zh = false).body)
     }
 
     @Test fun unknownMinutesAreLeftOutNeverZero() {
