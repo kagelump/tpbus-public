@@ -1,7 +1,8 @@
 import type { Lang } from './i18n';
 
 // The city feeds name a route's operator in Chinese only. These are the operators' English names as Taiwan's transport data service (TDX)
-// publishes them, without "Co., Ltd.". The spellings are the companies' own, so they can differ from the place's ("Tamshui Bus", Tamsui District). An operator that isn't here keeps its Chinese name.
+// publishes them, without "Co., Ltd.". The spellings are the companies' own, so they can differ from the place's ("Tamshui Bus", Tamsui
+// District). An operator that isn't here keeps its Chinese name.
 const COMPANIES: Record<string, string> = {
   三重客運: 'San Chung Bus',
   中壢客運: 'Chungli Bus',
