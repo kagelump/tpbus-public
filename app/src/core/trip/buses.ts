@@ -3,12 +3,12 @@
 // so the rider takes whichever comes first and the app follows (core/trip/boarding). Pure.
 //
 // Honesty (AGENTS.md): a time is a live number only when the city feed's row is fresh and confirmed; a bus at the stop reads 進站;
-// without a live row the time is the published frequency, drawn muted with "~"; a route that publishes none has no time at all.
+// without a live row the time is the next listed departure (with its clock mark) or the published frequency, drawn muted with "~"; a route that publishes none has no time at all.
 import { FRESHNESS } from '../freshness';
 import { etaUnconfirmed } from '../status';
 import type { LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
-import { headwayWait } from '../planner/timing';
+import { headwayWait, listedNext } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -44,8 +44,9 @@ export function tripCandidates(net: TransitNetwork, from: Id, to: Id): TripCandi
   return out;
 }
 
-/** A row's time: at the stop, a live number of minutes, a published frequency, or nothing known. */
-export type BusTime = { kind: 'arriving' } | { kind: 'live'; min: number } | { kind: 'every'; min: number } | { kind: 'none' };
+/** A row's time: at the stop, a live number of minutes, the next departure the city lists (due here about `at`), a frequency, or nothing. */
+export type BusTime =
+  { kind: 'arriving' } | { kind: 'live'; min: number } | { kind: 'listed'; at: number } | { kind: 'every'; min: number } | { kind: 'none' };
 
 export interface BusRow {
   routeId: Id;
@@ -57,12 +58,14 @@ export interface BusRow {
 
 /** A live ETA at or under this reads 進站 (the bus is pulling in). */
 export const ARRIVING_S = 60;
+/** An overdue listed bus sorts as one this far off. */
+const OVERDUE_SORT_S = 10 * 60;
 
 const NOT_HERE: ReadonlySet<LiveArrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
 
 /**
- * The rows for a stop: candidates with their times, soonest first (at the stop, then live minutes, then expected waits from
- * frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
+ * The rows for a stop: candidates with their times, soonest first (at the stop, then by live minutes, listed times and
+ * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
  */
 export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): BusRow[] {
   const byKey = new Map<string, LiveArrival>();
@@ -92,10 +95,20 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
         continue;
       }
     }
+    const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });
+    const next = listedNext(pat, c.boarding, now);
+    if (next === null) continue; // none left today
+    if (next) {
+      const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);
+      // One overdue may have left: not above a bus on its way.
+      const inS = 'at' in next ? (next.at - now) / 1000 : next.everyS / 2;
+      rows.push({ row: { ...base, time }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
+      continue;
+    }
     const w = headwayWait(pat, c.boarding, now);
     if (!w) continue; // not running now
     if (w.source === 'headway' && w.headwayS) {
-      rows.push({ row: { ...base, time: { kind: 'every', min: Math.max(1, Math.round(w.headwayS / 60)) } }, sort: w.waitS });
+      rows.push({ row: { ...base, time: every(w.headwayS) }, sort: w.waitS });
     } else rows.push({ row: { ...base, time: { kind: 'none' } }, sort: 1e9 + w.waitS });
   }
   rows.sort((x, y) => x.sort - y.sort);

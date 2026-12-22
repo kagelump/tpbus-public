@@ -13,6 +13,7 @@ import type { Direction, Id, RouteService, StaticIndex } from '../types';
 import { WALK_DETOUR, WALK_M_PER_MIN } from '../walk';
 import type { MetroNetwork, MetroShape } from '../metro';
 import type { IntercityTimetable } from '../intercity';
+import type { Departures } from './departures';
 import {
   railExitLabel,
   railPatternInfo,
@@ -83,6 +84,8 @@ export interface Pattern {
   rail?: RailPatternInfo;
   /** Observed minutes between buses at this time of day (core/planner/ride-times.ts), for routes that publish no headway. */
   measuredHeadwayMin?: number;
+  /** The day's published departures of a city route (core/planner/departures.ts): its waits, where it publishes no headway. */
+  departures?: Departures;
   /**
    * A scheduled direction's published timetable (`index.intercity.timetable`, as the route page reads it) and each position's index
    * into it (its visit's `seq`): its waits are read from the next departure (timing.ts), not guessed. Absent where none is published.

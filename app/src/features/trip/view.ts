@@ -4,6 +4,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
+import { tierMark } from '../../ui/icons';
 import { ICON } from '../plan/ride-view';
 import { planStepsHtml, type PlanSheetUi } from '../plan/view';
 import type { Badge, RowView, StripDot, TrainView, TripNow, TripView } from './model';
@@ -34,7 +35,9 @@ function rowHtml(r: RowView, first: boolean): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
   const num =
-    t.kind === 'live' ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>` : `<b>${esc(r.timeText)}</b>`;
+    t.kind === 'live'
+      ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>`
+      : `<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
     live ? '' : ' is-muted'
   }" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span></li>`;
@@ -126,13 +129,17 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   if (!v.steps.length || !ui) return '';
   // The first ride's times are already in "now" above (its rows or its train): not twice.
   const n = v.now;
-  const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.length > 0 || !!n.train);
+  const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.some(r => r.time.kind !== 'none') || !!n.train);
   // Armed with no live rows (the rider is away, or leaves later): no live countdown for a bus that is not theirs either.
   const away = n.kind === 'armed' && !shown;
   const first = v.steps.findIndex(s => s.kind === 'ride');
-  const steps = v.steps.map((s, i) =>
-    i === first && s.kind === 'ride' && (shown || (away && s.ride.when?.kind === 'live')) ? { ...s, ride: { ...s.ride, when: null } } : s,
-  );
+  const steps = v.steps.map((s, i) => {
+    if (i !== first || s.kind !== 'ride') return s;
+    const w = s.ride.when;
+    if (shown || (away && w?.kind === 'live')) return { ...s, ride: { ...s.ride, when: null } };
+    // Minutes from the trip's start go stale under way: the timetable's clock time does not.
+    return w?.kind === 'sched' ? { ...s, ride: { ...s.ride, when: { kind: 'at' as const, clock: w.clock, listed: true as const } } } : s;
+  });
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),
   )}</h2>${planStepsHtml(steps, lang, ui, true)}</section>`;
