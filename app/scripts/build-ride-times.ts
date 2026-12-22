@@ -84,7 +84,7 @@ const byte = (ratio: number) => Math.max(1, Math.min(255, Math.round(ratio * RAT
 /**
  * --quantile q: the route and citywide ratios at this quantile of the observed rides instead of the median (0.5). Above it plans a
  * little slower than the typical bus, so fewer riders arrive later than shown.
- * The shipped pack is at 0.8, measured over whole rides (RIDE_SPAN_S): on the replay, a lower one shows more trips as faster than they were.
+ * The shipped pack is at 0.8 of ten-minute rides (RIDE_SPAN_S): on the replay, with a lower one more trips arrive later than shown.
  */
 const QUANTILE = Number(arg('--quantile') ?? 0.5);
 const PASSES = (arg('--passes') ?? '').split(',').filter(Boolean);

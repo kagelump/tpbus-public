@@ -28,7 +28,10 @@ export interface Span {
   obs: number;
 }
 
-/** Each trip cut into consecutive rides of at least `minS` estimated seconds, between observed-or-filled positions. */
+/**
+ * Each trip cut into consecutive rides of at least `minS` estimated seconds, between observed-or-filled positions (fitting on observed
+ * ends only scored slightly worse on long rides).
+ */
 export function spans(net: TransitNetwork, trips: readonly Trip[], minS: number): Span[] {
   const out: Span[] = [];
   for (const trip of trips) {
