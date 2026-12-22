@@ -106,11 +106,34 @@ internal object RideReminderPolicy {
         return next
     }
 
+    /** Progress in stops the bus serves, as the rider is told it. */
+    data class Served(val lastPassed: Int?, val next: Int?, val remaining: Int?)
+
+    /** How many rows strictly between two occurrences the bus only drives past (`passBy` in the snapshot). */
+    fun passBysBetween(passBy: List<Boolean>, after: Int, before: Int) = passBy.indices.count { it > after && it < before && passBy[it] }
+
+    /**
+     * The matcher's progress without the points the bus only drives past, for everything the rider sees or hears. The status keeps the
+     * matcher's rows, which the page reads against the same snapshot and corrects the same way (`journeyView` in src/core/journey.ts).
+     * Without marks, as from an older page, nothing changes.
+     */
+    fun served(lastPassed: Int?, next: Int?, remaining: Int?, destination: Int?, passBy: List<Boolean>): Served {
+        fun marked(i: Int) = passBy.getOrElse(i) { false }
+        var last = lastPassed
+        while (last != null && last > 0 && marked(last)) last--
+        var ahead = next
+        while (ahead != null && ahead != destination && marked(ahead)) ahead++
+        val left = if (remaining == null || destination == null) remaining
+        else remaining - passBysBetween(passBy, destination - remaining, destination)
+        return Served(last, ahead, left)
+    }
+
     /** What the fix that raised the alert left to go, for the status (`alertStops`, `alertDistanceM`, `alertSeconds`); unknown is left out. */
-    fun alertValues(r: DoubleArray): Map<String, Double> =
-        listOf(5 to "alertStops", 7 to "alertDistanceM", 8 to "alertSeconds")
-            .filter { (i, _) -> r[i] >= 0 && r[i].isFinite() }
-            .associate { (i, key) -> key to r[i] }
+    fun alertValues(r: DoubleArray, destination: Int? = null, passBy: List<Boolean> = emptyList()): Map<String, Double> {
+        val stops = if (r[5] >= 0) served(null, null, r[5].toInt(), destination, passBy).remaining?.toDouble() ?: r[5] else r[5]
+        return listOf("alertStops" to stops, "alertDistanceM" to r[7], "alertSeconds" to r[8])
+            .filter { (_, value) -> value >= 0 && value.isFinite() }.toMap()
+    }
 
     /** What the latest fix's result does to the session. */
     fun outcome(r: DoubleArray): Outcome {

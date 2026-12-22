@@ -219,6 +219,9 @@ class RideReminderPolicyTest {
         // The alert's distances: what its fix left to go; unknown (negative) is left out.
         val alert = doubleArrayOf(2.0, 0.0, 1.0, 3.0, 4.0, 1.0, 1.0, 320.0, 45.0)
         assertEquals(mapOf("alertStops" to 1.0, "alertDistanceM" to 320.0, "alertSeconds" to 45.0), p.alertValues(alert))
+        // Its stops are those the bus serves: freeway points at 7 and 8 do not count.
+        val afterFreeway = doubleArrayOf(2.0, 0.0, 1.0, 6.0, 7.0, 3.0, 1.0, 1900.0, 170.0)
+        assertEquals(1.0, p.alertValues(afterFreeway, 9, List(10) { it == 7 || it == 8 })["alertStops"])
         assertEquals(emptyMap<String, Double>(), p.alertValues(doubleArrayOf(2.0, 0.0, 2.0, 3.0, -1.0, -1.0, 0.0, -1.0, -1.0)))
     }
 }

@@ -1928,7 +1928,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
           anyOpen ? NSPredicate(format: "locationId IN %@", activeIds) : nil
       }
     }
-    let hasActiveRoute = !ctx.routes.isEmpty
+    let hasActiveRoute = ctx.routeOpen
     let baseShown = !hasActiveRoute && !(shownAnyOpen ?? false)
     for id in Layer.stopMarkers + [Layer.stopObstacle] {
       style.layer(withIdentifier: id)?.isVisible = Layer.baseStops.contains(id) ? baseShown : !hasActiveRoute
