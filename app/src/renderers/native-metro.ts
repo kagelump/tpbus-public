@@ -68,7 +68,7 @@ export async function nativeMetroInjector(timeoutMs = 1500): Promise<NativeMetro
         if (b)
           try {
             const st = storeOf(s);
-            for (const old of ['tpbus.metroStyle.v1', 'tpbus.metroStyle.v2']) st?.removeItem?.(old); // earlier fragments' keys
+            for (const old of ['v1', 'v2', 'v3']) st?.removeItem?.(`tpbus.metroStyle.${old}`); // earlier fragments' keys
             st?.setItem(METRO_STYLE_KEY, JSON.stringify({ v: s.version, lang, f: b }));
           } catch {
             /* full: built again next start */

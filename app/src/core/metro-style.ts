@@ -220,7 +220,7 @@ const NAME_SIZE: [number, number][] = [
   [16, 13],
 ];
 /** A name's distance from its disc's centre, in ems: clear of the open station's ring (`metro-sel-ring`). MapLibre reads it at the tile's
- *  whole zoom, so each value clears the ring as it is just before the next zoom. */
+ *  whole zoom, so from z14 each value clears the ring as it is just before the next zoom. */
 const NAME_OFFSET: [number, number][] = [
   [12, 0.6],
   [13, 0.8],
