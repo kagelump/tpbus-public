@@ -17,6 +17,7 @@ final class StopCatalogLoader {
   /** What the base stop source should hold: its features in `language`, and each side's weight by location id (RouteStopLOD). */
   struct Stops {
     let revision: Int
+    let language: String
     let features: [MLNShape]
     let weights: [String: Double]
   }
@@ -84,7 +85,7 @@ final class StopCatalogLoader {
         self.loaded = result
         self.shelf.finish(order: kept.order, failed: failed)
         self.revision += 1
-        self.stops = Stops(revision: self.revision, features: features, weights: weights)
+        self.stops = Stops(revision: self.revision, language: job.language, features: features, weights: weights)
         NSLog("[tpbus] stop catalog: %d sides (%@) ready off main in %d ms; regions %@", all.sides.count, job.language, ms,
               kept.order.isEmpty ? "none" : kept.order.joined(separator: ","))
         self.viewSettled() // at launch, or after a move while this was read

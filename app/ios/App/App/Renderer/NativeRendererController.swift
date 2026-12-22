@@ -1974,10 +1974,12 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     }
   }
 
-  /** Fills the base stop source from the catalog when the style, the language or the regions in view are new. */
+  /** Fills the base stop source from the catalog when the style, the language or the regions in view are new; never in another language. */
   private func syncCatalogStops() {
-    stopCatalog?.setLanguage(Self.catalogLanguage(scene.basemap.language))
-    guard styleLoaded, let style = mapView.style, let stops = stopCatalog?.stops, stops.revision != shownCatalogRevision else { return }
+    let language = Self.catalogLanguage(scene.basemap.language)
+    stopCatalog?.setLanguage(language)
+    guard styleLoaded, let style = mapView.style, let stops = stopCatalog?.stops, stops.language == language,
+      stops.revision != shownCatalogRevision else { return }
     let t0 = CFAbsoluteTimeGetCurrent()
     shownCatalogRevision = stops.revision
     writeSource(style, Src.stops, stops.features)
