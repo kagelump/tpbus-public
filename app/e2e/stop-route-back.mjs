@@ -154,6 +154,8 @@ try {
     await waitCards(page);
     await waitFocusKey(page, cardKey);
     await waitSettled(page, -1);
+    // The stop opens on times it already has; the scroll is whole again once its first poll answers.
+    await page.waitForFunction(() => window.__tpbus.stopState.refresh?.phase !== 'loading');
     const restored = await page.evaluate(() => ({
       locationId: window.__tpbus.selLoc,
       frame: window.__tpbus.navigation.current,
