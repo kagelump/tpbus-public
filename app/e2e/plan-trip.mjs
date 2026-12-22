@@ -13,32 +13,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { startClockAt } from './clock-lib.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 url.searchParams.set('fixture', '');
 const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
-/** Wednesday 2026-12-02, 10:30 in Taipei. */
-const CLOCK_SHIFT_MS = Date.parse('2026-12-02T02:30:00Z') - Date.now();
-/** Moves `Date` by `ms`, and the stamps of location fixes with it; it keeps running. Self-contained: it runs in the page and in the worker, from its source. */
-function shiftClock(ms) {
-  const RealDate = Date;
-  globalThis.Date = class extends RealDate {
-    constructor(...args) {
-      if (args.length) super(...args);
-      else super(RealDate.now() + ms);
-    }
-    static now() {
-      return RealDate.now() + ms;
-    }
-  };
-  const geo = globalThis.Geolocation?.prototype;
-  for (const name of geo ? ['getCurrentPosition', 'watchPosition'] : []) {
-    const real = geo[name];
-    geo[name] = function (ok, ...rest) {
-      return real.call(this, p => ok({ coords: p.coords, timestamp: p.timestamp + ms }), ...rest);
-    };
-  }
-}
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
   headless: true,
@@ -48,11 +27,7 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   const page = await ctx.newPage();
   // Both `Date`s, the page's and the data worker's, so the fixture arrivals (stamped in the worker) are as fresh as ever.
-  await page.addInitScript(shiftClock, CLOCK_SHIFT_MS);
-  await page.route(/\/src\/data\/worker\.ts/, async route => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, body: `(${shiftClock})(${CLOCK_SHIFT_MS});\n${await res.text()}` });
-  });
+  await startClockAt(page, '10:30');
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
