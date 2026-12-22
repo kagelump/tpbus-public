@@ -14,7 +14,7 @@ import type { PlatformFeature } from '../core/islands';
 import { simplifyLine } from '../core/line-simplify';
 import { MARK_ACTIVE_COLOR, MARK_STARRED_COLOR } from '../core/zero-state';
 import type { Place, StopLocation } from '../core/types';
-import type { MapCallout, RouteGeometry, SemanticHighlight, StopPresentation } from '../renderer-api';
+import { isPlanHighlight, type MapCallout, type RouteGeometry, type SemanticHighlight, type StopPresentation } from '../renderer-api';
 import {
   callouts,
   crossingHighlights,
@@ -78,7 +78,7 @@ export interface SceneInputs {
   rideAhead: { points: readonly (readonly [number, number])[]; muted: boolean } | null;
   /** The route view's next-bus line (null: none). */
   nextBus: readonly (readonly [number, number])[] | null;
-  /** The journey planner's option lines (features/plan `optionLines`); empty: none. */
+  /** The journey planner's option lines and the trip's marks (features/plan `optionLines`, `optionMarks`); empty: none. */
   planLegs: readonly SemanticHighlight[];
 }
 
@@ -105,7 +105,7 @@ export interface SceneChannels {
   rideAhead: readonly SemanticHighlight[];
   /** The route view's next-bus line: none or one highlight. */
   nextBus: readonly SemanticHighlight[];
-  /** The journey planner's option lines, as written. */
+  /** The journey planner's option lines and marks, as written. */
   planLegs: readonly SemanticHighlight[];
 }
 
@@ -203,7 +203,7 @@ export const HIGHLIGHT_PART = {
   crossings: (h: SemanticHighlight) => h.kind === 'crossing',
   rideAhead: (h: SemanticHighlight) => h.id === 'ride-ahead',
   nextBus: (h: SemanticHighlight) => h.id === 'next-bus',
-  planLegs: (h: SemanticHighlight) => h.kind === 'planLeg',
+  planLegs: isPlanHighlight,
 } as const;
 
 /** The last result of `fn`, while each argument is the same (`Object.is`) as last time. */

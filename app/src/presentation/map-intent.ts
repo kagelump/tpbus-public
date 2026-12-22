@@ -62,7 +62,7 @@ export interface JourneyMapIntent {
   profile: RideProfile | null;
 }
 
-/** The journey planner's options. Writer: features/plan (the options' lines; empty: none). */
+/** The journey planner's options. Writer: features/plan (the options' lines and the trip's marks; empty: none). */
 export interface PlanMapIntent {
   legs: readonly SemanticHighlight[];
 }

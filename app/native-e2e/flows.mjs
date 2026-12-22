@@ -205,6 +205,14 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   {
+    name: 'trip-map',
+    file: 'trip-map.yaml',
+    covers: 'the planner: a trip planned from your location, the map drawn with its marks (pictures, looked at by a person), then Close',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'route-camera',
     file: 'route-camera.yaml',
     covers:

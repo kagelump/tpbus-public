@@ -205,7 +205,8 @@ internal data class Transit(val routes: List<Route>, val placeStops: List<Stop>,
         private fun highlights(o: JSONObject) = o.items("highlights") {
             it.id("id")
             Highlight(it.points("points"), if (it.has("polygon")) it.points("polygon") else emptyList(), it.palette(), it.flag("selected"),
-                it.choice("kind", "boardingArea", "approach", "lane", "bay", "island", "crossing", "nextBus", "planLeg"))
+                it.choice("kind", "boardingArea", "approach", "lane", "bay", "island", "crossing", "nextBus", "planLeg", "planStop", "planStart",
+                    "planDestination"))
         }
 
         private fun callouts(o: JSONObject) = o.items("callouts") {

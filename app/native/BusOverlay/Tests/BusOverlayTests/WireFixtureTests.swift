@@ -158,6 +158,19 @@ final class WireFixtureTests: XCTestCase {
     XCTAssertEqual(parts.merged(over: route).routeStops, route.routeStops)
   }
 
+  func testRouteStaysOpenWithoutItsLines() throws {
+    let updates = try decode("ios").updates
+    let route = try XCTUnwrap(updates["update.context.route"]?.replace.context).merged(over: Self.empty)
+    XCTAssertTrue(route.routeOpen)
+    // Following a bus hides the route's lines and keeps its stops: the city's stops stay off the map.
+    let riding = WireContextReplace(routes: []).merged(over: route)
+    XCTAssertEqual(riding.routes, [])
+    XCTAssertTrue(riding.routeOpen)
+    let closed = try XCTUnwrap(updates["update.context.close"]?.replace.context).merged(over: riding)
+    XCTAssertFalse(closed.routeOpen)
+    XCTAssertFalse(Self.empty.routeOpen)
+  }
+
   func testFleetSignalsChromeAndCamera() throws {
     let d = try decode("ios")
     let fleet = try XCTUnwrap(d.updates["update.fleet"]?.replace.fleet)

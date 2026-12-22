@@ -172,6 +172,28 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     ]);
   });
 
+  it("a trip on the map: its marks, and none of the city's stops until it closes, also over a style rebuild", () => {
+    const { fake, scene, feed, data } = setup();
+    const shown = () =>
+      ['stop-halo', 'stop-dot', 'stop-bus', 'stop-label'].map(id => fake.map.getLayoutProperty(id, 'visibility') !== 'none');
+    const start: SemanticHighlight = { id: 'plan-start', kind: 'planStart', points: [[121.5, 25.05]] };
+    const pin: SemanticHighlight = { id: 'plan-destination', kind: 'planDestination', points: [[121.52, 25.05]] };
+    feed.drawContext(context({ highlights: [pin] }));
+    expect(shown()).toEqual([true, true, true, true]);
+    feed.drawContext(context({ highlights: [start, pin] }));
+    expect(shown()).toEqual([false, false, false, false]);
+    expect(data('plan-marks').features.map(f => f.properties!.kind)).toEqual(['planStart', 'planDestination']);
+
+    // MapLibre is rebuilding its style as the trip closes: the stops return once it takes writes again.
+    const style = fake.map.style as unknown as { _loaded: boolean };
+    style._loaded = false;
+    feed.drawContext(context());
+    expect(shown()).toEqual([false, false, false, false]);
+    style._loaded = true;
+    scene.stops.restoreMapState();
+    expect(shown()).toEqual([true, true, true, true]);
+  });
+
   it('the route: its lines and its stops’ markers', () => {
     const { feed, data } = setup();
     feed.drawContext(context({ routes: [line('a')], routeStops: [routeStop('l1', 0, 1), routeStop('l2', 0, 2)] }));
