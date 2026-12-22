@@ -418,7 +418,10 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
           await new Promise(res => setTimeout(res, 1000));
         }
         out += `[runner ${clock()}] page: ${reason || 'ok'}\n`;
-        if (phase.shot) driver.screenshot(dev, join(dir, `${phase.shot}.png`));
+        if (phase.shot) {
+          await new Promise(res => setTimeout(res, 2000)); // the check lays the page out; the emulator shows that frame a moment later
+          driver.screenshot(dev, join(dir, `${phase.shot}.png`));
+        }
         if (reason) {
           r = { status: 1, reason };
           break;
