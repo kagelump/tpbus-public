@@ -536,6 +536,7 @@ export class MapLibreDriver implements GlMapDriver {
       'pointerdown',
       (e: PointerEvent) => {
         this.pointer = e.pointerType;
+        if (e.isPrimary) this.longPressed = false;
         this.waitingTap.cancel();
       },
       { capture: true, passive: true },
@@ -591,7 +592,6 @@ export class MapLibreDriver implements GlMapDriver {
    */
   onTap(cb: (point: { x: number; y: number }, coord: [number, number], hits: HitTarget[]) => void): () => void {
     const onClick = (e: MapMouseEvent) => {
-      if (performance.now() < this.longPressedUntil) return; // the release of a long press is not a tap
       this.waitingTap.cancel(); // any later tap replaces a waiting one
       const point = { x: e.point.x, y: e.point.y },
         coord: [number, number] = [e.lngLat.lng, e.lngLat.lat],
@@ -612,9 +612,11 @@ export class MapLibreDriver implements GlMapDriver {
 
   /**
    * Act on a tap as `onTap` does: at once while double-tap zoom is off, else as `actOnTap` (a mouse at once, a finger after the double-tap
-   * wait). A keyboard's activation of a page control (`detail` 0) acts at once: it cannot be a double tap.
+   * wait). A keyboard's activation of a page control (`detail` 0) acts at once: it cannot be a double tap. The click a long press's
+   * release makes is not a tap, on the map or on a pill.
    */
   actOnMapTap(e: MouseEvent, action: () => void): void {
+    if (this.longPressed && e.detail !== 0) return;
     if (e.detail === 0 || !(this.map.doubleClickZoom as Handler).isEnabled()) action();
     else this.actOnTap(e, action);
   }
@@ -628,7 +630,9 @@ export class MapLibreDriver implements GlMapDriver {
     for (const cb of [...this.taps]) cb(point, coord, hits);
   }
 
-  /** A long press just fired: the click its release makes is swallowed until then (performance.now ms). */
+  /** The last press was a long one: the click its release makes, however long the hold, is not a tap. Until the next press. */
+  private longPressed = false;
+  /** A touch's own menu that comes until then (performance.now ms) belongs to the long press that just fired. */
   private longPressedUntil = 0;
 
   /**
@@ -647,6 +651,7 @@ export class MapLibreDriver implements GlMapDriver {
     const fire = (clientX: number, clientY: number) => {
       const r = el.getBoundingClientRect();
       const point = { x: clientX - r.left, y: clientY - r.top };
+      this.longPressed = true;
       this.longPressedUntil = performance.now() + 800;
       cb(point, this.unproject(point), this.hitsAt(point));
     };
