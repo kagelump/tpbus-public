@@ -164,17 +164,14 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private var shownActiveIds: [String]?
   private var shownAnyOpen: Bool?
   /**
-   * The stop catalog in the app bundle (StopCatalog, contract §17). When present the base stop layer is drawn from it, not from the
-   * context, and the plugin reports `stopCatalog` so the page sends only the open place's sides.
+   * The stops in the app bundle, the city's and the regions' in view (StopCatalogLoader, contract §17). When present the base stop layer
+   * is drawn from them, not from the context, and the plugin reports `stopCatalog` so the page sends only the open place's sides.
    */
-  static let stopCatalogURL = Bundle.main.url(forResource: "stop-catalog", withExtension: "json")
-  private let ownsStopCatalog = NativeRendererController.stopCatalogURL != nil
-  /** The base stop features per language, built off the main thread at launch; nil until they are. */
-  private var catalogFeatures: [String: [MLNShape]]?
-  /** The catalog's side weights by location id (RouteStopLOD); stale: they came after the route's stops were drawn, so redraw those once. */
-  private var catalogWeights: [String: Double]?, routeStopWeightsStale = false
-  /** The language the base stop source was last filled in from the catalog; nil: fill it (new style). */
-  private var shownCatalogLanguage: String?
+  private let stopCatalog: StopCatalogLoader?
+  /** The route's stops were drawn with other catalog weights (RouteStopLOD) than there are now: look at them again. */
+  private var routeStopWeightsStale = false
+  /** The catalog revision the base stop source holds; nil: fill it (new style). */
+  private var shownCatalogRevision: Int?
   /**
    * The app's road shapes, read from the same files the page loads (`public/geo/route-shapes*.json` in the app bundle), by source
    * (RouteShapeStore.source(ofFile:)). The plugin reports `routeShapes` when there are any, so route lines can arrive as shape references
@@ -250,6 +247,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     self.fleet = FleetStore(generation: request.generation, maxCachedPaths: self.configManager.active.preferences.maxCachedPaths)
     self.cameraMachine = CameraCommandMachine(generation: request.generation, contextEpoch: request.initialScene.contextEpoch)
     self.locationClientId = "native-renderer-gen-\(request.generation)"
+    self.stopCatalog = StopCatalogLoader.cityURL == nil ? nil : StopCatalogLoader(language: Self.catalogLanguage(request.initialScene.basemap.language))
 
     _ = BundledMapGlyphsProtocol.install
     MLNOfflineStorage.shared.setMaximumAmbientCacheSize(UInt(Self.warmOfflineCacheBytes)) { _ in }
@@ -264,7 +262,11 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     #endif
     super.init()
 
-    loadStopCatalog()
+    stopCatalog?.onChange = { [weak self] in self?.stopCatalogChanged() }
+    stopCatalog?.view = { [weak self] in
+      guard let self, let b = self.bandBounds() else { return nil }
+      return .init(west: b.west, south: b.south, east: b.east, north: b.north, zoom: self.mapView.zoomLevel)
+    }
     loadRouteShapes()
     mapView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     mapView.delegate = self
@@ -680,7 +682,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private struct RouteStopInputs: Equatable {
     let stops: [WireStopPresentation]
     let named: Set<String>
-    let weighted: Bool
+    let weights: [Double?]
   }
 
   /** Replaces a map source's features, counted for diagnostics and the interaction probe. Every source write goes through here. */
@@ -1196,7 +1198,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     let stopSrc = emptySource(Src.stops)
     let stopActiveSrc = emptySource(Src.stopsActive)
     shownBaseStops = nil
-    shownCatalogLanguage = nil
+    shownCatalogRevision = nil
     shownActiveIds = nil
     shownAnyOpen = nil
     let sigSrc = emptySource(Src.signals)
@@ -1858,9 +1860,10 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       routeStopWeightsStale = false
       let namedByCallout = StopLabels.routeStopsNamed(by: ctx.callouts ?? [])
       let drawn = allStops.filter { $0.routeOccurrence != nil && $0.coordinate.count == 2 }
-      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weighted: catalogWeights != nil) // weights may load later
+      let weights = stopCatalog?.stops?.weights // may load later
+      let inputs = RouteStopInputs(stops: drawn, named: namedByCallout, weights: drawn.map { weights?[$0.locationId] })
       if sourceInputs.changed(Src.routeStops, inputs) {
-        writeSource(style, Src.routeStops, RouteStopLOD.features(drawn, named: namedByCallout, weights: catalogWeights).map { c in
+        writeSource(style, Src.routeStops, RouteStopLOD.features(drawn, named: namedByCallout, weights: weights).map { c in
           let f = MLNPointFeature()
           (f.coordinate, f.attributes) = (CLLocationCoordinate2D(latitude: c.lat, longitude: c.lon), c.attributes)
           return f
@@ -1871,11 +1874,11 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     // Place stops, split (StopSplit): the base source only when the places themselves change, the few active sides on every change.
     if stopsChanged {
       // With a catalog the base layer is the catalog's (syncCatalogStops); the context then holds only the active sides.
-      if !ownsStopCatalog {
+      if stopCatalog == nil {
         let base = StopSplit.base(allStops)
         if base != shownBaseStops {
           shownBaseStops = base
-          writeSource(style, Src.stops, base.map(Self.baseStopFeature))
+          writeSource(style, Src.stops, base.map(StopCatalogLoader.feature))
         }
       }
       // One name per cluster of a place's sides (StopLabels); with a stop open, the other places recede (as the web map dims them).
@@ -1945,16 +1948,6 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   private static func catalogLanguage(_ basemapLanguage: String) -> String { basemapLanguage.hasPrefix("en") ? "en" : "zh" }
 
-  private static func baseStopFeature(_ b: StopSplit.BaseStop) -> MLNShape {
-    let f = MLNPointFeature()
-    f.coordinate = CLLocationCoordinate2D(latitude: b.coordinate[1], longitude: b.coordinate[0])
-    f.attributes = [
-      "placeId": b.placeId, "locationId": b.locationId, "label": b.label, "sortKey": -b.weight, "dz": b.dotZoom, "lead": b.lead ? 1 : 0,
-      "name": b.name, "nz": b.sideNameZoom ?? 0,
-    ]
-    return f
-  }
-
   /** A side-name bucket: the sides that show their place's name from `zoom`, less any `leaveOut`. */
   private static func sideLabelPredicate(zoom: Double, leaveOut: NSPredicate?) -> NSPredicate {
     let bucket = NSPredicate(format: "nz == %@", NSNumber(value: zoom))
@@ -1967,42 +1960,23 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     return leaveOut.map { NSCompoundPredicate(andPredicateWithSubpredicates: [tier, $0]) } ?? tier
   }
 
-  /** Reads the baked catalog and builds the base stop features for both languages off the main thread, then fills the base source. */
-  private func loadStopCatalog() {
-    guard let url = Self.stopCatalogURL else { return }
-    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-      let t0 = CFAbsoluteTimeGetCurrent()
-      guard let data = try? Data(contentsOf: url), let catalog = StopCatalog(json: data) else {
-        NSLog("[tpbus] stop catalog: unreadable; no stops are drawn")
-        return
-      }
-      var out: [String: [MLNShape]] = [:]
-      for lang in ["zh", "en"] { out[lang] = catalog.base(language: lang).map(Self.baseStopFeature) }
-      let weights = Dictionary(catalog.sides.map { ($0.locationId, $0.weight) }, uniquingKeysWith: max)
-      let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
-      DispatchQueue.main.async {
-        guard let self else { return }
-        NSLog("[tpbus] stop catalog %@: %d sides loaded off main in %d ms", catalog.version, catalog.sides.count, ms)
-        self.catalogFeatures = out
-        self.catalogWeights = weights
-        self.syncCatalogStops()
-        if !(self.scene.context.routeStops ?? []).isEmpty {
-          self.routeStopWeightsStale = true
-          self.syncTransitContextLayers(previous: self.scene.context)
-        }
-      }
+  private func stopCatalogChanged() {
+    guard phase != "disposed" else { return }
+    syncCatalogStops()
+    if !(scene.context.routeStops ?? []).isEmpty {
+      routeStopWeightsStale = true
+      syncTransitContextLayers(previous: scene.context)
     }
   }
 
-  /** Fills the base stop source from the catalog when the style or the language is new. */
+  /** Fills the base stop source from the catalog when the style, the language or the regions in view are new. */
   private func syncCatalogStops() {
-    guard styleLoaded, let style = mapView.style, let features = catalogFeatures else { return }
-    let lang = Self.catalogLanguage(scene.basemap.language)
-    guard lang != shownCatalogLanguage, let shapes = features[lang] else { return }
+    stopCatalog?.setLanguage(Self.catalogLanguage(scene.basemap.language))
+    guard styleLoaded, let style = mapView.style, let stops = stopCatalog?.stops, stops.revision != shownCatalogRevision else { return }
     let t0 = CFAbsoluteTimeGetCurrent()
-    shownCatalogLanguage = lang
-    writeSource(style, Src.stops, shapes)
-    NSLog("[tpbus] stop catalog: base source (%@) set in %d ms", lang, Int((CFAbsoluteTimeGetCurrent() - t0) * 1000))
+    shownCatalogRevision = stops.revision
+    writeSource(style, Src.stops, stops.features)
+    NSLog("[tpbus] stop catalog: base source, %d sides, set in %d ms", stops.features.count, Int((CFAbsoluteTimeGetCurrent() - t0) * 1000))
   }
 
   /** A route line's points: its own, or the referenced stretch of a road shape (empty if it does not resolve). */
@@ -2786,6 +2760,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     }
     overlay.cameraDidChange()
     prefetchShapeRegion()
+    stopCatalog?.viewSettled() // reads the stops of the regions in view
     guard !applyingProgrammaticCamera else { return }
     // Once per user gesture, not only on `.gestureTilt`: MapLibre does not tag every change that ends a two-finger tilt as one.
     if gestureSinceTiltSettle {

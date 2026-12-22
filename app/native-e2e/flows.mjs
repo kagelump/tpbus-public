@@ -5,6 +5,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, meanColour } from './lib/png.mjs';
+import { TAICHUNG } from './lib/region.mjs';
 import { served } from './lib/replay.mjs';
 
 export const XINYI_DUNHUA = [25.0335, 121.5487];
@@ -238,6 +239,24 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   // ---- on the replay build: the live data path and the OTA check, against the runner's replay server (lib/replay.mjs) ----
+  {
+    name: 'regional-stops',
+    file: 'regional-stops.yaml',
+    replay: { dataset: 'newer' },
+    phases: [{ launch: true }, 'regional-stops.yaml'],
+    covers: "in Taichung, a scheduled region's stops are drawn with nothing open, and a tap on one opens it",
+    platforms: ['ios'],
+    unsupported: { android: 'the page draws the stops there: the browser flow region-beside-stop' },
+    permissions: { location: 'granted' },
+    at: TAICHUNG,
+    // What the map's stops cost (StopCatalogLoader's and the controller's log lines), kept beside the screenshots.
+    async after(_driver, _dev, dir) {
+      const lines = readFileSync(join(dir, 'app.log'), 'utf8')
+        .split('\n')
+        .filter(l => l.includes('[tpbus] stop catalog'));
+      writeFileSync(join(dir, 'stop-catalog.txt'), lines.join('\n') + '\n');
+    },
+  },
   {
     name: 'dataset-refresh',
     file: 'dataset-refresh.yaml',

@@ -110,7 +110,7 @@ public final class TPBusRendererPlugin: CAPPlugin, CAPBridgedPlugin, WKScriptMes
         "closeUpVehicleQuads": true,
         "tiltLevels": ["flat", "tilted"],
         "persistentOfflineBasemap": true,
-        "stopCatalog": NativeRendererController.stopCatalogURL != nil,
+        "stopCatalog": StopCatalogLoader.cityURL != nil,
         "routeShapes": !NativeRendererController.routeShapeFiles.bases.isEmpty,
         "bikeStations": NativeRendererController.bikeCatalogURL != nil,
         "bikeCounts": NativeRendererController.bikeCatalogURL != nil,

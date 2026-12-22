@@ -70,7 +70,7 @@ permissions and the simulated position, and starts the app log. Maestro's `launc
 Positions are simulated (`simctl location`, `adb emu geo fix`, Maestro's `setLocation` and `travel`); the fixture data covers Xinyi &
 Dunhua, so flows start there. No fixed sleeps: steps wait for what they need with timeouts.
 
-**The replay build** (the dataset and OTA flows). Fixture data bypasses both the static dataset download and the OTA
+**The replay build** (the dataset, OTA and regional-stops flows). Fixture data bypasses both the static dataset download and the OTA
 check, so these flows run a second test build: `VITE_NATIVE_E2E=1` plus `VITE_NATIVE_E2E_REPLAY=http://127.0.0.1:47380` and
 `VITE_NATIVE_E2E_OTA_KEY`. `src/config.ts` then points the bus-data blob host and the OTA host at the runner's replay server
 (`lib/replay.mjs`) and trusts that key instead of the release key; the app takes its ordinary live data path (bundled seed, refresh,
@@ -137,6 +137,7 @@ they took longer than a flow's own steps. A map that never draws still fails the
 | `menus`               | Settings: map colours (style rebuild; the map must change colour) and language to Chinese and back; About with the version                                            | ✓ (recoloured in place)                       | ✓                                           | ✓                                          |
 | `webview-reset`       | reminder on, the WebView's process killed (as under memory pressure): page back, map drawn, journey reattached, alert still comes                                     | ✓                                                   | ✓ (activity recreated)                | ✓                                          |
 | `offline-restart`     | warm restart in airplane mode                                                                                                                                         | unsupported: the Simulator shares the Mac's network | ✓                                           | ✓                                          |
+| `regional-stops` | replay build with a test region laid (`lib/region.mjs`): in Taichung, the region's stops drawn with nothing open; a tap on one opens it | ✓ | unsupported: the page draws the stops (browser flow `region-beside-stop`) | unsupported |
 | `dataset-refresh`     | replay build: cold launch on the bundled (stale) dataset, refreshed from the host; the newer dataset kept across a restart with the host down                         | ✓                                                   | ✓                                           | ✓                                          |
 | `dataset-recover`     | replay build: a corrupt download keeps the last good (bundled) dataset in use; the next attempt (1–4 min later) takes the newer one                                   | ✓                                                   | ✓                                           | ✓                                          |
 | `dataset-interrupted` | replay build: a download cut off mid-file keeps the last good dataset, and the home sheet says the stop data could not be updated                              | ✓                                                   | ✓                                           | ✓                                          |

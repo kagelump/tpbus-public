@@ -1,0 +1,31 @@
+{
+  "_comment": "Which scheduled regions a view shows, the same for the page (core/sched-regions.ts regionsInView) and the iOS map (StopRegions.inView): tests/region-stops.test.ts and StopRegionsTests.swift.",
+  "manifest": {
+    "format": "sched-regions/1",
+    "regions": [
+      { "id": "hsq", "bbox": [120.9416, 24.5051, 121.3504, 24.9328], "file": "a", "sources": ["hsq"] },
+      { "id": "hsz", "bbox": [120.906, 24.7199, 121.0486, 24.8479], "file": "b", "sources": ["hsz"] },
+      { "id": "mia", "bbox": [120.6548, 24.3043, 121.0121, 24.7374], "file": "c", "sources": ["mia"] },
+      { "id": "tao", "bbox": [120.9896, 24.6378, 121.4944, 25.1203], "file": "d", "sources": ["tao"] },
+      { "id": "txg", "bbox": [120.4982, 23.9741, 121.3524, 24.4473], "file": "e", "sources": ["txg"] }
+    ]
+  },
+  "cases": [
+    { "name": "one region", "view": [120.63, 24.14, 120.67, 24.18], "zoom": 15, "expect": ["txg"] },
+    { "name": "none under the view", "view": [121.5, 25.0, 121.6, 25.1], "zoom": 14, "expect": [] },
+    { "name": "too far out", "view": [120.63, 24.14, 120.67, 24.18], "zoom": 7.9, "expect": [] },
+    {
+      "name": "the centre's first, then the most overlapped",
+      "view": [120.94, 24.7, 121.04, 24.84],
+      "zoom": 12,
+      "expect": ["hsq", "hsz", "tao"]
+    },
+    { "name": "a sliver at the edge is not asked for", "view": [121.45, 24.95, 121.65, 25.15], "zoom": 12, "expect": [] },
+    {
+      "name": "at most three: those holding the centre before a larger overlap",
+      "view": [120.85, 24.6, 121.15, 24.9],
+      "zoom": 11,
+      "expect": ["hsq", "tao", "hsz"]
+    }
+  ]
+}
