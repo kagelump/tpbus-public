@@ -6,7 +6,7 @@
 //   visit, so the rider can match the card to the way the bus will go on;
 // - otherwise the visit's order along the route, 「第1次經過」/"1st pass".
 // Pure: a function of the static index's sequences and the rows shown.
-import { tr, type Lang } from './i18n';
+import { tr, englishName, type Lang } from './i18n';
 import type { Arrival, StaticIndex, RouteVisit } from './types';
 
 /** How far downstream a "via" stop may be: the next stop or the one after it. Further away it stops helping the rider. */
@@ -82,5 +82,5 @@ const ordinal = (n: number) => {
 /** A hint as the card shows it: 「經 斯馨祠」/"via Sixin Temple", 「第2次經過」/"2nd pass". */
 export function visitHintText(h: VisitHint, lang: Lang): string {
   if (h.kind === 'pass') return tr(lang, `第${h.n}次經過`, `${ordinal(h.n)} pass`);
-  return tr(lang, `經 ${shortName(h.name)}`, `via ${shortName(h.nameEn?.trim() || h.name)}`);
+  return tr(lang, `經 ${shortName(h.name)}`, `via ${shortName(englishName(h.nameEn) || h.name)}`);
 }

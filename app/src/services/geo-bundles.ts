@@ -19,6 +19,7 @@ import type { Log } from '../ports';
 /** What a fetch answers, as far as the bundles read it (a `Response` live). */
 export interface GeoResponse {
   ok: boolean;
+  status?: number;
   text(): Promise<string>;
 }
 export interface GeoBundlesDeps {
@@ -58,6 +59,7 @@ const learnedPath = (source: string) => (source === 'tpe' ? '/geo/route-shapes-l
 export class GeoBundles {
   private readonly shards = new Map<number, Promise<Shard | null>>();
   private readonly shapes = new Map<string, Promise<RoadBundle | null>>();
+  private readonly noOverlay = new Set<string>();
   private crossingBundle: Promise<CrossingBundle | null> | null = null;
   private platformBundle: Promise<PlatformBundle | null> | null = null;
   private directionBundle: Promise<DirBundle | null> | null = null;
@@ -156,13 +158,19 @@ export class GeoBundles {
     return p;
   }
 
-  /** The optional GPS-refined overlay for one city. Null = not available (404, network, bad body): never an error, and not remembered, so the
-   *  next `need()` retries (data/routeshapes RoadShapeSet). Never delays the base bundle. */
+  /** The optional GPS-refined overlay for one city. Null = not available: never an error. A network failure is not
+   *  remembered, so the next `need()` retries (data/routeshapes RoadShapeSet), but a city the app ships no overlay for (a 404, or the page
+   *  some hosts answer instead) is asked for once a session. (iOS
+   *  reports a missing app file as a network failure, so there it is still looked for each time.) Never delays the base bundle. */
   async learnedOverlay(source: string): Promise<RoadBundle | null> {
+    if (this.noOverlay.has(source)) return null;
     try {
       const r = await this.deps.fetch(learnedPath(source), { timeoutMs: 20_000 });
+      if (r.status === 404) this.noOverlay.add(source);
       if (!r.ok) return null;
-      const j = JSON.parse(await r.text()) as RoadBundle;
+      const tx = await r.text();
+      if (tx.trimStart().startsWith('<')) this.noOverlay.add(source);
+      const j = JSON.parse(tx) as RoadBundle;
       return j?.v === 1 && j.patterns ? j : null;
     } catch {
       return null;

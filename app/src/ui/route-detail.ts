@@ -26,6 +26,7 @@ import {
 } from '../core/route-detail';
 import { esc } from './cards';
 import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
+import { operatorText } from '../core/operator-name';
 import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
@@ -463,7 +464,7 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
     <summary data-focus-key="rd:info">${tr(lang, '路線資訊', 'Route info')}</summary>
     <div class="rd-info-body">
       <dl class="rd-service">
-        <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ?? tr(lang, '未提供', 'Not provided'))}</dd></div>${tradeRows(detail, lang)}
+        <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ? operatorText(lang, detail.operator) : tr(lang, '未提供', 'Not provided'))}</dd></div>${tradeRows(detail, lang)}
         <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
         <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
         <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>

@@ -1,3 +1,4 @@
+import { englishName } from './i18n';
 import type { Place, StopLocation } from './types';
 import { distM, bearingDeg } from './geo';
 
@@ -65,7 +66,7 @@ export function mapPlaces(places: readonly Place[]): readonly Place[] {
 function majorityEnglish(locations: StopLocation[]): string | undefined {
   const counts = new Map<string, number>();
   for (const l of locations) {
-    const n = (l.nameEn ?? '').trim();
+    const n = englishName(l.nameEn);
     if (n) counts.set(n, (counts.get(n) ?? 0) + 1);
   }
   return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'en'))[0]?.[0];

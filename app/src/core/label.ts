@@ -1,5 +1,5 @@
 import type { StaticIndex, Id } from './types';
-import { type Lang, tr } from './i18n';
+import { type Lang, englishName, tr } from './i18n';
 /**
  * Boarding sides are named by the next station most of their routes head to ("往 X"), with the way buses there travel in front when the
  * feed gives it ("往西 X"): the station tells sides apart, the compass word tells you which way that is on the street.
@@ -34,14 +34,14 @@ function computeNextStopLabel(index: StaticIndex, locationId: Id): NextStopLabel
       next = seq[i + 1];
     total++;
     if (!next) continue;
-    const en = next.nameEn ?? (next.locationId ? index.locations[next.locationId]?.nameEn : undefined) ?? null;
+    const en = englishName(next.nameEn ?? (next.locationId ? index.locations[next.locationId]?.nameEn : undefined));
     let hit = counts.get(next.name);
     if (!hit) {
       hit = { zh: next.name, english: new Map(), n: 0 };
       counts.set(next.name, hit);
     }
     hit.n++;
-    if (en?.trim()) hit.english.set(en.trim(), (hit.english.get(en.trim()) ?? 0) + 1);
+    if (en) hit.english.set(en, (hit.english.get(en) ?? 0) + 1);
   }
   let best: { zh: string; english: Map<string, number>; n: number } | null = null;
   for (const c of [...counts.values()].sort((a, b) => a.zh.localeCompare(b.zh))) if (!best || c.n > best.n) best = c;
