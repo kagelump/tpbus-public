@@ -394,7 +394,7 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
         out.remaining = 0;
     } else if (moving && remaining >= MIN_ALERT_DISTANCE) {
         int before = stop_before(m);
-        bool near = before == dest - 1 || remaining <= fmax(LONG_LEG_LEAD, h->speed * LONG_LEG_LEAD_SECONDS);
+        bool near = (before == dest - 1 && !m->pass_by[before]) || remaining <= fmax(LONG_LEG_LEAD, h->speed * LONG_LEG_LEAD_SECONDS);
         if (h->reliable && near && h->progress >= m->stops[before] + margin(m, before)) out.alert = RIDE_NEXT_STOP;
         else if (upcoming >= before && remaining <= fmin(210, h->speed * 20) && h->lateral <= 22) out.alert = RIDE_QUALIFIED;
         if (out.alert) out.state = RIDE_APPROACHING;

@@ -302,6 +302,25 @@ describe.skipIf(!hasCc)('a freeway leg with points the bus only drives past', ()
     const plain: Line = { vertices: [0, 400, 800, 21_800].map((x): [number, number] => [x, 0]), stops: [0, 1, 2, 3] };
     expect(firstAlert({ ...ride(25, plain), destination: 3 })!.left).toBeGreaterThan(20_800);
   });
+  it('waits on a leg that begins at such a point, as a service window can', () => {
+    const line: Line = { vertices: [0, 14_000].map((x): [number, number] => [x, 0]), stops: [0, 1], passBy: [0] };
+    const r: Ride = { name: 'window', line, destination: 1, fixes: drive(50, 13_990, 14, 2) };
+    expect(runC(r)).toEqual(runTs(r));
+    expect(firstAlert(r)!.left).toBeLessThanOrEqual(2_600);
+    expect(firstAlert(r)!.left).toBeGreaterThan(2_000);
+  });
+  it('gives the qualified alert near the stop on imprecise fixes, with such points still ahead', () => {
+    // 40 m accuracy never makes the confident alert. Two such points lie in the last 120 m before the stop.
+    const line: Line = {
+      vertices: [0, 5_000, 9_880, 9_940, 10_000, 10_400].map((x): [number, number] => [x, 0]),
+      stops: [0, 1, 2, 3, 4, 5],
+      passBy: [1, 2, 3],
+    };
+    const r: Ride = { name: 'imprecise', line, destination: 4, fixes: drive(9_300, 9_990, 12, 2).map(([t, x, y]): Row => [t, x, y, 40]) };
+    expect(runC(r)).toEqual(runTs(r));
+    expect(firstAlert(r)).toMatchObject({ kind: 'qualified' });
+    expect(firstAlert(r)!.left).toBeGreaterThan(180);
+  });
   it('alerts for a stop with only such points before it', () => {
     const line: Line = {
       vertices: [0, 1_000, 5_000, 9_000, 9_600].map((x): [number, number] => [x, 0]),

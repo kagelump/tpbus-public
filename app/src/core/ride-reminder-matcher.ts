@@ -263,7 +263,8 @@ export class RideReminderMatcher {
 
     if (moving && remainingDistanceM >= MIN_ALERT_DISTANCE_M) {
       const near =
-        before === this.destinationOccurrence - 1 || remainingDistanceM <= Math.max(LONG_LEG_LEAD_M, match.speedMps * LONG_LEG_LEAD_S);
+        (before === this.destinationOccurrence - 1 && !this.route.stops[before]!.passBy) ||
+        remainingDistanceM <= Math.max(LONG_LEG_LEAD_M, match.speedMps * LONG_LEG_LEAD_S);
       if (match.reliable && near && match.progressM >= preceding + departureMargin)
         return { ...progress, state: 'approaching', alert: 'next-stop' };
       const imminent = remainingDistanceM <= Math.min(210, match.speedMps * 20);
