@@ -45,6 +45,8 @@ export interface RideTimesFile {
   /**
    * Hex bytes (two digits each; hex, not base64, which secret scanners take for keys): shape (positions − 1), ratios (RIDE_BUCKETS),
    * headways (RIDE_BUCKETS, minutes; 0: none seen).
+   * A 0 shape byte is a hop not measured: its ratio alone applies. A change to the network's estimate of a hop needs a new fit, or each
+   * byte scaled by old ÷ new estimate, as the packs of December 2026 were (their first hops had been fitted against a flat minute).
    */
   p: Record<string, [n: number, shape: string, ratios: string, headways: string]>;
 }
@@ -105,7 +107,7 @@ export function timedNetwork(net: TransitNetwork, rt: RideTimes, bucket: number)
     const ok = m && m.shape.length === p.at.length - 1;
     for (let i = 1; i < at.length; i++) {
       const shape = ok && m.shape[i - 1] ? m.shape[i - 1]! / RATIO_SCALE : 1;
-      at[i] = at[i - 1]! + (p.at[i]! - p.at[i - 1]!) * shape * ratio;
+      at[i] = at[i - 1]! + (p.at[i]! - p.at[i - 1]!) * (p.published?.[i] ? 1 : shape * ratio);
     }
     const h = m?.headways[bucket];
     return { ...p, at, ...(h ? { measuredHeadwayMin: h } : {}) };

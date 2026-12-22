@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
+import { timedNetwork } from '../src/core/planner/ride-times';
 import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
 import { allRail, PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
 import { plan, RAIL_KEEP_S, type BusLeg, type Itinerary, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
@@ -814,9 +815,24 @@ function coachIndex(withTimetable = true): StaticIndex {
 describe('a scheduled coach beside the MRT', () => {
   const NET_K = buildTransitNetwork(coachIndex(), metro());
   const coach = (net = NET_K) => net.patterns.find(p => p.routeId === 'kl:K')!;
+  coach().at[1] = 80; // an express run, well under its published 9 minutes, so that the coach is the faster option
   const FROM = at(0, 0),
     TO = at(2000, 3000);
   const rides = (it: Itinerary) => it.legs.filter(l => l.kind !== 'walk');
+
+  it('rides by the published times, which measured ratios leave alone', () => {
+    const net = buildTransitNetwork(coachIndex(), metro());
+    expect(coach(net).at[1]).toBe(9 * 60);
+    const rt = { global: new Float64Array(12).fill(2), routes: new Map() };
+    expect(coach(timedNetwork(net, rt, 2)).at[1]).toBe(9 * 60);
+    // A trip whose times jump a day is a mistake, not a typical one.
+    const bad = coachIndex();
+    bad.intercity!.timetable['kl:K:0']!.trips.push(...[1, 2, 3, 4].map(() => ({ days: 127, at: [602, 602 + 1449], sub: 'K' })));
+    expect(coach(buildTransitNetwork(bad, metro())).at[1]).toBe(9 * 60);
+    // No timetable: the estimate, scaled.
+    const bare = buildTransitNetwork(coachIndex(false), metro());
+    expect(coach(timedNetwork(bare, rt, 2)).at[1]).toBeCloseTo(2 * coach(bare).at[1]!);
+  });
 
   it('waits for the next timetabled departure at the stop, not a guessed headway', () => {
     expect(headwayWait(coach(), 0, WED_10)).toEqual({ waitS: 120, maxS: 120, source: 'timetable' });

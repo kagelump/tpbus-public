@@ -350,12 +350,18 @@ describe('PlanController', () => {
   });
 
   it("holds the rider's option through the timetable pass, giving it up only when the live pass lacks it too", async () => {
-    // A second, hourly route S from B to D: the timetable never offers it; a live S bus soon at B makes R then S the best.
+    // A second, hourly route S from B straight to D, where R goes round by X: the timetable never offers it; a live S bus soon at B
+    // makes R then S the best.
     const two = (): StaticIndex => {
       const idx = index();
       const r = idx.sequences['tpe:R:0']!;
+      const x: RouteVisit = { ...r[2]!, stopId: 'tpe:R:x', locationId: 'tpe:X', name: 'X站' };
       return {
         ...idx,
+        locations: {
+          ...idx.locations,
+          'tpe:X': { ...idx.locations['tpe:C']!, id: 'tpe:X', name: 'X站', lat: idx.locations['tpe:C']!.lat + 0.008 },
+        },
         routes: {
           ...idx.routes,
           'tpe:S': {
@@ -366,7 +372,7 @@ describe('PlanController', () => {
           },
         },
         sequences: {
-          ...idx.sequences,
+          'tpe:R:0': [r[0]!, r[1]!, r[2]!, x, r[3]!].map((v, i) => ({ ...v, seq: i })),
           'tpe:S:0': [r[1]!, r[3]!].map((v, i) => ({ ...v, routeId: 'tpe:S', seq: i, stopId: `tpe:S:${i}` })),
         },
       };
@@ -378,7 +384,7 @@ describe('PlanController', () => {
         sourceUpdatedAt: T0,
         arrivals: [
           { routeId: 'tpe:R', stopId: 'tpe:R:0', status: 'eta', etaSeconds: 240 },
-          { routeId: 'tpe:S', stopId: 'tpe:S:0', status: 'eta', etaSeconds: 500 },
+          { routeId: 'tpe:S', stopId: 'tpe:S:0', status: 'eta', etaSeconds: 600 },
         ],
       }) as unknown as ArrivalsResult;
     const KEY = 'w|tpe:R:0:0-1|tpe:S:0:0-1|w';
