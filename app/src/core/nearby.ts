@@ -228,7 +228,8 @@ export const inCoverage = (lat: number, lon: number): boolean =>
 
 /**
  * Taiwan with its outer islands (Kinmen, Matsu, Penghu): every county whose stops load when the map shows it (core/sched-regions). A fix
- * outside it is real but a map centred there would show nothing of this data, so the launch view stays on the city.
+ * outside it is real but a map centred there would show nothing of this data, so the launch view stays on the city. One plain box: the
+ * strip of the Fujian coast between Kinmen and Matsu is in it, where the map centres on you with no stops.
  */
 export const inTaiwan = (lat: number, lon: number): boolean =>
   isValidCoordinate(lat, lon) && lat >= 21.8 && lat <= 26.45 && lon >= 118.1 && lon <= 122.1;

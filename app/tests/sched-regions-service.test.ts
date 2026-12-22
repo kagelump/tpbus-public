@@ -105,7 +105,21 @@ describe('SchedRegions', () => {
     await flushMicrotasks();
     expect([s.svc.arriving, settled]).toEqual([false, 2]);
     s.svc.viewChanged(inAaa, 13); // laid already
-    expect([s.svc.arriving, arriving]).toEqual([false, 1]);
+    expect([s.svc.arriving, arriving]).toEqual([false, 2]); // the rest and the ask
+  });
+
+  it('says stops are arriving when the ask goes out, if the manifest could not be read before', async () => {
+    let online = false,
+      arriving = 0;
+    const s = setup({
+      manifest: async () => (online ? manifest() : Promise.reject(new Error('offline'))),
+      onArriving: () => void arriving++,
+    });
+    await s.rest(inBbb);
+    online = true;
+    arriving = 0;
+    await s.rest(inAaa);
+    expect([s.asked, arriving]).toEqual([[['aaa']], 1]);
   });
 
   it('before the map reports its bounds, asks for the region under the centre', async () => {

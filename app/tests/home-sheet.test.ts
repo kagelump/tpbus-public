@@ -389,9 +389,10 @@ describe('zero-state sheet markup', () => {
     });
     expect(m).toMatchObject({ nearbyStatus: 'ok', carousel: [], more: [{ locationId: 'thb:L1' }] });
     const en = renderHomeGlance(view({ model: m, lang: 'en' }));
-    expect(en).toContain('No stops in our data within 800 m. The nearest is about 1.2 km straight-line.');
+    expect(en).toContain('No stops in our data within 800\u00a0m. The nearest is about 1.2\u00a0km away in a straight line.');
+    expect(en).toContain('Nearest stops</h3>');
     expect(en).toContain('data-loc="thb:L1"');
-    expect(renderHomeGlance(view({ model: m }))).toContain('800 公尺內沒有收錄的站牌，最近的直線約 1.2 公里');
+    expect(renderHomeGlance(view({ model: m }))).toContain('800\u00a0公尺內沒有收錄的站牌，最近的站牌直線約 1.2\u00a0公里');
     expect(renderHomePanel(view({ model: m, lang: 'en' }))).not.toContain('No stops');
   });
 

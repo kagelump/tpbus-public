@@ -10,7 +10,7 @@ import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr, longRouteName } from '../core/i18n';
 import { NEARBY_RADIUS_M } from '../core/nearby';
-import { accuracyWarning, nearbyDistanceText, nearbyHint, nearbyRadiusText } from './nearby';
+import { accuracyWarning, nearbyHint, nearbyRadiusText } from './nearby';
 import type { LocateAvailability } from '../core/location/locate-cycle';
 import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
@@ -240,9 +240,10 @@ function emptyNearby({ model, lang, stopsArriving }: HomeView): string {
   if (stopsArriving) return `<p class="home-empty">${loadingStops(lang)}</p>`;
   const nearest = model.nearby[0]?.distanceM;
   if (nearest != null) {
-    const r = nearbyRadiusText(NEARBY_RADIUS_M, lang),
-      m = nearbyDistanceText(nearest, lang);
-    return `<p class="home-empty">${tr(lang, `${r}內沒有收錄的站牌，最近的${m}`, `No stops in our data within ${r}. The nearest is ${m}.`)}</p>`;
+    const text = (m: number) => nearbyRadiusText(m, lang).replace(' ', '\u00a0'), // a number never parts from its unit
+      r = text(NEARBY_RADIUS_M),
+      m = text(Math.round(nearest / 100) * 100);
+    return `<p class="home-empty">${tr(lang, `${r}內沒有收錄的站牌，最近的站牌直線約 ${m}`, `No stops in our data within ${r}. The nearest is about ${m} away in a straight line.`)}</p>`;
   }
   if (model.nearbyStatus === 'outside') return outsideNote(model, lang);
   const h = nearbyHint(
@@ -320,7 +321,7 @@ export function renderHomeGlance(v: HomeView): string {
       ? emptyNearby(v)
       : noOriginHint(model, v.location, lang);
   const more = model.more.length
-    ? `<h3 class="home-h">${tr(lang, '附近', 'Nearby')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
+    ? `<h3 class="home-h">${slots ? tr(lang, '附近', 'Nearby') : tr(lang, '最近的站牌', 'Nearest stops')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';

@@ -38,7 +38,7 @@ export interface SchedRegionsDeps {
   log: Log;
   /** No ask is in flight any more (`loading` turned false), or boot's first ask needed none: what said regions were loading says so no longer. */
   onSettled?(): void;
-  /** The map came to rest over a region not yet laid (`arriving`): it is about to be asked for. */
+  /** The map came to rest over a region not yet laid (`arriving`), or an ask for one went out. */
   onArriving?(): void;
 }
 
@@ -155,6 +155,7 @@ export class SchedRegions {
 
   private async send(ids: string[]): Promise<{ loaded: string[] }> {
     this.asking++;
+    if (this.loading) this.d.onArriving?.();
     try {
       return await this.d.ensure(ids);
     } catch (e) {

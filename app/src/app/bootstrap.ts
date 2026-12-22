@@ -1799,9 +1799,9 @@ export function bootstrap(env: AppEnv): void {
     reveal();
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
+    if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom, mapHost.liveCamera().center);
+    else void schedRegions.refresh();
     if (!fixture) {
-      if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom, mapHost.liveCamera().center);
-      else void schedRegions.refresh();
       const linkId =
         routeLink && !catIndex().routes[routeLink.routeId]
           ? routeLink.routeId
@@ -4753,7 +4753,7 @@ export function bootstrap(env: AppEnv): void {
     .catch(e => {
       routeScreen.dismissLoading();
       const m = document.getElementById('loadmsg'),
-        text = tr(uiLang(), '啟動時發生問題，請關閉後重新開啟', 'Something went wrong. Close the app and open it again.');
+        text = tr(uiLang(), '啟動時發生問題，請關閉後重新開啟', 'Something went wrong while starting. Close and reopen to try again.');
       if (m) m.textContent = text;
       else toast(text, 8000); // the map was already showing
       console.error(`[tpbus] boot failed: ${String(e)}\n${e?.stack ?? ''}`);
