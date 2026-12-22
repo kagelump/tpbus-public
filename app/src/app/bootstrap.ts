@@ -163,7 +163,7 @@ import { distM } from '../core/geo';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
-import { SchedRegions } from '../services/sched-regions';
+import { manifestOf, SchedRegions } from '../services/sched-regions';
 import { isScheduledId } from '../core/intercity';
 import { REGIONS_MANIFEST } from '../core/sched-regions';
 import { liveKv, liveSyncKv } from '../platform/kv';
@@ -379,7 +379,7 @@ export function bootstrap(env: AppEnv): void {
      * screen or saved are named in every ask, so they are never dropped.
      */
     schedRegions = new SchedRegions({
-      manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(r => (r.ok ? r.json().catch(() => null) : null)),
+      manifest: () => liveGeoFetch(`/${REGIONS_MANIFEST}`, { timeoutMs: 20_000 }).then(manifestOf),
       ensure: ids => data.ensureRegions(ids),
       laid: () => staticCatalog.current?.index.intercity?.regions ?? [],
       pinnedIds: () =>
@@ -803,7 +803,7 @@ export function bootstrap(env: AppEnv): void {
     lang: () => uiLang(),
     deviceClock: () => deviceClock.estimate(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
-    stopsArriving: () => schedRegions.arriving,
+    regions: schedRegions,
     nativeUpdate: () => (nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null),
     dismissNativeUpdate: () => {
       if (nativeUpdate) dismissNativeUpdate(nativeUpdate);
@@ -3448,10 +3448,10 @@ export function bootstrap(env: AppEnv): void {
     updateRouteRecenter();
   }
   function connectionChanged() {
-    connectionChangedFor(navigator.onLine, { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals }); // src/app/connectivity
+    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, regions: schedRegions };
+    connectionChangedFor(navigator.onLine, d);
   }
-  window.addEventListener('online', connectionChanged);
-  window.addEventListener('offline', connectionChanged);
+  for (const e of ['online', 'offline']) window.addEventListener(e, connectionChanged);
 
   function repaintRouteArrivals() {
     routeArrivals.repaint();

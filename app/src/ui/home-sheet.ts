@@ -9,6 +9,7 @@ import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr, longRouteName } from '../core/i18n';
+import { isScheduledId } from '../core/intercity';
 import { NEARBY_RADIUS_M } from '../core/nearby';
 import { accuracyWarning, nearbyHint, nearbyRadiusText } from './nearby';
 import type { LocateAvailability } from '../core/location/locate-cycle';
@@ -230,13 +231,30 @@ function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): str
 
 export const loadingStops = (lang: Lang) => tr(lang, '載入站牌資料…', 'Loading stop data…');
 
+export const stopsFailedText = (lang: Lang) => tr(lang, '這一帶有些站牌無法載入', "Some stops here couldn't be loaded");
+
 /**
- * What stands where the cards would. While stops may still arrive, that they are loading. With stops nearby but none near enough for a
+ * Stops around here did not load (a county's data, core/sched-regions): said above whatever is listed, with a retry; it also retries by
+ * itself. Not where most of the stops listed are Taipei's or New Taipei's own, which are always loaded: a neighbouring county's box
+ * reaches in there, and the stops that matter are not missing.
+ */
+function stopsFailedNote(v: HomeView): string {
+  if (!missingStops(v)) return '';
+  const { lang, stopsArriving: busy } = v;
+  const btn = busy ? tr(lang, '重試中…', 'Retrying…') : tr(lang, '重試', 'Retry');
+  return `<div class="home-note" role="note"><span class="hn-text"><b>${stopsFailedText(lang)}</b><small>${tr(lang, '附近可能還有其他站牌', 'There may be more stops nearby')}</small></span><button type="button" class="hn-btn" data-home-action="retry-stops" data-focus-key="home:action:retry-stops"${busy ? ' aria-busy="true"' : ''}>${btn}</button></div>`;
+}
+const missingStops = ({ model, stopsFailed }: HomeView): boolean =>
+  !!stopsFailed && model.nearby.filter(s => isScheduledId(s.locationId)).length * 2 >= model.nearby.length;
+
+/**
+ * What stands where the cards would. Nothing when stops did not load: the note above says so, and "no stops" would not be true. While stops may still arrive, that they are loading. With stops nearby but none near enough for a
  * card (homeModel widened the search past NEARBY_RADIUS_M), how far the nearest is: the list below has them. With none at all, why, in
  * the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there).
  */
-function emptyNearby({ model, lang, stopsArriving }: HomeView): string {
-  if (!model.origin) return '';
+function emptyNearby(v: HomeView): string {
+  const { model, lang, stopsArriving } = v;
+  if (!model.origin || missingStops(v)) return '';
   if (stopsArriving) return `<p class="home-empty">${loadingStops(lang)}</p>`;
   const nearest = model.nearby[0]?.distanceM;
   if (nearest != null) {
@@ -278,6 +296,8 @@ export interface HomeView extends EtaContext {
   staleData?: { builtAt: number } | null;
   /** Stops for where the map is may still arrive: an empty list is not the answer yet. */
   stopsArriving?: boolean;
+  /** Stops around the origin did not load: the list is not all there is. */
+  stopsFailed?: boolean;
   /** A newer version needs an app update from the store: which store, and its page. */
   nativeUpdate?: { store: 'ios' | 'android'; href: string } | null;
 }
@@ -321,11 +341,11 @@ export function renderHomeGlance(v: HomeView): string {
       ? emptyNearby(v)
       : noOriginHint(model, v.location, lang);
   const more = model.more.length
-    ? `<h3 class="home-h">${slots ? tr(lang, '附近', 'Nearby') : tr(lang, '最近的站牌', 'Nearest stops')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
+    ? `<h3 class="home-h">${slots || missingStops(v) ? tr(lang, '附近', 'Nearby') : tr(lang, '最近的站牌', 'Nearest stops')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v)}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
@@ -367,7 +387,7 @@ export function renderHomePanel(v: HomeView): string {
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
-  const note = homeNote(model, v.location, lang, v.locate);
+  const note = stopsFailedNote(v) + homeNote(model, v.location, lang, v.locate);
   if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(v) : noOriginHint(model, v.location, lang)}`;
   return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }

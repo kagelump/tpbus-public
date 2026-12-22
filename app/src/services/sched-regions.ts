@@ -5,7 +5,9 @@
 // only regions an ask does not name, so a pinned region is never dropped from under the screen. Boot asks once the data is there; a
 // deep link's region is asked with the rest and the link waits a bounded time for it to reach the catalog before it is resolved. The
 // index with the regions laid arrives like any refreshed index, through the catalog adoption gate. A restarted worker has no regions:
-// `catalogChanged` asks again for the last set when the catalog in use lacks one.
+// `catalogChanged` asks again for the last set when the catalog in use lacks one. A region (or the manifest) that did not load is asked
+// for again with a growing wait, when the connection is back, and when the rider says so (`retry`); until then `failedAt` says that a
+// place's stops are not all there.
 import {
   MAX_REGIONS,
   NO_REGIONS,
@@ -16,12 +18,20 @@ import {
   type Bounds,
   type Regions,
 } from '../core/sched-regions';
+import { inTaiwan, type LatLon } from '../core/nearby';
 import type { Cancel, Log, Scheduler } from '../ports';
 
 /** How long the map waits after coming to rest before asking for its regions. */
 export const REGION_VIEW_DEBOUNCE_MS = 400;
 /** The longest boot waits for a deep link's region before resolving the link without it. */
 export const REGION_LINK_WAIT_MS = 5000;
+/** The wait before a failed region is asked for again: doubled after each failure in a row, up to the maximum. */
+export const REGION_RETRY_MIN_MS = 5000;
+export const REGION_RETRY_MAX_MS = 5 * 60_000;
+
+/** The manifest in an answer to its download: none where there is no such file; a server's own failure rejects, to be asked again. */
+export const manifestOf = (r: Response): Promise<unknown> | null =>
+  r.ok ? r.json().catch(() => null) : r.status < 500 ? null : Promise.reject(new Error(`HTTP ${r.status}`));
 
 export interface SchedRegionsDeps {
   /** The manifest, raw (`geo/sched/regions.json`); a missing file is no regions. Rejects on a network failure (asked again later). */
@@ -52,18 +62,28 @@ export class SchedRegions {
   private asking = 0;
   /** An ask has been answered, or named no region. */
   private answered = false;
-  /** The manifest once read, for `arriving`. */
+  /** The manifest once read, for `arriving` and `failedAt`. */
   private known = NO_REGIONS;
+  private manifestFailed = false;
+  /** Regions whose last ask did not load them, oldest first. */
+  private readonly failed = new Set<string>();
+  /** Failures in a row, for the wait before the next retry. */
+  private failures = 0;
+  private retryTimer: Cancel | null = null;
 
   constructor(private readonly d: SchedRegionsDeps) {}
 
   /** The manifest's regions, read once; a failed read is forgotten. */
   regions(): Promise<Regions> {
     return (this.manifestP ??= this.d.manifest().then(
-      m => (this.known = regionManifest(m)),
+      m => {
+        this.manifestFailed = false;
+        return (this.known = regionManifest(m));
+      },
       e => {
         this.d.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
         this.manifestP = null;
+        this.manifestFailed = true;
         return NO_REGIONS;
       },
     ));
@@ -82,6 +102,38 @@ export class SchedRegions {
     if (!this.answered || this.loading) return true;
     const laid = this.d.laid();
     return !!this.viewTimer && regionsInView(this.known.regions, this.view!.bounds, this.view!.zoom).some(id => !laid.includes(id));
+  }
+
+  /** Stops at `at` may be missing: a region whose box holds it did not load, or which regions there are could not be read. */
+  failedAt(at: LatLon): boolean {
+    if (this.manifestFailed) return inTaiwan(at.lat, at.lon);
+    const laid = this.d.laid();
+    return this.known.regions.some(
+      ({ id, bbox: [w, s, e, n] }) => this.failed.has(id) && !laid.includes(id) && w <= at.lon && at.lon <= e && s <= at.lat && at.lat <= n,
+    );
+  }
+
+  /** Ask again now for what did not load (the rider's tap, the connection back); nothing when all did. The waits start over. */
+  async retry(): Promise<void> {
+    if (!this.manifestFailed && !this.failed.size) return;
+    this.failures = 0;
+    await this.askFailed();
+  }
+  private askFailed() {
+    this.retryTimer?.();
+    this.retryTimer = null;
+    return this.ask([...this.failed].slice(-REGION_VIEW_MAX));
+  }
+  /** Everything asked for is answered: while something is missing, ask again after the wait. */
+  private settle() {
+    this.retryTimer?.();
+    this.retryTimer = null;
+    if (!this.manifestFailed && !this.failed.size) this.failures = 0;
+    else
+      this.retryTimer = this.d.scheduler.after(Math.min(REGION_RETRY_MIN_MS * 2 ** this.failures++, REGION_RETRY_MAX_MS), () => {
+        void this.askFailed();
+      });
+    this.d.onSettled?.();
   }
 
   /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
@@ -143,10 +195,9 @@ export class SchedRegions {
     const inView = this.view ? regionsInView(rs.regions, this.view.bounds, this.view.zoom, room) : [];
     const ids = [...new Set([...pinned, ...inView])];
     if (!ids.length) {
-      if (!this.answered) {
-        this.answered = true;
-        this.d.onSettled?.();
-      }
+      const first = !this.answered;
+      this.answered = true;
+      if ((first || this.manifestFailed) && !this.asking) this.settle();
       return { loaded: [] };
     }
     this.wanted = ids;
@@ -156,19 +207,27 @@ export class SchedRegions {
   private async send(ids: string[]): Promise<{ loaded: string[] }> {
     this.asking++;
     if (this.loading) this.d.onArriving?.();
+    let loaded: string[] = [];
     try {
-      return await this.d.ensure(ids);
+      ({ loaded } = await this.d.ensure(ids));
+      return { loaded };
     } catch (e) {
       this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
       return { loaded: [] };
     } finally {
       this.answered = true;
-      if (!--this.asking) this.d.onSettled?.();
+      for (const id of ids) {
+        this.failed.delete(id);
+        if (!loaded.includes(id)) this.failed.add(id);
+      }
+      if (!--this.asking) this.settle();
     }
   }
 
   dispose(): void {
     this.viewTimer?.();
     this.viewTimer = null;
+    this.retryTimer?.();
+    this.retryTimer = null;
   }
 }

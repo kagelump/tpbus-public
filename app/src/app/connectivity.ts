@@ -6,10 +6,13 @@ export interface ConnectivityDeps {
   arrivals: { connectionRestored(): void };
   routeArrivals: { connection(online: boolean): void; repaint(): void };
   stopArrivals: { retryNow(): void };
+  /** The scheduled regions: one that failed to load is asked for again. */
+  regions?: { retry(): Promise<void> };
 }
 
 export function connectionChanged(online: boolean, d: ConnectivityDeps): void {
   if (online) d.arrivals.connectionRestored();
+  if (online) void d.regions?.retry();
   d.routeArrivals.connection(online);
   if (online) d.stopArrivals.retryNow(); // the stop poller's own state callback paints "loading"
   d.routeArrivals.repaint();

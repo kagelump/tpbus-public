@@ -2,7 +2,7 @@
 // view's (debounced, zoom-gated, capped), a deep link (bounded wait for the catalog to have its region, no listener left behind) and
 // the re-ask after a worker restart.
 import { describe, expect, it } from 'vitest';
-import { REGION_LINK_WAIT_MS, REGION_VIEW_DEBOUNCE_MS, SchedRegions } from '../src/services/sched-regions';
+import { REGION_LINK_WAIT_MS, REGION_RETRY_MIN_MS, REGION_VIEW_DEBOUNCE_MS, SchedRegions } from '../src/services/sched-regions';
 import { MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
 import { manifest } from './fixtures/sched-regions';
 
@@ -120,6 +120,44 @@ describe('SchedRegions', () => {
     arriving = 0;
     await s.rest(inAaa);
     expect([s.asked, arriving]).toEqual([[['aaa']], 1]);
+  });
+
+  it('a region that did not load: says so for places in it, retries with a growing wait, and stops once it loads', async () => {
+    let up = false,
+      settled = 0;
+    const s = setup({ ensure: async ids => ({ loaded: up ? ids : [] }), onSettled: () => void settled++ });
+    const inside = { lat: 23.15, lon: 120.15 };
+    await s.rest(inAaa);
+    expect([s.svc.failedAt(inside), s.svc.arriving, settled]).toEqual([true, false, 1]);
+    expect(s.svc.failedAt({ lat: 24.55, lon: 121.15 })).toBe(false); // another region
+    const asks: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      await s.clock.advanceAsync(REGION_RETRY_MIN_MS);
+      await flushMicrotasks();
+      asks.push(s.asked.length);
+    }
+    expect(asks).toEqual([2, 2, 3, 3, 3, 3, 4]); // after 5, 10 and 20 s more
+    up = true;
+    await s.svc.retry(); // the rider, or the connection back
+    s.adopt(['aaa']);
+    expect(s.svc.failedAt(inside)).toBe(false);
+    const n = s.asked.length;
+    await s.clock.advanceAsync(3_600_000);
+    await s.svc.retry();
+    expect(s.asked).toHaveLength(n);
+  });
+
+  it('retries a manifest that could not be read, and says stops may be missing anywhere in Taiwan meanwhile', async () => {
+    let online = false;
+    const s = setup({ manifest: async () => (online ? manifest() : Promise.reject(new Error('offline'))) });
+    await s.rest(inAaa);
+    expect([s.svc.failedAt({ lat: 23.15, lon: 120.15 }), s.svc.failedAt({ lat: 35.68, lon: 139.76 })]).toEqual([true, false]);
+    online = true;
+    await s.clock.advanceAsync(REGION_RETRY_MIN_MS);
+    await flushMicrotasks();
+    expect(s.asked).toEqual([['aaa']]);
+    s.adopt(['aaa']);
+    expect(s.svc.failedAt({ lat: 23.15, lon: 120.15 })).toBe(false);
   });
 
   it('before the map reports its bounds, asks for the region under the centre', async () => {
