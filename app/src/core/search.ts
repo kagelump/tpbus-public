@@ -300,8 +300,8 @@ const localAddress = (a: string) =>
       '$1',
     )
     .replace(/[(（]向.*/u, '');
-/** Its district and road, without the house number. */
-const road = (a: string) => a.replace(/\d[\d\-~之]*\s*號.*/u, '') || a;
+/** Its district, road and lane, without the house number or what the stop faces. */
+const road = (a: string) => a.replace(/\d[\d\-~之]*\s*號.*|(?<=\d巷).*/u, '') || a;
 
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
