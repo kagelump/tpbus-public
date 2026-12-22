@@ -1357,7 +1357,7 @@ export function bootstrap(env: AppEnv): void {
       animation: 'instant',
     });
   }
-  /** When location watching started; without a fix after this long, the sheet says location is off instead of locating. */
+  /** When location watching started; without a fix after this long, or once ◎ gave up, the sheet says location is off, not locating. */
   let locationStartedAt = 0;
   const HOME_LOCATING_MS = 20_000;
   /** ◎'s one-shot: the shared fix when it is fresh (≤15 s, fine: ≤100 m); else the next one from the watch (or a one-shot that may
@@ -1375,7 +1375,7 @@ export function bootstrap(env: AppEnv): void {
     if (!locationSupported() || PERF_SCENARIO) return 'unsupported';
     if (userFix()) return 'ok';
     if (locationService.state.get().permission === 'denied' || nearby.lastFailure === 'denied') return 'denied';
-    if (nearby.pending || (locationStartedAt && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
+    if (nearby.pending || (!nearby.lastFailure && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
   }
   /** What ◎ shows: off when permission is denied, or launch settled without a watch or a fix (not allowed yet, so a tap asks).
