@@ -77,7 +77,8 @@ export function themedPosting(
 /**
  * A tap this soon after a map gesture ended belongs to that gesture's touch. iOS's tap recogniser allows a finger about 45 pt of travel,
  * so a short drag pans the map and also counts as a tap; and it reports a tap only after the double-tap wait (about 0.35 s after the
- * lift), so the window is that and a margin for the bridge. A tap of its own is later still: its time down comes on top of the same wait.
+ * lift), so the window is that and a margin for the bridge. A quick tap that catches a gliding map is dropped too (its touch ends the
+ * glide): the rider taps again.
  */
 export const DRAG_TAP_MS = 450;
 

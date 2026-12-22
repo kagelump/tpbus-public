@@ -342,7 +342,13 @@ export class SearchController {
       !this.hits.length && (placeState === 'loading' || (!none.loading && (this.placeRows.length || this.metroCount)))
         ? ''
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none);
-    results.innerHTML = metro?.top ? metro.html + busHtml + placeHtml : busHtml + (metro?.html ?? '') + placeHtml;
+    const metroHtml = metro?.html ?? '';
+    // With no bus result, `busHtml` is one line: under the matches there are, so they do not move when it goes.
+    results.innerHTML = !this.hits.length
+      ? metroHtml + placeHtml + busHtml
+      : metro?.top
+        ? metroHtml + busHtml + placeHtml
+        : busHtml + metroHtml + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
