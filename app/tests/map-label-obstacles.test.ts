@@ -36,6 +36,28 @@ describe('the open MRT station', () => {
     expect(scene.metro.obstacleRects()).toEqual([]);
   });
 
+  it('sees each interchange name where the style draws it: past its offset, with room for the halo and padding', () => {
+    for (const zoom of [14.5, 15.9, 16.8, 18]) {
+      const { fake, scene } = setup(zoom);
+      vi.spyOn(fake.map.getCanvas(), 'getBoundingClientRect').mockReturnValue({ width: 375, height: 812 } as DOMRect);
+      scene.metro.setStyle(style);
+      scene.metro.setState({ visible: true });
+      const layer = style.layers.find(l => l.id === 'metro-name-xfer')!.layout as Record<string, unknown[]>;
+      const read = (k: string, z: number) => {
+        const v = (layer[k] as unknown[]).slice(3) as number[];
+        let out = v[1]!;
+        for (let i = 0; i < v.length; i += 2) if (v[i]! <= z) out = v[i + 1]!;
+        return out;
+      };
+      const main = style.marks.find(m => m.stations.includes('BL12'))!;
+      const px = read('text-size', Math.floor(zoom)),
+        em = [...main.nameEn].length * 0.6,
+        c = fake.map.project([main.lon, main.lat]),
+        end = c.x + (read('text-radial-offset', Math.floor(zoom)) + em) * px;
+      expect(scene.metro.obstacleRects().some(b => b.y0 < c.y && b.y1 > c.y && b.x0 < c.x && Math.abs(b.x1 - end - 3) < 0.5)).toBe(true);
+    }
+  });
+
   it('counts its exits only from the zoom they are drawn at', () => {
     const { fake, scene } = setup(15.2);
     scene.metro.setStyle(style);
@@ -92,7 +114,12 @@ describe('the tapped YouBike station’s label', () => {
     expect(anchor(both.fake)).toBe('top');
     const top = setup(17);
     top.scene.bikes.setStations([station]);
-    top.scene.bikes.labelTop = top.fake.map.project(at).y - 20;
+    top.scene.setViewport({
+      widthPt: 375,
+      heightPt: 812,
+      framingInsets: { top: top.fake.map.project(at).y - 20, right: 0, bottom: 0, left: 0 },
+      inputExclusionRects: [],
+    });
     stopAt(top.fake, 26);
     top.scene.bikes.setState(tapped);
     expect(anchor(top.fake)).toBe('top');

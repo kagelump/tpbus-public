@@ -169,7 +169,7 @@ export class MetroLayer {
     if (!this.onMap || !this.state?.visible || z < NAME_MIN_ZOOM) return [];
     const maxRank = this.state.dim ? 0 : 1,
       size = z < 13 ? 11 : z < 14 ? 11.5 : z < 15 ? 12 : z < 16 ? 12.5 : 13,
-      r = size * 0.9, // the disc and the gap to the name
+      r = size * this.onMap.style.nameOffset.reduce((em, [from, v]) => (from <= z ? v : em), 0.6), // the disc and the gap to the name
       { width, height } = m.getCanvas().getBoundingClientRect(),
       out: Rect[] = [];
     // The open station: its ring, and from their zoom its exits (core/metro-style.ts `metro-sel-…`), which a stop name must not cover.
