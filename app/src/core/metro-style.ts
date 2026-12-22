@@ -63,6 +63,8 @@ export type NativeMetroInjector = (style: { sources?: Record<string, unknown>; l
 export interface MetroStyle extends MetroStyleFragment {
   /** For tests and the station hit-test later: each drawn mark. */
   marks: readonly MetroMark[];
+  /** The names' distance from their disc by whole zoom (zoom, ems): the GL map keeps the stop names clear of them. */
+  nameOffset: readonly (readonly [number, number])[];
 }
 
 export interface MetroMark {
@@ -217,6 +219,16 @@ const NAME_SIZE: [number, number][] = [
   [15, 12.5],
   [16, 13],
 ];
+/** A name's distance from its disc's centre, in ems: clear of the open station's ring (`metro-sel-ring`). MapLibre reads it at the tile's
+ *  whole zoom, so from z14 each value clears the ring as it is just before the next zoom. */
+const NAME_OFFSET: [number, number][] = [
+  [12, 0.6],
+  [13, 0.8],
+  [14, 1.15],
+  [15, 1.2],
+  [16, 1.25],
+  [17, 1.35],
+];
 
 /**
  * The source and layers for `net`, names in `lang`. `fonts`: the label font stacks (the GL map adds its local CJK faces; the native
@@ -344,10 +356,7 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
       'text-max-width': 8,
       // beside the disc, right first, then left, then below and above (MapLibre's anchor is the side of the text at the point)
       'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
-      'text-radial-offset': zoomed([
-        [12, 0.6],
-        [16, 0.9],
-      ]),
+      'text-radial-offset': zoomed(NAME_OFFSET),
       'text-justify': 'auto',
       'symbol-sort-key': rank,
       'text-padding': 2,
@@ -467,5 +476,5 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
     },
   ];
 
-  return { source: { type: 'geojson', data: { type: 'FeatureCollection', features } }, layers, hide, marks };
+  return { source: { type: 'geojson', data: { type: 'FeatureCollection', features } }, layers, hide, marks, nameOffset: NAME_OFFSET };
 }

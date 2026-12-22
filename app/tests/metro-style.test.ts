@@ -276,7 +276,12 @@ describe('where the MRT layer shows', () => {
 describe("the native map's MRT style between starts", () => {
   const memory = () => {
     const m = new Map<string, string>();
-    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), m };
+    return {
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, v),
+      removeItem: (k: string) => void m.delete(k),
+      m,
+    };
   };
   const frag = { source: ms0().source, layers: ms0().layers, hide: ms0().hide };
   function ms0() {
@@ -286,6 +291,7 @@ describe("the native map's MRT style between starts", () => {
   it('builds once, keeps it, and injects the kept one at the next start without building', async () => {
     const store = memory();
     let builds = 0;
+    store.setItem('tpbus.metroStyle.v3', '{}'); // an earlier bundle's
     const src = {
       version: '1.2.5',
       wanted: () => ({ on: true, lang: 'zh-Hant' }),
@@ -295,7 +301,7 @@ describe("the native map's MRT style between starts", () => {
     provideNativeMetro(src);
     expect(await nativeMetroInjector()).not.toBeNull();
     expect(builds).toBe(1);
-    expect(store.m.has(METRO_STYLE_KEY)).toBe(true);
+    expect([...store.m.keys()]).toEqual([METRO_STYLE_KEY]); // the earlier one is dropped
     const inject = await nativeMetroInjector();
     expect(builds).toBe(1);
     const doc = baseStyle();

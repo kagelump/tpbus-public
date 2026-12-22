@@ -3,9 +3,10 @@
 // type error, not a silent blind spot. A value is `null` only where the source value is not an end or a failure (an active state, a
 // healthy load). Owners call these when they add their hooks; nothing here is wired into the app.
 //
+// Saved data's and the location's tables are in ./failures, loaded with the first failure.
+//
 // Owners whose unions are not in code yet (the follow view, the candidate service, feed and OTA failure classes)
 // get their tables with the extraction that creates them; the mapping they must follow is in docs/architecture.
-import type { HomeLoadStatus } from '../core/home-store';
 import type { JourneyEnd } from '../core/journey-controller';
 import type { RideBridgeRejection, RideReason, RideState } from '../core/ride-reminder';
 import type { SceneRejectionReason } from '../renderer-api';
@@ -117,15 +118,6 @@ export function reminderEnd(state: string): ReminderEnd | 'cancelled' | 'unrecog
   return Object.hasOwn(REMINDER_END, state) ? REMINDER_END[state as RideState] : 'unrecognized';
 }
 
-/** Saved favourites and recents: a load that lost the user's data is a storage failure. */
-export const STORAGE_CAUSE: Readonly<Record<HomeLoadStatus, ErrorCause<'storage_failed'> | null>> = {
-  empty: null,
-  ok: null,
-  migrated: null,
-  unrecognized: 'unrecognized',
-  corrupt: 'corrupt',
-};
-
 /** A scene the renderer refused. A stale generation is an expected race, not a failure. */
 export const SCENE_REJECTION_CAUSE: Readonly<Record<SceneRejectionReason, ErrorCause<'renderer_failed'> | null>> = {
   missingPath: 'scene_rejected',
@@ -133,18 +125,4 @@ export const SCENE_REJECTION_CAUSE: Readonly<Record<SceneRejectionReason, ErrorC
   invalidPayload: 'scene_rejected',
   internalError: 'internal',
   staleGeneration: null,
-};
-
-/**
- * Why a location request failed: ui/nearby's NearbyFailure (lint keeps measurement/ from importing ui/, so tests/outcomes.test.ts
- * checks that the two unions are equal), and the location service's `problem` once it lands.
- */
-export type LocationFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
-export const LOCATION_CAUSE: Readonly<Record<LocationFailure, ErrorCause<'location_failed'>>> = {
-  denied: 'denied',
-  off: 'unavailable', // location services switched off: the catalog's unavailable
-  unavailable: 'unavailable',
-  timeout: 'timeout',
-  unsupported: 'unsupported',
-  invalid: 'invalid',
 };

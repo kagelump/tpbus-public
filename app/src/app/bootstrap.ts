@@ -67,7 +67,7 @@ import {
 } from '../core/location/locate-cycle';
 import { BOOT_EFFECTS, settingEffects, SettingsController, SettingsMenu, SettingsView, type SettingEffect } from '../features/settings';
 import { responsivenessSync, wireUsage } from './usage-wiring';
-import { work } from '../measurement/work';
+import { onOwnTask, work } from '../measurement/work';
 import './work-instrumentation';
 import { RideReminderUi } from '../features/journey/reminder-ui';
 import { nativeRideReminder, openLocationSettings } from '../platform/ride-reminder';
@@ -85,7 +85,7 @@ import type { DeviceFix } from '../ports/location';
 import { PageLocationService } from '../services/location';
 import { ArrivalsService } from '../services/arrivals';
 import { IntercityService, type KlTransport } from '../services/intercity';
-import { failureReports, feedDown, rethrow, wireAppFailures } from './failure-reports';
+import { failureReports, feedDown, reportedStorage, rethrow, wireAppFailures } from './failure-reports';
 import { liveKlTransport } from '../platform/kl-transport';
 import { intercityMode } from '../ui/intercity-mode';
 import { bindSlots, Channel, ClaimChannel } from '../shell/events';
@@ -489,7 +489,7 @@ export function bootstrap(env: AppEnv): void {
   bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
   /** `window.__tpbus.view` (dev and VITE_DEBUG builds), once the map is up: the browser flows' renderer-neutral view of the map. */
   let viewHook: ViewHook | null = null;
-  const homeStorage = (() => {
+  const homeStorage = reportedStorage(() => {
     try {
       // Perf scenario builds keep settings, favourites and history in memory: every run starts the same, and a perf build installed over
       // the app leaves its saved data alone.
@@ -505,7 +505,7 @@ export function bootstrap(env: AppEnv): void {
     } catch {
       return null;
     }
-  })();
+  }, failed);
   /** The one owner of the device location: watch, latest fix, last-known fix across launches. Started by startLocation. Read only
    *  through `locationService` (services/location, step 1.4), which publishes its fix, heading, permission and watch as one store. */
   const tracker = new LocationTracker(deviceLocation, homeStorage, Date.now, (event, extra) => tlog(event, undefined, extra));
@@ -1468,7 +1468,7 @@ export function bootstrap(env: AppEnv): void {
       mapReady = mapHost.init('map', [], startCamera);
     mapReady.catch(() => {}); // awaited below; this only keeps an early failure from being reported as unhandled meanwhile
     dataChoice = fixtureParam === 'long' ? 'long' : fixture;
-    const dataInit = data.init(dataChoice);
+    const dataInit = data.init(dataChoice).then(onOwnTask('worker_reply')); // building and drawing it is a task apart from reading it
     dataInit.catch(() => {}); // awaited below, after the map is on screen
     // The stops as last loaded, kept small on this thread: the map draws them before the full stop data arrives from the worker.
     // Not under ?replay or ?record either: their index is not the device's, and neither reads or writes the device's copy.
@@ -2945,7 +2945,7 @@ export function bootstrap(env: AppEnv): void {
   if (postHogSearchQa) window.addEventListener('pagehide', postHogSearchQa.controls.stop);
   /** Place search's data, shipped in the app and loaded on the first place search (app/place-source.ts). */
   const placeSource = new PlaceSource({ base: PLACES_BASE, changed: () => searchScreen.searchCtl.placesChanged() });
-  wireAppFailures({ data, intercity, placeSource }, { fail, failed }); // a held-back OTA bundle is reported as `ota_failed` (reportOta)
+  wireAppFailures({ data, intercity, placeSource, tracker, homeStore }, { fail, failed }); // a held-back OTA bundle is reported as `ota_failed` (reportOta)
   const searchScreen = new SearchScreenController({
     $,
     analytics: postHogSearchQa?.analytics ?? usage ?? measurement.analytics,
@@ -4137,9 +4137,7 @@ export function bootstrap(env: AppEnv): void {
     keypad.refresh();
   }
   function applyBusesButtons() {
-    const buses = settings.get().showBuses;
-    $('busesbtn').setAttribute('aria-checked', String(buses));
-    $('menubtn').classList.toggle('live', buses);
+    $('busesbtn').setAttribute('aria-checked', String(settings.get().showBuses));
   }
   /** The Experiments switches and the buses' 3D models (live buses and 3D both decide it). */
   function applyBusLook() {

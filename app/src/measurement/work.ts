@@ -101,6 +101,20 @@ export function workTurn(kind: WorkKind): void {
   queueMicrotask(hop);
 }
 
+/**
+ * For a promise chain (`.then(onOwnTask(kind))`): hands the value on in a task of its own, a turn named `kind`, so what resumes with it
+ * does not add to the task that settled the promise and the page's timers, taps and frames get in between.
+ */
+export const onOwnTask =
+  (kind: WorkKind) =>
+  <T>(value: T): Promise<T> =>
+    new Promise(resolve =>
+      setTimeout(() => {
+        workTurn(kind);
+        resolve(value);
+      }, 0),
+    );
+
 function closeTurn(): void {
   const t = turn;
   if (!t) return;
