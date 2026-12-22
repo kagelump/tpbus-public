@@ -731,9 +731,10 @@ export class HomePanel {
   /** The rider asked for the stops that did not load: the button says it is trying, and a screen reader hears how it ended. */
   private async retryStops() {
     const { regions, announce, lang } = this.deps;
-    if (!regions || regions.arriving) return;
+    const at = this.origin;
+    if (!regions || !at || regions.arriving) return;
     await regions.retry();
-    announce(this.origin && regions.failedAt(this.origin) ? stopsFailedText(lang()) : tr(lang(), '站牌已載入', 'Stops loaded'));
+    announce(regions.failedAt(at) ? stopsFailedText(lang()) : tr(lang(), '站牌已載入', 'Stops loaded'));
   }
   private selectTab(tab: HomeTab, focus = false) {
     if (tab === this.tab) return;

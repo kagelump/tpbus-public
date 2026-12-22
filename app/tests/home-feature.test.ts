@@ -456,6 +456,56 @@ describe('HomePanel live times', () => {
     expect(watches[0]!.log).toEqual(['start', 'stop']);
   });
 
+  it('Retry for stops that did not load: asks again once, keeps focus on the button and says how it ended', async () => {
+    document.body.innerHTML = HOME_DOM;
+    const said: string[] = [];
+    let failed = true,
+      finish = () => {},
+      asks = 0;
+    const regions = {
+      arriving: false,
+      failedAt: () => failed,
+      retry: () => {
+        asks++;
+        regions.arriving = true;
+        panel.paint();
+        return new Promise<void>(r => (finish = r));
+      },
+    };
+    const panel = new HomePanel({
+      watch: () => ({ start: () => {}, stop: () => {} }),
+      data: () => ({ index: INDEX, places: [], locToPlace: new Map() }),
+      favorites: () => [],
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'en',
+      regions,
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      onHeight: () => {},
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: t => void said.push(t),
+    });
+    panel.origin = { lat: 24.162, lon: 120.6483, accuracyM: 20, source: 'you' };
+    panel.show(1);
+    const btn = () => document.querySelector<HTMLButtonElement>('#home-glance [data-home-action="retry-stops"]')!;
+    btn().focus();
+    btn().click();
+    btn().click(); // already trying
+    expect([asks, btn().textContent, document.activeElement === btn()]).toEqual([1, 'Retrying…', true]);
+    regions.arriving = false;
+    finish();
+    await new Promise(r => setTimeout(r));
+    btn().click();
+    failed = regions.arriving = false;
+    finish();
+    await new Promise(r => setTimeout(r));
+    expect(said).toEqual(["Some stops here couldn't be loaded", 'Stops loaded']);
+    panel.hide();
+  });
+
   it('put away (#465): hidden and inert, its live times paused and the Nearby FAB up; the FAB brings it back at peek', () => {
     document.body.innerHTML = HOME_DOM;
     const log: string[] = [];

@@ -2,7 +2,13 @@
 // view's (debounced, zoom-gated, capped), a deep link (bounded wait for the catalog to have its region, no listener left behind) and
 // the re-ask after a worker restart.
 import { describe, expect, it } from 'vitest';
-import { REGION_LINK_WAIT_MS, REGION_RETRY_MIN_MS, REGION_VIEW_DEBOUNCE_MS, SchedRegions } from '../src/services/sched-regions';
+import {
+  REGION_LINK_WAIT_MS,
+  REGION_RETRY_MIN_MS,
+  REGION_RETRY_SHOWN_MS,
+  REGION_VIEW_DEBOUNCE_MS,
+  SchedRegions,
+} from '../src/services/sched-regions';
 import { MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
 import { manifest } from './fixtures/sched-regions';
 
@@ -11,7 +17,7 @@ const inBbb = { west: 121.1, south: 24.5, east: 121.2, north: 24.6 };
 
 function setup(
   o: {
-    ensure?: (ids: string[]) => Promise<{ loaded: string[] }>;
+    ensure?: (ids: string[]) => Promise<{ loaded: string[]; none?: boolean }>;
     manifest?: () => Promise<unknown>;
     onSettled?: () => void;
     onArriving?: () => void;
@@ -138,13 +144,35 @@ describe('SchedRegions', () => {
     }
     expect(asks).toEqual([2, 2, 3, 3, 3, 3, 4]); // after 5, 10 and 20 s more
     up = true;
-    await s.svc.retry(); // the rider, or the connection back
+    const tried = s.svc.retry(); // the rider, or the connection back
+    expect(s.svc.arriving).toBe(true); // shown as running, however fast the answer
+    await flushMicrotasks();
     s.adopt(['aaa']);
-    expect(s.svc.failedAt(inside)).toBe(false);
+    expect(s.svc.arriving).toBe(true);
+    await s.clock.advanceAsync(REGION_RETRY_SHOWN_MS);
+    await tried;
+    expect([s.svc.failedAt(inside), s.svc.arriving]).toEqual([false, false]);
     const n = s.asked.length;
     await s.clock.advanceAsync(3_600_000);
     await s.svc.retry();
     expect(s.asked).toHaveLength(n);
+  });
+
+  it('asks for other regions neither put a retry off nor lengthen its wait', async () => {
+    const s = setup({ ensure: async ids => ({ loaded: ids.filter(id => id !== 'aaa') }) });
+    await s.rest(inAaa);
+    for (let i = 0; i < 4; i++) {
+      await s.clock.advanceAsync(1000);
+      await s.rest(inBbb);
+    }
+    expect(s.asked.filter(ids => ids.includes('aaa'))).toHaveLength(2); // the view's, and the retry 5 s later
+  });
+
+  it('data with no regions (the fixture) has none missing', async () => {
+    const s = setup({ ensure: async () => ({ loaded: [], none: true }) });
+    await s.rest(inAaa);
+    await s.clock.advanceAsync(3_600_000);
+    expect([s.asked.length, s.svc.failedAt({ lat: 23.15, lon: 120.15 })]).toEqual([1, false]);
   });
 
   it('retries a manifest that could not be read, and says stops may be missing anywhere in Taiwan meanwhile', async () => {
@@ -158,6 +186,20 @@ describe('SchedRegions', () => {
     expect(s.asked).toEqual([['aaa']]);
     s.adopt(['aaa']);
     expect(s.svc.failedAt({ lat: 23.15, lon: 120.15 })).toBe(false);
+
+    // Read again with no region in view: whoever said stops may be missing is told at once.
+    let settled = 0;
+    online = false;
+    const sea = setup({
+      manifest: async () => (online ? manifest() : Promise.reject(new Error('offline'))),
+      onSettled: () => void settled++,
+    });
+    await sea.svc.refresh();
+    online = true;
+    settled = 0;
+    await sea.clock.advanceAsync(REGION_RETRY_MIN_MS);
+    await flushMicrotasks();
+    expect([settled, sea.svc.arriving]).toEqual([1, false]);
   });
 
   it('before the map reports its bounds, asks for the region under the centre', async () => {

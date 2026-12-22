@@ -28,6 +28,8 @@ export const REGION_LINK_WAIT_MS = 5000;
 /** The wait before a failed region is asked for again: doubled after each failure in a row, up to the maximum. */
 export const REGION_RETRY_MIN_MS = 5000;
 export const REGION_RETRY_MAX_MS = 5 * 60_000;
+/** The shortest time a retry the rider asked for shows as running. */
+export const REGION_RETRY_SHOWN_MS = 600;
 
 /** The manifest in an answer to its download: none where there is no such file; a server's own failure rejects, to be asked again. */
 export const manifestOf = (r: Response): Promise<unknown> | null =>
@@ -37,7 +39,7 @@ export interface SchedRegionsDeps {
   /** The manifest, raw (`geo/sched/regions.json`); a missing file is no regions. Rejects on a network failure (asked again later). */
   manifest(): Promise<unknown>;
   /** Ask the data core for these regions (DataClient.ensureRegions); resolves after the index with them laid was posted. */
-  ensure(ids: string[]): Promise<{ loaded: string[] }>;
+  ensure(ids: string[]): Promise<{ loaded: string[]; none?: boolean }>;
   /** The regions laid over the catalog in use (`index.intercity.regions`). */
   laid(): readonly string[];
   /** The ids whose regions must stay loaded: the favourites, the open route, the open stop's locations. */
@@ -70,6 +72,7 @@ export class SchedRegions {
   /** Failures in a row, for the wait before the next retry. */
   private failures = 0;
   private retryTimer: Cancel | null = null;
+  private retrying = false;
 
   constructor(private readonly d: SchedRegionsDeps) {}
 
@@ -99,7 +102,7 @@ export class SchedRegions {
    * yet laid, or an ask is in flight. False again once an ask failed, so nothing says "loading" for ever.
    */
   get arriving(): boolean {
-    if (!this.answered || this.loading) return true;
+    if (!this.answered || this.loading || this.retrying) return true;
     const laid = this.d.laid();
     return !!this.viewTimer && regionsInView(this.known.regions, this.view!.bounds, this.view!.zoom).some(id => !laid.includes(id));
   }
@@ -113,24 +116,40 @@ export class SchedRegions {
     );
   }
 
-  /** Ask again now for what did not load (the rider's tap, the connection back); nothing when all did. The waits start over. */
+  /**
+   * Ask again now for what did not load (the rider's tap, the connection back); nothing when all did, or while a retry runs. The waits
+   * start over. Takes at least REGION_RETRY_SHOWN_MS, so a tap that fails at once offline is still seen to have done something.
+   */
   async retry(): Promise<void> {
-    if (!this.manifestFailed && !this.failed.size) return;
+    if (!this.missing) return;
     this.failures = 0;
-    await this.askFailed();
+    if (!this.retrying) await this.askFailed(new Promise<void>(resolve => this.d.scheduler.after(REGION_RETRY_SHOWN_MS, resolve)));
   }
-  private askFailed() {
+  private get missing(): boolean {
+    return this.manifestFailed || this.failed.size > 0;
+  }
+  private async askFailed(shown?: Promise<void>) {
     this.retryTimer?.();
     this.retryTimer = null;
-    return this.ask([...this.failed].slice(-REGION_VIEW_MAX));
+    this.retrying = true;
+    this.d.onArriving?.();
+    await this.ask([...this.failed].slice(-REGION_VIEW_MAX));
+    await shown;
+    this.retrying = false;
+    this.settle();
   }
-  /** Everything asked for is answered: while something is missing, ask again after the wait. */
+  /**
+   * Everything asked for is answered: while something is missing, a retry is due after the wait. One already due stays as it is, so asks
+   * for other regions (the rider pans on) neither put it off nor lengthen the wait.
+   */
   private settle() {
-    this.retryTimer?.();
-    this.retryTimer = null;
-    if (!this.manifestFailed && !this.failed.size) this.failures = 0;
-    else
-      this.retryTimer = this.d.scheduler.after(Math.min(REGION_RETRY_MIN_MS * 2 ** this.failures++, REGION_RETRY_MAX_MS), () => {
+    if (this.retrying) return; // askFailed settles
+    if (!this.missing) {
+      this.retryTimer?.();
+      this.retryTimer = null;
+      this.failures = 0;
+    } else
+      this.retryTimer ??= this.d.scheduler.after(Math.min(REGION_RETRY_MIN_MS * 2 ** this.failures++, REGION_RETRY_MAX_MS), () => {
         void this.askFailed();
       });
     this.d.onSettled?.();
@@ -189,6 +208,7 @@ export class SchedRegions {
 
   /** The pinned regions, `extra` and the view's, the view's capped so all of them stay within MAX_REGIONS (at least one for the view). */
   private async ask(extra: readonly string[] = []): Promise<{ loaded: string[] }> {
+    const unread = this.manifestFailed;
     const rs = await this.regions();
     const pinned = [...new Set([...extra, ...regionsOfIds(rs, this.d.pinnedIds(), this.d.laid())])];
     const room = Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - pinned.length));
@@ -197,7 +217,7 @@ export class SchedRegions {
     if (!ids.length) {
       const first = !this.answered;
       this.answered = true;
-      if ((first || this.manifestFailed) && !this.asking) this.settle();
+      if ((first || unread || this.manifestFailed) && !this.asking) this.settle();
       return { loaded: [] };
     }
     this.wanted = ids;
@@ -207,9 +227,10 @@ export class SchedRegions {
   private async send(ids: string[]): Promise<{ loaded: string[] }> {
     this.asking++;
     if (this.loading) this.d.onArriving?.();
-    let loaded: string[] = [];
+    let loaded: string[] = [],
+      none: boolean | undefined;
     try {
-      ({ loaded } = await this.d.ensure(ids));
+      ({ loaded, none } = await this.d.ensure(ids));
       return { loaded };
     } catch (e) {
       this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
@@ -218,7 +239,7 @@ export class SchedRegions {
       this.answered = true;
       for (const id of ids) {
         this.failed.delete(id);
-        if (!loaded.includes(id)) this.failed.add(id);
+        if (!none && !loaded.includes(id)) this.failed.add(id);
       }
       if (!--this.asking) this.settle();
     }

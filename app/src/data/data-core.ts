@@ -89,6 +89,8 @@ export interface DataCoreDeps {
 /** What `ensureRegions` answers: the regions asked for that are loaded now. */
 export interface EnsureRegionsResult {
   loaded: string[];
+  /** This data has no regions at all (the fixture data): none failed to load. */
+  none?: boolean;
 }
 /** The bundled intercity data next to the seed, or null when the build has none (a 404, or the dev server's index.html). */
 export const downloadIntercity = async (seedUrl: string): Promise<IntercityBundle | null> => {
@@ -96,9 +98,10 @@ export const downloadIntercity = async (seedUrl: string): Promise<IntercityBundl
   const raw = await fetchJsonGz<unknown>(url).catch(() => fetchJsonGz<unknown>(url.replace(/\.gz$/, '')).catch(() => null));
   return intercityBundle(raw);
 };
-/** The region manifest next to the seed; none for a missing file (a 404, or the dev server's index.html). A network failure rejects. */
+/** The region manifest next to the seed; none for a missing file (a 404, or the dev server's index.html). A network or server failure rejects. */
 export const downloadRegionsManifest = async (seedUrl: string): Promise<SchedRegion[]> => {
   const r = await fetch(new URL(REGIONS_MANIFEST, seedUrl));
+  if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
   if (!r.ok) return [];
   return regionManifest(await r.json().catch(() => null)).regions;
 };
@@ -217,7 +220,8 @@ export class DataCore {
   async ensureRegions(ids: readonly string[]): Promise<EnsureRegionsResult> {
     const { regionFile } = this.deps;
     const seedUrl = this.seedUrl;
-    if (!regionFile || !seedUrl || this.disposed) return { loaded: [] };
+    if (!regionFile || !seedUrl) return { loaded: [], none: true };
+    if (this.disposed) return { loaded: [] };
     const manifest = await this.regionsManifest(seedUrl);
     const rows = [...new Set(ids)].map(id => manifest.find(r => r.id === id)).filter((r): r is SchedRegion => !!r);
     const got = await Promise.all(rows.map(r => this.loadRegion(seedUrl, r)));

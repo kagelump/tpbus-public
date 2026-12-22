@@ -236,20 +236,21 @@ export const stopsFailedText = (lang: Lang) => tr(lang, '這一帶有些站牌�
 /**
  * Stops around here did not load (a county's data, core/sched-regions): said above whatever is listed, with a retry; it also retries by
  * itself. Not where most of the stops listed are Taipei's or New Taipei's own, which are always loaded: a neighbouring county's box
- * reaches in there, and the stops that matter are not missing.
+ * reaches in there, and the stops that matter are not missing. `pane`: both are in the page, so each button has its own focus key.
  */
-function stopsFailedNote(v: HomeView): string {
+function stopsFailedNote(v: HomeView, pane: 'glance' | 'panel'): string {
   if (!missingStops(v)) return '';
   const { lang, stopsArriving: busy } = v;
   const btn = busy ? tr(lang, '重試中…', 'Retrying…') : tr(lang, '重試', 'Retry');
-  return `<div class="home-note" role="note"><span class="hn-text"><b>${stopsFailedText(lang)}</b><small>${tr(lang, '附近可能還有其他站牌', 'There may be more stops nearby')}</small></span><button type="button" class="hn-btn" data-home-action="retry-stops" data-focus-key="home:action:retry-stops"${busy ? ' aria-busy="true"' : ''}>${btn}</button></div>`;
+  return `<div class="home-note" role="note"><span class="hn-text"><b>${stopsFailedText(lang)}</b><small>${tr(lang, '最近的站牌可能沒有列出', 'The closest stops may not be listed')}</small></span><button type="button" class="hn-btn" data-home-action="retry-stops" data-focus-key="home:action:retry-stops:${pane}"${busy ? ' aria-busy="true"' : ''}>${btn}</button></div>`;
 }
 const missingStops = ({ model, stopsFailed }: HomeView): boolean =>
   !!stopsFailed && model.nearby.filter(s => isScheduledId(s.locationId)).length * 2 >= model.nearby.length;
 
 /**
- * What stands where the cards would. Nothing when stops did not load: the note above says so, and "no stops" would not be true. While stops may still arrive, that they are loading. With stops nearby but none near enough for a
- * card (homeModel widened the search past NEARBY_RADIUS_M), how far the nearest is: the list below has them. With none at all, why, in
+ * What stands where the cards would. Nothing when stops did not load: the note above says so, and "no stops" would not be true. While
+ * stops may still arrive, that they are loading. With stops nearby but none near enough for a card (homeModel widened the search past
+ * NEARBY_RADIUS_M), how far the nearest is: the list below has them. With none at all, why, in
  * the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there).
  */
 function emptyNearby(v: HomeView): string {
@@ -345,7 +346,7 @@ export function renderHomeGlance(v: HomeView): string {
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v)}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v, 'glance')}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
@@ -387,7 +388,7 @@ export function renderHomePanel(v: HomeView): string {
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
-  const note = stopsFailedNote(v) + homeNote(model, v.location, lang, v.locate);
+  const note = stopsFailedNote(v, 'panel') + homeNote(model, v.location, lang, v.locate);
   if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(v) : noOriginHint(model, v.location, lang)}`;
   return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
