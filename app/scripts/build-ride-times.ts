@@ -4,18 +4,29 @@
 //
 // Writes the planner's ride-time pack (core/planner/ride-times.ts): --out public/geo/ride-times.json (Taipei) and ride-times-ntpc.json
 // beside it (New Taipei, kept in the private repo like the other New Taipei data).
-//   npx vite-node scripts/build-ride-times.ts -- --passes a.csv.gz,b.csv.gz,… [--dir feeds] --out public/geo/ride-times.json
-// --evaluate: fits on the --passes days and scores ride-time models on the --test day instead of writing anything:
-//   flat (the planner today), global (one ratio per time bucket), route (a ratio per route direction and time bucket) and
-//   hop (a ratio per stop-to-stop hop and time bucket) and shape (the route's per-hop shape × its bucket ratio: what the pack holds).
-//   npx vite-node scripts/build-ride-times.ts -- --passes a.csv.gz,b.csv.gz --test c.csv.gz [--dir feeds] --evaluate
+//   npx vite-node scripts/build-ride-times.ts -- --passes a.csv.gz,b.csv.gz,… [--dir feeds] --quantile 0.8 --out public/geo/ride-times.json
+// --evaluate: fits on the --passes days and scores ride-time models on the --test day instead of writing anything: flat (the planner's
+//   own estimate), global (one ratio per time bucket), route (a ratio per route direction and time bucket), fit (the route's per-hop shape
+//   × its bucket ratio: what the pack holds; ride-time-fit.ts) and, with --pack, the pack files given (fitted on other days).
+//   npx vite-node scripts/build-ride-times.ts -- --passes a.csv.gz,b.csv.gz --test c.csv.gz [--dir feeds] [--quantile 0.8] [--pack x.json,y.json] --evaluate
 import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
+import { distM } from '../src/core/geo';
 import type { TransitNetwork } from '../src/core/planner/network';
-import { RATIO_SCALE, RIDE_BANDS, RIDE_BUCKETS, rideBucket, type RideTimesFile } from '../src/core/planner/ride-times';
+import {
+  mergeRideTimes,
+  parseRideTimes,
+  RATIO_SCALE,
+  RIDE_BANDS,
+  RIDE_BUCKETS,
+  rideBucket,
+  timedNetwork,
+  type RideTimesFile,
+} from '../src/core/planner/ride-times';
 import { taipeiLocal } from '../src/core/planner/timing';
 import { loadPlannerFeeds } from './planner-feeds';
 import { buildTrips, parsePasses, type Trip } from './planner-replay';
+import { fitRideTimes, quantile, shapedS, spans, type Span } from './ride-time-fit';
 
 const args = process.argv.slice(2);
 const arg = (k: string) => {
@@ -24,42 +35,6 @@ const arg = (k: string) => {
 };
 
 const bucketOf = (epochS: number) => rideBucket(epochS * 1000);
-
-/** Rides between consecutive observed-or-filled positions, of at least MIN_SPAN_S estimated (single hops are GPS-timing noise). */
-const MIN_SPAN_S = 120;
-interface Span {
-  pattern: number;
-  a: number;
-  b: number;
-  bucket: number;
-  est: number;
-  obs: number;
-}
-function spans(net: TransitNetwork, trips: Trip[]): Span[] {
-  const out: Span[] = [];
-  for (const trip of trips) {
-    const pat = net.patterns[trip.pattern]!;
-    let a = trip.firstObserved;
-    for (let b = a + 1; b <= trip.last; b++) {
-      const est = pat.at[b]! - pat.at[a]!;
-      if (est < MIN_SPAN_S) continue;
-      const obs = trip.at[b]! - trip.at[a]!;
-      if (obs > 0 && Number.isFinite(obs)) out.push({ pattern: trip.pattern, a, b, bucket: bucketOf(trip.at[a]!), est, obs });
-      a = b;
-    }
-  }
-  return out;
-}
-
-const median = (xs: number[]) => {
-  if (!xs.length) return NaN;
-  const s = [...xs].sort((x, y) => x - y);
-  return s[s.length >> 1]!;
-};
-const pct = (xs: number[], q: number) => {
-  const s = [...xs].sort((x, y) => x - y);
-  return s[Math.min(s.length - 1, Math.floor(q * s.length))]!;
-};
 
 /** Trips from each passes file, and how many weekdays and weekend days the files cover (each file is one service day). */
 function loadTrips(net: TransitNetwork, files: string[]): { trips: Trip[]; days: { weekday: number; weekend: number } } {
@@ -74,70 +49,6 @@ function loadTrips(net: TransitNetwork, files: string[]): { trips: Trip[]; days:
     for (const t of buildTrips(net, passes).trips) trips.push(t);
   }
   return { trips, days };
-}
-
-/** Ratio models: observed ÷ estimated, by key, with at least `min` samples (else the fallback answers). */
-function ratioBy(train: Span[], key: (s: Span) => string, min: number, q = 0.5): Map<string, number> {
-  const groups = new Map<string, number[]>();
-  for (const s of train) {
-    const k = key(s);
-    (groups.get(k) ?? groups.set(k, []).get(k)!).push(s.obs / s.est);
-  }
-  const out = new Map<string, number>();
-  for (const [k, v] of groups) if (v.length >= min) out.set(k, q === 0.5 ? median(v) : pct(v, q));
-  return out;
-}
-
-/** Per hop: each span's ratio spread over its hops, a hop's ratio the median over the spans covering it. */
-function hopRatios(train: Span[], min: number): Map<string, number> {
-  const groups = new Map<string, number[]>();
-  for (const s of train)
-    for (let i = s.a; i < s.b; i++) {
-      const k = `${s.pattern}|${i}|${s.bucket}`;
-      (groups.get(k) ?? groups.set(k, []).get(k)!).push(s.obs / s.est);
-    }
-  const out = new Map<string, number>();
-  for (const [k, v] of groups) if (v.length >= min) out.set(k, median(v));
-  return out;
-}
-
-interface Fit {
-  all: number;
-  global: Map<string, number>;
-  route: Map<string, number>;
-  routeAny: Map<string, number>;
-  /** Per hop, observed ÷ (estimate × its route's bucket ratio), over the day: the route's shape. */
-  shape: Map<string, number>;
-  routeRatio: (s: Pick<Span, 'pattern' | 'bucket'>) => number;
-}
-
-function fit(train: Span[], q = 0.5): Fit {
-  // The shape is fitted against the median ratios; the ratios the pack ships (and its route ratio) are at quantile q.
-  const ratios = (qq: number) => {
-    const global = ratioBy(train, s => `${s.bucket}`, 1, qq);
-    const all =
-      qq === 0.5
-        ? median(train.map(s => s.obs / s.est))
-        : pct(
-            train.map(s => s.obs / s.est),
-            qq,
-          );
-    const route = ratioBy(train, s => `${s.pattern}|${s.bucket}`, 3, qq);
-    const routeAny = ratioBy(train, s => `${s.pattern}`, 3, qq);
-    const routeRatio = (s: Pick<Span, 'pattern' | 'bucket'>) =>
-      route.get(`${s.pattern}|${s.bucket}`) ?? routeAny.get(`${s.pattern}`) ?? global.get(`${s.bucket}`) ?? all;
-    return { all, global, route, routeAny, routeRatio };
-  };
-  const med = ratios(0.5);
-  const groups = new Map<string, number[]>();
-  for (const s of train) {
-    const r = s.obs / s.est / med.routeRatio(s);
-    for (let i = s.a; i < s.b; i++)
-      (groups.get(`${s.pattern}|${i}`) ?? groups.set(`${s.pattern}|${i}`, []).get(`${s.pattern}|${i}`)!).push(r);
-  }
-  const shape = new Map<string, number>();
-  for (const [k, v] of groups) if (v.length >= 3) shape.set(k, median(v));
-  return { ...(q === 0.5 ? med : ratios(q)), shape };
 }
 
 /**
@@ -173,48 +84,73 @@ const byte = (ratio: number) => Math.max(1, Math.min(255, Math.round(ratio * RAT
 /**
  * --quantile q: the route and citywide ratios at this quantile of the observed rides instead of the median (0.5). Above it plans a
  * little slower than the typical bus, so fewer riders arrive later than shown.
+ * The shipped pack is at 0.8 of ten-minute rides (RIDE_SPAN_S): on the replay, with a lower one more trips arrive later than shown.
  */
 const QUANTILE = Number(arg('--quantile') ?? 0.5);
 const PASSES = (arg('--passes') ?? '').split(',').filter(Boolean);
 if (!PASSES.length) throw new Error('--passes a.csv.gz,b.csv.gz is required');
 const { net } = await loadPlannerFeeds(arg('--dir'));
 const { trips: fitTrips, days } = loadTrips(net, PASSES);
-const train = spans(net, fitTrips);
-const f = fit(train, QUANTILE);
-console.log(`fit: ${PASSES.length} days (${days.weekday} weekday, ${days.weekend} weekend), ${train.length} rides`);
+const f = fitRideTimes(net, fitTrips, QUANTILE);
+console.log(`fit: ${PASSES.length} days (${days.weekday} weekday, ${days.weekend} weekend), ${fitTrips.length} trips`);
 
 if (args.includes('--evaluate')) {
   const TEST = arg('--test');
   if (!TEST) throw new Error('--evaluate needs --test day.csv.gz');
-  const test = spans(net, loadTrips(net, [TEST]).trips);
-  const hop = hopRatios(train, 3);
+  const { trips } = loadTrips(net, [TEST]);
+  // Rides between two passes of their own (whole seconds; a filled-in position is not one).
+  const seen = (s: Span, t: Trip) => Number.isInteger(t.at[s.a]!) && Number.isInteger(t.at[s.b]!);
+  const cut = (minS: number, keep: (s: Span, t: Trip) => boolean = () => true) =>
+    trips.flatMap(t => spans(net, [t], minS).filter(s => seen(s, t) && keep(s, t)));
+  const metres = (s: Span) => {
+    const [x, y] = [net.patterns[s.pattern]!.stops[s.a]!, net.patterns[s.pattern]!.stops[s.b]!];
+    return x < 0 || y < 0 ? 0 : distM(net.lat[x]!, net.lon[x]!, net.lat[y]!, net.lon[y]!);
+  };
+  const sets: Record<string, Span[]> = {
+    'rides of 2+ min': cut(120),
+    'rides of 10+ min': cut(600),
+    'rides of 25+ min': cut(1500),
+    'first hops': cut(1, s => s.a === 0 && s.b === 1),
+    'hops over 4 km': cut(1, s => s.b === s.a + 1 && metres(s) > 4000),
+  };
   const models: Record<string, (s: Span) => number> = {
     flat: s => s.est,
-    global: s => s.est * (f.global.get(`${s.bucket}`) ?? f.all),
-    route: s => s.est * f.routeRatio(s),
-    hop: s => {
-      // Each hop's own ratio where it has 3+ rides, else the route's; weighted by the hop's estimated seconds.
-      const pat = net.patterns[s.pattern]!;
-      let t = 0;
-      for (let i = s.a; i < s.b; i++) t += (pat.at[i + 1]! - pat.at[i]!) * (hop.get(`${s.pattern}|${i}|${s.bucket}`) ?? f.routeRatio(s));
-      return t;
-    },
-    // What the pack ships: the route's shape × its bucket ratio.
-    shape: s => {
-      const pat = net.patterns[s.pattern]!;
-      let t = 0;
-      for (let i = s.a; i < s.b; i++) t += (pat.at[i + 1]! - pat.at[i]!) * (f.shape.get(`${s.pattern}|${i}`) ?? 1);
-      return t * f.routeRatio(s);
-    },
+    global: s => s.est * (f.unknown.global.get(`${s.bucket}`) ?? f.unknown.all),
+    route: s => s.est * f.unknown.of(s.pattern, s.bucket),
+    fit: s => shapedS(net, f.shape, s) * f.ratio.of(s.pattern, s.bucket),
   };
-  console.log(`test: ${test.length} rides`);
-  for (const [name, model] of Object.entries(models)) {
-    const err = test.map(s => (model(s) - s.obs) / 60);
-    const abs = err.map(Math.abs);
-    const rel = test.map((s, i) => Math.abs(err[i]! * 60) / s.obs);
+  // --pack: files as shipped, scored through the planner's own timedNetwork.
+  const pack = mergeRideTimes(
+    (arg('--pack') ?? '')
+      .split(',')
+      .filter(Boolean)
+      .map(p => parseRideTimes(JSON.parse(readFileSync(p, 'utf8')))),
+  );
+  if (pack) {
+    const nets = Array.from({ length: RIDE_BUCKETS }, (_, b) => timedNetwork(net, pack, b));
+    models.pack = s => {
+      const { at } = nets[s.bucket]!.patterns[s.pattern]!;
+      return at[s.b]! - at[s.a]!;
+    };
+  }
+  for (const [set, test] of Object.entries(sets)) {
     console.log(
-      `${name.padEnd(6)} |err| p50 ${median(abs).toFixed(2)} min, p90 ${pct(abs, 0.9).toFixed(2)}; bias p50 ${median(err).toFixed(2)}; |err|/ride p50 ${median(rel).toFixed(2)} p90 ${pct(rel, 0.9).toFixed(2)}`,
+      `\n${set}: ${test.length}, ${(
+        quantile(
+          test.map(s => s.obs),
+          0.5,
+        ) / 60
+      ).toFixed(1)} min observed at the median`,
     );
+    for (const [name, model] of Object.entries(models)) {
+      const err = test.map(s => (model(s) - s.obs) / 60);
+      const abs = err.map(Math.abs);
+      const mean = abs.reduce((a, b) => a + b, 0) / abs.length;
+      const late = err.filter(e => e < -2).length / err.length;
+      console.log(
+        `  ${name.padEnd(6)} |err| mean ${mean.toFixed(2)} min, p50 ${quantile(abs, 0.5).toFixed(2)}, p90 ${quantile(abs, 0.9).toFixed(2)}; bias p50 ${quantile(err, 0.5).toFixed(2)}; over 2 min longer than planned ${(100 * late).toFixed(1)}%`,
+      );
+    }
   }
 } else {
   const OUT = arg('--out');
@@ -223,14 +159,14 @@ if (args.includes('--evaluate')) {
   const file: RideTimesFile = {
     v: 1,
     bands: RIDE_BANDS.map(([a, b]) => [a, b]),
-    global: Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.global.get(`${b}`) ?? f.all)),
+    global: Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.unknown.global.get(`${b}`) ?? f.unknown.all)),
     p: {},
   };
   net.patterns.forEach((p, pi) => {
-    if (p.rail || !f.routeAny.has(`${pi}`)) return;
+    if (p.rail || !f.ratio.routeAny.has(`${pi}`)) return;
     const shape = Uint8Array.from({ length: p.at.length - 1 }, (_, i) => byte(f.shape.get(`${pi}|${i}`) ?? 1));
-    // A bucket with too few rides: the route's all-day ratio, as the shape was fitted against (fit routeRatio).
-    const ratios = Uint8Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.routeRatio({ pattern: pi, bucket: b })));
+    // A bucket with too few rides: the route's all-day ratio, as the shape was fitted against (ride-time-fit.ts Ratios.of).
+    const ratios = Uint8Array.from({ length: RIDE_BUCKETS }, (_, b) => byte(f.ratio.of(pi, b)));
     const key = `${p.routeId}:${p.direction}`;
     // Two patterns of one route direction (never in the feeds today): keep the first.
     file.p[key] ??= [p.at.length, hex(shape), hex(ratios), hex(hw.get(pi) ?? new Uint8Array(RIDE_BUCKETS))];
