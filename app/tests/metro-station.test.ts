@@ -191,7 +191,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     kind: 'metro',
   };
   /** `below`: how far (points) the BL12 disc is under the map's centre. */
-  const make = (zoom: number, below = 0, pitch = 0) => {
+  const make = (zoom: number, below = 0, pitch = 0, fovDeg = 25) => {
     const tpe = marks.find(k => k.stations.includes('BL12'))!;
     const center: [number, number] = [tpe.lon, tpe.lat + (below * metresPerPt(zoom, tpe.lat)) / 110_574];
     const reveals: [number, number][] = [];
@@ -204,7 +204,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
       select: sel => sels.push(sel),
       camera: () => ({ center, zoom, bearing: 0, pitch, framing: { top: 100, bottom: 60 } }),
       settled: then => then(),
-      room: () => ({ height: 800, cardTop: 400 }), // the band's middle is at 420, the room above the card's at 250
+      room: () => ({ height: 800, cardTop: 400, fovDeg }), // the band's middle is at 420, the room above the card's at 250
       reveal: c => reveals.push(c),
       announce: () => {},
       planTo: null,
@@ -248,14 +248,17 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     // the centre sits below it: the station shows midway between the top chrome and the card
     expect(((tpe.lat - lat) * 110_574) / metresPerPt(16.8, tpe.lat)).toBeCloseTo(420 - 250, 3);
   });
-  it('on a tilted map the station is framed by its place on screen: the centre lies farther off', () => {
-    const tpe = marks.find(k => k.stations.includes('BL12'))!;
-    const { s, reveals } = make(13, 0, 52);
-    s.tap(tpe.stations[0]!);
-    const p = (52 * Math.PI) / 180,
-      g = ((tpe.lat - reveals[0]![1]) * 110_574) / metresPerPt(16.8, tpe.lat); // along the ground, in points at the centre
-    expect((g * Math.cos(p)) / (1 + (g * Math.sin(p)) / (1.5 * 800))).toBeCloseTo(420 - 250, 3);
-  });
+  it.each([25, 36.87])(
+    'on a tilted map (field of view %d°) the station is framed by its place on screen: the centre lies farther off',
+    fov => {
+      const tpe = marks.find(k => k.stations.includes('BL12'))!;
+      const { s, reveals } = make(13, 0, 52, fov);
+      s.tap(tpe.stations[0]!);
+      const p = (52 * Math.PI) / 180,
+        g = ((tpe.lat - reveals[0]![1]) * 110_574) / metresPerPt(16.8, tpe.lat); // along the ground, in points at the centre
+      expect((g * Math.cos(p)) / (1 + (g * Math.sin(p)) / (400 / Math.tan((fov * Math.PI) / 360)))).toBeCloseTo(420 - 250, 3);
+    },
+  );
   it('waits for the card to stop moving, then measures it', () => {
     let top = 463,
       now = 0,

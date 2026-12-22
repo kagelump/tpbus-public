@@ -1,5 +1,6 @@
 // features/metro/wiring: the station card's hooks into the app (in the metro chunk, off the launch bundle): the map card's ✕ and buttons,
 // the map's station taps, and switching both with the layer (taps and search find stations only while it shows in full).
+import { FOV_DEG } from '../../core/fit';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
 import type { MapCard } from '../../ui/map-card';
 import type { MetroStations, MetroStationsDeps } from './controller';
@@ -42,6 +43,8 @@ export function whenStill(read: () => unknown): (then: () => void) => void {
   };
 }
 
+/** MapLibre Native's vertical field of view. */
+const NATIVE_FOV_DEG = 36.87;
 const cardEl = () => document.getElementById('mapcard');
 
 export function wireStations(
@@ -49,6 +52,8 @@ export function wireStations(
   st: MetroStationDeps,
   app: {
     lang: MetroStationsDeps['lang'];
+    /** The native map draws (its field of view is MapLibre Native's). */
+    native: boolean;
     select(sel: MetroSelection | null): void;
     setTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((markId: string) => void) | null): void;
   },
@@ -76,7 +81,7 @@ export function wireStations(
     },
     select: app.select,
     // The card's place in the layout, not on screen: it slides in.
-    room: () => ({ height: innerHeight, cardTop: cardEl()?.offsetTop ?? innerHeight }),
+    room: () => ({ height: innerHeight, cardTop: cardEl()?.offsetTop ?? innerHeight, fovDeg: app.native ? NATIVE_FOV_DEG : FOV_DEG }),
     settled: whenStill(() => cardEl()?.offsetTop),
   });
   let live = false;

@@ -25,8 +25,9 @@ export interface MetroStationsDeps {
   select(sel: MetroSelection | null): void;
   /** The map's camera now, and the band its centre is the middle of (`framing`: what the chrome covers at the top and bottom). */
   camera(): { center: readonly [number, number]; zoom: number; bearing: number; pitch: number; framing: { top: number; bottom: number } };
-  /** The screen's height and the open card's top edge on it (points): the station shows between the top chrome and the card. */
-  room(): { height: number; cardTop: number };
+  /** The screen's height and the open card's top edge on it (points): the station shows between the top chrome and the card. `fovDeg`:
+   *  the map's vertical field of view. */
+  room(): { height: number; cardTop: number; fovDeg: number };
   /** Calls `then` once the card has stopped moving with the sheet under it. */
   settled(then: () => void): void;
   /** Moves the map (the card is up when this is called). */
@@ -61,17 +62,15 @@ export interface MetroStations {
   relabel(): void;
 }
 
-/** Tilted, how far the camera is from the map's centre, in screen heights (MapLibre's field of view). */
-const CAMERA_HEIGHTS = 1.5;
 type Tilt = { pitch: number; bearing: number };
 
-/** The map centre that shows `at` `pt` points above the centre of the screen (`height` high) at `zoom`. */
-function above(at: { lon: number; lat: number }, zoom: number, pt: number, cam: Tilt, height: number): [number, number] {
+/** The map centre that shows `at` `pt` points above the centre of the screen at `zoom` (`eye`: the camera's distance). */
+function above(at: { lon: number; lat: number }, zoom: number, pt: number, cam: Tilt, eye: number): [number, number] {
   const k = Math.PI / 180,
     p = cam.pitch * k,
     b = cam.bearing * k,
     // Along the ground: tilted, the same distance on screen is a longer way, the more so the higher up.
-    m = (pt / Math.max(0.2, Math.cos(p) - (pt * Math.sin(p)) / (CAMERA_HEIGHTS * height))) * metresPerPt(zoom, at.lat);
+    m = (pt / Math.max(0.2, Math.cos(p) - (pt * Math.sin(p)) / eye)) * metresPerPt(zoom, at.lat);
   // The centre lies straight down the screen from the station: the bearing's opposite.
   const east = -m * Math.sin(b),
     north = -m * Math.cos(b);
@@ -81,15 +80,15 @@ function above(at: { lon: number; lat: number }, zoom: number, pt: number, cam: 
 /** The room the open station takes round its centre (points): its ring, and its name under it. */
 const STATION_ROOM_PT = 44;
 
-/** How far above the map's centre `at` is on a screen `height` high (points; negative: below it): `above`, the other way round. */
-function heightAbove(at: { lon: number; lat: number }, c: Tilt & { center: readonly [number, number]; zoom: number }, height: number) {
+/** How far above the map's centre `at` is on screen (points; negative: below it): `above`, the other way round. */
+function heightAbove(at: { lon: number; lat: number }, c: Tilt & { center: readonly [number, number]; zoom: number }, eye: number) {
   const k = Math.PI / 180,
     p = c.pitch * k,
     b = c.bearing * k,
     east = (at.lon - c.center[0]) * 111_320 * Math.cos(at.lat * k),
     north = (at.lat - c.center[1]) * 110_574,
     g = (north * Math.cos(b) + east * Math.sin(b)) / metresPerPt(c.zoom, at.lat);
-  return (g * Math.cos(p)) / Math.max(0.2, 1 + (g * Math.sin(p)) / (CAMERA_HEIGHTS * height));
+  return (g * Math.cos(p)) / Math.max(0.2, 1 + (g * Math.sin(p)) / eye);
 }
 
 /** Below this zoom only a tap on a station's disc itself opens it (§21). */
@@ -139,14 +138,15 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
    *  leaves the map where it is unless one of them covers the station. */
   const clear = (mark: MetroMark, frame: boolean) => {
     const cam = d.camera(),
-      { height, cardTop } = d.room(),
+      { height, cardTop, fovDeg } = d.room(),
+      eye = height / 2 / Math.tan((fovDeg * Math.PI) / 360),
       { top, bottom } = cam.framing,
       centre = (top + height - bottom) / 2,
-      y = centre - heightAbove(mark, cam, height),
+      y = centre - heightAbove(mark, cam, eye),
       far = frame || cam.zoom < STATION_ZOOM - 1;
     if (far || y > cardTop - STATION_ROOM_PT || y < top) {
       const zoom = far ? Math.max(cam.zoom, STATION_ZOOM) : cam.zoom;
-      d.reveal(above(mark, zoom, centre - (top + cardTop) / 2, cam, height), zoom);
+      d.reveal(above(mark, zoom, centre - (top + cardTop) / 2, cam, eye), zoom);
     }
   };
   /** The card went away (✕, another card, a stop opened): the ring and exits go with it. */
