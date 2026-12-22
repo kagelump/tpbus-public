@@ -106,6 +106,12 @@ try {
   );
   await page.locator('#plan-sheet .pl-state-btn[data-act="locate"]').click();
   await planned();
+  // The walking map in use too: it plans the trip again, and an option's key changes with its walks (the keys below are read once).
+  await page.waitForFunction(
+    () => window.__tpbus.planView?.status === 'live' && window.__tpbus.planView.itineraries.some(it => it.legs.some(l => l.walk)),
+    null,
+    { timeout: 60000 },
+  );
   assert.equal(await title(), `Routes to ${ends.to.name}`);
   let v = await planView();
   assert.ok(v.from?.you, 'the trip starts at your location');
