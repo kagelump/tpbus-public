@@ -1,0 +1,12 @@
+# display-settings: the stop still works after the text size changed (a real tap on a row opens its route).
+appId: org.hinoka.tpbus
+name: display-route
+---
+- assertVisible: 'Close stop and return to the map'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-stop-large-text
+- tapOn: 'Open route details for .*'
+- extendedWaitUntil:
+    visible: 'Back to Xinyi & Dunhua Intersection'
+    timeout: 15000
+- waitForAnimationToEnd
