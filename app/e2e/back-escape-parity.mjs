@@ -151,6 +151,38 @@ async function pinCardOverStopBack(way) {
   }
 }
 
+// Holding on after the pin drops, over a stop's marker, and letting go: the card stays and the stop does not open.
+async function longHoldOverStop() {
+  const { context, page } = await open(browser, errors);
+  try {
+    await page.waitForFunction(n => window.__tpbus.places.some(p => p.name === n), STOP_A, { timeout: 60000 });
+    const at = await page.evaluate(async n => {
+      const v = window.__tpbus.view,
+        l = window.__tpbus.places.find(p => p.name === n).locations[0];
+      v.jumpTo({ center: [l.lon, l.lat], zoom: 17, pitch: 0, bearing: 0 });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await v.whenIdle(10000);
+      return v.project([l.lon, l.lat]);
+    }, STOP_A);
+    const touch = await context.newCDPSession(page);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x, y: at.y }] });
+    await page.locator('#pin-card').waitFor({ state: 'visible', timeout: 5000 });
+    await page.waitForTimeout(1500);
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(1000); // past the double-tap wait and a stop's opening
+    assert.equal(await page.evaluate(() => window.__tpbus.screen), 'map', 'the release opened a stop');
+    assert.equal(await pinCardOpen(page), true, 'the card stays after the release');
+    // The next tap is a tap again: the stop opens and takes the card away.
+    await page.touchscreen.tap(at.x, at.y);
+    await page.waitForFunction(() => window.__tpbus.screen === 'stop' || !document.getElementById('mapcard').hidden, null, {
+      timeout: 5000,
+    });
+    assert.equal(await pinCardOpen(page), false);
+  } finally {
+    await context.close();
+  }
+}
+
 // A menu opened over the card is above it: Back closes the menu first, then the card.
 async function menuOverPinCard() {
   const { context, page } = await open(browser, errors);
@@ -173,6 +205,8 @@ try {
   console.log("Back closes a dropped pin's card and stays in the app (Android, browser, Escape): passed");
   await Promise.all(Object.keys(BACKS).map(pinCardOverStopBack));
   console.log("Back closes a dropped pin's card before the stop under it: passed");
+  await longHoldOverStop();
+  console.log('a long hold on a stop keeps the pin card when the finger lifts: passed');
   await menuOverPinCard();
   console.log('Back closes the ⋯ menu over a pin card first: passed');
   await routeLoadingBack();
