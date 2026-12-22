@@ -1282,7 +1282,7 @@ export function bootstrap(env: AppEnv): void {
    * The place a map tap names. The iOS map draws stops from the catalog built into the app (renderer contract §17), whose place ids can
    * differ from the live data's when a place's sides changed since: the tapped side then finds its place by location id.
    */
-  const tappedPlace = (placeId: string, locationId?: string): Place | undefined =>
+  const tappedPlace = (placeId: string, locationId?: string | null): Place | undefined =>
     placeOf(placeId) ?? (locationId ? placeAt(locationId) : undefined);
   /** The catalog in use changed (its first load, or an adopted refresh): drop what was built from the old one and give the map its places. */
   function catalogChanged() {
@@ -1766,9 +1766,8 @@ export function bootstrap(env: AppEnv): void {
     installCatalogAdoption({
       catalog: staticCatalog,
       router,
-      applied: () => applyCatalog(),
+      applied: () => (applyCatalog(), void ($('results').hidden || searchCtl.show())),
       openStop: () => (router.closing || routeScreen.cardMotionEpoch !== null ? null : (stopSession.place?.id ?? null)),
-      // routeIdByPath is purely additive: safe to adopt under an open stop
       held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, catalog.get() ?? null, stopSession.place),
     });
     dataLoaded = true;
@@ -1935,7 +1934,7 @@ export function bootstrap(env: AppEnv): void {
     closeMapCard: () => mapCard?.close(),
     mapMode: () => mapMode,
     setMapMode: m => setMapMode(m),
-    placeOf: id => placeOf(id),
+    placeOf: tappedPlace,
     catIndex: () => catIndex(),
     uiLang: () => uiLang(),
     reportWindow: (label, ms) => reportWindow(label, ms),
@@ -3420,7 +3419,7 @@ export function bootstrap(env: AppEnv): void {
       const item = catIndex().routes[previous.routeId];
       target = routeNameText(uiLang(), item?.name ?? tr(uiLang(), '路線', 'Route'), item?.nameEn);
     } else if (previous?.kind === 'stop') {
-      const item = placeOf(previous.placeId);
+      const item = tappedPlace(previous.placeId, previous.locationId);
       target = nameFor(uiLang(), item?.name ?? tr(uiLang(), '站牌', 'Stop'), item?.nameEn);
     } else if (previous?.kind === 'plan') target = tr(uiLang(), '路線規劃', 'Trip plan');
     const label = tr(uiLang(), `返回 ${target}`, `Back to ${target}`);
@@ -3433,11 +3432,12 @@ export function bootstrap(env: AppEnv): void {
       const previous = router.nav.stack[router.nav.stack.length - 1];
       if (previous && (previous.kind === 'route' || previous.kind === 'search' || previous.kind === 'stop')) {
         const route = previous.kind === 'route' ? catIndex()?.routes[previous.routeId] : undefined;
+        const before = previous.kind === 'stop' ? tappedPlace(previous.placeId, previous.locationId) : undefined;
         const label =
           previous.kind === 'route'
             ? routeNameText(uiLang(), route?.name ?? tr(uiLang(), '路線', 'Route'), route?.nameEn)
             : previous.kind === 'stop'
-              ? nameFor(uiLang(), placeOf(previous.placeId)?.name ?? tr(uiLang(), '站牌', 'Stop'), placeOf(previous.placeId)?.nameEn)
+              ? nameFor(uiLang(), before?.name ?? tr(uiLang(), '站牌', 'Stop'), before?.nameEn)
               : tr(uiLang(), '搜尋', 'Search');
         stopBack.hidden = false;
         stopBack.textContent = '‹';

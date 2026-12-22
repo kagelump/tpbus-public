@@ -527,12 +527,13 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
     stop: {
       kind: 'stop',
       mount: (frame, reason) => {
-        const p = placeOf(frame.placeId);
+        const p = placeOf(frame.placeId) ?? (frame.locationId ? current()?.locToPlace.get(frame.locationId) : undefined);
         if (!p) {
           router.closeToMap(frame.freeCamera);
           router.show(router.nav.current, sameDestination(reason));
           return;
         }
+        if (p.id !== frame.placeId) frame = { ...frame, placeId: p.id };
         const { same, locationId: nextLoc } = stopSession.enter(p, frame.locationId); // never Stop B with Stop A's arrivals
         router.mount('stop');
         if (!same) startBuses(p);
@@ -579,8 +580,8 @@ export function createKernelUnloaded(o: KernelOptions): Kernel {
       startBuses(stopSession.place);
       fleet.syncIndex();
     },
-    // bootstrap.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
     openStop: () => (router.closing ? null : (stopSession.place?.id ?? null)),
+    // bootstrap.ts: routeIdByPath is purely additive, so it is adopted under an open stop when the buses wait for it, and they start at once
     held: ({ index: i }) => void liveBuses.adoptHeldRouteMap(i, current(), stopSession.place),
   });
   // bootstrap.ts after the first load: live buses switched on before the stop data was in start now. The journey's GPS starts too, with live

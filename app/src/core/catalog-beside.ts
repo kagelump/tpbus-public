@@ -7,7 +7,7 @@
 import type { CatalogState } from './catalog';
 import { groupPlaces } from './group';
 import { isScheduledId, patternKey } from './intercity';
-import type { Place, RouteVisit, StaticIndex } from './types';
+import type { Place, RouteVisit, StaticIndex, StopLocation } from './types';
 
 export interface GroupedIndex {
   readonly index: StaticIndex;
@@ -23,7 +23,7 @@ const sameStops = (a: readonly RouteVisit[] | undefined, b: readonly RouteVisit[
  *  - it brings no region `inUse` lacks (an ordinary refresh has no stops to add around the rider);
  *  - the stop is a city one, or a city route stops there: a new index makes the predictor drop its bus matches under the sheet;
  *  - a side, a route or a route's stop list the sheet reads is gone or differs.
- * A kerb `next` adds to the open stop itself is in no place until the stop closes: the sheet has no side for it.
+ * The kerbs `next` groups with the open stop that are not its sides are places of their own until it closes, so none leaves the map.
  */
 export function besideStop(inUse: CatalogState, next: GroupedIndex, openId: string): Required<GroupedIndex> | null {
   const open = inUse.placeById.get(openId),
@@ -44,6 +44,10 @@ export function besideStop(inUse: CatalogState, next: GroupedIndex, openId: stri
     else delete visitsByLocation[id];
   }
   const sides = new Set(open.locations.map(l => l.id));
-  const places = (next.places ?? groupPlaces(Object.values(index.locations))).filter(p => !p.locations.some(l => sides.has(l.id)));
-  return { index: { ...index, locations, visitsByLocation }, places: [...places, open] };
+  const places: Place[] = [open],
+    apart: StopLocation[] = [];
+  for (const p of next.places ?? groupPlaces(Object.values(index.locations)))
+    if (p.locations.some(l => sides.has(l.id))) apart.push(...p.locations.filter(l => !sides.has(l.id)));
+    else places.push(p);
+  return { index: { ...index, locations, visitsByLocation }, places: [...places, ...groupPlaces(apart)] };
 }

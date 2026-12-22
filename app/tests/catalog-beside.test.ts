@@ -58,11 +58,25 @@ describe('besideStop', () => {
     expect(after.placeById.get(OPEN)).toBe(open);
     expect(after.index.visitsByLocation['kl:L1']).toBe(c.index.visitsByLocation['kl:L1']);
     expect(after.index.locations['kl:L1']).toBe(c.index.locations['kl:L1']);
-    expect(after.places.map(p => p.name).sort()).toEqual(['市政府', '朝馬', '第一廣場', '臺中車站'].sort());
-    expect(after.locToPlace.has('txg:L1')).toBe(false); // the new kerb of the open stop waits
+    // the new kerb across the road is a place of its own until the stop closes
+    expect(after.places.map(p => p.id).sort()).toEqual(['place:kl:L1', 'place:kl:L2', 'place:tpe:L1', 'place:txg:L1', 'place:txg:L2']);
     expect(after.index.intercity!.regions).toEqual(['kl', 'txg']);
     // the index the worker sent is not changed: it is adopted whole later
     expect(next.visitsByLocation['kl:L1']).toHaveLength(2);
+  });
+
+  it('keeps a stop the region would join to the open one', () => {
+    const south = loc('kl:L3', '臺中車站', 24.1342, 120.683); // 200 m from the open stop: a place of its own
+    const between = loc('txg:L9', '臺中車站', 24.1351, 120.683);
+    const two = bundle(undefined, [['kl:R1', [LOCS.coach, south, LOCS.coachFar]]]);
+    const c = buildCatalog(withScheduled(bare(), [two]));
+    expect(c.placeById.has('place:kl:L3')).toBe(true);
+    const next = withScheduled(bare(), [two, bundle('txg', [['txg:R1', [between, LOCS.coachFar]]])]);
+    expect(buildCatalog(next).locToPlace.get('kl:L3')!.id).toBe(OPEN); // one place once taken whole
+    const got = besideStop(c, { index: next }, OPEN)!;
+    const after = buildCatalog(got.index, undefined, got.places);
+    expect(after.locToPlace.get('kl:L1')!.locations.map(l => l.id)).toEqual(['kl:L1']);
+    for (const id of ['kl:L3', 'txg:L9']) expect(after.locToPlace.get(id)?.id, id).toBe('place:kl:L3');
   });
 
   it("uses the worker's grouped places when they came with the index", () => {

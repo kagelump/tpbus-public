@@ -60,7 +60,8 @@ export interface StopScreenDeps {
   /** The ◎ cycle's mode (core/location/locate-cycle); a close drops it to free. */
   mapMode(): string;
   setMapMode(mode: 'free'): void;
-  placeOf(placeId: string): Place | undefined;
+  /** The place, or (its id changed with newer data) the one its boarding side belongs to now. */
+  placeOf(placeId: string, locationId?: string | null): Place | undefined;
   catIndex(): StaticIndex;
   uiLang(): Lang;
   reportWindow(label: string, ms: number): void;
@@ -130,13 +131,14 @@ export class StopScreenController {
     const homeTop = d.home.visibleHeight(); // the zero-state sheet's top edge, where an opening stop sheet starts to rise
     d.sheetInput.cancel(); // a drag of the sheet never outlives a destination change (the route's unmount drops the rest of its chrome)
     d.ctl.cancelMotion();
-    const p = d.placeOf(frame.placeId);
+    const p = d.placeOf(frame.placeId, frame.locationId);
     if (!p) {
       const m: MapFrame = { kind: 'map', camera: frame.freeCamera };
       d.router.closeToMap(m.camera);
       d.router.show(d.router.nav.current, reason);
       return;
     }
+    if (p.id !== frame.placeId) frame = { ...frame, placeId: p.id };
     if (reason !== 'refresh') d.clearNearby();
     d.syncScreenState();
     const prevLoc = d.stopSession.selLoc;
