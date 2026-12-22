@@ -242,7 +242,7 @@ function emptyNearby({ model, lang, stopsArriving }: HomeView): string {
   if (nearest != null) {
     const text = (m: number) => nearbyRadiusText(m, lang).replace(' ', '\u00a0'), // a number never parts from its unit
       r = text(NEARBY_RADIUS_M),
-      m = text(Math.round(nearest / 100) * 100);
+      m = text(nearest < 1000 ? Math.ceil(nearest / 10) * 10 : Math.round(nearest / 100) * 100);
     return `<p class="home-empty">${tr(lang, `${r}內沒有收錄的站牌，最近的站牌直線約 ${m}`, `No stops in our data within ${r}. The nearest is about ${m} away in a straight line.`)}</p>`;
   }
   if (model.nearbyStatus === 'outside') return outsideNote(model, lang);

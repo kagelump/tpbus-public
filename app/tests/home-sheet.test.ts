@@ -394,6 +394,9 @@ describe('zero-state sheet markup', () => {
     expect(en).toContain('data-loc="thb:L1"');
     expect(renderHomeGlance(view({ model: m }))).toContain('800\u00a0公尺內沒有收錄的站牌，最近的站牌直線約 1.2\u00a0公里');
     expect(renderHomePanel(view({ model: m, lang: 'en' }))).not.toContain('No stops');
+    // Just past the radius, never "none within 800 m, the nearest about 800 m away".
+    const close = { ...m, nearby: [{ ...m.nearby[0]!, distanceM: 803 }] };
+    expect(renderHomeGlance(view({ model: close, lang: 'en' }))).toContain('about 810\u00a0m away');
   });
 
   it('while stops may still arrive, an empty sheet says they are loading, not that there are none', () => {
