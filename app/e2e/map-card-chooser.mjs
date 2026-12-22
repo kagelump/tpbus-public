@@ -1,6 +1,6 @@
 // The map card's stop chooser. A tap where two different stops overlap opens "Choose a stop" in #mapcard
 // (bootstrap.ts's onStopChoose); ✕ closes it without opening a stop, and so do browser Back and Escape (#639); a tap on a map spot with
-// nothing there closes it (onEmptyTap); choosing an option opens that stop (onChoose) and closes the card. The map is only used to find the pixel to tap; everything asserted is the
+// nothing there closes it (onEmptyTap); it and a dropped pin's card replace each other; choosing an option opens that stop (onChoose) and closes the card. The map is only used to find the pixel to tap; everything asserted is the
 // card's DOM and window.__tpbus state. (The countdown's expiry callback is unit-tested in tests/map-card-callbacks.test.ts.)
 //   node e2e/map-card-chooser.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -110,6 +110,15 @@ try {
   await page.mouse.click(far.x, far.y);
   await page.waitForFunction(() => document.getElementById('mapcard').hidden, null, { timeout: 5000 });
   assert.equal(await page.evaluate(() => window.__tpbus.place ?? null), null);
+
+  // One card at a time: a dropped pin's card takes the chooser's place, and the chooser takes the pin card's.
+  await tapPair();
+  await page.mouse.click(far.x, far.y, { button: 'right' });
+  await page.locator('#pin-card').waitFor({ state: 'visible', timeout: 5000 });
+  await card.waitFor({ state: 'hidden', timeout: 2000 });
+  await page.waitForTimeout(900); // the release of a long press is not a tap: wait that guard out
+  await tapPair();
+  await page.locator('#pin-card').waitFor({ state: 'hidden', timeout: 2000 });
 
   // Choosing the second option opens that stop: the title is the option's name and the card is gone.
   await tapPair();

@@ -139,8 +139,11 @@ export const nativePlatform = (): 'ios' | 'android' | null => {
 };
 export const locationSupported = (): boolean => isNativeApp() || (typeof navigator !== 'undefined' && !!navigator.geolocation);
 
+/** Browsers and the plugins' `error` events send the code as a number. The iOS TPBusLocation one-shot sends the same number as text
+ *  ('1' denied, '3' no fix in time), because Capacitor's reject takes only a string, and its system message says neither. Other text
+ *  codes (OS-PLUG-GLOC-…) and the Android TPBusLocation plugin, which sends none, are read by their message. */
 const codeOf = (e: unknown): 1 | 2 | 3 => {
-  const c = (e as { code?: unknown })?.code;
+  const c = Number((e as { code?: unknown })?.code);
   if (c === 1 || c === 2 || c === 3) return c;
   const m = String((e as { message?: unknown })?.message ?? e).toLowerCase();
   return /denied|not authori[sz]ed|permission/.test(m) ? 1 : /time ?out|timed out/.test(m) ? 3 : 2;

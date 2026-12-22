@@ -274,6 +274,7 @@ export class SearchController {
   setOpen(open: boolean) {
     this.d.results.hidden = !open;
     if (!open) {
+      clearTimeout(this.tm); // a tap on the map just after typing: the pending search must not reopen the list
       this.abandonAttempt();
       this.d.setMapContext(null);
     }
@@ -388,7 +389,7 @@ export class SearchController {
         this.attempt.noStops = true;
       }
       void this.d.dataReady.then(() => {
-        if (input.value.trim()) this.show();
+        if (!results.hidden && input.value.trim()) this.show(); // never reopens a list closed while it loaded
       });
       return;
     }
