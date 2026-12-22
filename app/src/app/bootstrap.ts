@@ -2202,7 +2202,7 @@ export function bootstrap(env: AppEnv): void {
             });
         },
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        detent: () => detentOf(ctl.p),
+        detent: () => detentOf(ctl.settleMotion()?.to ?? ctl.p),
         back: () => goBack(),
       });
       const picker = new PlanPicker($('plan-picker'), {
