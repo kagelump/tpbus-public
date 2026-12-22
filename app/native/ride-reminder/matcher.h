@@ -17,7 +17,8 @@ typedef struct {
 /* Stop positions are validated against cumulative geometry. The matcher owns its copied geometry. */
 RideMatcher *ride_matcher_create(const double *lon_lat, int count, const int *vertices,
                                 const double *metres, int stops, int destination, int boarding);
-/* The vertices are stop locations. Require a verified previous stop and suppress chord-derived ETA. */
+/* The vertices are stop locations. Progress needs a recent fix at a stop, and there is no distance or ETA. The alert comes once the bus
+   has left the last stop before the destination and is near it in a straight line. */
 void ride_matcher_use_stop_sequence(RideMatcher *matcher);
 /* The bus only drives past this stop index: it is matched like the others, but "next stop" counts from the last stop not marked. */
 void ride_matcher_mark_pass_by(RideMatcher *matcher, int stop);
