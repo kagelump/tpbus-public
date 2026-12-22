@@ -7,6 +7,7 @@
 //   displayed occurrence that the journey controller and the get-off reminder key on (`CandidateKey.boarding` / `alighting`).
 // - Ride times between stops are estimated from the straight-line distance (RIDE_* below). They are placeholders until the
 //   ETA history or the predictor supplies measured hop times; the router labels every time it shows as an estimate.
+import { isPassBy } from '../pass-by';
 import { distM } from '../geo';
 import type { Direction, Id, RouteService, StaticIndex } from '../types';
 import { WALK_DETOUR, WALK_M_PER_MIN } from '../walk';
@@ -142,7 +143,7 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
   const latList: number[] = [],
     lonList: number[] = [];
   for (const loc of Object.values(index.locations)) {
-    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon) || indexOf.has(loc.id)) continue;
+    if (!loc || !Number.isFinite(loc.lat) || !Number.isFinite(loc.lon) || indexOf.has(loc.id) || isPassBy(loc)) continue;
     indexOf.set(loc.id, ids.length);
     ids.push(loc.id);
     latList.push(loc.lat);
@@ -178,10 +179,14 @@ export function buildTransitNetwork(index: StaticIndex, metro: MetroNetwork | nu
     let prev = -1;
     for (let i = 0; i < visits.length; i++) {
       const v = visits[i]!;
-      const s = indexOf.get(v.locationId) ?? -1;
+      const s = isPassBy(v) ? -1 : (indexOf.get(v.locationId) ?? -1);
       stops[i] = s;
       boardable[i] = s >= 0 && !v.alightOnly ? 1 : 0;
       if (i === 0) continue;
+      if (isPassBy(v)) {
+        at[i] = at[i - 1]!; // driven past without a stop: the next stop's hop covers the whole way
+        continue;
+      }
       const hop = prev >= 0 && s >= 0 ? (distM(lat[prev]!, lon[prev]!, lat[s]!, lon[s]!) * RIDE_DETOUR) / RIDE_M_PER_S : 60;
       at[i] = at[i - 1]! + hop + DWELL_S;
       if (s >= 0) prev = s;

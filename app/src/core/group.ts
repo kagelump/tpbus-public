@@ -1,6 +1,7 @@
 import { englishName } from './i18n';
 import type { Place, StopLocation } from './types';
 import { distM, bearingDeg } from './geo';
+import { isPassBy } from './pass-by';
 
 /** One shared collator: `a.localeCompare(b, 'en', { numeric: true })` builds a new one per call, which dominated grouping on a phone. Same ordering. */
 const idCollator = new Intl.Collator('en', { numeric: true }),
@@ -12,11 +13,13 @@ export const LINK_RADIUS_M = 150,
  * diameter exceeds MAX_DIAMETER_M is split deterministically (greedy, seeded by lowest id) so long roads/large stations don't chain.
  * Place id = `place:` + smallest member location id. Ordered by compass bearing; unknown bearings last. Drop-off-only kerbs
  * (StopLocation.dropOffOnly) group only with each other, into places marked `dropOffOnly`: a stop riders can board at never shows
- * a side where nobody can, and the map can leave the drop-off places out (`mapPlaces`).
+ * a side where nobody can, and the map can leave the drop-off places out (`mapPlaces`). Points buses
+ * only drive past (`isPassBy`) are no place at all.
  */
 export function groupPlaces(locations: StopLocation[]): Place[] {
   const byName = new Map<string, StopLocation[]>();
   for (const l of locations) {
+    if (isPassBy(l)) continue;
     const key = l.dropOffOnly ? `${l.name}\u0000drop-off` : l.name;
     const a = byName.get(key);
     if (a) a.push(l);

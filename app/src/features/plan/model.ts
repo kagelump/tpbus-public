@@ -13,6 +13,7 @@ import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } 
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
+import { passBysBetween } from '../../core/pass-by';
 import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
 
@@ -548,7 +549,12 @@ export interface StepNames {
   destinationStation?: boolean;
 }
 
-export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, names: StepNames): PlanStep[] {
+export function optionSteps(
+  it: Itinerary,
+  index: Pick<StaticIndex, 'routes' | 'locations'> & Partial<Pick<StaticIndex, 'sequences'>>,
+  lang: Lang,
+  names: StepNames,
+): PlanStep[] {
   const out: PlanStep[] = [];
   const endName = (e: WalkLeg['from']) =>
     e.kind === 'stop'
@@ -627,7 +633,7 @@ export function optionSteps(it: Itinerary, index: Pick<StaticIndex, 'routes' | '
             )
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
-    const stops = l.alighting - l.boarding;
+    const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
     const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
     out.push({
       kind: 'ride',

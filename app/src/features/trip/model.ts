@@ -1,6 +1,7 @@
 // features/trip/model: the active trip's sheet, in the rider's words (Ryan's v2 design of 2026-12-11: show, don't tell). Only "now":
 // a distance and a place while walking, route badges and times while waiting, a stop count and the get-off stop while riding. No step
 // counter, no history, no buttons to report what the rider did. Pure: state → view.
+import { passBysBetween } from '../../core/pass-by';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { BusRow, BusTime } from '../../core/trip/buses';
@@ -212,7 +213,7 @@ export const MAX_ROWS = 3;
 export function tripView(
   s: TripState,
   rows: readonly BusRow[],
-  index: Pick<StaticIndex, 'routes' | 'locations'>,
+  index: Pick<StaticIndex, 'routes' | 'locations'> & Partial<Pick<StaticIndex, 'sequences'>>,
   lang: Lang,
   ctx: TripViewContext = {},
 ): TripView {
@@ -310,7 +311,7 @@ export function tripView(
     case 'ride':
     case 'getOff': {
       const known = s.onBus?.routeId != null;
-      const left = stopsLeft(s);
+      const left = stopsLeft(s, (routeId, dir, after, before) => passBysBetween(index.sequences?.[`${routeId}:${dir}`], after, before));
       const after = leg ? nextBus(s.itinerary, s.itinerary.legs.indexOf(leg) + 1) : -1;
       const afterLeg = after >= 0 ? s.itinerary.legs[after] : undefined;
       const train = leg && trainView(leg, lang);
