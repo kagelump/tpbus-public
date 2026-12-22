@@ -9,7 +9,8 @@ import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr, longRouteName } from '../core/i18n';
-import { accuracyWarning, nearbyHint } from './nearby';
+import { NEARBY_RADIUS_M } from '../core/nearby';
+import { accuracyWarning, nearbyDistanceText, nearbyHint, nearbyRadiusText } from './nearby';
 import type { LocateAvailability } from '../core/location/locate-cycle';
 import { howFarHtml, howFarWords } from './walk-label';
 import { disp, esc, mins, routeNameFor } from './cards';
@@ -227,15 +228,28 @@ function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): str
   return `<p class="home-empty">${text}</p>`;
 }
 
-/** Why the nearby list is empty, in the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there). */
-function emptyNearby(model: HomeModel, lang: Lang): string {
+export const loadingStops = (lang: Lang) => tr(lang, '載入站牌資料…', 'Loading stop data…');
+
+/**
+ * What stands where the cards would. While stops may still arrive, that they are loading. With stops nearby but none near enough for a
+ * card (homeModel widened the search past NEARBY_RADIUS_M), how far the nearest is: the list below has them. With none at all, why, in
+ * the same words ◎ uses (a radius miss or a distant index is not proof that nothing is there).
+ */
+function emptyNearby({ model, lang, stopsArriving }: HomeView): string {
   if (!model.origin) return '';
+  if (stopsArriving) return `<p class="home-empty">${loadingStops(lang)}</p>`;
+  const nearest = model.nearby[0]?.distanceM;
+  if (nearest != null) {
+    const r = nearbyRadiusText(NEARBY_RADIUS_M, lang),
+      m = nearbyDistanceText(nearest, lang);
+    return `<p class="home-empty">${tr(lang, `${r}內沒有收錄的站牌，最近的${m}`, `No stops in our data within ${r}. The nearest is ${m}.`)}</p>`;
+  }
   if (model.nearbyStatus === 'outside') return outsideNote(model, lang);
   const h = nearbyHint(
     {
       kind: 'results',
       result: {
-        status: model.nearbyStatus,
+        status: model.nearbyStatus === 'ok' ? 'none' : model.nearbyStatus, // 'ok' reads its first item
         radiusM: model.radiusM,
         limit: 0,
         items: [],
@@ -261,6 +275,8 @@ export interface HomeView extends EtaContext {
   recents: HomeRecent[];
   /** The stop data could not be updated: when the data in use was built. */
   staleData?: { builtAt: number } | null;
+  /** Stops for where the map is may still arrive: an empty list is not the answer yet. */
+  stopsArriving?: boolean;
   /** A newer version needs an app update from the store: which store, and its page. */
   nativeUpdate?: { store: 'ios' | 'android'; href: string } | null;
 }
@@ -301,7 +317,7 @@ export function renderHomeGlance(v: HomeView): string {
   const carousel = slots
     ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}`
     : model.origin
-      ? emptyNearby(model, lang)
+      ? emptyNearby(v)
       : noOriginHint(model, v.location, lang);
   const more = model.more.length
     ? `<h3 class="home-h">${tr(lang, '附近', 'Nearby')}</h3><ul class="hr-list">${model.more.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`
@@ -351,7 +367,7 @@ export function renderHomePanel(v: HomeView): string {
     return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
   const note = homeNote(model, v.location, lang, v.locate);
-  if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(model, lang) : noOriginHint(model, v.location, lang)}`;
+  if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(v) : noOriginHint(model, v.location, lang)}`;
   return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
 

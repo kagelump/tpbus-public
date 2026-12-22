@@ -222,9 +222,16 @@ export function nearbyFrame(
   return { center, zoom: Math.min(17.5, Math.max(16, Math.min(zx, zy))) };
 }
 
-/** Greater Taipei with a margin. A fix outside it is real but a map centred there would show nothing of this data, so the launch view stays on the city. */
+/** Greater Taipei with a margin: where trips can be planned. */
 export const inCoverage = (lat: number, lon: number): boolean =>
   isValidCoordinate(lat, lon) && lat >= 24.6 && lat <= 25.35 && lon >= 121.2 && lon <= 122.05;
+
+/**
+ * Taiwan with its outer islands (Kinmen, Matsu, Penghu): every county whose stops load when the map shows it (core/sched-regions). A fix
+ * outside it is real but a map centred there would show nothing of this data, so the launch view stays on the city.
+ */
+export const inTaiwan = (lat: number, lon: number): boolean =>
+  isValidCoordinate(lat, lon) && lat >= 21.8 && lat <= 26.45 && lon >= 118.1 && lon <= 122.1;
 
 /** The closest of `locs` (saved boarding sides) to `origin` within `maxM`, or null. Straight-line distance, like the rest of nearby. */
 export function nearestWithin<T extends { lat: number; lon: number }>(

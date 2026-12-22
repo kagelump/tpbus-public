@@ -10,7 +10,12 @@ const inAaa = { west: 120.1, south: 23.1, east: 120.2, north: 23.2 };
 const inBbb = { west: 121.1, south: 24.5, east: 121.2, north: 24.6 };
 
 function setup(
-  o: { ensure?: (ids: string[]) => Promise<{ loaded: string[] }>; manifest?: () => Promise<unknown>; onSettled?: () => void } = {},
+  o: {
+    ensure?: (ids: string[]) => Promise<{ loaded: string[] }>;
+    manifest?: () => Promise<unknown>;
+    onSettled?: () => void;
+    onArriving?: () => void;
+  } = {},
 ) {
   const clock = new VirtualClock(0);
   const asked: string[][] = [];
@@ -32,6 +37,7 @@ function setup(
     scheduler: clock,
     log: new MemoryLog(clock),
     onSettled: o.onSettled,
+    onArriving: o.onArriving,
   });
   const adopt = (regions: string[]) => {
     laid = regions;
@@ -75,6 +81,48 @@ describe('SchedRegions', () => {
     await flushMicrotasks();
     expect(s.svc.loading).toBe(false);
     expect(settled).toBe(1);
+  });
+
+  it('says stops may arrive from boot until the first ask is answered, then whenever the view rests over a region not laid', async () => {
+    const answers: Array<(v: { loaded: string[] }) => void> = [];
+    let settled = 0,
+      arriving = 0;
+    const s = setup({
+      ensure: () => new Promise(r => answers.push(r)),
+      onSettled: () => void settled++,
+      onArriving: () => void arriving++,
+    });
+    expect(s.svc.arriving).toBe(true); // nothing asked yet
+    await s.svc.refresh(); // names no region: nothing is on its way
+    expect([s.svc.arriving, settled]).toEqual([false, 1]);
+    s.svc.viewChanged(inAaa, 12); // waiting out the debounce already counts
+    expect([s.svc.arriving, arriving]).toEqual([true, 1]);
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    await flushMicrotasks();
+    expect(s.svc.arriving).toBe(true);
+    s.adopt(['aaa']);
+    answers.shift()!({ loaded: ['aaa'] });
+    await flushMicrotasks();
+    expect([s.svc.arriving, settled]).toEqual([false, 2]);
+    s.svc.viewChanged(inAaa, 13); // laid already
+    expect([s.svc.arriving, arriving]).toEqual([false, 1]);
+  });
+
+  it('before the map reports its bounds, asks for the region under the centre', async () => {
+    const s = setup();
+    s.svc.viewChanged(null, 15.5, [120.15, 23.15]);
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    await flushMicrotasks();
+    expect(s.asked).toEqual([['aaa']]);
+  });
+
+  it('stops saying stops may arrive once an ask or the manifest failed', async () => {
+    const s = setup({ ensure: async () => Promise.reject(new Error('offline')) });
+    await s.rest(inAaa);
+    expect(s.svc.arriving).toBe(false);
+    const none = setup({ manifest: async () => Promise.reject(new Error('offline')) });
+    await none.rest(inAaa);
+    expect(none.svc.arriving).toBe(false);
   });
 
   it('names the pinned regions (a favourite, the open route) in every ask, so panning away never drops them', async () => {

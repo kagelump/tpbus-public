@@ -78,7 +78,7 @@ import { startDisplayRefresh } from '../core/refresh';
 import { HomeStore, homeAlreadyOpen } from '../core/home-store';
 import { SettingsStore, type Settings } from '../core/settings';
 import { type ViewThemes } from '../core/theme';
-import { findNearby, inCoverage, isValidCoordinate, rankLocsFor } from '../core/nearby';
+import { findNearby, inTaiwan, isValidCoordinate, rankLocsFor } from '../core/nearby';
 import { isNativeApp, locationSupported, nativePlatform } from '../data/location';
 import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
@@ -389,7 +389,8 @@ export function bootstrap(env: AppEnv): void {
       onCatalog: fn => staticCatalog.state.subscribe(() => fn()),
       scheduler: liveScheduler,
       log: liveLog,
-      onSettled: () => void (!$('results').hidden && searchCtl.show()), // a no-result line said other cities were loading
+      onSettled: () => (home.paint(), void (!$('results').hidden && searchCtl.show())), // both may have said stops were loading
+      onArriving: () => home.paint(),
     }),
     /** The map backend (src/app/platform.ts): native or gl (GlJsRenderer), both behind the renderer host, and why. */
     mapChoice = pageMapKind(),
@@ -802,9 +803,8 @@ export function bootstrap(env: AppEnv): void {
     lang: () => uiLang(),
     deviceClock: () => deviceClock.estimate(),
     staleData: () => (dataLoaded && data.refreshProblem ? { builtAt: catIndex().builtAt } : null),
-    nativeUpdate: () => {
-      return nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null;
-    },
+    stopsArriving: () => schedRegions.arriving,
+    nativeUpdate: () => (nativeUpdate && OTA ? storeUpdateLink(OTA.platform) : null),
     dismissNativeUpdate: () => {
       if (nativeUpdate) dismissNativeUpdate(nativeUpdate);
       nativeUpdate = null;
@@ -1800,7 +1800,7 @@ export function bootstrap(env: AppEnv): void {
     // The scheduled regions: those serving the favourites and the map's view now (not awaited), and a deep link's, which the link waits
     // for (bounded) before it is resolved: an id of a region not loaded yet would otherwise open the plain map.
     if (!fixture) {
-      if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom);
+      if (mapHost.mapReady()) schedRegions.viewChanged(mapHost.visibleBounds(), mapHost.liveCamera().zoom, mapHost.liveCamera().center);
       else void schedRegions.refresh();
       const linkId =
         routeLink && !catIndex().routes[routeLink.routeId]
@@ -4271,8 +4271,7 @@ export function bootstrap(env: AppEnv): void {
     updateCompass();
   }
   // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.
-  // The tracker (data/location-tracker) owns the watch, the latest fix and the last-known fix; this section turns its fixes into the dot,
-  // the heading, the 3D camera and the launch view.
+  // The tracker (data/location-tracker) owns the watch and the fixes; here they become the dot, the heading, the 3D and the launch view.
   /** Launch view (features/location's LaunchView): centres on your first fixes until someone touches the app. */
   const launch = new LaunchView({
     busy: () => !!(stopSession.place || route),
@@ -4280,15 +4279,17 @@ export function bootstrap(env: AppEnv): void {
       const { center, zoom } = mapHost.liveCamera();
       return { lat: center[1], lon: center[0], zoom };
     },
-    inCoverage: at => inCoverage(at.lat, at.lon),
-    centre: at =>
+    inCoverage: at => inTaiwan(at.lat, at.lon),
+    centre: at => {
+      if (dataLoaded) schedRegions.viewChanged(null, 15.5, [at.lon, at.lat]); // its county loads while the map flies there
       void cameraDirector.request({
         source: 'launch',
         owns: EVERY_AXIS,
         target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
         animation: 'ease',
         durationMs: CAMERA_MS.far,
-      }),
+      });
+    },
     now: () => Date.now(),
   });
   const stopLaunchOnTouch = () => launch.stop();
@@ -4433,7 +4434,7 @@ export function bootstrap(env: AppEnv): void {
     mapHost.onMapEvent('moveend', () => {
       const m = mapHost.liveCamera();
       homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
-      if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom); // the scheduled regions in view (debounced)
+      if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom, m.center); // the scheduled regions in view (debounced)
       if (!userMovedMap) return;
       userMovedMap = false;
       const [lon, lat] = m.center,
@@ -4751,9 +4752,10 @@ export function bootstrap(env: AppEnv): void {
     .then(() => (window as any).__demo?.())
     .catch(e => {
       routeScreen.dismissLoading();
-      const m = document.getElementById('loadmsg');
-      if (m) m.textContent = tr(uiLang(), '載入失敗：', 'Loading failed: ') + String(e);
-      else toast(tr(uiLang(), '站牌資料載入失敗：', 'Could not load stops: ') + String(e), 8000); // the map was already showing
+      const m = document.getElementById('loadmsg'),
+        text = tr(uiLang(), '啟動時發生問題，請關閉後重新開啟', 'Something went wrong. Close the app and open it again.');
+      if (m) m.textContent = text;
+      else toast(text, 8000); // the map was already showing
       console.error(`[tpbus] boot failed: ${String(e)}\n${e?.stack ?? ''}`);
     });
 

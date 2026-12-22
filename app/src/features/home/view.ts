@@ -37,6 +37,7 @@ import {
   renderHomeTabBar,
   type HomeLocation,
   type HomeTab,
+  loadingStops,
   type HomeView,
 } from '../../ui/home-sheet';
 import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
@@ -63,6 +64,8 @@ export interface HomePanelDeps {
   deviceClock?(): DeviceClockEstimate | null;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
+  /** Stops for where the map is may still arrive (a county's data loads on demand): an empty sheet says so. */
+  stopsArriving?(): boolean;
   /** A newer version needs an app update from the store, or null. */
   nativeUpdate?(): { store: 'ios' | 'android'; href: string } | null;
   /** The person put the update note away. */
@@ -554,6 +557,7 @@ export class HomePanel {
       lang,
       deviceClock: this.deps.deviceClock?.() ?? null,
       staleData: this.deps.staleData?.() ?? null,
+      stopsArriving: this.deps.stopsArriving?.() ?? false,
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,
       locate: this.locate,
@@ -596,7 +600,7 @@ export class HomePanel {
     // nothing is rebuilt (ui/patch-html).
     let patched = false;
     if (!v) {
-      this.glance.innerHTML = `<p class="home-empty">${tr(this.deps.lang(), '載入站牌資料…', 'Loading stop data…')}</p><div class="home-peek-end"></div>`;
+      this.glance.innerHTML = `<p class="home-empty">${loadingStops(this.deps.lang())}</p><div class="home-peek-end"></div>`;
       this.tabBar.innerHTML = '';
       this.panel.innerHTML = '';
     } else {
