@@ -411,6 +411,27 @@ describe('zero-state sheet markup', () => {
     expect(cards).not.toContain('載入站牌資料…');
   });
 
+  it('when stops here did not load, says so with a retry and never that there are none', () => {
+    const coach = side({ locationId: 'thb:L1', distanceM: 1200 }),
+      city = side({ locationId: 'tpe:L1' });
+    const none = model({ nearbyStatus: 'outside', nearestIndexedM: 320_000 }),
+      list = model({ nearby: [coach], more: [coach] });
+    for (const m of [none, list])
+      for (const html of [renderHomeGlance, renderHomePanel].map(f => f(view({ model: m, lang: 'en', stopsFailed: true })))) {
+        expect(html).toContain("Some stops here couldn't be loaded");
+        expect(html).toContain('data-home-action="retry-stops"');
+        expect(html).not.toMatch(/No stops|Nearest stops/);
+      }
+    // Also above the coach stops' cards, and while it tries again.
+    const busy = renderHomeGlance(view({ model: model({ nearby: [coach], carousel: [coach] }), stopsFailed: true, stopsArriving: true }));
+    expect(busy).toContain('重試中…');
+    expect(busy).toContain('hc-track');
+    // Among Taipei's own stops, a neighbouring county's failure is no news.
+    expect(renderHomeGlance(view({ model: model({ nearby: [city, city, coach], carousel: [city] }), stopsFailed: true }))).not.toContain(
+      '無法載入',
+    );
+  });
+
   it('far from every stop with nothing to show, shows the bus buddy and one short line, no caveat and no button', () => {
     const outside = model({ nearbyStatus: 'outside', nearestIndexedM: 320_000 });
     const zh = renderHomeGlance(view({ model: outside }));
