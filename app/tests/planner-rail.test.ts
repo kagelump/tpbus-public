@@ -886,11 +886,17 @@ describe('a scheduled coach beside the MRT', () => {
     expect(leg.wait).toBe('timetable');
     // The trip's first ride: minutes to the departure, as the route page shows them; a later ride: the clock time.
     const first = rideOf(leg, coachIndex(), 'zh-Hant', 0, true, WED_10);
-    expect(first.when).toEqual({ kind: 'sched', min: 2 });
-    expect(rideSpoken(first, 'zh-Hant')).toBe('搭 K，時刻表 2 分後發車');
-    expect(rideSpoken(rideOf(leg, coachIndex(), 'en', 0, true, WED_10), 'en')).toBe('Take K, scheduled in 2 min');
-    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 20_000).when).toEqual({ kind: 'sched', min: 0 });
-    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, false, WED_10).when).toEqual({ kind: 'at', clock: '10:02' });
+    expect(first.when).toEqual({ kind: 'sched', min: 2, clock: '10:02' });
+    expect(rideSpoken(first, 'zh-Hant')).toBe('搭 K，依時刻表約 2 分後到站');
+    expect(rideSpoken(rideOf(leg, coachIndex(), 'en', 0, true, WED_10), 'en')).toBe('Take K, in about 2 min by the timetable');
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 20_000).when).toEqual({ kind: 'sched', min: 0, clock: '10:02' });
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, false, WED_10).when).toEqual({ kind: 'at', clock: '10:02', listed: true });
+    // More than an hour off: the clock time, not a long count of minutes.
+    expect(rideOf(leg, coachIndex(), 'zh-Hant', 0, true, leg.departAt - 90 * 60_000).when).toEqual({
+      kind: 'at',
+      clock: '10:02',
+      listed: true,
+    });
   });
 
   it('keeps the all-rail option with as many changes beside a coach a little faster', () => {

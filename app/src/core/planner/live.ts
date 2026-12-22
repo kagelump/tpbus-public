@@ -32,21 +32,23 @@ const NOT_HERE: ReadonlySet<Arrival['status']> = new Set(['last_bus_gone', 'not_
 export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback: WaitProvider = headwayWait): WaitProvider {
   const byKey = new Map<string, LiveArrival>();
   for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
-  return (pattern, pos, readyAt) => {
+  return (pattern, pos, readyAt, ctx) => {
     const a = byKey.get(`${pattern.routeId}|${pattern.stopIds[pos]}`);
-    if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt);
+    if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt, ctx);
     const clock = a.sourceUpdatedAt;
     // A row too old (or from a skewed clock) says nothing, not even "not running": last night's 末班已過 must not empty a morning plan.
-    if (clock == null || now - clock > FRESHNESS.planEtaMs || clock - now > FRESHNESS.planEtaMs) return fallback(pattern, pos, readyAt);
+    if (clock == null || now - clock > FRESHNESS.planEtaMs || clock - now > FRESHNESS.planEtaMs)
+      return fallback(pattern, pos, readyAt, ctx);
     if (NOT_HERE.has(a.status)) return null;
-    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt);
+    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
       // The rider gets there after the next bus. The feed says nothing about the one after it, but where the route publishes a
       // headway, that bus is about one headway behind: wait for it (as a headway estimate, never as live) rather than half a headway
       // from now, which would assume the bus just missed is still to come.
-      const h = fallback(pattern, pos, readyAt);
-      if (!h || h.source !== 'headway' || h.headwayS === undefined) return h;
+      // Where the city lists the day's departures, the fallback leaves the missed bus out itself.
+      const h = fallback(pattern, pos, readyAt, { ...ctx, goneAt: busAt });
+      if (!h || h.listed || h.source !== 'headway' || h.headwayS === undefined) return h;
       const following = busAt + h.headwayS * 1000;
       if (following < readyAt) return h;
       const waitS = (following - readyAt) / 1000;

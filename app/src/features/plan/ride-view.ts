@@ -5,6 +5,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
+import { tierMark } from '../../ui/icons';
 import type { Ride, RideWhen } from './model';
 
 const svg = (d: string, cls: string) =>
@@ -57,10 +58,12 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
     case 'last':
       return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
     case 'sched':
-      // A coach's timetabled departure on the first ride: minutes as the route page shows them, an estimate (no live dot).
-      return `<span class="pl-rwhen is-est">${ICON.every}${esc(w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `${w.min} 分`, `${w.min} min`))}</span>`;
+      // By the timetable, on the first ride: about how many minutes, with the clock mark every timetable time has (no live dot).
+      return `<span class="pl-rwhen is-est">${esc(
+        w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `約 ${w.min} 分`, `~${w.min} min`),
+      )}${tierMark('scheduled')}</span>`;
     case 'at':
-      return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}</span>`;
+      return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}${w.listed ? tierMark('scheduled') : ''}</span>`;
   }
 }
 

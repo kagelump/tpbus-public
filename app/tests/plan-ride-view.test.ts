@@ -30,19 +30,23 @@ describe('the ride primitive', () => {
     expect(text(whenHtml({ kind: 'unknown' }, 'en', 'row'))).toBe('Frequency not published');
     expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first bus');
     expect(text(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row'))).toBe('約 20:12');
+    expect(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row')).not.toContain('tier-scheduled'); // a later live bus
+    expect(whenHtml({ kind: 'at', clock: '20:12', listed: true }, 'zh-Hant', 'row')).toContain('tier-scheduled');
   });
-  it("shows a coach's timetabled first departure as minutes, an estimate with no live dot", () => {
+  it('shows a timetabled first bus as about so many minutes with the clock mark, never a live dot', () => {
     for (const size of ['compact', 'row'] as const) {
-      const zh = whenHtml({ kind: 'sched', min: 12 }, 'zh-Hant', size);
+      const zh = whenHtml({ kind: 'sched', min: 12, clock: '10:12' }, 'zh-Hant', size);
       expect(zh).toContain('is-est');
       expect(zh).not.toContain('pl-dot');
-      expect(zh).toContain('<svg');
-      expect(text(zh)).toBe('12 分');
-      expect(text(whenHtml({ kind: 'sched', min: 12 }, 'en', size))).toBe('12 min');
-      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'zh-Hant', size))).toBe('即將');
-      expect(text(whenHtml({ kind: 'sched', min: 0 }, 'en', size))).toBe('Soon');
+      expect(zh).toContain('tier-scheduled');
+      expect(text(zh)).toBe('約 12 分');
+      expect(text(whenHtml({ kind: 'sched', min: 12, clock: '10:12' }, 'en', size))).toBe('~12 min');
+      expect(text(whenHtml({ kind: 'sched', min: 0, clock: '10:12' }, 'zh-Hant', size))).toBe('即將');
+      expect(text(whenHtml({ kind: 'sched', min: 0, clock: '10:12' }, 'en', size))).toBe('Soon');
     }
-    expect(rideCompactHtml({ routes: ['1916'], colorIndex: 0, when: { kind: 'sched', min: 4 } }, 'zh-Hant')).toContain('pl-rp is-est');
+    expect(rideCompactHtml({ routes: ['1916'], colorIndex: 0, when: { kind: 'sched', min: 4, clock: '10:12' } }, 'zh-Hant')).toContain(
+      'pl-rp is-est',
+    );
   });
   it('puts interchangeable routes in one chip, then +n', () => {
     const r: Ride = { routes: ['307', '299', '綠1'], colorIndex: 0, when: null };
