@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { withDepartures, type CityDays } from '../src/core/planner/departures';
 import { buildTransitNetwork, type Pattern } from '../src/core/planner/network';
 import { plan, type BusLeg } from '../src/core/planner/router';
-import { headwayWait } from '../src/core/planner/timing';
+import { liveWait } from '../src/core/planner/live';
+import { headwayWait, listedNext, type WaitContext } from '../src/core/planner/timing';
+import { busRows, tripCandidates } from '../src/core/trip/buses';
 import { taipeiServiceDay, type CityDay, type TimetableItem } from '../src/core/timetable';
 import type { Direction, Route, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -98,19 +100,30 @@ describe('withDepartures', () => {
   it.each([
     ['內科10(錦繡-內科)', '內科10(內科-錦繡)', '內科通勤專車10', ['錦繡', '內湖科技園區']],
     ['內科19(捷市政府-內科)', '內科19(內科-捷市政府)', '內科通勤專車19', ['捷運市政府站', '內湖科技園區']],
-    ['內科2往內科', '內科2往中和', '內科通勤專車2', ['中和', '內湖科技園區']],
+    ['內科2往內湖科技園區', '內科2往中和', '內科通勤專車2', ['中和', '內湖科技園區']],
     ['通勤27去程半', '通勤27返程半', '通勤27', ['新北投', '市政府']],
     ['南軟雙和(上午)(北客)', '南軟雙和(下午)(北客)', '南軟通勤專車雙和線', ['土城', '南港']],
     ['952三芝國中', '952新光醫院', '952', ['板橋', '南崁']],
-  ])('reads it from the branch name where the times fit both: %s, %s', (out, back, name, ends) => {
+  ])('reads it from the branch name where the times fit both ways: %s, %s', (out, back, name, ends) => {
     // The commuter routes publish one window for both ways: out in the morning, back in the evening.
     const net = network(
       { R: { name, ends: ends as [string, string], stops: LINE, service: [window('06:30', '18:30')], branches: { 1: out, 2: back } } },
       { 1: leaves('06:30', '07:10'), 2: leaves('18:00', '18:30') },
     );
-    // 往內科 names nothing the route's ends do, so it is left as a round trip: its buses are planned both ways.
     expect(leaving(net, 'R', 0)).toEqual(['06:30', '07:10']);
-    expect(leaving(net, 'R', 1)!.slice(-2)).toEqual(['18:00', '18:30']);
+    expect(leaving(net, 'R', 1)).toEqual(['18:00', '18:30']);
+  });
+
+  it('takes a name that says out or back over the times, and 往返 for a round trip', () => {
+    const service: Def['service'] = [window('06:00', '20:00'), window('07:00', '21:00')];
+    const net = network(
+      { R: { stops: LINE, service, branches: { 1: 'R返程', 2: 'R去程' } }, Q: { stops: LINE, service, branches: { 3: 'Q往返' } } },
+      { 1: leaves('06:00', '20:00'), 2: leaves('07:00', '21:00'), 3: leaves('09:00', '10:00') },
+    );
+    expect(leaving(net, 'R', 0)).toEqual(['07:00', '21:00']);
+    expect(leaving(net, 'R', 1)).toEqual(['06:00', '20:00']);
+    expect(leaving(net, 'Q', 0)).toEqual(['09:00', '10:00']);
+    expect(leaving(net, 'Q', 1)).toHaveLength(2);
   });
 
   it('sends a branch that names no direction out and back: the return passes after the whole way out', () => {
@@ -146,24 +159,52 @@ describe('headwayWait with published departures', () => {
   const loop = (service = window('06:00', '19:00')): Record<string, Def> => ({
     1: { stops: LINE, loop: true, service: [service], branches: { 1: '1' } },
   });
-  const of = (items: TimetableItem[], hhmm: string, pos = 0, service?: RouteService) => {
+  const of = (items: TimetableItem[], hhmm: string, pos = 0, service?: RouteService, ctx?: WaitContext) => {
     const p = network(loop(service), { 1: items }).patterns[0]!;
-    return headwayWait(p, pos, taipei(hhmm));
+    return headwayWait(p, pos, taipei(hhmm), ctx);
   };
+  const timetabled = (min: number) => ({ waitS: min * 60, maxS: min * 60, listed: true, source: 'timetable' });
 
   it('waits for the next bus listed, a scheduled time', () => {
-    expect(of(half, '10:05')).toEqual({ waitS: 25 * 60, maxS: 25 * 60, source: 'timetable' });
+    expect(of(half, '10:05')).toEqual(timetabled(25));
     expect(of(leaves('08:00', '18:00'), '16:30')).toMatchObject({ waitS: 90 * 60, source: 'timetable' });
   });
   it('charges half the gap for a bus the rider may just miss, and says how often it runs', () => {
-    expect(of(half, '10:20')).toEqual({ waitS: 15 * 60, maxS: 30 * 60, headwayS: 30 * 60, source: 'headway' });
+    expect(of(half, '10:20')).toEqual({ waitS: 15 * 60, maxS: 30 * 60, headwayS: 30 * 60, listed: true, source: 'headway' });
     // Due in two minutes: too close to count on, so the one after.
-    expect(of(half, '10:28')).toEqual({ waitS: 32 * 60, maxS: 32 * 60, source: 'timetable' });
+    expect(of(half, '10:28')).toEqual(timetabled(32));
   });
-  it('charges a rare bus 45 minutes at most, and does not count on the last one with little time in hand', () => {
-    expect(of(leaves('10:20', '14:20'), '10:05')).toEqual({ waitS: 45 * 60, maxS: 240 * 60, headwayS: 240 * 60, source: 'headway' });
-    expect(of(leaves('08:00', '10:20'), '10:05')).toMatchObject({ waitS: 15 * 60, source: 'timetable' });
-    expect(of(leaves('08:00', '10:20'), '10:12', 0, window('08:00', '19:00'))).toBeNull();
+  it('names a rare bus, and the last one, however soon it leaves; after another ride only with ten minutes in hand', () => {
+    const rare = leaves('10:20', '14:20');
+    const late = window('08:00', '19:00');
+    expect(of(rare, '10:12')).toEqual(timetabled(8));
+    expect(of(rare, '10:18')).toBeNull(); // too close to count on, and the next is four hours off
+    expect(of(rare, '10:05', 0, undefined, { rides: 1 })).toEqual(timetabled(15));
+    expect(of(leaves('10:20', '12:20'), '10:12', 0, undefined, { rides: 1 })).toEqual(timetabled(128));
+    expect(of(leaves('08:00', '10:20'), '10:12', 0, late)).toEqual(timetabled(8));
+    expect(of(leaves('08:00', '10:20'), '10:12', 0, late, { rides: 1 })).toBeNull();
+  });
+  it('waits for the listed bus after the live one the rider misses, not that one again or a whole gap after it', () => {
+    const items = leaves('10:20', '10:50', '14:50');
+    const p = network(loop(), { 1: items }).patterns[0]!;
+    const missed = (hhmm: string, ready: string) => {
+      const now = taipei('10:10');
+      const row = { routeId: p.routeId, stopId: p.stopIds[0]!, status: 'eta' as const, sourceUpdatedAt: now };
+      return liveWait([{ ...row, etaSeconds: (taipei(hhmm) - now) / 1000 }], now)(p, 0, taipei(ready));
+    };
+    expect(missed('10:20', '10:22')).toEqual(timetabled(28));
+    expect(missed('10:12', '10:14')).toEqual(timetabled(36)); // running early: still the 10:20
+    expect(missed('10:25', '10:26')).toEqual(timetabled(24));
+  });
+  it('counts buses after midnight as the end of the day', () => {
+    const night = leaves('00:10', '06:00', '23:40');
+    expect(of(night, '23:45')).toEqual(timetabled(25));
+    expect(of(night, '05:50')).toEqual(timetabled(10));
+    const p = network(loop(), { 1: night }).patterns[0]!; // of the 23rd
+    expect(headwayWait(p, 0, taipei('00:02', '2026-12-24'))).toEqual(timetabled(8));
+    expect(headwayWait(p, 0, taipei('00:02', '2026-12-23'))?.source).not.toBe('timetable');
+    const w: TimetableItem[] = [{ kind: 'window', start: '22:00', end: '00:30', min: 20, max: 40 }];
+    expect(of(w, '23:45')).toMatchObject({ headwayS: 30 * 60, source: 'headway' });
   });
   it('allows for a bus running ahead of its estimated time along the route', () => {
     const p = network(loop(), { 1: half }).patterns[0]!;
@@ -179,7 +220,7 @@ describe('headwayWait with published departures', () => {
   it('uses the frequency windows listed', () => {
     const w: TimetableItem[] = [{ kind: 'window', start: '09:00', end: '12:00', min: 20, max: 40 }];
     expect(of(w, '10:00')).toEqual({ waitS: 15 * 60, maxS: 40 * 60, headwayS: 30 * 60, source: 'headway' });
-    expect(of(w, '08:30')).toEqual({ waitS: 30 * 60, source: 'headway' });
+    expect(of(w, '08:30')).toEqual(timetabled(30)); // when it starts, a time like any other
     expect(of(w, '13:00')).toBeNull();
   });
   it('leaves a route that publishes its headway alone, and guesses on another day', () => {
@@ -187,6 +228,39 @@ describe('headwayWait with published departures', () => {
     const every: Pattern = { ...p, service: { ...p.service!, offPeakHeadway: '1020' } };
     expect(headwayWait(every, 0, taipei('10:05'))).toMatchObject({ waitS: 450, source: 'headway' });
     expect(headwayWait(p, 0, taipei('10:05', '2026-12-24'))?.source).toBe('unknown');
+  });
+});
+
+describe('the rows of a rider waiting at the stop', () => {
+  const defs: Record<string, Def> = {
+    F1: { stops: LINE, loop: true, service: [window('06:00', '20:00')], branches: { 1: 'F1' } },
+    F2: { stops: LINE, loop: true, service: [window('06:00', '20:00')], branches: { 2: 'F2' } },
+    F3: { stops: LINE, loop: true, service: [window('06:00', '20:00')], branches: { 3: 'F3' } },
+  };
+  const rows = (branches: Record<number, TimetableItem[]>, hhmm: string) => {
+    const net = network(defs, branches);
+    return busRows(net, tripCandidates(net, 'ntpc:三芝國中', 'ntpc:新光醫院'), [], taipei(hhmm)).map(r => [r.routeId.slice(5), r.time]);
+  };
+  const window30: TimetableItem[] = [{ kind: 'window', start: '09:00', end: '12:00', min: 20, max: 40 }];
+
+  it('name the next listed bus, soonest first, and a frequency only where one is listed', () => {
+    expect(rows({ 1: leaves('10:40', '14:00'), 2: leaves('10:10', '10:40'), 3: window30 }, '10:00')).toEqual([
+      ['F2', { kind: 'listed', at: taipei('10:10') }],
+      ['F3', { kind: 'every', min: 30 }],
+      ['F1', { kind: 'listed', at: taipei('10:40') }],
+    ]);
+  });
+  it('keep a rare bus while it may just be late, then drop it', () => {
+    const last = { 1: leaves('08:00', '10:00'), 2: leaves('10:05', '10:12'), 3: window30 };
+    expect(rows(last, '10:08')).toContainEqual(['F1', { kind: 'listed', at: taipei('10:00') }]);
+    // Not above one on its way; and a frequent route is on to its next.
+    expect(rows(last, '10:08')[0]).toEqual(['F2', { kind: 'listed', at: taipei('10:12') }]);
+    expect(rows(last, '10:11').map(r => r[0])).toEqual(['F2', 'F3']);
+  });
+  it('leave a route that publishes its headway, or another day, to the headway', () => {
+    const p = network(defs, { 1: leaves('10:40') }).patterns.find(x => x.routeId === 'ntpc:F1')!;
+    expect(listedNext({ ...p, service: { ...p.service!, offPeakHeadway: '1020' } }, 0, taipei('10:00'))).toBeUndefined();
+    expect(listedNext(p, 0, taipei('10:00', '2026-12-24'))).toBeUndefined();
   });
 });
 

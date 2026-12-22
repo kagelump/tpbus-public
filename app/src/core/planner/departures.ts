@@ -4,8 +4,8 @@
 // planner waits for the next one listed.
 //
 // The feeds give the time a branch leaves its first stop, and no direction. Many routes list the two ways as two branches, so a branch
-// runs one direction where its first and last departures are the ones the route publishes for that direction alone, or its name says so
-// (去程/返程, 往 a place, or the stop it leaves from: `byName`). Otherwise the bus goes out and comes back on the same departure:
+// runs one direction where its name says so outright (去程/返程), its first and last departures are the ones the route publishes for that
+// direction alone, or its name tells by a place (往 one, or the stop it leaves from: `byName`). Otherwise the bus goes out and comes back on the same departure:
 // the return passes a stop after the whole way out. The time at a later stop is the departure plus the planner's ride time to it, an
 // estimate. Pure: the caller loads the feeds.
 import type { Direction, Route, StaticIndex } from '../types';
@@ -24,14 +24,22 @@ export interface Departures {
   windows: { start: number; end: number; min: number; max: number }[];
 }
 
+/** Listed times before this (04:00) are the end of the day's service, not its start. */
+export const NIGHT_END_MIN = 4 * 60;
+const night = (min: number) => (min < NIGHT_END_MIN ? min + 24 * 60 : min);
+
 type City = 'tpe' | 'ntpc';
 export type CityDays = Partial<Record<City, CityDay>>;
 
-const startOf = (i: TimetableItem) => minutesOf(i.kind === 'departure' ? i.time : i.start);
-const endOf = (i: TimetableItem) => minutesOf(i.kind === 'departure' ? i.time : i.end);
+const startOf = (i: TimetableItem) => night(minutesOf(i.kind === 'departure' ? i.time : i.start));
+function endOf(i: TimetableItem): number {
+  if (i.kind === 'departure') return startOf(i);
+  const end = night(minutesOf(i.end));
+  return end < startOf(i) ? end + 24 * 60 : end;
+}
 const sameTimes = (a: readonly TimetableItem[], b: readonly TimetableItem[]) =>
   a.length === b.length && a.every((x, i) => startOf(x) === startOf(b[i]!));
-const clock = (s: string | null | undefined) => (s ? minutesOf(s) : null);
+const clock = (s: string | null | undefined) => (s ? night(minutesOf(s)) : null);
 
 /** Which direction a branch's first and last departures are the published ones of; null where they fit both alike, or neither. */
 function byClock(items: readonly TimetableItem[], route: Route, weekend: boolean): Direction | null {
@@ -55,11 +63,17 @@ const same = (a: string, b: string) => a.length > 1 && b.length > 1 && (a.includ
 /** A branch named for how its route differs (791延福隆, 847繞, 棕5經指南), not for a stop it leaves from. */
 const VARIANT = /^\s*[延繞經不未平假]/;
 
-/** Which direction a branch's name (GetRoute `pathAttributeName`) says it runs; null where it says none. */
+/** The direction a branch's name states outright; 往返 and 來回 are the round trip. */
+function stated(name: string | undefined): Direction | null {
+  const n = (name ?? '').replace(/往返|來回/g, '');
+  return /返/.test(n) ? 1 : /去/.test(n) ? 0 : null;
+}
+
+/** Which direction a branch's name (GetRoute `pathAttributeName`) says by its places or time of day; null where it says none. */
 function byName(name: string | undefined, route: Route, firstStop: (d: Direction) => string | undefined): Direction | null {
-  if (!name) return null;
-  if (/返程?|[(（]下午[)）]/.test(name)) return 1;
-  if (/去程?|[(（]上午[)）]/.test(name)) return 0;
+  if (!name || /往返|來回/.test(name)) return null;
+  if (/[(（]下午[)）]/.test(name)) return 1;
+  if (/[(（]上午[)）]/.test(name)) return 0;
   const starts = [place(route.departure), place(firstStop(0))];
   const ends = [place(route.destination), place(firstStop(1))];
   const at = (x: string): Direction | null => {
@@ -98,7 +112,7 @@ export function withDepartures(
     const list = branches.get(routeId) ?? [];
     branches.set(routeId, list);
     const firstStop = (d: Direction) => index.sequences[`${routeId}:${d}`]?.[0]?.name;
-    list.push({ items, dir: byClock(items, route, weekend) ?? byName(name, route, firstStop) });
+    list.push({ items, dir: stated(name) ?? byClock(items, route, weekend) ?? byName(name, route, firstStop) });
   }
   const outS = new Map<string, number>();
   for (const p of net.patterns) if (!p.rail && p.direction === 0) outS.set(p.routeId, p.at[p.at.length - 1] ?? 0);
@@ -113,8 +127,8 @@ export function withDepartures(
       if (b.dir === null && list.some(o => o.dir !== null && sameTimes(o.items, b.items))) continue;
       const before = b.dir === null && p.direction === 1 ? (outS.get(p.routeId) ?? 0) / 60 : 0;
       for (const i of b.items) {
-        if (i.kind === 'departure') leave.push({ at: minutesOf(i.time) + before, out: before });
-        else windows.push({ start: minutesOf(i.start) + before, end: minutesOf(i.end) + before, min: i.min, max: i.max });
+        if (i.kind === 'departure') leave.push({ at: startOf(i) + before, out: before });
+        else windows.push({ start: startOf(i) + before, end: endOf(i) + before, min: i.min, max: i.max });
       }
     }
     if (!leave.length && !windows.length) return p;

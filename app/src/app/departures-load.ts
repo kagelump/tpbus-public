@@ -24,12 +24,15 @@ async function read(req: DeparturesRequest): Promise<CityDay | null> {
   }
 }
 
-/** `hosts` as features/route/timetable takes them: null where timetables are off, undefined for the live feeds. */
-export async function load(at: number, hosts?: Readonly<Record<'tpe' | 'ntpc', string>> | null): Promise<CityDays | null> {
+/** The day's departures of the cities not in `have`. `hosts` as features/route/timetable takes them: null where timetables are off, undefined for the live feeds. */
+export async function load(
+  { at, have }: { at: number; have: CityDays },
+  hosts?: Readonly<Record<'tpe' | 'ntpc', string>> | null,
+): Promise<CityDays | null> {
   if (hosts === null) return null;
   const from: Readonly<Record<string, string>> = hosts ?? FEED_HOSTS;
   const day = taipeiServiceDay(at);
   const of = (c: City) => read({ base: new URL(from[c]!, location.href).href, day, operatorPlan: c === 'tpe' });
-  const [tpe, ntpc] = await Promise.all([of('tpe'), of('ntpc')]);
+  const [tpe, ntpc] = await Promise.all([have.tpe ? null : of('tpe'), have.ntpc ? null : of('ntpc')]);
   return tpe || ntpc ? { ...(tpe ? { tpe } : {}), ...(ntpc ? { ntpc } : {}) } : null;
 }

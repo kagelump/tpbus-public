@@ -186,6 +186,8 @@ export function timeText(t: BusTime, lang: Lang): string {
       return tr(lang, '進站', 'Arriving');
     case 'live':
       return tr(lang, `${t.min} 分`, `${t.min} min`);
+    case 'listed':
+      return tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `~${t.min} 分`, `~${t.min} min`);
     case 'none':
@@ -199,6 +201,8 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
       return tr(lang, `${name}，進站中`, `${name}, arriving`);
     case 'live':
       return tr(lang, `${name}，${t.min} 分鐘後到站`, `${name}, in ${t.min} min`);
+    case 'listed':
+      return tr(lang, `${name}，時刻表約 ${taipeiClock(t.at)}`, `${name}, timetabled about ${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `${name}，約每 ${t.min} 分一班`, `${name}, about every ${t.min} min`);
     case 'none':

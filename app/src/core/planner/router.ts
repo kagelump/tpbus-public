@@ -561,7 +561,7 @@ function raptor(
         }
         const r = prevReady[s]!;
         if (r === INF || !p.boardable[pos]) continue;
-        const w = wait(p, pos, r * 1000);
+        const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
         const dep = r + w.waitS;
         if (board < 0 || dep < boardDepart + rideS(p, board, pos, boardInfo!.tripAt)) {

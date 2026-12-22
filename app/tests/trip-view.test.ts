@@ -229,6 +229,26 @@ describe('armed trip (trip detail)', () => {
     const every = steps.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: { kind: 'every' as const, min: 8 } } } : s));
     expect(tripSheetHtml(tripView(away, ROWS, INDEX, 'en', { now: T, steps: every }), 'en', UI)).toContain('every 8 min');
   });
+  it('a listed bus: its clock time with the clock mark, "timetabled" in words', () => {
+    const at = Date.parse('2026-12-23T13:00:00+08:00');
+    const rows: BusRow[] = [{ ...ROWS[0]!, time: { kind: 'listed', at } }];
+    const v = tripView(base, rows, INDEX, 'zh-Hant');
+    if (v.now.kind !== 'wait') throw new Error(v.now.kind);
+    expect([v.now.rows[0]!.timeText, v.now.rows[0]!.label]).toEqual(['約 13:00', '信義幹線，時刻表約 13:00']);
+    expect(tripSheetHtml(v, 'zh-Hant', UI)).toContain('tier-scheduled');
+    const en = tripView(base, rows, INDEX, 'en');
+    expect(en.now.kind === 'wait' && en.now.rows[0]!.timeText).toBe('~13:00');
+  });
+  it('the timeline keeps the first bus time when "now" has none, as a clock time that does not go stale', () => {
+    const when = { kind: 'sched' as const, min: 25, clock: '19:25' };
+    const steps = STEPS.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, when } } : s)) as PlanStep[];
+    const away: TripState = { ...armed, last: { lat: 24.98, lon: 121.5, at: T } };
+    for (const v of [tripView(away, ROWS, INDEX, 'en', { now: T, steps }), tripView(base, [ROWS[3]!], INDEX, 'en', { now: T, steps })]) {
+      const html = tripSheetHtml(v, 'en', UI);
+      expect(html).toContain('~19:25');
+      expect(html).not.toContain('25 min');
+    }
+  });
   it('the timeline stays while walking and waiting, and goes once riding', () => {
     expect(tripView(base, ROWS, INDEX, 'en', { steps: STEPS }).steps).toBe(STEPS);
     expect(tripView({ ...base, stage: 'ride' }, [], INDEX, 'en', { steps: STEPS }).steps).toEqual([]);

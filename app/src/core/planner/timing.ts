@@ -3,7 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { scheduledAt } from '../intercity-schedule';
-import type { Departures } from './departures';
+import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
 import { railWait } from './rail';
 
@@ -26,14 +26,23 @@ export interface WaitEstimate {
   lastAt?: number;
   /** A scheduled coach: the minutes of the published trip waited for, at each index of its timetable (`Pattern.timetable.seq`). */
   tripAt?: readonly (number | null)[];
+  /** By the departures the city lists for the day (core/planner/departures.ts): the bus missed is already left out. */
+  listed?: boolean;
   source: WaitSource;
+}
+
+/** What the caller knows about the rider besides where and when: how many rides came before, and a live bus here that they miss. */
+export interface WaitContext {
+  rides?: number;
+  /** When the live bus they miss leaves this stop (epoch ms). */
+  goneAt?: number;
 }
 
 /**
  * Answers "if I reach position `pos` of `pattern` at `readyAt` (epoch ms), when does a bus leave?" Null: no bus that can be caught
  * (out of service, or the next one is too far off to plan with).
  */
-export type WaitProvider = (pattern: Pattern, pos: number, readyAt: number) => WaitEstimate | null;
+export type WaitProvider = (pattern: Pattern, pos: number, readyAt: number, ctx?: WaitContext) => WaitEstimate | null;
 
 /** Taiwan keeps UTC+8 all year. */
 const TAIPEI_OFFSET_S = 8 * 3600;
@@ -55,10 +64,12 @@ const GUESS_SHARE = 0.75;
  */
 const EARLY_SHARE = 0.15;
 const EARLY_MIN = 3;
-/** The most a bus the rider may just miss is planned to cost, however rare. */
-const MAX_CHARGE_S = 45 * 60;
-/** Nothing follows the day's last bus, so it needs this much time in hand. */
-const LAST_MARGIN_S = 10 * 60;
+/** Buses further apart than this are planned, and shown, one by one: missing one costs the trip. */
+const RARE_GAP_MIN = 60;
+/** The time in hand such a bus needs after another ride. */
+const RARE_MARGIN_MIN = 10;
+/** A live bus is taken for the listed one nearest to it, up to this far off its time. */
+const SAME_BUS_MIN = 30;
 /** A bus listed further off than this is no way to make the trip. */
 const MAX_LISTED_WAIT_S = 3 * 3600;
 /** The planner does not plan around a first bus further off than this. */
@@ -109,7 +120,7 @@ function clockMinute(hhmm: string | null | undefined): number | null {
  * The default wait: from the published service window and headways. A rider who turns up at a random moment on a route running every
  * H minutes waits H / 2 on average; a range "a–b" uses its middle.
  */
-export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
+export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   // A train: its own timetable (core/planner/rail.ts), never a bus's service window.
   if (pattern.rail) return railWait(pattern.rail, pos, readyAt);
   // A scheduled coach: its published timetable at this stop, where it gives one.
@@ -128,9 +139,10 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
     !yesterday.off && yesterday.first !== null && yesterday.last !== null && yesterday.last < yesterday.first && terminal <= yesterday.last;
   const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
   if (t.off) return null;
-  // No published headway, but the day's departures: the next one (after midnight, yesterday's late buses are not in them).
-  if (!t.peak && !t.offPeak && !late && pattern.departures) {
-    const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt);
+  // No published headway, but the day's departures: the next one.
+  const noHeadway = !t.peak && !t.offPeak;
+  if (noHeadway && pattern.departures) {
+    const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt, ctx);
     if (w !== undefined) return w;
   }
   const first = t.first;
@@ -143,8 +155,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
       // Today's last bus has gone; tomorrow's first may still be close (early morning).
       if (first + 24 * 60 - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
       firstWaitS = (first + 24 * 60 - terminal) * 60;
-      // A first bus that may already have passed is not one to wait minutes for: from then on the route counts as running.
-    } else if (terminal + fromStartMin * EARLY_SHARE < first) {
+      // Where the wait is a guess, a first bus that may already have passed is not one to wait minutes for: the route counts as running.
+    } else if (terminal + (noHeadway ? fromStartMin * EARLY_SHARE : 0) < first) {
       if (first - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
       firstWaitS = (first - terminal) * 60;
     }
@@ -163,25 +175,36 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt) => {
 
 /**
  * The wait by a city route's published departures (core/planner/departures.ts) at a stop `fromStartS` along: until the next bus listed
- * that the rider can count on catching, but at least half the gap to the bus after it (up to MAX_CHARGE_S), and not the day's last bus
- * with under LAST_MARGIN_S to spare. The rider and the bus both reach the stop by an
- * estimate, and one who misses a bus that comes three times a day has lost the trip. On the replay (weekdays and a Saturday, December
- * 2026) planning to catch every bus listed did worse than guessing; this does better. Null: none left today. Undefined: the departures are
- * for another day.
+ * that the rider can count on catching. The rider and the bus both reach the stop by an estimate, so:
+ * - Buses up to RARE_GAP_MIN apart: at least half the gap to the bus after, as a frequency. On the replay (weekdays and a Saturday,
+ *   December 2026) planning to catch every bus listed did worse than guessing; this does better.
+ * - Rarer ones, and the day's last: always the bus itself, for "every 180 min" would hide the one about to leave. After another ride
+ *   (whose arrival is a guess too) one with under RARE_MARGIN_MIN in hand is left out.
+ *
+ * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. Null: none left today. Undefined: the departures
+ * are for another day.
  */
-function departuresWait(d: Departures, fromStartS: number, readyAt: number): WaitEstimate | null | undefined {
-  // Everything in minutes after the service day's midnight.
-  const now = (readyAt - d.dayAt) / 60_000;
-  if (now < 0 || now >= 24 * 60) return undefined;
-  const left = now - fromStartS / 60;
+function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx: WaitContext): WaitEstimate | null | undefined {
+  const left = leftFirstStop(d, fromStartS, readyAt);
+  if (left === undefined) return undefined;
+  let from = 0;
+  if (ctx.goneAt !== undefined) {
+    const gone = (ctx.goneAt - d.dayAt) / 60_000 - fromStartS / 60;
+    const off = Array.from(d.leave, t => Math.abs(t - gone));
+    const nearest = off.indexOf(Math.min(...off));
+    if (off[nearest]! <= SAME_BUS_MIN) from = nearest + 1;
+  }
   let best: WaitEstimate | null = null;
-  const i = d.leave.findIndex((t, k) => t - (fromStartS / 60 + d.outMin[k]!) * EARLY_SHARE - EARLY_MIN >= left);
-  if (i >= 0) {
-    const waitS = (d.leave[i]! - left) * 60;
-    const gapS = i + 1 < d.leave.length ? (d.leave[i + 1]! - d.leave[i]!) * 60 : null;
-    const least = gapS === null ? LAST_MARGIN_S : Math.min(gapS / 2, MAX_CHARGE_S);
-    if (waitS >= least) best = { waitS, maxS: waitS, source: 'timetable' };
-    else if (gapS !== null) best = { waitS: least, maxS: gapS, headwayS: gapS, source: 'headway' };
+  for (let i = from; i < d.leave.length; i++) {
+    const inHand = d.leave[i]! - left;
+    if (inHand < (fromStartS / 60 + d.outMin[i]!) * EARLY_SHARE + EARLY_MIN) continue;
+    const gap = i + 1 < d.leave.length ? d.leave[i + 1]! - d.leave[i]! : Infinity;
+    if (gap > RARE_GAP_MIN && ctx.rides && inHand < RARE_MARGIN_MIN) continue;
+    best =
+      gap > RARE_GAP_MIN || inHand >= gap / 2
+        ? { waitS: inHand * 60, maxS: inHand * 60, listed: true, source: 'timetable' }
+        : { waitS: gap * 30, maxS: gap * 60, headwayS: gap * 60, listed: true, source: 'headway' };
+    break;
   }
   for (const w of d.windows) {
     if (w.end < left) continue;
@@ -189,9 +212,38 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number): Wai
     const untilS = Math.max(0, w.start - left) * 60;
     const waitS = untilS || headwayS / 2;
     if (best && best.waitS <= waitS) continue;
-    best = untilS ? { waitS, source: 'headway' } : { waitS, maxS: w.max * 60, headwayS, source: 'headway' };
+    best = untilS ? { waitS, maxS: waitS, listed: true, source: 'timetable' } : { waitS, maxS: w.max * 60, headwayS, source: 'headway' };
   }
   return best && best.waitS <= MAX_LISTED_WAIT_S ? best : null;
+}
+
+/** When a bus now at a stop `fromStartS` along left its first stop, in minutes of the departures' day; undefined on another day. */
+function leftFirstStop(d: Departures, fromStartS: number, at: number): number | undefined {
+  const now = (at - d.dayAt) / 60_000;
+  return now < NIGHT_END_MIN || now >= 24 * 60 + NIGHT_END_MIN ? undefined : now - fromStartS / 60;
+}
+
+/**
+ * What the published departures say to a rider already at the stop: when the next bus listed is due (epoch ms, estimated along the
+ * route) or how often buses run now. One a little overdue may still be coming: it stays for a tenth of the gap after it, up to ten
+ * minutes. Null: none left within MAX_LISTED_WAIT_S. Undefined: the route has no departures to go by (or publishes its headway).
+ */
+export function listedNext(pattern: Pattern, pos: number, at: number): { at: number } | { everyS: number } | null | undefined {
+  const d = pattern.departures;
+  const weekday = taipeiLocal(at).weekday;
+  const t = busTimetable(pattern, weekday === 0 || weekday === 6);
+  if (!d || t.peak || t.offPeak) return undefined;
+  const left = leftFirstStop(d, pattern.at[pos]!, at);
+  if (left === undefined) return undefined;
+  const i = d.leave.findIndex((x, k) => x >= left - Math.min(10, ((d.leave[k + 1] ?? Infinity) - x) / 10));
+  let due = i < 0 ? Infinity : d.leave[i]!;
+  for (const w of d.windows) {
+    if (w.end < left) continue;
+    if (w.start <= left && (w.min + w.max) / 4 < due - left) return { everyS: ((w.min + w.max) / 2) * 60 };
+    if (w.start > left) due = Math.min(due, w.start);
+  }
+  const inS = (due - left) * 60;
+  return inS <= MAX_LISTED_WAIT_S ? { at: at + inS * 1000 } : null;
 }
 
 /**

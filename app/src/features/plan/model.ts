@@ -37,17 +37,17 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
  * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
- * `unknown` frequency, `sched` a coach's timetabled departure in N min on the trip's first ride, or `at` an estimated clock time: a
- * later bus whose prediction is live, or a later coach's timetabled departure).
+ * `unknown` frequency, `sched` a bus the timetable puts here N min after the trip starts, on its first ride, or `at` an estimated clock
+ * time: by the timetable (`listed`), or a later bus whose prediction is live).
  */
 export type RideWhen =
   | { kind: 'live'; min: number; tight: boolean }
   | { kind: 'every'; min: number }
   | { kind: 'first' }
   | { kind: 'unknown' }
-  | { kind: 'at'; clock: string }
-  /** A scheduled coach's published departure, `min` minutes after the trip starts: by the timetable, never a live countdown. */
-  | { kind: 'sched'; min: number }
+  | { kind: 'at'; clock: string; listed?: true }
+  /** By the timetable (along a city route, plus the ride there), so about, and never a live countdown. */
+  | { kind: 'sched'; min: number; clock: string }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
   | { kind: 'last'; clock: string; soon: boolean };
 
@@ -187,8 +187,8 @@ export function rideOf(
   else if (l.wait === 'timetable')
     when =
       first && l.departAt - tripDepartAt < 3600_000
-        ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)) }
-        : { kind: 'at', clock: taipeiClock(l.departAt) };
+        ? { kind: 'sched', min: Math.max(0, Math.round((l.departAt - tripDepartAt) / 60_000)), clock: taipeiClock(l.departAt) }
+        : { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
   else if (l.wait === 'headway')
     when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
   else when = { kind: 'unknown' };
@@ -244,8 +244,10 @@ export function rideSpoken(r: Ride, lang: Lang): string {
               : w.kind === 'sched'
                 ? w.min < 1
                   ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
-                  : tr(lang, `，時刻表 ${w.min} 分後發車`, `, scheduled in ${w.min} min`)
-                : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+                  : tr(lang, `，依時刻表約 ${w.min} 分後到站`, `, in about ${w.min} min by the timetable`)
+                : w.listed
+                  ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`)
+                  : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
 
