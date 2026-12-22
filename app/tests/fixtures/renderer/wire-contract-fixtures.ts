@@ -12,6 +12,7 @@ import {
   type MotionPath,
   type RendererStyleConfig,
   type SceneSnapshot,
+  type SemanticHighlight,
   type TransitContext,
   type VehicleTrack,
 } from '../../../src/renderer-api';
@@ -188,6 +189,35 @@ export const stopContext: TransitContext = {
     },
   ],
 };
+
+/** A planner trip (contract §22). */
+const tripHighlights: SemanticHighlight[] = [
+  {
+    id: 'plan-0-plan-1',
+    kind: 'planLeg',
+    points: [
+      [121.5172, 25.0477],
+      [121.5185, 25.0481],
+    ],
+    colorIndex: 0,
+    selected: true,
+  },
+  {
+    id: 'plan-0-plan-2',
+    kind: 'planLeg',
+    points: [
+      [121.5185, 25.0481],
+      [121.52, 25.05],
+    ],
+    colorIndex: 1,
+    colour: '#e3002c',
+    selected: true,
+  },
+  { id: 'stop-0', kind: 'planStop', points: [[121.5172, 25.0477]], label: '臺北車站', colorIndex: 0 },
+  { id: 'stop-1', kind: 'planStop', points: [[121.5185, 25.0481]], label: '西門', colorIndex: 1, colour: '#e3002c' },
+  { id: 'plan-start', kind: 'planStart', points: [[121.517, 25.0476]], selected: true },
+  { id: 'plan-destination', kind: 'planDestination', points: [[121.5201, 25.0501]] },
+];
 
 /**
  * The route view: route stop occurrences (loop, terminal, ride destination) in their own part (protocol 2), the next-bus road and stop
@@ -481,6 +511,11 @@ export async function buildWireFixtures(): Promise<WireFixture[]> {
   take('update-context-parts', 'one part alone (a next-bus or ride-ahead redraw): the parts it leaves out are unchanged');
   update({ context: { routes: [], stops: [], routeStops: [], highlights: [], callouts: [] } }, 7);
   take('update-context-close', 'close: every part cleared with an empty list');
+  update({ context: { highlights: tripHighlights } });
+  take(
+    'update-context-trip',
+    "a planner trip: a bus and a train leg, the stops they use by name, the start's ring and the destination's pin",
+  );
   update({ fleet });
   take('update-fleet', 'fleet: a path by road shape reference, a path with points, compact route-matched and off-route tracks');
   update({ fleet: { tracks: [] } });

@@ -105,7 +105,7 @@ class TPBusRendererPlugin : Plugin() {
         call.resolve(JSObject().put("protocolVersion", PROTOCOL_VERSION).put("closeUpVehicleQuads", true)
             .put("tiltLevels", JSONArray(listOf("flat", "tilted"))).put("persistentOfflineBasemap", true)
             .put("stopCatalog", data.stops != null).put("routeShapes", data.shapes.count > 0).put("compactMotion", true)
-            .put("planLegs", true))
+            .put("planLegs", true).put("planMarks", true))
     }
 
     // Capacitor dispatches calls in order; the UI queue retains that order for transactions and camera commands.
