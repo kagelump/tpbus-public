@@ -1323,6 +1323,7 @@ body.riding.ride-search #q-back {
   font-weight: 700;
   line-height: 12px;
   height: 24px;
+  height: 2lh; /* two whole lines at any text size (Android scales the line, not a px height) */
   overflow: hidden;
   overflow-wrap: anywhere;
   padding: 0 3px;

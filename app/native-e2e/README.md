@@ -137,6 +137,8 @@ they took longer than a flow's own steps. A map that never draws still fails the
 | `background-resume`   | background and resume with a stop, then a route open                                                                                                                  | ✓                                                   | ✓                                           | ✓                                          |
 | `menus`               | Settings: map colours (style rebuild; the map must change colour) and language to Chinese and back; About with the version                                            | ✓ (recoloured in place)                       | ✓                                           | ✓                                          |
 | `webview-reset`       | reminder on, the WebView's process killed (as under memory pressure): page back, map drawn, journey reattached, alert still comes                                     | ✓                                                   | ✓ (activity recreated)                | ✓                                          |
+| `portrait`            | a phone turned on its side: the app stays upright, home as it was                                                                                                     | ✓                                                   | ✓                                           | ✓                                          |
+| `display-settings`    | font size, display size, a turn and a fold while a stop, a route and a plan are open: the app does not start again, the sheet stays, no time is cut; it turns only on a large screen | unsupported: the page does not follow the iPhone text size, and the Simulator has no fold | ✓ | unsupported: at a new display size this renderer builds itself afresh, which starts the page again |
 | `offline-restart`     | warm restart in airplane mode                                                                                                                                         | unsupported: the Simulator shares the Mac's network | ✓                                           | ✓                                          |
 | `regional-stops` | replay build with a test region laid (`lib/region.mjs`): in Taichung, the region's stops drawn with nothing open; a tap on one opens it | ✓ | unsupported: the page draws the stops (browser flow `region-beside-stop`) | unsupported |
 | `dataset-refresh`     | replay build: cold launch on the bundled (stale) dataset, refreshed from the host; the newer dataset kept across a restart with the host down                         | ✓                                                   | ✓                                           | ✓                                          |
@@ -170,6 +172,11 @@ through `window.__tpbus`, which this build does not have.
 **WebView reset.** Under memory pressure the OS kills a WebView's content process while the app lives on. The runner does the same
 between phases: on iOS it kills the app's WebContent process (a host process under the device's `launchd_sim`); on Android, where the
 Play emulator image has no root, it sends `Page.crash` through the Debug build's DevTools socket.
+
+**Display settings.** `display-settings` changes the emulator's settings between phases, as Settings, a turn or a fold does (`settings put
+system font_scale`, `wm density`, `wm size`), then asks the page itself, through the Debug build's DevTools socket, whether it is still
+the page it was (a marker on `window`), with the sheet open, larger text and no time cut (`e2e/large-text-lib.mjs`, shared with the
+browser flow `large-text`, which can only imitate Android's text size). The runner puts the display back after every attempt.
 
 **Restart on Android.** Maestro stops an Android app with a force-stop, which also ends the foreground service that tracks the ride, so
 the flow asserts the honest outcome ("Tracking stopped", Dismiss). A process the OS kills while the service runs is not reproduced.
