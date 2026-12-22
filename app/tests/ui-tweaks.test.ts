@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { SettingsStore, parseSettings, SETTINGS_KEY, DEFAULT_SETTINGS } from '../src/core/settings';
 import { compassHeading, angleDelta, normDeg } from '../src/core/heading';
 import { ageLabel } from '../src/core/source';
-import { inCoverage, nearestWithin } from '../src/core/nearby';
+import { inCoverage, inTaiwan, nearestWithin } from '../src/core/nearby';
 import type { StorageLike } from '../src/core/home-store';
 
 const memory = (): StorageLike & { raw: Map<string, string> } => {
@@ -183,6 +183,20 @@ describe('launch helpers', () => {
     expect(inCoverage(24.99, 121.46)).toBe(true);
     expect(inCoverage(37.77, -122.42)).toBe(false);
     expect(inCoverage(Number.NaN, 121.5)).toBe(false);
+  });
+  it('recognises all of Taiwan and its outer islands, for where the launch map may centre', () => {
+    for (const [lat, lon] of [
+      [25.033, 121.565], // Taipei
+      [24.162, 120.6483], // Taichung
+      [21.95, 120.78], // Kenting
+      [24.4375, 118.3186], // Kinmen
+      [26.2, 119.99], // Matsu
+      [23.57, 119.58], // Penghu
+    ] as const)
+      expect(inTaiwan(lat, lon)).toBe(true);
+    expect(inTaiwan(22.3, 114.17)).toBe(false); // Hong Kong
+    expect(inTaiwan(26.21, 127.68)).toBe(false); // Okinawa
+    expect(inTaiwan(Number.NaN, 121.5)).toBe(false);
   });
   it('picks the nearest saved side within range, else nothing', () => {
     const origin = { lat: 25.033, lon: 121.5654 };

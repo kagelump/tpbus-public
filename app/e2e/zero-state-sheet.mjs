@@ -279,6 +279,27 @@ try {
   await page.locator('#locate').click();
   await page.waitForFunction(() => window.__tpbus.homeState.origin?.source === 'you', null, { timeout: 15000 });
 
+  // Launch with no stop at hand: past 800 m the sheet says how far the nearest is and lists it; far from all of them it says so. Neither
+  // stays on "Loading stop data…", nor stops the launch.
+  const south = await page.evaluate(() =>
+    Object.values(window.__tpbus.index.locations)
+      .filter(l => l.lat > 24 && l.lon > 121)
+      .reduce((a, b) => (b.lat < a.lat ? b : a)),
+  );
+  for (const [latitude, longitude, said] of [
+    [south.lat - 0.012, south.lon, /No stops in our data within 800.*The nearest is about 1\.\d.*Nearest stops/s],
+    [37.77, -122.42, /No stops near you in our data/],
+  ]) {
+    const c = await browser.newContext({ geolocation: { latitude, longitude }, permissions: ['geolocation'], locale: 'en-US' });
+    const p = await c.newPage();
+    p.on('pageerror', e => errors.push(String(e)));
+    await p.goto(url.href);
+    await p.waitForFunction(re => new RegExp(re, 's').test(document.getElementById('home-glance')?.textContent ?? ''), said.source, {
+      timeout: 30000,
+    });
+    await c.close();
+  }
+
   assert.deepEqual(errors, []);
   console.log(
     'zero-state sheet: launch ranking, carousel pans only when hidden, search-this-area offer, heights, tabs, Back, put away and back, and a stop closing into card 0',

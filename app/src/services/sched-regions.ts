@@ -36,8 +36,10 @@ export interface SchedRegionsDeps {
   onCatalog(fn: () => void): Cancel;
   scheduler: Pick<Scheduler, 'after'>;
   log: Log;
-  /** No ask is in flight any more (`loading` turned false): what said regions were loading says so no longer. */
+  /** No ask is in flight any more (`loading` turned false), or boot's first ask needed none: what said regions were loading says so no longer. */
   onSettled?(): void;
+  /** The map came to rest over a region not yet laid (`arriving`), or an ask for one went out. */
+  onArriving?(): void;
 }
 
 export class SchedRegions {
@@ -48,16 +50,23 @@ export class SchedRegions {
   /** The regions the last ask named: asked again when the catalog in use lacks one (a restarted worker). Kept when an ask fails. */
   private wanted: string[] = [];
   private asking = 0;
+  /** An ask has been answered, or named no region. */
+  private answered = false;
+  /** The manifest once read, for `arriving`. */
+  private known = NO_REGIONS;
 
   constructor(private readonly d: SchedRegionsDeps) {}
 
   /** The manifest's regions, read once; a failed read is forgotten. */
   regions(): Promise<Regions> {
-    return (this.manifestP ??= this.d.manifest().then(regionManifest, e => {
-      this.d.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
-      this.manifestP = null;
-      return NO_REGIONS;
-    }));
+    return (this.manifestP ??= this.d.manifest().then(
+      m => (this.known = regionManifest(m)),
+      e => {
+        this.d.log.line('regions manifest unavailable', undefined, { err: String(e).slice(0, 80) });
+        this.manifestP = null;
+        return NO_REGIONS;
+      },
+    ));
   }
 
   /** An ask is in flight for a region not yet laid: regions may still arrive. */
@@ -65,14 +74,27 @@ export class SchedRegions {
     return this.asking > 0 && this.wanted.some(id => !this.d.laid().includes(id));
   }
 
+  /**
+   * Stops may still arrive for where the map is: boot's first ask is not answered yet, the view waits out its debounce over a region not
+   * yet laid, or an ask is in flight. False again once an ask failed, so nothing says "loading" for ever.
+   */
+  get arriving(): boolean {
+    if (!this.answered || this.loading) return true;
+    const laid = this.d.laid();
+    return !!this.viewTimer && regionsInView(this.known.regions, this.view!.bounds, this.view!.zoom).some(id => !laid.includes(id));
+  }
+
   /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
-  viewChanged(bounds: Bounds | null, zoom: number): void {
-    this.view = { bounds, zoom };
+  viewChanged(bounds: Bounds | null, zoom: number, center?: readonly [number, number]): void {
+    // The map reports no bounds until its first scene is applied, which the launch's centring can beat: the region under the centre then.
+    const at = center && { west: center[0], south: center[1], east: center[0], north: center[1] };
+    this.view = { bounds: bounds ?? at ?? null, zoom };
     this.viewTimer?.();
     this.viewTimer = this.d.scheduler.after(REGION_VIEW_DEBOUNCE_MS, () => {
       this.viewTimer = null;
       void this.ask();
     });
+    if (this.arriving) this.d.onArriving?.();
   }
 
   /** Ask now for the pinned regions and those of the last view (boot). */
@@ -120,19 +142,27 @@ export class SchedRegions {
     const room = Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - pinned.length));
     const inView = this.view ? regionsInView(rs.regions, this.view.bounds, this.view.zoom, room) : [];
     const ids = [...new Set([...pinned, ...inView])];
-    if (!ids.length) return { loaded: [] };
+    if (!ids.length) {
+      if (!this.answered) {
+        this.answered = true;
+        this.d.onSettled?.();
+      }
+      return { loaded: [] };
+    }
     this.wanted = ids;
     return this.send(ids);
   }
 
   private async send(ids: string[]): Promise<{ loaded: string[] }> {
     this.asking++;
+    if (this.loading) this.d.onArriving?.();
     try {
       return await this.d.ensure(ids);
     } catch (e) {
       this.d.log.line('regions not loaded', undefined, { regions: ids.join(','), err: String(e).slice(0, 80) });
       return { loaded: [] };
     } finally {
+      this.answered = true;
       if (!--this.asking) this.d.onSettled?.();
     }
   }
