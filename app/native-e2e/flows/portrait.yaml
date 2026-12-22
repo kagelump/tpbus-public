@@ -1,0 +1,20 @@
+# A phone turned on its side: the app stays upright (iOS: Info.plist; Android: ScreenPolicy), with home as it was. The runner compares the
+# two screenshots (flows.mjs, portrait).
+appId: org.hinoka.tpbus
+name: portrait
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-upright
+- setOrientation: LANDSCAPE_LEFT
+- waitForAnimationToEnd
+- assertVisible: 'Show nearby stops'
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-turned
+- setOrientation: PORTRAIT

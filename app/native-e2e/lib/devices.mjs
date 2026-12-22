@@ -346,6 +346,53 @@ export const android = {
     await pause(3000); // the app dies just after its renderer when nothing handles the crash
     if (pid() !== app) throw Error('the app process died when its WebView renderer crashed');
   },
+  /**
+   * The rider's display settings, as Settings (or a turn, or a fold) sets them while the app runs: `fontScale`, `density` (Display size,
+   * dpi), `size` ("1600x2560") and `rotation` (0-3, held there). Only what is named changes; `resetDisplay` puts all of it back.
+   */
+  display(dev, { fontScale, density, size, rotation }) {
+    const shell = (...args) => adb(dev.id, ['shell', ...args]);
+    if (fontScale !== undefined) shell('settings', 'put', 'system', 'font_scale', String(fontScale));
+    if (size !== undefined) shell('wm', 'size', size);
+    if (density !== undefined) shell('wm', 'density', String(density));
+    if (rotation !== undefined) {
+      shell('settings', 'put', 'system', 'accelerometer_rotation', '0');
+      shell('settings', 'put', 'system', 'user_rotation', String(rotation));
+    }
+  },
+  resetDisplay(dev) {
+    this.display(dev, { fontScale: 1, density: 'reset', size: 'reset', rotation: 0 });
+  },
+  /** What `expression` gives in the app's page (a Debug build's WebView answers DevTools). Throws when the page cannot be reached. */
+  async evaluate(dev, expression) {
+    const app = quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim();
+    if (!app) throw Error('the app is not running');
+    const port = adb(dev.id, ['forward', 'tcp:0', `localabstract:webview_devtools_remote_${app}`]).trim();
+    try {
+      const page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(p => p.type === 'page');
+      if (!page) throw Error('no WebView page');
+      const ws = new WebSocket(page.webSocketDebuggerUrl);
+      try {
+        return await new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(Error('the page did not answer')), 10_000);
+          const settle = (done, value) => (clearTimeout(timer), done(value));
+          ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }));
+          ws.onerror = () => settle(reject, Error('could not reach the page over DevTools'));
+          ws.onmessage = ({ data }) => {
+            const { id, result } = JSON.parse(data);
+            if (id !== 1) return;
+            const thrown = result?.exceptionDetails;
+            if (thrown) settle(reject, Error(thrown.exception?.description ?? thrown.text));
+            else settle(resolve, result?.result?.value);
+          };
+        });
+      } finally {
+        ws.close();
+      }
+    } finally {
+      quiet(adbPath(), ['-s', dev.id, 'forward', '--remove', `tcp:${port}`]);
+    }
+  },
   /** The app's posted notifications (title and text), for flows that check what the OS was asked to show. */
   notifications(dev) {
     return adb(dev.id, ['shell', 'dumpsys', 'notification', '--noredact'])

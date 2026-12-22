@@ -96,7 +96,7 @@ internal class AndroidRendererController(
     private val probe = if (debug) InteractionProbe(main, { web.display?.refreshRate }) { line ->
         web.evaluateJavascript("console.info(" + JSONObject.quote(line) + ")", null)
     } else null
-    private val density = activity.resources.displayMetrics.density
+    internal val density = activity.resources.displayMetrics.density
     private val power = activity.getSystemService(PowerManager::class.java)
     private val connectivity = activity.getSystemService(ConnectivityManager::class.java)
     private val locationService = LocationService.get(activity)

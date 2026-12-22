@@ -1,6 +1,7 @@
 package org.hinoka.tpbus.renderer
 
 import android.content.pm.ApplicationInfo
+import android.content.res.Configuration
 import android.os.Trace
 import android.util.Log
 import android.view.ViewGroup
@@ -151,6 +152,12 @@ class TPBusRendererPlugin : Plugin() {
 
     @PluginMethod
     fun resetDiagnostics(call: PluginCall) = ui(call) { controller?.resetDiagnostics(); call.resolve() }
+
+    /** The native map keeps the density it was built with, so a new one (Display size, a foldable's other screen) builds it afresh. */
+    override fun handleOnConfigurationChanged(newConfig: Configuration) {
+        super.handleOnConfigurationChanged(newConfig)
+        if (controller?.density?.let { it != activity.resources.displayMetrics.density } == true) activity.recreate()
+    }
 
     override fun handleOnResume() { foreground = true; controller?.setForeground(true) }
     override fun handleOnPause() { foreground = false; controller?.setForeground(false) }

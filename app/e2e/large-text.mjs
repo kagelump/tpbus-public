@@ -1,0 +1,134 @@
+// Large text: an Android rider raises the system's text size to 1.3 with the app open (the app stays open, MainActivity), then opens a
+// stop, a route and a plan. On each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
+// times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages.
+//   CHROME=... node e2e/large-text.mjs http://127.0.0.1:5199
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { chromium } from 'playwright-core';
+import { cutTimes, TIMES, zoomText } from './large-text-lib.mjs';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
+url.searchParams.set('fixture', '');
+const outDir = new URL('out/', import.meta.url);
+fs.mkdirSync(outDir, { recursive: true });
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME,
+  headless: true,
+  args: ['--no-sandbox', '--use-angle=swiftshader'],
+});
+const errors = [];
+
+async function check(locale) {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 740 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    locale,
+    timezoneId: 'Asia/Taipei',
+    reducedMotion: 'reduce',
+    permissions: ['geolocation'],
+    geolocation: { latitude: 25.0335, longitude: 121.5487, accuracy: 10 }, // Xinyi & Dunhua, where the fixture's stops are
+  });
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 60_000 });
+
+  /** The sheet at rest, then every time on it whole. */
+  const whole = async (screen, at) => {
+    await page.waitForFunction(
+      () => {
+        const key = ['sheet', 'home'].map(id => document.getElementById(id)?.getBoundingClientRect().top).join();
+        const now = performance.now();
+        if (window.__rest?.key !== key) window.__rest = { key, at: now };
+        return now - window.__rest.at > 400;
+      },
+      null,
+      { timeout: 15_000 },
+    );
+    await page.screenshot({ path: new URL(`large-text-${locale}-${screen}-${at}.png`, outDir).pathname });
+    const { seen, cut } = await page.evaluate(cutTimes, TIMES[screen]);
+    assert.ok(seen > 0, `${locale} ${screen} at ${at}: times to look at`);
+    assert.deepEqual(cut, [], `${locale} ${screen} at ${at}`);
+  };
+  const settle = p => page.evaluate(p => window.__tpbus.ctl.settle(p), p);
+
+  // ---- home, open while the text grows
+  await page.locator('#home .hc .he b').first().waitFor({ timeout: 15_000 });
+  await page.evaluate(zoomText, 1.3);
+  const size = await page
+    .locator('#home .hc .he b')
+    .first()
+    .evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(Math.abs(size - 19 * 1.3) < 0.1, `the text is larger (${size} px)`);
+  // The peek shows the cards whole: it was measured again for the new size.
+  await page.waitForFunction(() => {
+    const card = document.querySelector('#home .hc').getBoundingClientRect();
+    return card.bottom <= innerHeight;
+  });
+  await whole('home', 'peek');
+  const handle = page.locator('#home-handle');
+  await handle.click();
+  await whole('home', 'mid');
+  await handle.click();
+  await whole('home', 'full');
+
+  // ---- a stop
+  await page.evaluate(() => {
+    const app = window.__tpbus;
+    app.selectPlace(app.places.find(p => /信義敦化/.test(p.name)).id);
+  });
+  await page.locator('#cards .bus .time').first().waitFor({ timeout: 15_000 });
+  await whole('stop', 'half');
+  const tabs = await page
+    .locator('#tabs .tab i')
+    .evaluateAll(els => els.map(el => ({ label: el.textContent, lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) })));
+  assert.ok(tabs.length > 1, 'side tabs');
+  for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${locale}: "${t.label}" keeps two whole lines (${t.lines})`);
+  await settle(-1);
+  await whole('stop', 'full');
+
+  // ---- a route from it
+  await page.locator('#cards .bus[data-route-id="tpe:R10832"]').click();
+  await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
+  await whole('route', 'open');
+  await settle(-1);
+  await whole('route', 'full');
+  await settle(1);
+  await whole('route', 'peek');
+
+  // ---- a plan, and its steps
+  await page.evaluate(() => {
+    const i = window.__tpbus.index;
+    const s = i.sequences['tpe:R810:0'];
+    const end = v => {
+      const l = i.locations[v.locationId];
+      return { kind: 'stop', name: l.name, lat: l.lat, lon: l.lon, locationId: v.locationId };
+    };
+    window.__tpbus.openPlan(end(s[6]), end(s[0]));
+  });
+  await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 60_000 });
+  await whole('plan', 'half');
+  await settle(-1);
+  await whole('plan', 'full');
+  const under = await page.locator('#plan-sheet .pl-ride').evaluateAll(els =>
+    els
+      .filter(el => {
+        const chip = el.querySelector('.pl-rchip')?.getBoundingClientRect(),
+          count = el.querySelector('.pl-stops')?.getBoundingClientRect();
+        return chip && count && chip.right > count.left + 0.5;
+      })
+      .map(el => el.textContent),
+  );
+  assert.deepEqual(under, [], `${locale}: no routes run under the stop count`);
+  await context.close();
+}
+
+try {
+  await Promise.all(['en-US', 'zh-TW'].map(check));
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('large-text: ok');
+} finally {
+  await browser.close();
+}

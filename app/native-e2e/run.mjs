@@ -332,9 +332,14 @@ async function runFlow(platform, driver, dev, flow, attempt) {
     }
     return { ok: false, reason: `runner error: ${e.message.split('\n')[0]}`, dir, ms: Date.now() - t0 };
   } finally {
+    // the next flow, or the retry, starts on the device's own display
+    if (flow.phases?.some(p => p.display)) driver.resetDisplay(dev);
     await log?.stop();
   }
 }
+
+/** How long a `page` step waits for its check to hold (a changed setting takes the slow emulator a few seconds to lay out). */
+const PAGE_CHECK_MS = 30_000;
 
 async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
   driver.install(dev, appPath(platform, variantOf(flow)));
@@ -381,6 +386,42 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
           await replay.waitFor({ ...phase.waitFor, since }, phase.timeout ?? 120_000);
         } catch (e) {
           r = { status: 1, reason: e.message };
+          break;
+        }
+      } else if (phase.display) {
+        out += `[runner ${clock()}] display ${JSON.stringify(phase.display)}\n`;
+        driver.display(dev, phase.display);
+      } else if (phase.screen) {
+        // The screen as it settles: a turn or a new size takes a moment.
+        const file = join(dir, `${phase.shot}.png`);
+        let held;
+        for (const end = Date.now() + PAGE_CHECK_MS; ;) {
+          await new Promise(res => setTimeout(res, 2000));
+          driver.screenshot(dev, file);
+          const { width, height } = decodePng(readFileSync(file));
+          held = width > height ? 'landscape' : 'portrait';
+          if (held === phase.screen || Date.now() > end) break;
+        }
+        out += `[runner ${clock()}] screen: ${held}\n`;
+        if (held !== phase.screen) {
+          r = { status: 1, reason: `${phase.shot}: the screen is in ${held}, not ${phase.screen}` };
+          break;
+        }
+      } else if (phase.page) {
+        let reason;
+        for (const end = Date.now() + PAGE_CHECK_MS; ;) {
+          try {
+            reason = await driver.evaluate(dev, phase.page);
+          } catch (e) {
+            reason = e.message;
+          }
+          if (!reason || Date.now() > end) break;
+          await new Promise(res => setTimeout(res, 1000));
+        }
+        out += `[runner ${clock()}] page: ${reason || 'ok'}\n`;
+        if (phase.shot) driver.screenshot(dev, join(dir, `${phase.shot}.png`));
+        if (reason) {
+          r = { status: 1, reason };
           break;
         }
       } else if (phase.check) {

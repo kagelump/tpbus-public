@@ -1,7 +1,9 @@
 package org.hinoka.tpbus;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
+import android.util.DisplayMetrics;
 import android.view.MotionEvent;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -10,6 +12,22 @@ import com.getcapacitor.BridgeActivity;
 import org.hinoka.tpbus.renderer.TPBusRendererPlugin;
 
 public class MainActivity extends BridgeActivity {
+    /**
+     * Lays the page out again once its text has its new size: the page listens for `resize`, which a text size alone does not send. The
+     * zoom may reach the page before or after this script, so a large character is watched: its first report, and the one when it grows.
+     */
+    private static final String TEXT_RESIZED = """
+        (() => {
+          const probe = document.createElement('i');
+          probe.textContent = '0';
+          probe.ariaHidden = 'true';
+          probe.style.cssText = 'position:fixed;top:0;left:0;visibility:hidden;font-size:99px';
+          const seen = new ResizeObserver(() => window.dispatchEvent(new Event('resize')));
+          document.body.append(probe);
+          seen.observe(probe);
+          setTimeout(() => { seen.disconnect(); probe.remove(); }, 3000);
+        })()
+        """;
     private Predicate<MotionEvent> rendererTouchRouter;
     /** Back goes to the page first. Enabled until the page says otherwise (an older web bundle never does), and kept enabled only while
      *  the page's Back chain has something to close (SystemBackPlugin), so Android's predictive Back previews going home at the root. */
@@ -31,6 +49,7 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public void onCreate(Bundle state) {
+        holdPhoneInPortrait();
         registerPlugin(RideReminderPlugin.class);
         registerPlugin(SupportIntegrityPlugin.class);
         registerPlugin(InstallationIdentityPlugin.class);
@@ -64,6 +83,27 @@ public class MainActivity extends BridgeActivity {
             }
         };
         getOnBackPressedDispatcher().addCallback(this, pageBack);
+    }
+
+    /**
+     * The settings and folds the manifest's `configChanges` lists come here instead of restarting the app, which took about 15 seconds and
+     * lost the open sheet. The WebView follows a new size or density by itself, but reads the font size only when it is made.
+     */
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        holdPhoneInPortrait(); // a foldable opened or closed
+        WebView webView = bridge == null ? null : bridge.getWebView();
+        int zoom = ScreenPolicy.textZoom(config.fontScale);
+        if (webView == null || webView.getSettings().getTextZoom() == zoom) return;
+        webView.getSettings().setTextZoom(zoom);
+        webView.evaluateJavascript(TEXT_RESIZED, null);
+    }
+
+    private void holdPhoneInPortrait() {
+        DisplayMetrics display = new DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(display);
+        int orientation = ScreenPolicy.orientation(display);
+        if (getRequestedOrientation() != orientation) setRequestedOrientation(orientation);
     }
 
     @Override protected void onNewIntent(Intent intent) {
