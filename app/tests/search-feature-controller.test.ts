@@ -172,6 +172,14 @@ describe('SearchController', () => {
     expect([ctl.isOpen, calls.enter]).toEqual([true, 1]);
   });
 
+  it('closing the list just after typing drops the pending search, which would reopen it', () => {
+    const { ctl, d } = setup();
+    type(d.input, '信義');
+    ctl.setOpen(false);
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.isOpen).toBe(false);
+  });
+
   it('an emptied query closes the list and clears the map marks (bootstrap.ts enterSearchNavigation ignores the empty query)', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');

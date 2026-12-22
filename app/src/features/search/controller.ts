@@ -274,6 +274,7 @@ export class SearchController {
   setOpen(open: boolean) {
     this.d.results.hidden = !open;
     if (!open) {
+      clearTimeout(this.tm); // a tap on the map just after typing: the pending search must not reopen the list
       this.abandonAttempt();
       this.d.setMapContext(null);
     }

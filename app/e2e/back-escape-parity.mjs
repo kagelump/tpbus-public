@@ -6,7 +6,7 @@
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/back-escape-parity.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
-import { baseUrl, launch, open, openStop, stubLiveFeeds, offHostRequests, waitSettled } from './stop-journey-lib.mjs';
+import { STOP_A, baseUrl, launch, open, openStop, stubLiveFeeds, offHostRequests, waitSettled } from './stop-journey-lib.mjs';
 
 const browser = await launch();
 const errors = [];
@@ -137,6 +137,7 @@ async function pinCardBack(way) {
 async function pinCardOverStopBack(way) {
   const { context, page } = await open(browser, errors);
   try {
+    await page.waitForFunction(n => window.__tpbus.places.some(p => p.name === n), STOP_A, { timeout: 60000 }); // the data comes in parts
     const stop = await openStop(page);
     await waitSettled(page, 0);
     await dropPin(page);
