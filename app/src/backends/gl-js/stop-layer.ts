@@ -1,3 +1,4 @@
+import { workTurn } from '../../measurement/work';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { Place } from '../../core/types';
 import { DEFAULT_LANG, type Lang } from '../../core/i18n';
@@ -247,7 +248,12 @@ export class StopLayer {
     this.byPid = new Map(places.map(p => [p.id, p]));
     this.lidToPid = new Map(places.flatMap(p => p.locations.map(l => [l.id, p.id] as const)));
     this.placesDirty = true;
-    this.writePlaces();
+    // On a task of its own: MapLibre copies the whole city's stops for its worker right after the write, too much to add to the task
+    // that built the catalog. The feature states below need no source data, and the placement `schedule` asks for runs after it.
+    setTimeout(() => {
+      workTurn('renderer_update');
+      this.writePlaces();
+    }, 0);
     this.sig = '';
     this.applyStates();
     this.schedule(0);

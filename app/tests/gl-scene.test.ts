@@ -141,6 +141,23 @@ describe('GlSceneFeed: each scene part drawn by GlScene', () => {
     expect(fake.globalState.get('stylized')).toBe(0);
   });
 
+  it("writes the city's stops to the map on a task of its own, once for the last list given", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const { fake, scene } = setup();
+    vi.advanceTimersByTime(0);
+    const setData = vi.spyOn(fake.map.getSource('stops') as unknown as { setData(d: GeoJSON.FeatureCollection): void }, 'setData');
+    const place = (id: string) =>
+      ({ id, name: id, nameEn: id, lat: 25.05, lon: 121.5, locations: [{ id: `${id}-l`, lat: 25.05, lon: 121.5 }] }) as never;
+    scene.stops.setPlaces([place('p1')], () => 1);
+    scene.stops.setPlaces([place('p1'), place('p2')], () => 1);
+    expect(scene.stops.pidOf('p2-l')).toBe('p2'); // taps know the new list at once
+    expect(setData).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(0);
+    expect(setData).toHaveBeenCalledTimes(1);
+    expect(setData.mock.calls[0]![0].features).toHaveLength(2);
+  });
+
   it("draws the open place's sides as dot states, never the city's places (the renderer's stop catalog holds those)", () => {
     const { scene, feed } = setup();
     const setPlaces = vi.spyOn(scene.stops, 'setPlaces'),
