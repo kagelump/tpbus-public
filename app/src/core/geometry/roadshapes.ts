@@ -9,6 +9,8 @@ const Q = 1e5;
 export interface EncodedPattern {
   /** FNV-1a hash of the stop location ids this shape was built for. */
   h: number;
+  /** The same hash without the ids' city (`cityless`), on patterns of the two cities that share stops. */
+  u?: number;
   /** [lon0, lat0, dlon1, dlat1, ...] in 1e-5 degree units (first point absolute, then deltas). */
   p: number[];
   /** Vertex index of each stop, stored as deltas. */
@@ -37,6 +39,17 @@ export function hashIds(ids: readonly string[]): number {
   }
   return h >>> 0;
 }
+/**
+ * Taipei and New Taipei number their shared stops alike, and a stop's id carries the city whose feed lists it (Taipei's where both do):
+ * the same stop goes from `ntpc:L430` to `tpe:L430` when Taipei's feed starts to list it.
+ */
+const cityless = (id: string) => id.replace(/^(tpe|ntpc):/, '');
+export const citylessHash = (ids: readonly string[]) => hashIds(ids.map(cityless));
+/** Whether this shape was built for these stops, in this order. */
+export function fitsStops(e: EncodedPattern, stops: readonly { locationId?: string | null }[]): boolean {
+  const ids = stops.map(v => v.locationId ?? '');
+  return e.s.length === ids.length && (e.h === hashIds(ids) || e.u === citylessHash(ids));
+}
 export function encodePattern(
   pts: [number, number][],
   stopIdx: number[],
@@ -59,7 +72,13 @@ export function encodePattern(
     prev = i;
     return d;
   });
-  return { h: hashIds(ids), p, s, ...(quality ? { q: quality } : {}) };
+  return {
+    h: hashIds(ids),
+    ...(ids.some(id => cityless(id) !== id) ? { u: citylessHash(ids) } : {}),
+    p,
+    s,
+    ...(quality ? { q: quality } : {}),
+  };
 }
 const tokens = new WeakMap<EncodedPattern, string>();
 /**
@@ -129,7 +148,7 @@ export class RoadShapeProvider {
     let n = 0;
     for (const [k, seq] of Object.entries(this.index.sequences)) {
       const e = this.bundle.patterns[k];
-      if (e && e.h === hashIds(seq.map(v => v.locationId)) && e.s.length === seq.length) n++;
+      if (e && fitsStops(e, seq)) n++;
     }
     return { roadPatterns: n, patterns: Object.keys(this.index.sequences).length };
   }
@@ -143,7 +162,7 @@ export class RoadShapeProvider {
     let shape: RouteShape | null = null;
     const e = this.bundle.patterns[pattern],
       seq = this.index.sequences[pattern];
-    if (e && seq && e.s.length === seq.length && e.h === hashIds(seq.map(v => v.locationId))) {
+    if (e && seq && fitsStops(e, seq)) {
       const d = decodePattern(e);
       if (d.pts.length >= 2 && d.stopIdx.length === seq.length) {
         shape = new RouteShape(pattern, d.pts, d.stopIdx, 'road');

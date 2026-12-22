@@ -68,6 +68,8 @@ describe('GPS-refined overlay', () => {
     expect(m.patterns.c).toBe(base.patterns.c);
     expect(m.patterns.z).toBeUndefined();
     expect(mergeLearned(base, null)).toBe(base);
+    const stamped = { ...base, patterns: Object.fromEntries(Object.entries(base.patterns).map(([k, e]) => [k, { ...e, u: 7 }])) };
+    for (const e of Object.values(mergeLearned(stamped, ov).patterns)) expect(e.u).toBe(7);
   });
   it('publishes the OSM bundle immediately and upgrades when the overlay arrives; a slow overlay never delays the base', async () => {
     let release!: (b: RoadBundle | null) => void;
