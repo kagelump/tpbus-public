@@ -683,13 +683,13 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if session.checkingSystemAlert { return true }
         guard let at = session.systemAlertAt, at <= rideNow() else { return false }
         session.checkingSystemAlert = true
+        let id = session.notificationId
         notifications.getPendingNotificationRequests { requests in
-            let held = requests.contains { $0.identifier == session.notificationId }
+            let held = requests.contains { $0.identifier == id }
             DispatchQueue.main.async {
                 session.checkingSystemAlert = false
                 guard self.ride === session, session.active, session.systemAlertAt == at else { return }
-                if held {
-                    self.disarmSilentAlert(session)
+                if held { // `alert` takes it back once it sends its own
                     session.alertFix = (rideNow(), RideMatchResult(
                         state: Int32(RIDE_APPROACHING.rawValue), reason: Int32(RIDE_VALID.rawValue), alert: Int32(RIDE_QUALIFIED.rawValue),
                         last_passed: -1, next: -1, remaining: -1, high_confidence: false, distance: -1, estimated_seconds: -1))
