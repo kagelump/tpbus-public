@@ -1231,10 +1231,10 @@ body.riding.ride-search #q-back {
 }
 .group.none {
   background: #ffffff75;
-  color: #6c7d73;
+  color: #617368;
 }
 .group.none strong {
-  color: #64766a;
+  color: #5c6f63;
 }
 .group span {
   overflow-wrap: anywhere;
@@ -1322,7 +1322,7 @@ body.riding.ride-search #q-back {
   min-width: 0;
   min-height: 44px;
 }
-.tab i {
+.tab > i {
   display: block;
   font-style: normal;
   font-size: 11px;
@@ -1335,7 +1335,7 @@ body.riding.ride-search #q-back {
   padding: 0 3px;
 }
 /* Chinese breaks anywhere: balanced lines never leave one character alone (a whole name on line 2 is cut off at 360 px). */
-:lang(zh) .tab i {
+:lang(zh) .tab > i {
   text-wrap: balance;
 }
 .tab .t {
@@ -5715,13 +5715,13 @@ html:not([data-reporting='on']) .report-entry {
     animation: none;
   }
 }
-.bus.soon .tier {
+:is(.bus.soon, .tab[aria-pressed='true']) .tier {
   color: #fff;
 }
-.bus.soon .tier-mid {
+:is(.bus.soon, .tab[aria-pressed='true']) .tier-mid {
   opacity: 0.7;
 }
-.bus.soon .tier-high .tier-dot {
+:is(.bus.soon, .tab[aria-pressed='true']) .tier-high .tier-dot {
   fill: var(--tier-dot-on-color);
 }
 .bus .time.clock {

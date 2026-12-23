@@ -8,6 +8,7 @@
   align-items: flex-start;
   gap: 3px;
   height: 2.5em;
+  height: 2lh; /* the same, but it grows with Android's text size as an em height does not */
 }
 .rd-nb,
 .rd-rname {
@@ -19,6 +20,7 @@
 }
 .rd-next-bus:lang(zh) {
   height: 1.25em;
+  height: 1lh;
 }
 .rd-nb:lang(zh),
 #sheet.is-route.is-peek .rd-rname {
@@ -28,7 +30,9 @@
 .rd-a11y {
   flex: none;
   width: 1.25em;
+  width: 1lh;
   height: 1.25em;
+  height: 1lh;
   background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat;
 }

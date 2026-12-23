@@ -56,6 +56,8 @@ export interface ShapeStop {
   lat: number;
   lon: number;
   bearing?: string;
+  /** A point buses drive past and nobody boards at (core/pass-by): the only kind that may lie in a tunnel. */
+  passBy?: boolean;
 }
 export interface PatternShape {
   pts: LL[];
@@ -74,7 +76,7 @@ interface Edge {
   svc: boolean;
   /** A bus lane is designated in this directed edge’s direction. */ bus: boolean;
   /** OSM highway class */ hw: string;
-  /** tunnel / underpass: routable only in long-gap mode, never snapped to */ ug: boolean;
+  /** tunnel / underpass: routable only in long-gap mode or from a pass-by point inside one, never snapped to by a stop */ ug: boolean;
   /** access=private/no (and not open to buses): guided routing never uses it */ priv?: boolean;
   /** synthetic link joining a dangling busway end to the nearest junction: guided routing only, never snapped to */ bridge?: boolean;
   /** one-way bus-terminal bay (`busTerminalWay`): a stop snaps to it whatever the heading to the next stop */ bay?: boolean;
@@ -297,13 +299,18 @@ export class RoadRouter {
   }
 
   /** Edges a stop could stand on, best first. `toward` is the direction of travel we expect there. */
-  private snap(p: XY, toward: number, bearing: string | undefined, allowContra: boolean, previous?: XY, guided = false) {
+  private snap(stop: ShapeStop, p: XY, toward: number, allowContra: boolean, previous?: XY, guided = false) {
+    const surface = this.snapOn(stop, p, toward, allowContra, false, previous, guided);
+    // A pass-by point with no surface road in reach is in a tunnel (信義快速道路's, on the way to the freeway).
+    return surface.length || !stop.passBy ? surface : this.snapOn(stop, p, toward, allowContra, true, previous, guided);
+  }
+  private snapOn({ bearing }: ShapeStop, p: XY, toward: number, allowContra: boolean, tunnels: boolean, previous?: XY, guided = false) {
     const lb = bearing ? BEAR[bearing] : undefined,
       res: { i: number; s: number; pen: number }[] = [];
     for (const i of this.grid.near(p, 1)) {
       const e = this.edges[i]!;
       if (e.contra && !allowContra) continue;
-      if (e.ug || e.bridge || (guided && e.priv)) continue;
+      if (e.ug !== tunnels || e.bridge || (guided && e.priv)) continue;
       const d = distToSegment(p, e.a, e.b);
       if (d > RSHAPE.snapM) continue; // hints choose among a stop's nearby carriageways; they never move a stop onto a farther road
       // Terminal bays run every which way (板橋公車站's bays are at right angles to the road out): there the bay's one-way direction is
@@ -363,9 +370,10 @@ export class RoadRouter {
               ? (RSHAPE.serviceCost + RSHAPE.observationWeight) * (allowContra ? RSHAPE.contraCost : 1)
               : 1) +
         100;
-    const sa = this.snap(pa, hdg(pa, pb), A.bearing, allowContra, previous, !!observations),
-      sb = this.snap(pb, hdg(pa, pb), B.bearing, allowContra, undefined, !!observations);
+    const sa = this.snap(A, pa, hdg(pa, pb), allowContra, previous, !!observations),
+      sb = this.snap(B, pb, hdg(pa, pb), allowContra, undefined, !!observations);
     if (!sa.length || !sb.length) return null;
+    const tunnels = long || [sa[0]!, sb[0]!].some(c => this.edges[c.i]!.ug);
     const evidence = observations?.map(this.m) ?? [];
     // Compare directed road segments with the corresponding observed trajectory. Cap the penalty so sparse evidence cannot force a detour.
     const evidenceCost = (e: Edge) => {
@@ -440,7 +448,7 @@ export class RoadRouter {
       for (const ei of this.out[u]!) {
         const e = this.edges[ei]!;
         if (e.contra && !allowContra) continue;
-        if (e.ug && !long) continue;
+        if (e.ug && !tunnels) continue;
         if (observations ? e.priv : e.bridge) continue;
         const w = long ? (RSHAPE.longGapCost[e.hw] ?? (e.svc ? RSHAPE.serviceCost : 1)) : e.svc ? RSHAPE.serviceCost : 1;
         const nd = d + e.len * (w + evidenceCost(e)) * (e.contra ? RSHAPE.contraCost : 1);

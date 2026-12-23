@@ -685,6 +685,36 @@ describe('RoadRouter long-gap mode', () => {
     expect(maxY(s)).toBeGreaterThan(700);
     expect(s.stats.chord).toBe(0);
   });
+  it('follows a tunnel from a pass-by point inside it, on a short pair too, but not from a stop there', () => {
+    const roads = [
+      road(
+        1,
+        [
+          [0, 0],
+          [2000, 0],
+          [2000, 600],
+        ],
+        { highway: 'trunk', tunnel: 'yes' },
+      ),
+      road(2, [
+        [2000, 600],
+        [2000, 1500],
+      ]),
+    ];
+    const run = (passBy: boolean) =>
+      new RoadRouter(roads).routePattern([{ ...stop('a', 500, 3, 'E'), passBy }, stop('b', 1997, 1200, 'N')])!;
+    expect(run(false).stats).toMatchObject({ routed: 0, chord: 1 });
+    expect(run(true).stats).toMatchObject({ routed: 1, chord: 0 });
+    expect(run(true).pts.some(p => Math.hypot(toXY(p)[0] - 2000, toXY(p)[1]) < 2)).toBe(true); // round the tunnel's corner
+    // with a surface road in reach the point stays on it
+    const above = road(3, [
+      [0, 10],
+      [1990, 10],
+      [2000, 600],
+    ]);
+    const r = new RoadRouter([...roads, above]).routePattern([{ ...stop('a', 500, 3, 'E'), passBy: true }, stop('b', 1997, 1200, 'N')])!;
+    expect(r.pts.some(p => Math.hypot(toXY(p)[0] - 1990, toXY(p)[1] - 10) < 2)).toBe(true);
+  });
   it('never snaps a stop onto a tunnel, even when it is nearer than the surface road', () => {
     const roads = [
       road(
