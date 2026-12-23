@@ -3448,7 +3448,7 @@ export function bootstrap(env: AppEnv): void {
     updateRouteRecenter();
   }
   function connectionChanged() {
-    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, regions: schedRegions };
+    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, home, regions: schedRegions };
     connectionChangedFor(navigator.onLine, d);
   }
   for (const e of ['online', 'offline']) window.addEventListener(e, connectionChanged);

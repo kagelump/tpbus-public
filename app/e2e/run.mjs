@@ -52,6 +52,7 @@ const FLOWS = [
   ['favourites-flow', 'e2e/favourites-flow.mjs', '/'], // home stop open/save
   ['saved-stop-refresh', 'e2e/saved-stop-refresh.mjs', '/'], // a saved side reopens from 已加星號 with its source clock; ↻ keeps rows while loading, a lasting result state, focus on ↻
   ['zero-state-sheet', 'e2e/zero-state-sheet.mjs', '/'], // launch ranking, carousel pan, search this area, heights, tabs, Back, put away and back (#465)
+  ['home-offline', 'e2e/home-offline.mjs', '/'], // no signal: home's times stay and say how old they are; back online it asks at once; a finger resting after a scroll holds it
   ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
   ['route-keypad', 'e2e/route-keypad.mjs', '/'], // bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
   ['focus-loss', 'e2e/focus-loss.mjs', '/'], // focus survives refresh

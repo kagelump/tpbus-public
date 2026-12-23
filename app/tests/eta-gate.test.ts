@@ -439,4 +439,24 @@ describe('reconnect fast path', () => {
     expect(poller.failureCount).toBe(0);
     poller.stop();
   });
+  it('online while the app is hidden: nothing is sent then, and coming back asks at once', async () => {
+    const net = network(),
+      poller = new Poller(
+        () => net.download().then(f => arrivals(f, 0)),
+        () => {},
+        () => {},
+      );
+    poller.start();
+    net.calls[0]!.reject(new TypeError('Failed to fetch'));
+    await flush();
+    expect(poller.retryAt).toBeGreaterThan(Date.now());
+    doc.hidden = true;
+    vis?.();
+    expect(poller.retryNow()).toBe('inactive');
+    expect(net.calls).toHaveLength(1);
+    doc.hidden = false;
+    vis?.();
+    expect(net.calls).toHaveLength(2);
+    poller.stop();
+  });
 });

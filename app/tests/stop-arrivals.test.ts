@@ -190,14 +190,15 @@ describe('src/app/connectivity', () => {
         arrivals: { connectionRestored: () => void log.push('restored') },
         routeArrivals: { connection: (o: boolean) => void log.push(`route:${o}`), repaint: () => void log.push('repaint') },
         stopArrivals: { retryNow: () => void log.push('stop:retry') },
+        home: { retryNow: () => void log.push('home:retry') },
         regions: { retry: async () => void log.push('regions:retry') },
       },
     };
   };
-  it('back online: the worker’s backoff is cleared first, then the route and the stop poll, then the route sheet repaints', () => {
+  it('back online: the worker’s backoff is cleared first, then the route, the stop and the home sheet poll, then the route sheet repaints', () => {
     const { log, d } = deps();
     connectionChanged(true, d);
-    expect(log).toEqual(['restored', 'regions:retry', 'route:true', 'stop:retry', 'repaint']);
+    expect(log).toEqual(['restored', 'regions:retry', 'route:true', 'stop:retry', 'home:retry', 'repaint']);
   });
   it('offline: the route pauses and repaints; nothing retries', () => {
     const { log, d } = deps();

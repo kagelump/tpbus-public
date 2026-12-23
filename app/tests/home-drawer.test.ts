@@ -288,3 +288,17 @@ describe('HomeDrawer touch drags', () => {
     expect(holds).toEqual([true, false]);
   });
 });
+
+describe('HomeDrawer touches', () => {
+  const touch = (target: EventTarget, type: string, touches: { clientX: number; clientY: number }[]) =>
+    target.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches }));
+  it('lets go when the finger lifts, once, also when a repaint removed what it touched', () => {
+    touch(rows, 'touchstart', [{ clientX: 10, clientY: 10 }]);
+    touch(rows, 'touchend', []);
+    expect(holds).toEqual([true, false]);
+    touch(rows, 'touchstart', [{ clientX: 10, clientY: 10 }]);
+    rows.remove();
+    touch(rows, 'touchend', []);
+    expect(holds).toEqual([true, false, true, false]);
+  });
+});

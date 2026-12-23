@@ -413,7 +413,7 @@ describe('HomePanel live times', () => {
       watch: (request, h) => {
         const w = { request, h, log: [] as string[] };
         watches.push(w);
-        return { start: () => void w.log.push('start'), stop: () => void w.log.push('stop') };
+        return { start: () => void w.log.push('start'), stop: () => void w.log.push('stop'), retryNow: () => {} };
       },
       data: () => ({
         index: NTPC_INDEX,
@@ -473,7 +473,7 @@ describe('HomePanel live times', () => {
       },
     };
     const panel = new HomePanel({
-      watch: () => ({ start: () => {}, stop: () => {} }),
+      watch: () => ({ start: () => {}, stop: () => {}, retryNow: () => {} }),
       data: () => ({ index: INDEX, places: [], locToPlace: new Map() }),
       favorites: () => [],
       recents: new RecentsStore(memoryKv() as never),
@@ -506,6 +506,59 @@ describe('HomePanel live times', () => {
     panel.hide();
   });
 
+  it('a failed poll keeps the times under a note, said once; back online asks at once, only when the last poll failed', () => {
+    document.body.innerHTML = HOME_DOM;
+    const said: string[] = [],
+      retries: number[] = [];
+    const handlers: Parameters<HomePanelDeps['watch']>[1][] = [];
+    let favorites = [L1.id];
+    const panel = new HomePanel({
+      watch: (_r, h) => {
+        const i = handlers.push(h) - 1;
+        return { start: () => {}, stop: () => {}, retryNow: () => void retries.push(i) };
+      },
+      data: () => ({
+        index: INDEX,
+        places: PLACES,
+        locToPlace: new Map(PLACES.flatMap(p => p.locations.map(l => [l.id, p] as const))),
+      }),
+      favorites: () => favorites,
+      recents: new RecentsStore(memoryKv() as never),
+      lang: () => 'en',
+      topPx: () => 60,
+      openSide: () => {},
+      openRoute: () => {},
+      unstar: () => {},
+      onHeight: () => {},
+      onActiveCard: () => {},
+      latestFix: () => null,
+      announce: t => void said.push(t),
+    });
+    const noted = () => document.getElementById('home-glance')!.textContent!.includes('Update failed; showing data fetched');
+    const answer = { arrivals: [], sourceUpdatedAt: 1, fetchedAt: Date.now() } as unknown as ArrivalsResult;
+    panel.show(1);
+    handlers[0]!.onResult(answer);
+    panel.retryNow();
+    expect([noted(), retries]).toEqual([false, []]); // the times are good: they keep their schedule
+    handlers[0]!.onError(new Error('offline'));
+    handlers[0]!.onError(new Error('offline'));
+    expect([noted(), said]).toEqual([true, ['Update failed']]);
+    panel.retryNow();
+    expect(retries).toEqual([0]);
+    // Other sides while the polls still fail: the note stays.
+    favorites = [L1.id, FAR.id];
+    panel.refresh();
+    expect([handlers.length, noted()]).toEqual([2, true]);
+    handlers[1]!.onResult(answer);
+    expect(noted()).toBe(false);
+    // Left and come back to: the same old times, still under the note.
+    handlers[1]!.onError(new Error('offline'));
+    panel.hide();
+    panel.show(1);
+    expect(noted()).toBe(true);
+    panel.hide();
+  });
+
   it('put away (#465): hidden and inert, its live times paused and the Nearby FAB up; the FAB brings it back at peek', () => {
     document.body.innerHTML = HOME_DOM;
     const log: string[] = [];
@@ -513,7 +566,7 @@ describe('HomePanel live times', () => {
     const heights: number[] = [];
     let marks = NO_MARKS;
     const panel = new HomePanel({
-      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop') }),
+      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop'), retryNow: () => {} }),
       data: () => ({
         index: INDEX,
         places: PLACES,
@@ -575,7 +628,7 @@ describe('HomePanel live times', () => {
     document.body.innerHTML = HOME_DOM;
     const log: string[] = [];
     const panel = new HomePanel({
-      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop') }),
+      watch: () => ({ start: () => void log.push('start'), stop: () => void log.push('stop'), retryNow: () => {} }),
       data: () => ({
         index: INDEX,
         places: PLACES,
@@ -609,7 +662,7 @@ describe('HomePanel live times', () => {
   it('a station opened far from the stop the person left ranks around the station: the note no longer names that stop', () => {
     document.body.innerHTML = HOME_DOM;
     const panel = new HomePanel({
-      watch: () => ({ start: () => {}, stop: () => {} }),
+      watch: () => ({ start: () => {}, stop: () => {}, retryNow: () => {} }),
       data: () => ({
         index: INDEX,
         places: PLACES,
@@ -647,7 +700,7 @@ describe('HomePanel live times', () => {
     const reveals: unknown[][] = [];
     let marks = NO_MARKS;
     const panel = new HomePanel({
-      watch: () => ({ start: () => {}, stop: () => {} }),
+      watch: () => ({ start: () => {}, stop: () => {}, retryNow: () => {} }),
       data: () => ({
         index: INDEX,
         places: PLACES,
