@@ -746,11 +746,6 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   border-radius: 9px;
   padding: 2px;
 }
-:is(#plan-sheet, #trip-sheet) .pl-state.is-close {
-  display: flex;
-  align-items: center;
-  padding: 10px 12px;
-}
 /* The planner's picker (features/plan/picker): one end of the trip, over the plan sheet; and 在地圖上選擇's fixed pin and bar. */
 #plan-picker {
   flex: 1;
