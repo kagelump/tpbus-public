@@ -1,10 +1,12 @@
 // Large text: an Android rider raises the system's text size to 1.3 with the app open (the app stays open, MainActivity), then opens a
 // stop, a route and a plan. On each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
-// times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages.
+// times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages,
+// at 08:00 on a weekday whatever the time is: the plan then leads with a long route name and "every 5 min", the widest line it has here.
 //   CHROME=... node e2e/large-text.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { chromium } from 'playwright-core';
+import { startClockAt } from './clock-lib.mjs';
 import { cutTimes, TIMES, zoomText } from './large-text-lib.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
@@ -31,6 +33,7 @@ async function check(locale) {
     geolocation: { latitude: 25.0335, longitude: 121.5487, accuracy: 10 }, // Xinyi & Dunhua, where the fixture's stops are
   });
   const page = await context.newPage();
+  await startClockAt(page, '08:00');
   page.on('pageerror', e => errors.push(String(e)));
   await page.goto(url.href);
   await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 60_000 });
@@ -106,9 +109,15 @@ async function check(locale) {
       const l = i.locations[v.locationId];
       return { kind: 'stop', name: l.name, lat: l.lat, lon: l.lon, locationId: v.locationId };
     };
-    window.__tpbus.openPlan(end(s[6]), end(s[0]));
+    window.__longPlan = { from: end(s[6]), to: end(s[0]) };
+    window.__tpbus.openPlan(window.__longPlan.from, window.__longPlan.to);
   });
   await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 60_000 });
+  const wide = page
+    .locator('#plan-sheet .pl-option')
+    .first()
+    .locator('.pl-rwhen', { hasText: /every \d+ min|每 \d+ 分/ });
+  await wide.waitFor({ timeout: 15_000 }); // the wide line is there to check
   await whole('plan', 'half');
   await settle(-1);
   await whole('plan', 'full');
@@ -122,6 +131,44 @@ async function check(locale) {
       .map(el => el.textContent),
   );
   assert.deepEqual(under, [], `${locale}: no routes run under the stop count`);
+
+  // ---- the same plan with route names as long as New Taipei's longest: shortened, with the time and "Start" whole
+  await page.evaluate(() => {
+    const app = window.__tpbus;
+    for (const r of Object.values(app.index.routes)) {
+      r.name = `${r.name}林口捷運府中站先導公車延駛線`;
+      r.nameEn = `${r.nameEn ?? r.name} Linkou-MRT Zhongxiao Dunhua Station`;
+    }
+    const { from, to } = window.__longPlan;
+    app.openPlan(to, from);
+  });
+  await page.locator('#plan-sheet .pl-start', { hasText: /Linkou|林口/ }).waitFor({ timeout: 60_000 });
+  await whole('plan', 'long-names');
+  const spill = await page.locator('#plan-sheet :is(.pl-start, .pl-option)').evaluateAll(els =>
+    els.flatMap(el => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll('span, svg')]
+        .filter(c => c.getBoundingClientRect().width > 0)
+        .filter(c => c.getBoundingClientRect().left < box.left - 0.5 || c.getBoundingClientRect().right > box.right + 0.5)
+        .map(c => `${el.className}: ${c.textContent}`);
+    }),
+  );
+  assert.deepEqual(spill, [], `${locale}: nothing runs out of the options or the Start button`);
+  const cutNames = await page
+    .locator('#plan-sheet .pl-steps .pl-rseg')
+    .evaluateAll(els =>
+      els
+        .filter(
+          el =>
+            el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 0.5,
+        )
+        .map(el => el.textContent),
+    );
+  assert.deepEqual(cutNames, [], `${locale}: the steps give every route's name whole`);
+  const word = await page
+    .locator('#plan-sheet .pl-start > span:not(.pl-rp)')
+    .evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(word < 2, `${locale}: "Start" stays on one line (${word.toFixed(1)} em)`);
   await context.close();
 }
 

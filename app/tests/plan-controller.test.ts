@@ -10,6 +10,7 @@ import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocatio
 import { WalkGraph } from '../src/core/walking/graph';
 import { WalkKind, encodeWalkPack, readWalkPack } from '../src/core/walking/pack';
 import { routedWalks } from '../src/core/walking/provider';
+import type { CityDays } from '../src/core/planner/departures';
 import { parseRideTimes, RATIO_SCALE, RIDE_BANDS, RIDE_BUCKETS, rideBucket, type RideTimes } from '../src/core/planner/ride-times';
 
 const T0 = Date.UTC(2026, 11, 9, 2, 0); // Wednesday 10:00 in Taipei
@@ -135,6 +136,57 @@ describe('PlanController', () => {
     expect(asks).toBe(1);
     await c.start(TRIP);
     expect(asks).toBe(2);
+  });
+
+  it('waits for the published departures, plans with them, and asks again only after a failure or for another day', async () => {
+    const idx = index();
+    idx.routeIdByPath = { 'tpe:P1': 'tpe:R' };
+    idx.routes['tpe:R']!.service = { 0: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
+    const asked: string[] = [];
+    let answer: CityDays | null = null;
+    const c = controller({
+      index: () => idx,
+      online: () => false,
+      departures: async ({ at, have }) => (asked.push([new Date(at).toISOString().slice(0, 10), ...Object.keys(have)].join(' ')), answer),
+    });
+    const wait = () => c.view.get().itineraries[0]!.legs.find(l => l.kind === 'bus')!.wait;
+    const settle = () => new Promise(r => setTimeout(r, 0));
+    const far = { ...TRIP, departAt: T0 + 3600_000 };
+    await c.start(far);
+    expect(wait()).toBe('unknown');
+    for (let i = 0; i < 3; i++) c.network();
+    answer = { tpe: new Map([[1, [{ source: 'weekly', items: [{ kind: 'departure', time: '11:40', last: false }] }]]]) };
+    await c.start(far);
+    await settle();
+    expect(wait()).toBe('timetable');
+    expect(asked).toEqual(['2026-12-09', '2026-12-09']);
+    // One city's failed: only the other is asked for, and the one in still counts.
+    answer = { ntpc: new Map() };
+    await c.start(far);
+    await settle();
+    expect(wait()).toBe('timetable');
+    await c.start(far);
+    expect(asked).toEqual(['2026-12-09', '2026-12-09', '2026-12-09 tpe']);
+    await c.start({ ...TRIP, departAt: T0 + 25 * 3600_000 });
+    expect(asked.at(-1)).toBe('2026-12-10');
+  });
+
+  it('loads each day once for a plan of tomorrow, priced and used beside the network of now', async () => {
+    const asked: string[] = [];
+    const c = controller({
+      fareOf: undefined,
+      loadFares: async () => fareRegistry([]),
+      departures: async ({ at }) => (asked.push(new Date(at).toISOString().slice(0, 10)), { tpe: new Map(), ntpc: new Map() }),
+    });
+    let plans = 0;
+    c.view.subscribe(() => plans++);
+    await c.start({ ...TRIP, departAt: T0 + 25 * 3600_000 });
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    const settled = plans;
+    c.network();
+    for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
+    expect(asked).toEqual(['2026-12-10', '2026-12-09']);
+    expect(plans).toBe(settled); // today's departures say nothing about tomorrow's plan
   });
 
   it('keeps the headway plan when the live arrivals fail, and says so', async () => {

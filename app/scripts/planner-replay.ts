@@ -266,13 +266,13 @@ export function observedWait(net: TransitNetwork, trips: TripIndex): WaitProvide
 export function snapshotWait(net: TransitNetwork, trips: TripIndex, at: number, stops?: ReadonlySet<number>): WaitProvider {
   // By route direction: the planner may plan on a copy of the network (measured ride times) with the same patterns in the same order.
   const pi = new Map(net.patterns.map((p, i) => [`${p.routeId}:${p.direction}`, i] as const));
-  return (pattern, pos, readyAt) => {
+  return (pattern, pos, readyAt, ctx) => {
     const i = pi.get(`${pattern.routeId}:${pattern.direction}`);
     const stop = pattern.stops[pos]!;
-    if (i === undefined || pattern.rail || (stops && !stops.has(stop))) return headwayWait(pattern, pos, readyAt);
+    if (i === undefined || pattern.rail || (stops && !stops.has(stop))) return headwayWait(pattern, pos, readyAt, ctx);
     const trip = trips.next(i, pos, at / 1000, Math.min(pos + 1, pattern.stops.length - 1));
     // No bus coming within the feed's reach: the row would say so (not departed / no service) and the headway answers.
-    if (!trip || trip.at[pos]! - at / 1000 > REPLAY_MAX_WAIT_S) return headwayWait(pattern, pos, readyAt);
+    if (!trip || trip.at[pos]! - at / 1000 > REPLAY_MAX_WAIT_S) return headwayWait(pattern, pos, readyAt, ctx);
     const row: LiveArrival = {
       routeId: pattern.routeId,
       stopId: pattern.stopIds[pos]!,
@@ -280,7 +280,7 @@ export function snapshotWait(net: TransitNetwork, trips: TripIndex, at: number, 
       etaSeconds: Math.round(trip.at[pos]! - at / 1000),
       sourceUpdatedAt: at,
     };
-    return liveWait([row], at)(pattern, pos, readyAt);
+    return liveWait([row], at)(pattern, pos, readyAt, ctx);
   };
 }
 
