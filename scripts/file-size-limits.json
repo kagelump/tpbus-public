@@ -2,7 +2,7 @@
   "_comment": "Line ceilings for files that grow by accretion (scripts/check-file-sizes.mjs, a presubmit step). New logic goes in core/, ui/ or features/ modules (AGENTS.md); lower a limit when a file shrinks, and never raise one without the reason in the commit.",
   "limits": {
     "app/src/app/bootstrap.ts": 4864,
-    "app/src/style.css": 5973,
+    "app/src/style.css": 5652,
     "app/ios/App/App/Renderer/NativeRendererController.swift": 3059
   }
 }
