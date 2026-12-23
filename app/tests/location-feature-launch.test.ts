@@ -33,9 +33,28 @@ describe('LaunchView', () => {
     t.v.fix({ lat: here.lat + 0.0001, lon: here.lon, accuracy: 900 });
     expect(t.centred).toHaveLength(1);
     t.tick(LAUNCH_REFINE_MS + 1);
-    t.v.fix({ lat: 25.2, lon: 121.7, accuracy: 900 });
+    t.v.fix({ lat: here.lat + 0.005, lon: here.lon, accuracy: 900 });
     expect(t.centred).toHaveLength(1);
     expect(t.v.pending).toBe(false);
+  });
+  it('opened in another city: the saved position never settles, and the first real fix there moves the map, however late', () => {
+    for (const lateMs of [1000, LAUNCH_REFINE_MS + 5000]) {
+      const t = setup();
+      t.v.fix({ ...here, accuracy: 10, takenAt: t.now() - 5000, saved: true });
+      expect(t.v.pending).toBe(true);
+      t.tick(lateMs);
+      const taichung = { lat: 24.162, lon: 120.6483 };
+      t.v.fix({ ...taichung, accuracy: 15, takenAt: t.now() });
+      expect(t.centred).toEqual([here, taichung]);
+      expect(t.v.pending).toBe(false);
+    }
+  });
+  it('in another city, someone already using the app keeps the map where it is', () => {
+    const t = setup();
+    t.v.fix({ ...here, accuracy: 10, saved: true });
+    t.v.stop();
+    t.v.fix({ lat: 24.162, lon: 120.6483, accuracy: 15 });
+    expect(t.centred).toEqual([here]);
   });
   it('a stop or route already open ends launch without moving', () => {
     const t = setup({ busy: true });

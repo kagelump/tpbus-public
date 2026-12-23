@@ -65,8 +65,9 @@ export interface HomePanelDeps {
   deviceClock?(): DeviceClockEstimate | null;
   /** The stop data could not be updated (the last refresh failed or was rejected): when the data in use was built. Null otherwise. */
   staleData?(): { builtAt: number } | null;
-  /** The counties' stops, loaded on demand (services/sched-regions): whether some may still arrive or did not load, and asking again. */
-  regions?: { readonly arriving: boolean; failedAt(at: LatLon): boolean; retry(): Promise<void> };
+  /** The counties' stops, loaded on demand (services/sched-regions): where the sheet ranks from, whether some may
+   *  still arrive or did not load, and asking again. */
+  regions?: { readonly arriving: boolean; near?(at: LatLon | null): void; failedAt(at: LatLon): boolean; retry(): Promise<void> };
   /** A newer version needs an app update from the store, or null. */
   nativeUpdate?(): { store: 'ios' | 'android'; href: string } | null;
   /** The person put the update note away. */
@@ -541,6 +542,7 @@ export class HomePanel {
       this.model = homeModel({ index: d.index, places: d.places, favorites, locToPlace: d.locToPlace, origin: o, lang });
       this.modelKey = key;
       this.modelIndex = d.index;
+      this.deps.regions?.near?.(o); // before `arriving` is read below
     }
     // The recents list is replaced on every change (RecentsStore), so the same list, data and key resolve to the same rows: kept across
     // ETA ticks, which would otherwise label each recent side again.

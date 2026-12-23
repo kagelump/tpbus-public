@@ -68,6 +68,43 @@ describe('SchedRegions', () => {
     expect(s.asked).toHaveLength(1);
   });
 
+  it('asks for the region under the centre when the bounds are still those of the place the map came from', async () => {
+    const s = setup();
+    s.svc.viewChanged(inAaa, 12, [121.15, 24.55]); // the web map: a move's end is heard before its bounds
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    await flushMicrotasks();
+    expect(s.asked).toEqual([['bbb']]);
+  });
+
+  it('asks for the regions around the place the sheet ranks from, with the map elsewhere', async () => {
+    const s = setup();
+    await s.rest(inAaa);
+    s.adopt(['aaa']);
+    expect(s.svc.arriving).toBe(false);
+    s.svc.near({ lat: 24.55, lon: 121.15 });
+    expect(s.svc.arriving).toBe(true); // at once: the sheet that is painting says loading, not that there are none
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    await flushMicrotasks();
+    expect(s.asked).toEqual([['aaa'], ['bbb', 'aaa']]);
+    s.adopt(['aaa', 'bbb']);
+    s.svc.near({ lat: 24.56, lon: 121.15 }); // laid: nothing to ask
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    expect([s.asked.length, s.svc.arriving]).toEqual([2, false]);
+    s.svc.near(null);
+    await s.rest(inAaa);
+    expect(s.asked[2]).toEqual(['aaa']);
+  });
+
+  it('a new place in a region that did not load leaves it to the retry', async () => {
+    const s = setup({ ensure: async () => ({ loaded: [] }) });
+    await s.rest(inAaa);
+    s.svc.near({ lat: 23.15, lon: 120.15 });
+    await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
+    await flushMicrotasks();
+    expect(s.asked).toHaveLength(1);
+    expect(s.svc.arriving).toBe(false);
+  });
+
   it('is loading while an ask for a region not yet laid is in flight, and says when none is any more', async () => {
     const answers: Array<(v: { loaded: string[] }) => void> = [];
     let settled = 0;
