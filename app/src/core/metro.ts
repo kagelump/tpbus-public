@@ -1,6 +1,7 @@
 // The Greater Taipei MRT and light-rail network the app bundles (public/geo/metro.json, built by scripts/build-metro.mjs from saved TDX
 // responses): lines, stations, track polylines, service patterns with running and dwell times, headways, first and last trains,
 // line-change walks and exits. Static: no live trains. Times are Taipei wall-clock (UTC+8, no daylight saving) whatever the device's zone.
+import { isPublicHoliday } from './holidays';
 import { nameFor, type Lang } from './i18n';
 
 export interface MetroLine {
@@ -288,58 +289,34 @@ const TAIPEI_OFFSET_MS = 8 * 3600_000;
 const SERVICE_DAY_START_MIN = 240;
 
 /**
- * Where `ms` falls in Taipei's service day: the day-of-week bit (`days` masks: bit 0 Monday ... bit 6 Sunday; bit 7 national holidays,
- * set only when the caller says it is one) and minutes after that day's midnight (past 1440 before 04:00).
+ * Where `ms` falls in Taipei's service day: the bit of its kind of day in the `days` masks (bit 0 Monday ... bit 6 Sunday; bit 7, and no
+ * other, on a public holiday: the operators publish that day's service apart) and minutes after that day's midnight (past 1440 before
+ * 04:00).
  */
-export function serviceTime(ms: number, holiday = false): { dayBit: number; minute: number } {
-  const local = new Date(ms + TAIPEI_OFFSET_MS);
-  let minute = local.getUTCHours() * 60 + local.getUTCMinutes();
-  let weekday = local.getUTCDay(); // 0 Sunday
+export function serviceTime(ms: number): { dayBit: number; minute: number } {
+  const localMin = Math.floor((ms + TAIPEI_OFFSET_MS) / 60_000);
+  let day = Math.floor(localMin / 1440);
+  let minute = localMin - day * 1440;
   if (minute < SERVICE_DAY_START_MIN) {
     minute += 1440;
-    weekday = (weekday + 6) % 7;
+    day--;
   }
-  const monFirst = (weekday + 6) % 7; // 0 Monday
-  return { dayBit: (1 << monFirst) | (holiday ? 1 << 7 : 0), minute };
+  return { dayBit: 1 << (isPublicHoliday(day) ? 7 : (day + 3) % 7), minute }; // 1970-01-01 was a Thursday
 }
 
-/** Which of `masks` applies: a holiday's own table first, else the weekday's. */
-function pick<T extends { days: number }>(list: readonly T[], dayBit: number): T[] {
-  const hol = dayBit & 0x80;
-  if (hol) {
-    const h = list.filter(x => x.days & 0x80);
-    if (h.length) return h;
-  }
-  return list.filter(x => x.days & dayBit & 0x7f);
-}
-
-/**
- * The headway range (minutes) of `pattern` at `ms`, or null outside its published windows (no regular service then, or none known).
- * `holiday`: the day is a national holiday (the app has no holiday calendar: callers pass false and a holiday plans as its weekday).
- */
-export function headwayAt(net: MetroNetwork, pattern: string, ms: number, holiday = false): { min: number; max: number } | null {
-  const { dayBit, minute } = serviceTime(ms, holiday);
-  for (const h of pick(
-    net.headways.filter(x => x.pattern === pattern),
-    dayBit,
-  ))
-    for (const w of h.windows) if (minute >= w.start && minute < w.end) return { min: w.min, max: w.max };
+/** The headway range (minutes) of `pattern` at `ms`, or null outside its published windows (no regular service then, or none known). */
+export function headwayAt(net: MetroNetwork, pattern: string, ms: number): { min: number; max: number } | null {
+  const { dayBit, minute } = serviceTime(ms);
+  for (const h of net.headways)
+    if (h.pattern === pattern && h.days & dayBit)
+      for (const w of h.windows) if (minute >= w.start && minute < w.end) return { min: w.min, max: w.max };
   return null;
 }
 
 /** The first and last train from `station` towards `destination` on the service day of `ms`, or null when not known. */
-export function firstLastAt(
-  net: MetroNetwork,
-  station: string,
-  destination: string,
-  ms: number,
-  holiday = false,
-): { first: number; last: number } | null {
-  const { dayBit } = serviceTime(ms, holiday);
-  const hit = pick(
-    net.firstLast.filter(f => f.station === station && f.destination === destination),
-    dayBit,
-  )[0];
+export function firstLastAt(net: MetroNetwork, station: string, destination: string, ms: number): { first: number; last: number } | null {
+  const { dayBit } = serviceTime(ms);
+  const hit = net.firstLast.find(f => f.station === station && f.destination === destination && f.days & dayBit);
   return hit ? { first: hit.first, last: hit.last } : null;
 }
 

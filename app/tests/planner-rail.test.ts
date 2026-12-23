@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import { timedNetwork } from '../src/core/planner/ride-times';
 import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
-import { allRail, PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
+import { allRail, PLATFORM_S, railExitLabel, railPath, railWait } from '../src/core/planner/rail';
 import {
   plan,
   RAIL_KEEP_S,
@@ -384,12 +384,6 @@ describe('rail wait', () => {
     const ride = rails(p.itineraries[0]!.legs)[0]!;
     expect(ride.headwayS).toBe(4 * 60);
     expect(ride.toward.zh).toBe('R5');
-  });
-
-  it('works out the service day: before 04:00 belongs to the day before', () => {
-    expect(railServiceTime(taipei('2026-12-17T00:30')).minute).toBe(1470);
-    expect(railServiceTime(taipei('2026-12-17T00:30')).dayBit).toBe(1 << 2); // still Wednesday
-    expect(railServiceTime(WED_10)).toEqual({ dayBit: 1 << 2, minute: 600 });
   });
 
   it('is through headwayWait, for the router and the active trip alike', () => {

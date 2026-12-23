@@ -12,6 +12,10 @@ export const norm = (s: string) =>
     .replace(/臺/g, '台')
     .replace(/[^\p{L}\p{N}]+/gu, '')
     .toLowerCase();
+/** A train station's name with its word for "station" as one: 車站 for 火車站, "station" for Sta., Rail Sta. and Train Station. Riders and
+ *  the feeds use them alike (桃園車站 is the stop 桃園火車站). */
+export const oneStation = (s: string) =>
+  s.replace(/火車站/g, '車站').replace(/\b((rail(way)?|train)\s+st[ation]*|sta(tion)?)\b\.?/gi, 'station');
 export type SearchHit =
   | { kind: 'place'; placeId: string; label: string; sub: string; score: number; dropOffOnly?: true }
   | {
@@ -53,6 +57,8 @@ export interface SearchOptions {
   cityOf?: (p: Place) => CityName | undefined;
   /** What a stop's Chinese-only name or address says of its spot, in English (core/stop-city): for English rows of one name. */
   spotEn?: (p: Place) => string;
+  /** The street of a Chinese address, for English rows of one name; '' when it is not to be shown (core/stop-city). */
+  streetEn?: (address?: string) => string;
 }
 export interface CityName {
   zh: string;
@@ -82,7 +88,7 @@ function ends(name: string): string[] {
 }
 /** An end named after an MRT (or light rail) station is said without its 捷運 / 輕軌 prefix as often as with it (捷運新店站-坪林 is
  *  新店坪林). A trailing 站 needs no rule: the abbreviation skips it. */
-const MRT = /^(?:捷運|輕軌)/u;
+const MRT = /^(?:捷運|輕軌|[ml]rt)/;
 function shortKeys(name: string): string[] {
   const k = norm(name);
   const e = ends(name);
@@ -95,12 +101,9 @@ function shortKeys(name: string): string[] {
  *  捷運市政府站; MRT Taipei City Hall Sta. is also Taipei City Hall. A bracketed note is not part of the name (捷運圓山站(圓山轉運站)
  *  is 捷運圓山站), and a terminal listing two stops (捷運芝山站、士林站) is both. Queries are reduced the same way. */
 function terminalKey(name: string): string {
-  const en = name
-    .normalize('NFKC')
-    .trim()
-    .replace(/^(?:mrt|lrt)\b\s*/iu, '')
-    .replace(/\s*\b(?:station|sta\.?)$/iu, '');
-  return norm(en).replace(MRT, '').replace(/站$/u, '');
+  return norm(name.trim().replace(/\bsta(tion|\.)?$/i, ''))
+    .replace(MRT, '')
+    .replace(/站$/, '');
 }
 function terminalKeys(...names: (string | undefined | null)[]): string[] {
   const keys = names.flatMap(n =>
@@ -138,10 +141,10 @@ export function* searchIndexSteps(
   slice = SEARCH_INDEX_STEP,
 ): Generator<void, SearchIndex, void> {
   // A stop's aliases are the names of the routes that visit it: ~58k strings over ~6k distinct ones, so each is normalised once.
-  const seen = new Map<string, string>();
+  const seen = new Map<string, string[]>();
   const alias = (s: string) => {
     let k = seen.get(s);
-    if (k === undefined) seen.set(s, (k = norm(s)));
+    if (!k) seen.set(s, (k = [s, oneStation(s)].map(norm)));
     return k;
   };
   // Both Chinese and English keys are always indexed: searching works in either language regardless of the UI locale.
@@ -158,8 +161,9 @@ export function* searchIndexSteps(
         ...new Set(
           p.locations
             .flatMap(l => [l.nameEn, ...(index.visitsByLocation[l.id] ?? []).flatMap(v => [v.nameEn, v.name])])
+            .concat(p.name, p.nameEn)
             .filter((s): s is string => !!s?.trim())
-            .map(alias)
+            .flatMap(alias)
             .concat(short === k ? [] : short),
         ),
       ],
@@ -294,6 +298,8 @@ const abbreviationScore = (keys: readonly string[], q: string) => {
 /** A route found only by a terminal ranks below every stop or route whose name matches (50+), nearby boost included, and above a
  *  stop found only by its address (20): the stops of that name come first, then the routes that end there. */
 const TERMINAL_SCORE = 40;
+/** A bus station found by the name of the train station beside it: below every stop whose name matches, above those routes. */
+const HUB_SCORE = 46;
 /** At most this many terminal-only routes are listed (the nearest first when a nearby boost is given): 26 routes end at 捷運市政府站,
  *  and a full run of them would push the places and address matches off the first screen. A few show the kind of match; the
  *  station's own stop lists every route that serves it. */
@@ -303,11 +309,8 @@ const TERMINAL_MAX = 3;
  *  grows the launch script). */
 const ONE_PLACE_M = 300;
 
-/** A city or county as addresses write it (not the 縣 of a county road, 南投縣道). */
+/** A city or county as addresses write it (not the 縣 of a county road, 南投縣道). core/stop-city's NOT_IN_EN has its own copy. */
 const CITY = '(?:..縣(?!道)|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)';
-/** Not said on an English row in Chinese: an address that names its city, or which side of a terminal it is (下車處: the stop's other side
- *  can be where buses pick up). */
-const NOT_IN_EN = new RegExp(`${CITY}|[上下]車處`, 'u');
 /** The start of an address: a postcode, 臺灣, and its city, which some feeds write twice with the district between (嘉義市西區嘉義市西區). */
 const CITY_START = new RegExp(`^\\s*\\d*(?:[臺台]灣省?)?(?:${CITY}.{1,3}[區鄉鎮市](?=${CITY}))?${CITY}`, 'u');
 /** An address without what every row around it shares: its city, its village and neighbourhood (only between a district and a road, and
@@ -332,11 +335,19 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     qHead = norm(qp.head),
     bareNumber = !!qp.stem && !qHead && !qp.suffix.trim();
   const qEnd = bareNumber ? '' : terminalKey(query);
+  /** The query with one word for "station" (oneStation); a bare 火車站 stays as typed. */
+  const q1 = norm(oneStation(query)),
+    qSta = q1.replace(/^(?:車站|station)$/, q);
+  /** The bus station of the place whose train station is asked for (宜蘭車站: 宜蘭轉運站); matches no stop for any other query (`null…`). */
+  const place = /^.{2,}(?=(?:車站|station)$)/.exec(q1);
+  const hub = new RegExp(`^${place}${/(轉運|公車|客運|trans.+|bus)(站|sta)/.source}`);
+  const best = (ks: readonly string[], x: string) => Math.max(0, ...ks.map(k => score(k, x)));
+  const rail = /rail|train/i.test(query);
   const hits: SearchHit[] = [];
   /** Routes found only by a terminal: they follow the stops even with routes first, since the query names a place. */
   const byTerminal = new Set<SearchHit>();
   for (const r of si.routes) {
-    let s = Math.max(bestScore(r.k, r.kEn, q), ...r.alt.map(k => score(k, q)));
+    let s = Math.max(bestScore(r.k, r.kEn, q), best(r.alt, q));
     if (s === 50 && bareNumber && numberInsideTime(r.parts, q)) s = 0;
     for (const p of r.parts) s = Math.max(s, numberScore(p, qp, qHead));
     if (s < 51 && !bareNumber && count(q) >= ABBREVIATION_MIN) s = Math.max(s, abbreviationScore(r.short, q));
@@ -359,9 +370,12 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   const placeOf = new Map<SearchHit, Place>();
   for (const e of si.places) {
     const own = bestScore(e.k, e.kEn, q);
-    let s = Math.max(own, ...e.aliases.map(k => score(k, q)));
+    // By the one word for "station" (oneStation). A stop that is no 車站 (新竹站, "Hsinchu Station") is not the train station asked for by
+    // name: it comes after the bus station beside that.
+    let s = Math.max(own, best(e.aliases, q)) || Math.min(best(e.aliases, qSta), rail && !e.k.includes('車站') ? HUB_SCORE - 1 : 100);
     // A route number is not looked up in addresses: 307 is a route, not the stops at No. 307 of some road.
     if (!s && q.length >= 2 && !bareNumber && e.a.includes(q)) s = 20;
+    if (hub.test(e.k) || hub.test(e.kEn)) s = Math.max(s, HUB_SCORE);
     if (!s) continue;
     // A stop with no side says its address instead; the feeds' are Chinese, so an English row leaves such a one out.
     const sides = [...new Set(e.p.locations.map(l => l.bearing).filter(Boolean))],
@@ -412,7 +426,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       same = twins(h);
     if (same.length) where.set(h, same.some(o => road(address(o)) === road(a)) ? a : road(a));
   }
-  const prefix = (h: SearchHit, own: string) => {
+  const prefix = (h: SearchHit, own?: string) => {
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
   };
   const spot = (h: SearchHit) => {
@@ -436,7 +450,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     prefix(h, lang === 'en' && HAN.test(a) ? part : a);
   }
   // Other English rows of one name in one city: when they read the same, or stand apart, the Chinese street is named too, as a street sign
-  // shows it (NOT_IN_EN aside). The sides buses stop on (N S, E W) tell the two
+  // shows it (core/stop-city streetEn). The sides buses stop on (N S, E W) tell the two
   // sides of one road apart, not two places.
   const elsewhere = (h: SearchHit, o: SearchHit) => {
     const p = placeOf.get(h)!,
@@ -445,8 +459,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   };
   if (lang === 'en')
     for (const h of out.filter(h => twins(h).some(o => (o.sub === h.sub || elsewhere(h, o)) && cities.get(o)?.en === cities.get(h)?.en))) {
-      const a = where.get(h);
-      if (a && !NOT_IN_EN.test(a)) prefix(h, a);
+      prefix(h, opts.streetEn?.(where.get(h)));
     }
   // Stops in more than one city: each row says which, first.
   for (const [h, c] of cities) {
