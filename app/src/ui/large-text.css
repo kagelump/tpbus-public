@@ -157,6 +157,12 @@ html[data-text='xl'] .tab .t .tier {
 html[data-text='xl'] #plan-sheet :is(.pl-end, .pl-start, .pl-dur) {
   font-size: calc(16px * var(--grow-title));
 }
+html[data-text='xl'] #plan-sheet .pl-end-name small {
+  font-size: calc(12px * var(--grow-title));
+}
+html[data-text] #plan-sheet .pl-end {
+  padding-block: 4px;
+}
 html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
   font-size: calc(13px * var(--grow-title));
 }

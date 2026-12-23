@@ -702,6 +702,8 @@ describe('planSheetHtml', () => {
     );
     expect(where).toMatch(/data-end="to"[^>]*aria-label="目的地：目的地，寶橋路 · 新店區，按兩下更改"/);
     expect(where).toContain('目的地<small>寶橋路 · 新店區</small>');
+    const odd = planSheetHtml({ ...base, trip: { ...base.trip, to: { ...DEST, where: '<b>"x"' } } }, 'zh-Hant', UI);
+    expect(odd).not.toContain('<b>"x"');
     expect(html).toContain('對調出發地和目的地');
     expect(html).toContain('現在出發 ▾');
     expect(html).toContain('規劃路線中');

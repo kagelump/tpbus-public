@@ -137,7 +137,20 @@ describe('MRT stations in search', () => {
     const near = (q: string, lat: number, lon: number) => searchMetroStations(net, marks, q, 'zh-Hant', { lat, lon }).map(r => r.name);
     expect(near('醫院', 25.0418, 121.5165)[0]).toBe('台大醫院');
     expect(near('醫院', 24.9994, 121.5581)[0]).toBe('萬芳醫院');
-    expect(near('中山', 25.0626, 121.5265).slice(0, 2)).toEqual(['中山', '中山國小']);
+    // A name that starts with the query: one order wherever the rider is, so 台北車站 is there from Muzha and Nangang too.
+    for (const q of ['台北', 'taipei', '中山', '南港'])
+      for (const [lat, lon] of [
+        [24.988, 121.57],
+        [25.052, 121.607],
+      ] as const)
+        expect(near(q, lat, lon), q).toEqual(names(q));
+    expect(near('台北', 24.988, 121.57)).toContain('台北車站');
+    const en = searchMetroStations(net, marks, 'taipei', 'en', { lat: 25.052, lon: 121.607 });
+    expect(en.map(r => r.name)).toContain('Taipei Main');
+  });
+  it('finds a district office without its 區', () => {
+    expect(names('新店公所')).toEqual(['新店區公所']);
+    expect(names('新店區公所')).toEqual(['新店區公所']);
   });
   it('101 is a station too', () => {
     expect(wantsMetro('101')).toBe(true);

@@ -63,6 +63,7 @@ describe('place search in the search box', () => {
   });
   it('makes a row a trip end, keeping an estimated point marked', () => {
     expect(placeEndpoint(ROW)).toEqual({ kind: 'place', name: '台北101', lat: 25.034, lon: 121.5645, poiId: 'n1' });
+    expect(placeEndpoint({ ...ROW, area: '信義區 · 台北市' })).toMatchObject({ where: '信義區 · 台北市' });
     expect(placeEndpoint({ ...ROW, poiId: undefined, approx: true })).toEqual({
       kind: 'place',
       name: '台北101',
@@ -191,6 +192,11 @@ describe('a picked place keeps what told it apart', () => {
       ['加油站', '寶橋路 · 新店區'],
       ['加油站', ''],
     ]);
+    // Damaged text is not shown.
+    const kept = m.get('tpbus.plan.recents')!;
+    m.set('tpbus.plan.recents', JSON.stringify([{ ...gas('bad'), where: 5 }, gas('ok')]));
+    expect(shown()).toEqual([['加油站', '']]);
+    m.set('tpbus.plan.recents', kept);
     // Picked again where nothing shared its name; and the old one, once a search says where it is.
     rememberRecent(st, gas('a'));
     rememberRecent(st, gas('old', '汐止區'));

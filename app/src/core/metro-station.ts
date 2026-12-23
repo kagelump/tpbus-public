@@ -324,6 +324,8 @@ function searchNames(s: MetroStation, k: string): { zh: string[]; en: string[] }
   const parts = (name: string) => [...new Set([name, ...name.split('/')])];
   const zh = parts(s.nameZh),
     en = parts(s.nameEn);
+  // Said without its 區, as the bus stops' offices are (core/search OFFICE, kept apart: importing it would grow the launch script).
+  zh.push(s.nameZh.replace(/^(..)區(?=公所|行政)/u, '$1'));
   if (s.nameZh.startsWith('機場第') && !'桃園'.startsWith(k) && !'taoyuan'.startsWith(k)) {
     zh.push(`桃園${s.nameZh}`, `桃園國際${s.nameZh}`);
     en.push(`Taoyuan ${s.nameEn}`, `Taoyuan International ${s.nameEn}`);
@@ -338,8 +340,9 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
   return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
 }
 
-/** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). Of equal
- *  matches the nearest to `from` come first (醫院: the hospitals near you), or with no `from` the shortest names. */
+/** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). Of names that
+ *  hold the query equally well, the nearest to `from` come first (醫院: the hospitals near you). Names that start with it keep one order
+ *  wherever the rider is, the shortest first: 台北 is most often on its way to 台北車站. */
 export function searchMetroStations(
   net: MetroNetwork,
   marks: readonly MetroMark[],
@@ -388,7 +391,7 @@ export function searchMetroStations(
       score,
     });
   }
-  const far = (r: MetroSearchRow) => (from ? distM(from.lat, from.lon, r.lat, r.lon) : 0);
+  const far = (r: MetroSearchRow) => (from && r.score > 1 ? distM(from.lat, from.lon, r.lat, r.lon) : 0);
   return out
     .sort((a, b) => a.score - b.score || far(a) - far(b) || a.name.length - b.name.length || (a.complex < b.complex ? -1 : 1))
     .slice(0, limit);
