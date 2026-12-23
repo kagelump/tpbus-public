@@ -55,7 +55,10 @@ describe('searchIndexSteps', () => {
     expect(v.routes.map(r => r.id)).toEqual(old);
     for (const e of v.places.slice(0, 200)) {
       const raw = e.p.locations.flatMap(l => [l.nameEn, ...(seed.visitsByLocation[l.id] ?? []).flatMap(x => [x.nameEn, x.name])]);
-      expect(e.aliases).toEqual([...new Set(raw.filter((s): s is string => !!s?.trim()).map(norm))]);
+      // Last, a district office's name without its 區 (土城公所), when it is one.
+      const k = norm(e.p.name),
+        short = k.replace(/^((?:捷運)?..)區(?=公所|行政)/u, '$1');
+      expect(e.aliases).toEqual([...new Set(raw.filter((s): s is string => !!s?.trim()).map(norm)), ...(short === k ? [] : [short])]);
     }
   });
 
