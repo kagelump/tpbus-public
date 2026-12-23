@@ -574,6 +574,24 @@ describe('the active trip to a station', () => {
     for (let k = 0; k <= 10; k++) s = tripFix(s, fix(4000, 200 + (k % 2) * 3, 900 + k * 5), net);
     expect(s.stage).toBe('arrived');
   });
+  it('is over too when the first fix above ground is a poor one, or there was none before it', () => {
+    const settle = (start: TripState) => {
+      let s = start;
+      [90, 60, 30, 10, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3].forEach((off, k) => (s = tripFix(s, fix(4000 + off, 200, 900 + k * 5), net)));
+      return s.stage;
+    };
+    expect(settle(startTrip(dest, it0, fix(0, 305, 0)))).toBe('arrived');
+    expect(settle(startTrip(dest, it0, null))).toBe('arrived');
+  });
+  it('up at an exit with a poor first fix, then waiting at a bus stop beside it: the bus is next', () => {
+    const rail = rails(it0.legs)[0]!;
+    const bus = { ...rail, kind: 'bus', routeId: 'b', from: { ...rail.to, ...at(4000, 215) }, to: { ...rail.to, ...at(4000, 3000) } };
+    const legs = [{ ...rail, to: { ...rail.to, exitAt: at(4000, 200) } }, bus] as Itinerary['legs'];
+    let s = startTrip({ name: 'End', ...at(4000, 3050) }, { ...it0, legs }, fix(0, 305, 0));
+    s = tripFix(s, fix(4080, 200, 900), null);
+    for (let k = 1; k <= 14; k++) s = tripFix(s, fix(4000, 200 + (k % 2) * 3, 900 + k * 5), null);
+    expect([s.stage, s.bus]).toEqual(['wait', 1]);
+  });
   it('a trip that walks on by an exit beside the track does not leave a train held there either', () => {
     const walksOn = plan(net, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }).itineraries.find(
       it => rails(it.legs).length === 1,
