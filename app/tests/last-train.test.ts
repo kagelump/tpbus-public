@@ -224,6 +224,18 @@ describe('the last train', () => {
       await t.until(now + 185 * minute, t.at(end));
       expect(t.c.trip).toBeNull();
     });
+    it('got off unseen, the rider moving about their day does not keep the trip', async () => {
+      const t = start(station('A1'), station('A12'), '09:00');
+      await t.until('09:12', st('A1'));
+      await t.until('10:30', null);
+      const opens = [6000, 1500, 6000, 1500, 6000, 1500];
+      let now = clock('10:30');
+      for (const [i, m] of opens.entries()) {
+        t.sleep((now += (i ? 5 : 0) * 60 * minute));
+        await t.until((now += 3 * minute), north(st('A12'), m));
+      }
+      expect(t.c.trip).toBeNull();
+    });
     it('with no fix it goes on as long, and a phone that slept past that says first where it is', async () => {
       const t = await ride();
       await t.until(t.it.arriveAt + 170 * minute, null);

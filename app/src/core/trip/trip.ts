@@ -86,7 +86,8 @@ export interface TripState {
   upFrom?: TripFix | null;
   /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
   railAway?: TripFix | null;
-  /** On board: the last fix that had moved on (TRIP.rideMovedM, more than a poor fix jumps) from the one before it here. */
+  /** On board: the last fix this much nearer the get-off stop (TRIP.rideMovedM, more than a poor fix jumps) than the one before it here. A
+   *  rider who got off unseen goes about their day: moving alone is not the ride. */
   moved?: TripFix;
   /** When the rider arrived. */
   arrivedAt: number | null;
@@ -431,7 +432,8 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
     case 'ride':
     case 'getOff': {
       if (!b) return n;
-      if (!n.moved || !near(f, n.moved, TRIP.rideMovedM)) n = { ...n, moved: f };
+      const toEnd = (p: TripFix) => distM(p.lat, p.lon, b.to.lat, b.to.lon);
+      if (!n.moved || toEnd(f) < toEnd(n.moved) - TRIP.rideMovedM) n = { ...n, moved: f };
       // A change of train with no fix underground: a fix along the next train's ride, nearer it than this ride's get-off station.
       const nextTrain = b.kind === 'rail' ? followingTrain(n) : -1;
       if (nextTrain >= 0) {
