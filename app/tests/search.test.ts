@@ -3,7 +3,7 @@
 // Labels are real Taipei / New Taipei route names; the table is query -> expected top results.
 import { describe, expect, it } from 'vitest';
 import { abbreviationGap, buildSearchIndex, search } from '../src/core/search';
-import { cityOf, spotEn } from '../src/core/stop-city';
+import { cityOf, spotEn, streetEn } from '../src/core/stop-city';
 import type { Place, Route, StaticIndex } from '../src/core/types';
 
 const LABELS = [
@@ -314,6 +314,7 @@ describe('stop rows riders can tell apart', () => {
         'ximen',
         20,
         'en',
+        { streetEn },
       ).map(h => h.sub);
     expect(ximen('中華路一段166號(向南)', 25.001)).toEqual(['1 boarding side · S', '1 boarding side · W']);
     expect(ximen('中華路一段166號(向南)', 25.1)).toEqual(['中華路一段 · 1 boarding side · S', '龍米路三段 · 1 boarding side · W']);
@@ -353,7 +354,7 @@ describe('stop rows riders can tell apart', () => {
       { ...stop('g1', '加油站', loc('n1', '寶橋路156號前(向東北)', 'NE'), loc('n2', '寶橋路157號(向西南)', 'SW')), nameEn: 'Gas Station' },
       { ...stop('g2', '加油站', loc('n3', '淡金路100號(向東北)', 'NE'), loc('n4', '淡金路101號(向西南)', 'SW')), nameEn: 'Gas Station' },
     ]);
-    expect(search(gas, 'gas station', 20, 'en').map(h => h.sub)).toEqual([
+    expect(search(gas, 'gas station', 20, 'en', { streetEn }).map(h => h.sub)).toEqual([
       '寶橋路 · 2 boarding sides · NE SW',
       '淡金路 · 2 boarding sides · NE SW',
     ]);
@@ -370,7 +371,7 @@ describe('stop rows riders can tell apart', () => {
     const taipei = at('tpe:L1', '捷運市政府站', 'MRT City Hall', 25.0409, 121.5655, '忠孝東路五段2號(向東)');
     const taichung = at('txg:L1', '捷運市政府站', 'MRT City Hall', 24.162, 120.6483, '臺中市西屯區臺灣大道三段251號');
     const rows = (lang: 'zh-Hant' | 'en', ...stops: Place[]) =>
-      search(buildSearchIndex(none, stops), lang === 'en' ? 'city hall' : '市政府', 20, lang, { cityOf }).map(h => h.sub);
+      search(buildSearchIndex(none, stops), lang === 'en' ? 'city hall' : '市政府', 20, lang, { cityOf, streetEn }).map(h => h.sub);
 
     it('say which city each stop is in, first, then its district and road', () => {
       expect(rows('zh-Hant', taipei, taichung)).toEqual([
@@ -396,7 +397,7 @@ describe('stop rows riders can tell apart', () => {
       const odd = (id: string) => at(id, '市政府', 'MRT City Hall', 24.8016, 120.9717, '玄奘路98號附近新竹市路燈編號183008對面');
       expect(rows('zh-Hant', taipei, odd('hsz:L1'))[0]).toMatch(/^新竹市 · /);
       expect(rows('en', taipei, odd('hsz:L1'), odd('hsz:L2')).join()).not.toMatch(/新竹市/);
-      const plain = search(buildSearchIndex(none, [odd('hsz:L1'), odd('hsz:L2')]), 'city hall', 20, 'en').map(h => h.sub);
+      const plain = search(buildSearchIndex(none, [odd('hsz:L1'), odd('hsz:L2')]), 'city hall', 20, 'en', { streetEn }).map(h => h.sub);
       expect(plain.join()).not.toMatch(/新竹市/);
     });
 
@@ -484,5 +485,55 @@ describe('a district office without its 區', () => {
     expect(find('新店公所', '捷運新店區公所站(北新)')).toEqual(['捷運新店區公所站(北新)']);
     expect(find('士林區行政中心', '士林區行政中心')).toEqual(['士林區行政中心']);
     expect(find('工業一路', '工業區一路')).toEqual([]);
+  });
+});
+
+describe('the words for a train station', () => {
+  const find = (q: string, ...names: [zh: string, en?: string][]) =>
+    search(
+      buildSearchIndex(
+        { routes: {}, visitsByLocation: {} } as unknown as StaticIndex,
+        names.map(([n, en]) => ({ ...place(n, n), nameEn: en ?? n })),
+      ),
+      q,
+    ).map(h => h.kind === 'place' && h.label);
+  it('車站 finds 火車站, and 火車站 finds 車站', () => {
+    expect(find('桃園車站', ['復興中正路口(桃園火車站)'], ['桃園後站'])).toEqual(['復興中正路口(桃園火車站)']);
+    expect(find('臺南車站', ['台南火車站(北站)'])).toEqual(['台南火車站(北站)']);
+    expect(find('南港火車站', ['南港車站'], ['南港高工'])).toEqual(['南港車站']);
+  });
+  it('"station" finds Rail Sta., Train Station and Railway Station, and each of them the others', () => {
+    const en: [string, string][] = [
+      ['基隆火車站', 'Keelung Rail Sta.'],
+      ['樹林火車站', 'ShuLin Train Station'],
+      ['台北舊站', 'Old Taipei Railway Sta.'],
+    ];
+    for (const q of ['keelung station', 'Keelung Sta.', 'keelung train station', 'keelung railway station'])
+      expect(find(q, ...en), q).toEqual(['基隆火車站']);
+    expect(find('shulin station', ...en)).toEqual(['樹林火車站']);
+    // Nor do they go away while the word is being typed.
+    for (const end of ['sta', 'stat', 'stati', 'statio']) expect(find(`keelung train ${end}`, ...en), end).toEqual(['基隆火車站']);
+  });
+  it('a stop named in the words typed comes first', () => {
+    expect(find('台中車站', ['台中火車站'], ['台中車站'])[0]).toBe('台中車站');
+    expect(find('台中火車站', ['台中車站'], ['台中火車站'])[0]).toBe('台中火車站');
+  });
+  it('a place with only a bus station by its train station answers with that, after stops named as typed', () => {
+    expect(find('宜蘭車站', ['宜蘭轉運站', 'Yilan Transfer Station'], ['宜蘭高中'])).toEqual(['宜蘭轉運站']);
+    expect(find('yilan station', ['宜蘭轉運站', 'Yilan Transfer Station'])).toEqual(['宜蘭轉運站']);
+    expect(find('板橋車站', ['板橋客運站'], ['板橋車站(文化路)'])).toEqual(['板橋車站(文化路)', '板橋客運站']);
+    // A query that names no train station finds it only by its name.
+    expect(find('宜蘭高中', ['宜蘭轉運站'])).toEqual([]);
+  });
+  it('a train station asked for by name is not a stop only called Station, which comes after the bus station', () => {
+    const hsinchu: [string, string][] = [
+      ['新竹站', 'Hsinchu Station'],
+      ['新竹轉運站', 'Hsinchu Bus Station'],
+    ];
+    expect(find('hsinchu train station', ...hsinchu)).toEqual(['新竹轉運站', '新竹站']);
+    expect(find('hsinchu station', ...hsinchu)).toEqual(['新竹站', '新竹轉運站']);
+  });
+  it('the word alone stays as typed', () => {
+    expect(find('火車站', ['南港車站'], ['樹林火車站'])).toEqual(['樹林火車站']);
   });
 });

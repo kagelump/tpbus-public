@@ -113,7 +113,7 @@ export class SearchScreenController {
   /** Leaving the full-screen panel: the copy of the last results that rises away, and the timer that ends the leaving. */
   private ghost: HTMLElement | null = null;
   private leaveTm = 0;
-  private cities: Partial<Pick<typeof import('../../core/stop-city'), 'cityOf' | 'spotEn' | 'onePerPlace'>> = {};
+  private cities: Partial<typeof import('./rows-apart')> = {};
   private citiesAsked = false;
 
   constructor(private readonly d: SearchScreenDeps) {
@@ -186,7 +186,7 @@ export class SearchScreenController {
         rows: q => {
           const f = d.userFix();
           const rows = d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
-          return this.cities.onePerPlace?.(rows) ?? rows;
+          return this.cities.apart?.(rows, f ? null : d.searchIndex().places, d.uiLang()) ?? rows;
         },
         html: rows => d.places!.html(rows, d.uiLang()),
         refine: q => d.places!.refine(q),
@@ -249,7 +249,7 @@ export class SearchScreenController {
   private loadCities() {
     if (this.citiesAsked) return;
     this.citiesAsked = true;
-    import('../../core/stop-city').then(
+    import('./rows-apart').then(
       m => {
         this.cities = m;
         // Before the stop data is in, the list says so and searches by itself when it arrives.

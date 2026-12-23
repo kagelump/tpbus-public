@@ -157,6 +157,44 @@ describe('features/search screen', () => {
     await vi.waitFor(() => expect(s.res.querySelectorAll('.place-hit')).toHaveLength(2));
   });
 
+  it('with no location, tells two shops of a chain apart by the stop each is near; with one, by distance', async () => {
+    vi.useRealTimers();
+    const shop = (key: string, lat: number) =>
+      ({
+        key,
+        kind: 'poi',
+        name: '全家',
+        sub: '信義區 · 臺北市',
+        lat,
+        lon: 121.5645,
+        distM: null,
+        inArea: true,
+        credit: '',
+      }) as unknown as PlaceRow;
+    const stops = [
+      { p: { name: '甲站', nameEn: 'A', lat: 25.0375, lon: 121.5645 } },
+      { p: { name: '乙站', nameEn: 'B', lat: 25.0475, lon: 121.5645 } },
+    ].map(e => ({ ...e, k: '', kEn: '', aliases: [], a: '' }));
+    const places = {
+      state: 'ready' as const,
+      ensure: async () => {},
+      search: () => [shop('a', 25.0375), shop('b', 25.0475)],
+      html: (rows: readonly PlaceRow[]) => placeRowsHtml(rows, 'zh-Hant'),
+      retry: () => {},
+      refine: async () => false,
+    };
+    const { s } = harness({ places, searchIndex: () => ({ places: stops, routes: [] }) as unknown as SearchIndex });
+    s.qi.value = '全家';
+    s.qi.focus();
+    await vi.waitFor(() => expect(s.res.textContent).toContain('甲站附近 · 信義區'));
+    expect(s.res.textContent).toContain('乙站附近 · 信義區');
+  });
+
+  it('gives the search what the English rows need from the lazy code', async () => {
+    const m = await import('../src/features/search/rows-apart');
+    expect(m).toMatchObject({ cityOf: expect.any(Function), spotEn: expect.any(Function), streetEn: expect.any(Function) });
+  });
+
   it('does not redraw the loading line for the outlines while the stop data is still on its way', async () => {
     vi.useRealTimers();
     const { s } = harness({ dataLoaded: () => false, dataReady: new Promise(() => {}) });
