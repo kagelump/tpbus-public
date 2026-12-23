@@ -20,10 +20,13 @@
 // Where the note states more sections than the feed lists boundaries for (about one route in ten on 2026-12-23, mostly freeway routes:
 // 969 坪林-礁溪 is 五段票 with none listed), the unlisted boundaries may fall anywhere, several between two stops: any ride may cross
 // them, so its fare runs up to that many more sections.
+// Where the note states fewer, the feed has often cut one buffer zone into pieces (675, 299, 小8; 616 and 295副 are cut one way and
+// whole the other): the pieces count as one zone when that gives the note's sections (joinSplitZones). Routes noted 一段票 with a
+// boundary in the feed (261, 208區) keep the feed's: nothing published says which is right.
 import type { Id } from '../types';
 import type { FareScheme } from './scheme';
 import { provenanceOf } from './scheme';
-import { maxSections, sectionsCrossed, type BranchFare, type SectionFareData } from './section-fare';
+import { joinSplitZones, maxSections, sectionsCrossed, type BranchFare, type SectionFareData } from './section-fare';
 import type { FareLegInput, FareReason, LegFare, Range, RiderProfile } from './types';
 
 export const GREATER_TAIPEI_AUTHORITIES = ['tpe', 'ntpc'] as const;
@@ -129,13 +132,16 @@ export function greaterTaipeiScheme(input: GreaterTaipeiInput): FareScheme {
     const declared = notes.flatMap(n => (n.kind === 'sections' ? [n.n] : []));
     const listed = Math.max(...table.branches.map(b => maxSections(b, leg.direction) + (b.loopZones ?? 0)));
     const unlisted = Math.max(0, ...declared.map(n => n - listed));
+    const mostDeclared = Math.max(0, ...declared);
 
     let price: Range | undefined, sections: Range | undefined;
     let unplaced = 0;
     for (const b of table.branches) {
       const perSection = b.prices[rider.fareClass]?.[rider.payment];
       if (perSection === undefined) return unknown('noPriceForClass');
-      const c = sectionsCrossed(b.zones, leg.direction, leg.stopIds, leg.boarding, leg.alighting);
+      const split = mostDeclared > 1 && mostDeclared < maxSections(b, leg.direction);
+      const zones = split ? joinSplitZones(b.zones, leg.direction, leg.stopIds, mostDeclared) : b.zones;
+      const c = sectionsCrossed(zones, leg.direction, leg.stopIds, leg.boarding, leg.alighting);
       unplaced += c.unplaced;
       const max = c.sections.max + unlisted;
       sections = widen(sections, { min: c.sections.min, max });
