@@ -348,9 +348,9 @@ export const android = {
   },
   /**
    * The rider's display settings, as Settings (or a turn, or a fold) sets them while the app runs: `fontScale`, `density` (Display size,
-   * dpi), `size` ("1600x2560") and `rotation` (0-3, held there). Only what is named changes; `resetDisplay` puts all of it back.
+   * dpi), `size` ("1600x2560"), `rotation` (0-3, held there) and `gestures` (Back by a swipe from a side, not a button). Only what is named changes; `resetDisplay` puts all of it back.
    */
-  display(dev, { fontScale, density, size, rotation }) {
+  display(dev, { fontScale, density, size, rotation, gestures }) {
     const shell = (...args) => adb(dev.id, ['shell', ...args]);
     if (fontScale !== undefined) shell('settings', 'put', 'system', 'font_scale', String(fontScale));
     if (size !== undefined) shell('wm', 'size', size);
@@ -359,6 +359,14 @@ export const android = {
       shell('settings', 'put', 'system', 'accelerometer_rotation', '0');
       shell('settings', 'put', 'system', 'user_rotation', String(rotation));
     }
+    if (gestures !== undefined)
+      shell(
+        'cmd',
+        'overlay',
+        'enable-exclusive',
+        '--category',
+        `com.android.internal.systemui.navbar.${gestures ? 'gestural' : 'threebutton'}`,
+      );
   },
   resetDisplay(dev) {
     this.display(dev, { fontScale: 1, density: 'reset', size: 'reset', rotation: 0 });
@@ -393,6 +401,37 @@ export const android = {
     } finally {
       quiet(adbPath(), ['-s', dev.id, 'forward', '--remove', `tcp:${port}`]);
     }
+  },
+  /** End the app's process as Android does when it needs the memory: no code of the app runs. The Debug build may do it to itself (run-as). */
+  async kill(dev) {
+    const pid = () => quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim();
+    const app = pid();
+    if (!app) throw Error('the app is not running');
+    adb(dev.id, ['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+    await pause(3000);
+    adb(dev.id, ['shell', 'run-as', APP_ID, 'kill', '-9', app]);
+    await waitFor("the app's process to end", () => pid() !== app, 10_000, 200);
+  },
+  /** Stop beside the app in the system's list of active apps (Android 13 and later). */
+  async stopApp(dev) {
+    adb(dev.id, ['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+    await pause(3000);
+    adb(dev.id, ['shell', 'cmd', 'activity', 'stop-app', APP_ID]);
+    await waitFor(
+      "the app's process to end",
+      () => !quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim(),
+      10_000,
+      200,
+    );
+  },
+  /** The system starts the app's process by itself, as an alarm of the app's does. */
+  async started(dev, timeout) {
+    await waitFor(
+      'the system to start the app',
+      () => !!quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim(),
+      timeout,
+      1000,
+    );
   },
   /** The app's posted notifications (title and text), for flows that check what the OS was asked to show. */
   notifications(dev) {

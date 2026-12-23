@@ -69,6 +69,8 @@ export interface PlanOptions {
   wait?: WaitProvider;
   /** Walks by the walking graph; without it, straight lines × WALK_DETOUR (core/walk.ts). */
   walks?: PlannerWalks;
+  /** Only the way that arrives soonest is wanted (core/planner/first.ts): no search for a bus about to leave or a shorter walk. */
+  soonest?: boolean;
 }
 
 /** One walk's numbers, as core/walking reports them. */
@@ -537,6 +539,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty && first.empty !== 'noRoute') return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
+  if (opts.soonest) return { itineraries: [...itineraries, ...rides] };
   const leavingNow = (beat: number) =>
     raptor(net, req, (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true }), accessM, beat, opts.walks).itineraries;
   // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`).
@@ -782,7 +785,7 @@ function raptor(
   }
 
   for (const res of results) {
-    const legs = rebuild(net, req, res, rideFrom, readyFrom, egressBy, origin, destination);
+    const legs = rebuild(net, req, wait, res, rideFrom, readyFrom, egressBy, origin, destination);
     if (legs) itineraries.push(summarise(legs, req.departAt));
   }
   return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
@@ -811,8 +814,19 @@ function transferWalkInfo(net: TransitNetwork, a: number, b: number): { walk?: W
   return {};
 }
 
-/** Other routes that board at `board` and later reach `alight` (one per route; the ridden pattern excluded). */
-function alsoRoutes(net: TransitNetwork, ridden: number, board: number, alight: number): { alsoRoutes?: Id[] } {
+/**
+ * Other routes that board at `board` and later reach `alight` (one per route; the ridden pattern excluded), of those with a bus to wait
+ * for at `readyAt`: not one that does not run that day, or whose last has gone.
+ */
+function alsoRoutes(
+  net: TransitNetwork,
+  ridden: number,
+  board: number,
+  alight: number,
+  wait: WaitProvider,
+  readyAt: number,
+  rides: number,
+): { alsoRoutes?: Id[] } {
   const own = net.patterns[ridden]!.routeId;
   const out: Id[] = [];
   for (let e = net.patternsAt[board]!; e < net.patternsAt[board + 1]!; e++) {
@@ -823,7 +837,7 @@ function alsoRoutes(net: TransitNetwork, ridden: number, board: number, alight: 
     if (p.routeId === own || out.includes(p.routeId) || !p.boardable[pos]) continue;
     for (let q = pos + 1; q < p.stops.length; q++)
       if (p.stops[q] === alight) {
-        out.push(p.routeId);
+        if (wait(p, pos, readyAt, { rides })) out.push(p.routeId);
         break;
       }
   }
@@ -906,6 +920,7 @@ function notCounted(net: TransitNetwork, from: PlanEnd, stop: number): Pick<Rail
 function rebuild(
   net: TransitNetwork,
   req: PlanRequest,
+  wait: WaitProvider,
   res: { round: number; stop: number; at: number },
   rideFrom: (RideParent | undefined)[][],
   readyFrom: (ReadyParent | undefined)[][],
@@ -980,7 +995,7 @@ function rebuild(
         direction: p.direction,
         ...times,
         ...(ride.tight ? { tight: true } : {}),
-        ...alsoRoutes(net, ride.pattern, boardStop, stop),
+        ...alsoRoutes(net, ride.pattern, boardStop, stop, wait, ride.ready * 1000, round),
       });
     if (how.round < 0) {
       legs.push({

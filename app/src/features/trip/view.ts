@@ -8,7 +8,7 @@ import { tierMark } from '../../ui/icons';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { planStepsHtml, type PlanSheetUi } from '../plan/view';
-import type { Badge, RowView, StripDot, TrainView, TripNow, TripView } from './model';
+import { tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
 const badge = (b: Badge, big = false) =>
@@ -141,14 +141,13 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   // The first ride's times are already in "now" above (its rows or its train): not twice.
   const n = v.now;
   const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.some(r => r.time.kind !== 'none') || !!n.train);
-  // Armed with no live rows (the rider is away, or leaves later): no live countdown for a bus that is not theirs either.
-  const away = n.kind === 'armed' && !shown;
   const first = v.steps.findIndex(s => s.kind === 'ride');
   const steps = v.steps.map((s, i) => {
     if (i !== first || s.kind !== 'ride') return s;
     const w = s.ride.when;
     let when: RideWhen | null;
-    if (shown || (away && w?.kind === 'live')) when = null;
+    // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.
+    if (shown || w?.kind === 'live') when = null;
     // Minutes from the trip's start go stale under way: the timetable's clock time does not.
     else if (w?.kind === 'sched') when = { kind: 'at', clock: w.clock, listed: true, ...(w.tight ? { tight: true } : {}) };
     else return s;
@@ -176,11 +175,30 @@ export function tripPillHtml(v: TripView, lang: Lang): string {
   }</span><button type="button" class="tp-end" aria-label="${esc(tr(lang, '結束行程', 'End trip'))}">✕</button>`;
 }
 
+/** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
+export function tripAwayHtml(v: TripView, lang: Lang): string {
+  const msg = tripMessage(v);
+  const label = msg
+    ? tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
+    : tr(
+        lang,
+        `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
+        `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
+      );
+  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label)}"><span class="tp-flag" aria-hidden="true">${v.now.kind === 'getOff' ? '🔔' : '⚑'}</span>${
+    msg ? `<span class="tp-msg">${esc(msg)}</span>` : `<b>${esc(v.place)}</b><span class="tp-eta">${esc(v.arrive)}</span>`
+  }<span class="tp-go" aria-hidden="true">›</span></button>`;
+}
+
 export class TripSheetView {
   private sheetHtml = '';
   private pillHtml = '';
   /** Plan again from here (the planner's screen sets it). */
   again: () => void = () => {};
+  /** Back to the trip, from its pill over another screen (as above). */
+  open: () => void = () => {};
+  /** Says a message of the trip once, over another screen. */
+  private readonly status: HTMLElement;
   constructor(
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
@@ -188,8 +206,13 @@ export class TripSheetView {
     a: { end(): void; startNow?(): void; location?(denied: boolean): void },
     private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
+    this.status = pill.ownerDocument.createElement('div');
+    this.status.className = 'sr-only';
+    this.status.setAttribute('role', 'status');
+    pill.after(this.status);
     pill.addEventListener('click', e => {
       if ((e.target as HTMLElement).closest('.tp-end')) a.end();
+      else if (this.isAway && (e.target as HTMLElement).closest('.tp-dest')) this.open();
     });
     sheet.addEventListener('click', e => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -216,7 +239,38 @@ export class TripSheetView {
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
   }
+  /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. */
+  away(v: TripView | null, lang: Lang, focus = false): void {
+    const first = !this.isAway;
+    this.isAway = !!v;
+    this.pill.classList.toggle('is-away', !!v);
+    this.pill.hidden = !v;
+    const html = v ? tripAwayHtml(v, lang) : '';
+    if (html !== this.pillHtml) {
+      const had = this.pill.contains(document.activeElement);
+      this.pill.innerHTML = this.pillHtml = html;
+      if (had) this.pill.querySelector('button')?.focus({ preventScroll: true });
+    }
+    // The button's own name has what it said when it came up.
+    const msg = (v && tripMessage(v)) ?? '';
+    if (first) this.said = msg;
+    else if (msg !== this.said) this.status.textContent = this.said = msg;
+    // Once the screen under it is up.
+    if (focus) setTimeout(() => this.isAway && this.pill.querySelector('button')?.focus({ preventScroll: true }));
+  }
+  private isAway = false;
+  private said = '';
+  /** Whether the keyboard's or a screen reader's focus is in the trip. */
+  get focused(): boolean {
+    const el = document.activeElement;
+    return this.sheet.contains(el) || this.pill.contains(el);
+  }
   set hidden(h: boolean) {
+    const back = !h && this.isAway && this.pill.contains(document.activeElement);
+    this.isAway = false;
+    this.pill.classList.remove('is-away');
+    this.status.textContent = '';
+    if (back) setTimeout(() => this.pill.querySelector<HTMLElement>('.tp-end')?.focus({ preventScroll: true }));
     this.sheet.hidden = h;
     this.pill.hidden = h;
     // The pill takes the search bar's place while the trip shows.

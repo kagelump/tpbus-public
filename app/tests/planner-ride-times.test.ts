@@ -85,10 +85,10 @@ describe('ride-times pack', () => {
   it('plans a route with no published headway by its measured one', () => {
     const timed = timedNetwork(NET, parseRideTimes(file())!, rideBucket(WED_10));
     const none = { ...timed.patterns[0]!, service: null, legacyHeadway: null };
-    expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 30 * 60, maxS: 40 * 60, source: 'unknown' });
+    expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 30 * 60, maxS: 40 * 60, guess: true, source: 'unknown' });
     // Published headways win; no measurement: the hourly guess.
     expect(headwayWait(timed.patterns[0]!, 0, WED_10)?.source).toBe('headway');
-    expect(headwayWait(timed.patterns[1]!, 0, WED_10)).toEqual({ waitS: 45 * 60, maxS: 60 * 60, source: 'unknown' });
+    expect(headwayWait(timed.patterns[1]!, 0, WED_10)).toEqual({ waitS: 45 * 60, maxS: 60 * 60, guess: true, source: 'unknown' });
   });
 });
 

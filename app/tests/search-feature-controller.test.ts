@@ -10,6 +10,7 @@ import { groupPlaces } from '../src/core/group';
 import type { AnalyticsEvent } from '../src/analytics';
 import { buildSearchIndex, type SearchHit } from '../src/core/search';
 import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/features/search/controller';
+import { placeRowsHtml } from '../src/features/search/place-list';
 import type { PlaceRow } from '../src/features/search/places';
 
 // A path, not new URL(…, import.meta.url): under happy-dom the global URL is the DOM's.
@@ -111,16 +112,190 @@ describe('SearchController', () => {
     expect(ranks).toEqual([rowAt('near') < 1 ? '1' : rowAt('near') < 3 ? '2_3' : '4_plus']);
   });
 
-  it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {
+  it('searches the committed text when an input method ends its composition (no input event follows compositionend)', async () => {
     const { ctl, d } = setup();
+    d.input.focus();
     d.input.value = '信義敦化';
     d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect(ctl.isOpen).toBe(false); // mid-composition: nothing yet
     d.input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '信義敦化' }));
+    await Promise.resolve();
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect(ctl.isOpen).toBe(true);
     expect(ctl.hits[0]!.label).toContain('信義敦化');
+  });
+
+  describe('while an input method composes', () => {
+    /** `data`: the composed part, `after` what is in the box already. */
+    const compose = (input: HTMLInputElement, data: string, after = '') => {
+      input.value = after + data;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data }));
+    };
+    /** The composition ends. The search it leads to waits for what ended it (a blur()) to be through. */
+    const commit = async (input: HTMLInputElement) => {
+      input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      await Promise.resolve();
+    };
+    /** Search with its box in use, as while typing. */
+    const focused = (over?: Parameters<typeof setup>[0]) => {
+      const s = setup(over);
+      s.d.input.focus();
+      return s;
+    };
+
+    it('searches plain letters after a longer pause (Gboard with TalkBack on), and does not draw them again when they are committed', async () => {
+      const { ctl, d } = focused();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+      vi.advanceTimersByTime(300);
+      expect(ctl.hits.length).toBeGreaterThan(0);
+      const row = d.results.querySelector('.search-hit');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('keeps the list through half a character, also when places arrive, then searches the character', async () => {
+      const { ctl, d } = focused();
+      type(d.input, '敦化');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      const row = d.results.querySelector('.search-hit');
+      for (const [half, after] of [['ㄋ', '敦化'], ['ㄋㄢˊ', '敦化'], ["nan'lu", '敦化'], ['nan', '敦化'], ["tai'bei"]] as const) {
+        compose(d.input, half, after);
+        vi.advanceTimersByTime(1000);
+        ctl.placesChanged();
+        expect(d.results.querySelector('.search-hit'), half).toBe(row);
+      }
+      compose(d.input, '信義');
+      await commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.hits[0]!.label).toContain('信義');
+    });
+
+    it('empties the list when the composed text is deleted before the pause', async () => {
+      const { ctl, d } = focused();
+      type(d.input, '信義');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      compose(d.input, '');
+      await commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+    });
+
+    it('searches plain words after others with an apostrophe or accent in them, and digits after characters', async () => {
+      const { ctl, d } = focused();
+      const looked = vi.spyOn(ctl, 'render');
+      for (const [data, after] of [
+        ['hospital', "children's "],
+        ['hospital', 'children’s '],
+        ['road', 'café '],
+        ['101', '台北'],
+        ['5', '紅'],
+      ] as const) {
+        looked.mockClear();
+        compose(d.input, data, after);
+        vi.advanceTimersByTime(300);
+        expect(looked, after + data).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('leaves the list when the text is committed with a space after it', async () => {
+      const { d } = focused();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(300);
+      const row = d.results.querySelector('.search-hit');
+      compose(d.input, 'xinyi ');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('is one search, however it ends', async () => {
+      const track = vi.fn<(e: AnalyticsEvent) => void>();
+      const { ctl, d } = focused({ analytics: { track } as unknown as SearchControllerDeps['analytics'] });
+      const sent = () => track.mock.calls.splice(0).map(([e]) => e.properties);
+      // ‹: the list closes, then the box loses the focus, which ends the composition, then it is emptied.
+      for (const wait of [0, 1000]) {
+        compose(d.input, 'xinyi');
+        vi.advanceTimersByTime(wait);
+        ctl.closeTransient();
+        d.input.blur();
+        await commit(d.input);
+        type(d.input, '');
+        d.input.focus();
+        vi.advanceTimersByTime(1000);
+        expect(sent()).toMatchObject(wait ? [{ outcome: 'abandoned', last: 'results' }] : []); // left before it was searched: no search
+      }
+      // A row chosen while the text is still composed.
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      d.results.querySelector<HTMLButtonElement>('.search-hit')!.click();
+      ctl.closeTransient(); // as opening the result does
+      d.input.blur();
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(ctl.isOpen).toBe(false); // what was opened stays in front
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      // WebKit ends a composition with two more composing inputs: the box emptied, then the final text.
+      const webkitCommit = async (text: string) => {
+        d.input.value = '';
+        d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: null }));
+        compose(d.input, text);
+        await commit(d.input);
+      };
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      await webkitCommit('信義');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toEqual([]);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      ctl.closeTransient();
+      d.input.blur();
+      await webkitCommit('xinyi');
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      // Half a character over a list, left there; and alone, deleted again.
+      type(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      compose(d.input, 'ㄒ', 'xinyi');
+      ctl.closeTransient();
+      d.input.blur();
+      await commit(d.input);
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'ㄒ');
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toEqual([]);
+      // Enter right after the commit chooses before the list is drawn.
+      compose(d.input, 'xinyi');
+      await commit(d.input);
+      key(d.input, 'Enter');
+      expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      type(d.input, '');
+      // A character: the search begins when it is chosen.
+      compose(d.input, 'ㄒ');
+      compose(d.input, '信義');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toMatchObject([{ outcome: 'abandoned', last: 'results', saw_empty: 'no' }]);
+    });
   });
 
   it('Enter chooses the first hit; a click chooses the hit clicked', () => {
@@ -306,7 +481,9 @@ describe('SearchController', () => {
         state: () => 'loading',
         ensure: () => {},
         rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
         refine: () => Promise.resolve(false),
+        retry: () => {},
         choose: () => {},
       },
     });
@@ -314,6 +491,133 @@ describe('SearchController', () => {
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     ctl.closeTransient();
     expect(events[0]?.properties).toMatchObject({ outcome: 'abandoned', last: 'loading' });
+  });
+
+  it('says places could not be loaded instead of "no match", and tries again from there', () => {
+    let state: 'failed' | 'loading' = 'failed';
+    const retry = vi.fn(() => void (state = 'loading'));
+    const { d } = setup({
+      places: {
+        wants: () => true,
+        state: () => state,
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry,
+        choose: () => {},
+      },
+    });
+    d.input.focus();
+    type(d.input, '信義路五段7號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toContain('無法載入地點和地址');
+    expect(d.results.textContent).not.toContain('找不到');
+    expect(d.status.textContent).toBe('無法載入地點和地址');
+    const button = d.results.querySelector<HTMLElement>('.place-retry')!;
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    button.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true); // the box keeps focus and the keyboard
+    button.click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(d.results.textContent).toContain('地點資料載入中…');
+    expect(d.status.textContent).toBe('地點資料載入中…');
+    expect(document.activeElement).toBe(d.input);
+  });
+
+  it('keeps a keyboard retry in the search box, and says a failure beside the other results', () => {
+    let state: 'failed' | 'loading' = 'failed';
+    const { ctl, d } = setup({
+      places: {
+        wants: () => true,
+        state: () => state,
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => void (state = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義敦化');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.hits.length).toBeGreaterThan(0);
+    expect(d.status.textContent).toMatch(/。無法載入地點和地址$/);
+    const button = d.results.querySelector<HTMLElement>('.place-retry')!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(document.activeElement).toBe(d.input); // not the first result
+    state = 'failed';
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    ctl.render();
+    expect(shown).toHaveBeenCalledTimes(1);
+    ctl.render(); // a later redraw leaves the list where the rider scrolled it
+    expect(shown).toHaveBeenCalledTimes(1);
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    d.results.dispatchEvent(new Event('touchmove')); // reading on while it loads
+    state = 'failed';
+    ctl.render();
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
+  });
+
+  it('loads a missing county\u2019s house numbers again though no row shown waits for them', () => {
+    let numbers: PlaceRow['numbers'] = 'failed';
+    const refine = vi.fn(async () => false);
+    const found: PlaceRow = {
+      key: 'a',
+      kind: 'address',
+      name: '中華路100號',
+      sub: '新北市三重區',
+      lat: 25.06,
+      lon: 121.49,
+      approx: false,
+      pending: false,
+      inArea: true,
+      distM: null,
+      credit: '',
+    };
+    const { d } = setup({
+      places: {
+        wants: () => true,
+        state: () => 'ready',
+        ensure: () => {},
+        rows: () => [{ ...found, numbers }],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine,
+        retry: () => void (numbers = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '中華路100號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.status.textContent).toContain('無法載入門牌');
+    const before = refine.mock.calls.length;
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    expect(refine).toHaveBeenCalledTimes(before + 1);
+    expect(d.results.textContent).toContain('正在載入門牌…');
+  });
+
+  it('still says other cities are loading when places failed', () => {
+    const { d } = setup({
+      regionsLoading: () => true,
+      places: {
+        wants: () => true,
+        state: () => 'failed',
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => {},
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義路五段7號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toContain('其他縣市');
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
   });
 
   it('redraws an open list when the house numbers arrive, and never reopens one closed since (a stop was chosen)', async () => {
@@ -338,7 +642,9 @@ describe('SearchController', () => {
         state: () => 'ready',
         ensure: () => {},
         rows: () => rows,
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
         refine: () => new Promise(r => (loaded = r)),
+        retry: () => {},
         choose: () => {},
       },
     });

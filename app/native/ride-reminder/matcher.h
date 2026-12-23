@@ -33,4 +33,7 @@ RideMatchResult ride_matcher_fix(RideMatcher *matcher, double lon, double lat, d
    `ride_matcher_silent`, which gives that alert once the time has come and else a stale result. */
 double ride_matcher_alert_by(const RideMatcher *matcher);
 RideMatchResult ride_matcher_silent(const RideMatcher *matcher, double now);
+/* Seconds to the destination for the rider to read, as of the latest fix, or -1 when not known: from the way and the stops left and the
+   pace of the ride so far. A result's `estimated_seconds` is at the bus's present speed, which the alert goes by: at a stop it runs away. */
+double ride_matcher_seconds_left(const RideMatcher *matcher);
 #endif

@@ -1,27 +1,10 @@
-# Search for the fixture's Xinyi & Dunhua stop and open it. iOS names the search field by its label; Android's WebView exposes no label
-# for it, only the DOM id as its resource id.
+# Search for the fixture's Xinyi & Dunhua stop and open it.
 appId: org.hinoka.tpbus
 ---
-# On iOS, type only once search is engaged: ‹ ("Leave search") shows only while it is. On the CI simulator a tap on the box once left
-# search idle and the text went nowhere, so a tap that did not engage search is tried again (at most twice more).
 - runFlow:
-    when:
-      platform: iOS
-    commands:
-      - retry:
-          maxRetries: 2
-          commands:
-            - tapOn: 'Search stops or routes.*'
-            - extendedWaitUntil:
-                visible: 'Leave search'
-                timeout: 10000
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          id: 'q'
-- inputText: 'Xinyi Dunhua'
+    file: search.yaml
+    env:
+      QUERY: 'Xinyi Dunhua'
 - extendedWaitUntil:
     visible: 'Stop, Xinyi & Dunhua Intersection, 4 boarding sides.*'
     timeout: 20000

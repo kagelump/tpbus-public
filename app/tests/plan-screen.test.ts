@@ -83,3 +83,122 @@ describe("PlanScreen's marks on the map", () => {
     expect(t.drawn()).toEqual([]);
   });
 });
+
+describe('a started trip while another screen shows', () => {
+  const PLAN = (to: string) => ({ from: { kind: 'you' }, to: { kind: 'place', name: to, lat: 25, lon: 121.5 }, departAt: null });
+  function running() {
+    const planned = (to: string) =>
+      ({
+        status: 'live',
+        trip: PLAN(to),
+        plan: {},
+        from: { ...FROM, you: true },
+        to: { ...TO, name: to },
+        rows: [],
+        itineraries: [],
+      }) as unknown;
+    const view = store(planned('A') as PlanView);
+    const trip = store<object | null>(null);
+    const log: string[] = [];
+    let frame = { ...FRAME } as PlanFrame;
+    const tripView = {
+      hidden: true,
+      focused: false,
+      open: () => {},
+      again: () => {},
+      render: () => {},
+      away: (v: unknown) => void log.push(v ? 'pill' : 'no pill'),
+    };
+    const screen = new PlanScreen({
+      controller: {
+        view,
+        start: async (t: PlanView['trip']) => void log.push(`plan ${(t.to as { name: string } | null)?.name}`),
+        select: () => {},
+        renamed: (v: PlanView) => v,
+        selected: () => ({ row: { key: 'k' }, itinerary: { legs: [] } }),
+        release: () => view.set({ status: 'idle', trip: {}, plan: null, rows: [], itineraries: [] } as unknown as PlanView),
+      },
+      view: { render: () => {}, reset: () => {}, hidden: true },
+      trip: {
+        view: trip,
+        get active() {
+          return trip.get() !== null;
+        },
+        trip: null,
+        start: (to: { name: string }) => (log.push(`start ${to.name}`), trip.set({})),
+        end: () => (log.push('end'), trip.set(null)),
+      },
+      tripView,
+      lang: () => 'en',
+      index: () => ({ sequences: {}, locations: {} }),
+      shapes: async () => null,
+      writeLegs: () => {},
+      showSheet: () => {},
+      frame: () => {},
+      updateFrame: (fn: (f: PlanFrame) => PlanFrame) => (frame = fn(frame)),
+      detent: () => 'half',
+      back: () => void log.push('back'),
+      openTrip: (f: PlanFrame) => void log.push(`open ${f.trip}`),
+    } as unknown as PlanScreenDeps);
+    const take = () => log.splice(0);
+    return { screen, view, trip, tripView, take, frame: () => frame, planned: (to: string) => view.set(planned(to) as PlanView) };
+  }
+
+  it('goes on, its pill the way back; only its own frame shows it again', () => {
+    const t = running();
+    t.screen.apply(FRAME);
+    t.planned('A');
+    t.screen.startTrip();
+    const mine = t.frame();
+    t.take();
+    t.screen.release();
+    expect(t.take()).toEqual(['pill']);
+    expect(t.screen.showsTrip).toBe(false);
+    t.tripView.open();
+    expect(t.take()).toEqual([`open ${mine.trip}`]);
+    t.screen.apply(mine);
+    expect(t.screen.showsTrip).toBe(true);
+    // Another trip is started: the old one's frame, still in the history, shows its plan and not the new trip.
+    t.screen.release();
+    t.screen.apply(FRAME);
+    t.planned('B');
+    t.screen.startTrip();
+    expect(t.frame().trip).not.toBe(mine.trip);
+    t.screen.release();
+    t.screen.apply(mine);
+    expect(t.screen.showsTrip).toBe(false);
+  });
+  it('that ends by itself while another plan shows leaves that plan alone; on its own screen it goes back', () => {
+    const t = running();
+    t.screen.apply(FRAME);
+    t.planned('A');
+    t.screen.startTrip();
+    t.screen.release();
+    t.screen.apply(FRAME);
+    t.trip.set(null);
+    t.take();
+    t.screen.tripEnded();
+    expect(t.take()).toEqual([]);
+    t.planned('A');
+    t.screen.startTrip();
+    t.take();
+    t.screen.tripEnded();
+    expect(t.take()).toContain('back');
+  });
+  it('plans again to its own place, not to the last one looked at', () => {
+    const t = running();
+    t.screen.apply(FRAME);
+    t.planned('A');
+    t.screen.startTrip();
+    const mine = t.frame();
+    t.screen.release();
+    t.screen.apply(FRAME);
+    t.planned('B');
+    t.screen.release();
+    t.screen.apply(mine);
+    t.take();
+    t.tripView.again();
+    expect(t.take()).toEqual(['end', 'plan A']);
+    expect(t.frame().trip).toBeUndefined();
+  });
+});

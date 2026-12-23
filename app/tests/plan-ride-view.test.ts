@@ -28,7 +28,7 @@ describe('the ride primitive', () => {
     expect(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'compact')).toBe('');
     expect(text(whenHtml({ kind: 'unknown' }, 'zh-Hant', 'row'))).toBe('班距未公布');
     expect(text(whenHtml({ kind: 'unknown' }, 'en', 'row'))).toBe('Frequency not published');
-    expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first bus');
+    expect(text(whenHtml({ kind: 'first' }, 'en', 'row'))).toBe('first train');
     expect(text(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row'))).toBe('約 20:12');
     expect(whenHtml({ kind: 'at', clock: '20:12' }, 'zh-Hant', 'row')).not.toContain('tier-scheduled'); // a later live bus
     expect(whenHtml({ kind: 'at', clock: '20:12', listed: true }, 'zh-Hant', 'row')).toContain('tier-scheduled');

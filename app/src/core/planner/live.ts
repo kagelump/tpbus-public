@@ -8,7 +8,8 @@ import { etaUnconfirmed } from '../status';
 import type { Arrival, ArrivalsResult } from '../types';
 import { stopsNear, type TransitNetwork } from './network';
 import { RAIL_PREFIX } from './rail';
-import { headwayWait, type WaitProvider } from './timing';
+import { NIGHT_END_MIN } from './departures';
+import { headwayWait, taipeiLocal, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
@@ -57,6 +58,32 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     const waitS = (busAt - readyAt) / 1000;
     return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}) };
   };
+}
+
+/** Live rows from this hour (22:00) on speak of the night that ends at NIGHT_END_MIN. */
+const EVENING_MIN = 22 * 60;
+
+/**
+ * The waits for a later start tonight, by live rows read at `now` in the night: a route whose last bus has gone from a stop, or that the
+ * feed says does not run, has none there before morning. Its times say nothing about a bus that late, so `fallback` gives the rest.
+ */
+export function tonightWait(arrivals: readonly LiveArrival[], now: number, fallback: WaitProvider = headwayWait): WaitProvider {
+  const { minute } = taipeiLocal(now);
+  // After the night, a 末班已過 still showing may be last night's.
+  const leftMin = minute >= EVENING_MIN ? NIGHT_END_MIN + 24 * 60 - minute : NIGHT_END_MIN - minute;
+  const gone = new Set<string>();
+  for (const a of arrivals)
+    if (
+      NOT_HERE.has(a.status) &&
+      a.tier !== 'scheduled' &&
+      a.sourceUpdatedAt != null &&
+      Math.abs(now - a.sourceUpdatedAt) <= FRESHNESS.planEtaMs
+    )
+      gone.add(`${a.routeId}|${a.stopId}`);
+  return (pattern, pos, readyAt, ctx) =>
+    readyAt < now + leftMin * 60_000 && gone.has(`${pattern.routeId}|${pattern.stopIds[pos]}`)
+      ? null
+      : fallback(pattern, pos, readyAt, ctx);
 }
 
 /**

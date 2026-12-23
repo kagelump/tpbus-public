@@ -125,6 +125,9 @@ export interface TripView {
   steps: PlanStep[];
 }
 
+/** What the trip has to say away from its own screen, in place of where to and when: get off, the last train missed, arrived. */
+export const tripMessage = (v: TripView): string | null => ('title' in v.now && v.now.title) || v.late || null;
+
 /** What the trip view needs besides the state: the time (the countdown), location availability, the plan's timeline. */
 export interface TripViewContext {
   now?: number;

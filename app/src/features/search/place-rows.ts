@@ -54,8 +54,10 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
     } else {
       const precision = h.location.precision;
       const area = `${h.city}${h.district}`;
+      // its house numbers are not in yet: nothing can be said of this one
+      const waiting = h.pending && precision === 'street';
       const sub =
-        precision === 'exact'
+        precision === 'exact' || waiting
           ? area
           : precision === 'approximate'
             ? tr(lang, `約略位置 · ${area}`, `Approximate · ${area}`)
@@ -66,11 +68,12 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
                   `No. ${h.number} not found; closest is No. ${h.nearest} · ${area}`,
                 )
               : tr(lang, `找不到 ${h.number} 號，顯示整條路 · ${area}`, `No. ${h.number} not found; showing the street · ${area}`);
+      const shown = (!waiting && h.nearest) || h.number;
       out.push({
         key: `addr:${h.street}:${h.number}`,
         kind: 'address',
         // a number the street doesn't have shows as the closest one it does: where the row points, and what the planner names
-        name: tr(lang, `${h.name}${h.nearest ?? h.number}號`, `No. ${h.nearest ?? h.number}, ${h.name}`), // the street's name is the source's Chinese either way
+        name: tr(lang, `${h.name}${shown}號`, `No. ${shown}, ${h.name}`), // the street's name is the source's Chinese either way
         sub,
         area,
         lat,
@@ -79,7 +82,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         approx: precision !== 'exact' && !(h.nearest && !h.pending && closeDoor(h.number, h.nearest)),
         pending: h.pending,
         inArea: PLAN_REGIONS.has(w.region),
-        distM: d,
+        distM: waiting ? null : d,
         credit:
           h.layer === 'osm' ? OSM_CREDIT : (places.index.addresses.sources[places.index.addresses.streetSource[h.street]!]?.credit ?? ''),
       });

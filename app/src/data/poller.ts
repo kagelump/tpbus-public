@@ -254,14 +254,14 @@ export class Poller {
   }
   /**
    * Connectivity came back: poll now instead of waiting out a backoff earned while offline. Like refresh() it never
-   * overlaps an in-flight request and does nothing while stopped, paused or hidden; unlike it, it clears this poller's own backoff
+   * overlaps an in-flight request and sends nothing while stopped, paused or hidden; unlike it, it clears this poller's own backoff
    * deadline. The failure count stays, so if the feed is still down the next backoff is longer, not reset. The worker gate's
    * backoff must be cleared first (DataClient.connectionRestored), or this poll just gets the gate's BackoffError back.
    */
   retryNow(): RefreshResult {
-    if (!this.active || this.paused || this.hidden()) return 'inactive';
     if (this.inFlight) return 'busy';
-    this.backoffUntil = null;
+    this.backoffUntil = null; // also while hidden or paused: coming back then polls at once (a phone unlocked after the signal returned)
+    if (!this.active || this.paused || this.hidden()) return 'inactive';
     this.clear();
     this.tick(false);
     return 'started';

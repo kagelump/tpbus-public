@@ -40,6 +40,10 @@ export const DEFAULT_TARGETS = ['ios', 'android'];
 /** What the native alert notification says (RideReminderPolicy.alertText), confident or qualified. */
 const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
 
+/** The notice that no alert will come, by its title; the tracking card, whose words change, by its id (FOREGROUND_ID in RideReminder.kt). */
+const STOPPED_TITLE = /Tracking stopped/;
+const RIDE_CARD = /NotificationRecord\(.*\bid=1421\b/;
+
 /**
  * A failure with an open issue: reported as a known issue only while the flow fails the way the issue says (`match` against the
  * failure reason); any other failure of that flow is a FAIL.
@@ -52,9 +56,9 @@ const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
  *   permissions?: { location?: 'granted'|'denied', notifications?: 'granted'|'denied' },
  *   at?: [number, number], known?: Partial<Record<'ios'|'android', Known>>,
  *   replay?: { dataset?: string, ota?: string },
- *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { replay: object }
+ *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { kill: true } | { stopApp: true } | { started: number } | { replay: object }
  *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined }
- *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number } }
+ *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number, gestures?: boolean } }
  *     | { screen: 'portrait'|'landscape', shot: string } | { page: string, shot?: string })[],
  *   after?: (driver: object, dev: object, dir: string, replay: object) => Promise<{ status: number, reason: string } | undefined>,
  * }} Flow
@@ -265,6 +269,25 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   {
+    name: 'trip-back',
+    file: 'trip-back.yaml',
+    covers: "Android's own Back during a started trip: the trip goes on behind the map, its pill leads back to it, and ✕ ends it",
+    platforms: ['android'],
+    unsupported: { ios: 'an iPhone has no Back button' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'menu-back',
+    file: 'menu-back.yaml',
+    phases: ['menu-back.yaml', { display: { gestures: true } }, { waitMs: 5000 }, 'menu-back-swipe.yaml', { display: { gestures: false } }],
+    covers: "Android's Back with the ⋯ menu open closes the menu and stays in the app: the button, and the swipe from either side",
+    platforms: ['android'],
+    unsupported: { ios: 'an iPhone has no Back button or swipe' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'metro-station',
     file: 'metro-station.yaml',
     covers:
@@ -371,6 +394,46 @@ export const FLOWS = [
     file: 'reminder-restart.yaml',
     covers: 'reminder on, app process killed and restarted: the journey is restored from the native session, End still works',
     platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'reminder-killed',
+    file: 'reminder.yaml',
+    phases: [
+      'reminder.yaml',
+      { notifications: posted => (STOPPED_TITLE.test(posted) ? 'a notice before the process ended' : undefined) },
+      { notifications: posted => (RIDE_CARD.test(posted) ? undefined : 'no tracking card (dumpsys notification)') },
+      { kill: true },
+      { notifications: posted => (STOPPED_TITLE.test(posted) ? undefined : 'no "Tracking stopped" notification after the process ended') },
+      { notifications: posted => (RIDE_CARD.test(posted) ? 'the tracking card outlived its process' : undefined) },
+      { launch: true },
+      'reminder-stopped.yaml',
+      { notifications: posted => (STOPPED_TITLE.test(posted) ? 'the notice is still there after Dismiss' : undefined) },
+    ],
+    covers:
+      'reminder on, the app process killed by the system in the background: a notification says no alert will come; Dismiss clears it',
+    platforms: ['android'],
+    unsupported: { ios: 'the tracking service is only on Android; reminder-restart has the iPhone’s restart' },
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'reminder-ended-quiet',
+    file: 'reminder.yaml',
+    // The alarm that asks whether the ride's process lives comes 2 to 3.5 minutes after it is set, and starts the app's process: that it
+    // did shows the alarm at work, and the notice missing after it shows that it knew who had stopped the app.
+    phases: [
+      'reminder.yaml',
+      { stopApp: true },
+      { notifications: posted => (RIDE_CARD.test(posted) ? 'the tracking card is still there after Stop' : undefined) },
+      { started: 420_000 },
+      { waitMs: 10_000 },
+      { notifications: posted => (STOPPED_TITLE.test(posted) ? 'a notice after the rider stopped the app' : undefined) },
+    ],
+    covers: "reminder on, the app stopped by the rider from Android's list of active apps: no notification afterwards",
+    platforms: ['android'],
+    unsupported: { ios: 'the list of active apps is Android’s' },
     permissions: { location: 'granted', notifications: 'granted' },
     at: XINYI_DUNHUA,
   },

@@ -7,6 +7,7 @@ import type { ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
+import { failedCityTexts, failedFetchAgeText } from '../core/refresh';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr, longRouteName } from '../core/i18n';
 import { isScheduledId } from '../core/intercity';
@@ -130,7 +131,7 @@ export interface EtaContext {
   deviceClock?: DeviceClockEstimate | null;
   /** The sides `result` was fetched for; a side outside it reads as not loaded, never as "no estimate". */
   covered?: ReadonlySet<string> | null;
-  /** The poll for the current sides failed before answering: say times are unavailable instead of loading. */
+  /** The last poll failed: a side with no times says they are unavailable instead of loading, and older times say how old they are. */
   failed?: boolean;
   /** Straight-line metres from the person to a side, or null without a fix (default: the sheet's own distance, from its origin). */
   fromYou?: (s: HomeSide) => number | null;
@@ -323,6 +324,8 @@ export function nativeUpdateNote(u: HomeView['nativeUpdate'], lang: Lang): strin
   return `<div class="home-note home-update" role="note"><span class="hn-text"><b>${esc(tr(lang, '新版本需要更新 App', 'A new version needs an app update'))}</b><small>${esc(tr(lang, `請到 ${store} 更新搭巴啦！，目前的版本仍可使用`, `Update the app in ${store}; this version keeps working`))}</small></span>${link}<button type="button" class="hn-btn" data-home-action="dismiss-update" data-focus-key="home:action:dismiss-update">${esc(tr(lang, '稍後', 'Later'))}</button></div>`;
 }
 
+const quietLine = (text: string): string => `<p class="home-stale" role="note">${esc(text)}</p>`;
+
 /**
  * One quiet line while the stop data could not be updated (a refresh failed or was rejected; the app keeps the data it had):
  * the stop list may be out of date, and riders should know. It goes once a refresh lands.
@@ -330,8 +333,18 @@ export function nativeUpdateNote(u: HomeView['nativeUpdate'], lang: Lang): strin
 export function staleDataNote(stale: { builtAt: number } | null | undefined, lang: Lang): string {
   if (!stale) return '';
   const day = new Intl.DateTimeFormat(lang === 'en' ? 'en' : 'zh-TW', { month: 'short', day: 'numeric' }).format(stale.builtAt);
-  return `<p class="home-stale" role="note">${esc(tr(lang, `無法更新站牌資料，目前使用 ${day} 的資料`, `Couldn't update stop data; using data from ${day}`))}</p>`;
+  return quietLine(tr(lang, `無法更新站牌資料，目前使用 ${day} 的資料`, `Couldn't update stop data; using data from ${day}`));
 }
+
+/** Some of the times on `sides` are from before a failed poll: how old they are; or one city's download failed: which. In the stop page's
+ *  words (core/present). */
+const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: readonly HomeSide[]): string => {
+  if (!result) return '';
+  const ids = sides.map(s => s.locationId);
+  if (failed) return ids.some(id => covered?.has(id)) ? quietLine(failedFetchAgeText(result.fetchedAt, now, lang)) : '';
+  const rows = result.arrivals.filter(a => ids.includes(a.locationId));
+  return failedCityTexts(result, rows, lang).map(quietLine).join('');
+};
 
 /** Peek and mid: the note, the carousel (with its position dots), then the nearby sides the carousel does not show. */
 export function renderHomeGlance(v: HomeView): string {
@@ -343,7 +356,7 @@ export function renderHomeGlance(v: HomeView): string {
   const slots = model.carousel.map((s, i) => `<div role="listitem" class="hc-slot" data-i="${i}">${homeCard(s, v)}</div>`).join('');
   const dots =
     model.carousel.length > 1
-      ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i data-i="${i}"${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>`
+      ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i class="dot${i ? '' : ' on'}" data-i="${i}"></i>`).join('')}</div>`
       : '';
   const carousel = slots
     ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}${moreStopsNote(v)}`
@@ -355,7 +368,7 @@ export function renderHomeGlance(v: HomeView): string {
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v, 'glance')}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v, 'glance')}${oldTimesNote(v, model.nearby.concat(model.carousel))}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
@@ -379,7 +392,7 @@ export function renderHomePanel(v: HomeView): string {
     const missing = model.missingStarred
       .map(
         id =>
-          `<li class="hr-item"><span class="hr missing"><span class="hr-text"><b>${tr(lang, '站牌已不在目前資料中', 'Stop no longer in the current data')}</b><small>${esc(id)}</small></span></span><button type="button" class="hr-unstar" data-unstar="${esc(id)}" data-focus-key="home:unstar:${esc(id)}" aria-label="${esc(tr(lang, '移除星號', 'Remove star'))}">★</button></li>`,
+          `<li class="hr-item"><span class="hr missing"><span class="hr-text"><b>${tr(lang, '站牌已不在目前資料中', 'Stop no longer in the current data')}</b></span></span><button type="button" class="hr-unstar" data-unstar="${esc(id)}" data-focus-key="home:unstar:${esc(id)}" aria-label="${esc(tr(lang, '移除星號', 'Remove star'))}">★</button></li>`,
       )
       .join('');
     if (!model.starred.length && !missing)
@@ -390,16 +403,19 @@ export function renderHomePanel(v: HomeView): string {
           'No starred stops yet. Open a stop and tap the ☆ in its header to star it.',
         ),
       );
-    return `<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
+    return `${oldTimesNote(v, model.starred)}<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
   }
   if (v.tab === 'recent') {
     if (!v.recents.length) return mascotNote(tr(lang, '你開啟過的站牌和路線會出現在這裡。', 'Stops and routes you open appear here.'));
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
-    return `<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
+    return `${oldTimesNote(
+      v,
+      v.recents.flatMap(r => (r.kind === 'stop' ? r.side : [])),
+    )}<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
   const note = stopsFailedNote(v, 'panel') + homeNote(model, v.location, lang, v.locate);
   if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(v) : noOriginHint(model, v.location, lang)}`;
-  return `${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
+  return `${oldTimesNote(v, model.nearby)}${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
 
 /** Every boarding side the sheet shows live times for: carousel, nearby, starred and recent stops. */

@@ -175,3 +175,64 @@ describe('TripController armed', () => {
     expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
   });
 });
+
+describe('TripController, a started trip never seen arriving', () => {
+  it('is over an hour after the arrival it shows, with no fix since the start', async () => {
+    const t = setup();
+    t.c.startNow();
+    for (let i = 0; i < 400 && t.c.trip; i++) await t.tick(20_000);
+    expect(t.c.trip).toBeNull();
+    expect(t.ended).toHaveLength(1);
+    expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
+    expect(t.ended[0]! - t.it.arriveAt).toBeLessThan(3 * 60 * 60_000);
+  });
+  it('goes on for a rider still waiting, whose arrival moves on', async () => {
+    const t = setup();
+    t.c.startNow();
+    for (let i = 0; i < 100; i++) {
+      await t.tick(60_000);
+      t.move(-20);
+      for (let k = 0; k < 5; k++) await Promise.resolve();
+    }
+    expect(t.c.trip?.stage).toBe('wait');
+    expect(t.ended).toEqual([]);
+  });
+  it('not while the rider may be on a late bus boarded unseen: it is over three hours after its time', async () => {
+    const t = setup();
+    t.move(-20);
+    for (let i = 0; i < 1000 && t.c.trip; i++) await t.tick(20_000);
+    expect(t.ended).toHaveLength(1);
+    // (Of the plan it made again from the stop, some minutes sooner.)
+    expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(2.7 * 60 * 60_000);
+  });
+  it('a bus held up on the way: its arrival moves on, and the walk after it still ends at the place', async () => {
+    const t = setup();
+    const shown = () => t.c.view.get()!.arrive;
+    t.move(-20);
+    await t.tick(10_000);
+    t.move(100);
+    for (const x of [200, 300, 400, 500, 600, 700]) {
+      await t.tick(10_000);
+      t.move(x);
+    }
+    expect(t.c.trip?.stage).toBe('ride');
+    const before = shown();
+    for (let i = 0; i < 240; i++) {
+      await t.tick(20_000);
+      t.move(700 + (i % 2));
+    }
+    expect(t.c.trip?.stage).toMatch(/ride|getOff/);
+    const [h, m] = shown().slice(1).split(':').map(Number) as [number, number];
+    const [h0, m0] = before.slice(1).split(':').map(Number) as [number, number];
+    expect(h * 60 + m - (h0 * 60 + m0)).toBeGreaterThan(70);
+    for (const x of [800, 900, 1000, 1100, 1200, 1300, 1400, 1490]) {
+      await t.tick(10_000);
+      t.move(x);
+    }
+    for (let x = 1495; t.c.trip && t.c.trip.stage !== 'arrived' && x < 1620; x += 10) {
+      await t.tick(10_000);
+      t.move(x);
+    }
+    expect(t.c.view.get()?.now.kind).toBe('arrived');
+  });
+});

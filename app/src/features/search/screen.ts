@@ -34,6 +34,7 @@ import { SearchController, type MetroSectionAt } from './controller';
 import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
 import { DUR } from '../../ui/motion';
+import { onOutsideTouch } from '../../ui/outside-touch';
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface SearchScreenDeps {
@@ -91,7 +92,9 @@ export interface SearchScreenDeps {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
     search(q: string, lang: Lang, from: { lat: number; lon: number } | null): PlaceRow[];
+    html(rows: readonly PlaceRow[], lang: Lang): string;
     refine(q: string): Promise<boolean>;
+    retry(): void;
   };
   /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
   choosePlace?(row: PlaceRow): void;
@@ -186,7 +189,9 @@ export class SearchScreenController {
           const rows = d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
           return this.cities.apart?.(rows, f ? null : d.searchIndex().places, d.uiLang()) ?? rows;
         },
+        html: rows => d.places!.html(rows, d.uiLang()),
         refine: q => d.places!.refine(q),
+        retry: () => d.places!.retry(),
         choose: row => this.choosePlace(row),
       },
       metro: d.metro && {
@@ -229,8 +234,7 @@ export class SearchScreenController {
     $('top').addEventListener('pointerdown', e => {
       if (e.target === e.currentTarget && searchCtl.engaged) e.preventDefault();
     });
-    document.addEventListener('pointerdown', e => {
-      const t = e.target as HTMLElement;
+    onOutsideTouch(document, t => {
       if (t.closest('#top') || t.closest('#routekeys')) return;
       // ◎ leaves search on its own click: going back here brings the zero-state sheet up under the finger and moves ◎ away before the
       // release, so the tap would land on something else.

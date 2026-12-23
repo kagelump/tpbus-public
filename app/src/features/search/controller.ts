@@ -2,12 +2,13 @@
 // typing, the input debounce, rendering hits, keyboard navigation and the loading state. Navigation stays with the caller: entering
 // Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
 // navigation stack.
+import './places.css';
 import type { Analytics, AnalyticsEvent } from '../../analytics';
 import { search, startsWithQuery, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
-import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
-import { MAX_PLACE_ROWS, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
+import { focusControl, snapshotFocus, restoreFocus, isImeKey, composingIn, type Composing } from '../../ui/focus';
+import { MAX_PLACE_ROWS, placeNote, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
 
 /** Place search inside the search box (features/search/places): which queries it answers, its rows, and choosing one. */
 export interface SearchPlacesDeps {
@@ -17,8 +18,12 @@ export interface SearchPlacesDeps {
   /** Start loading the place data (the first place search). */
   ensure(): void;
   rows(q: string): PlaceRow[];
-  /** Load house numbers the query is waiting for; true when any loaded. */
+  /** The rows, drawn. */
+  html(rows: readonly PlaceRow[]): string;
+  /** Load house numbers the query is waiting for; true when any loaded or failed. */
   refine(q: string): Promise<boolean>;
+  /** Load again what failed to. */
+  retry(): void;
   choose(row: PlaceRow): void;
 }
 
@@ -108,23 +113,39 @@ export class SearchController {
   private metroAt = 0;
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
-  private composing = false;
+  private composing: Composing = 0;
+  /** The text the list was last drawn for while an input method composed it. */
+  private drawn: string | null = null;
+  /** The query 再試一次 was tapped for, until its failed line is back or the rider scrolls. */
+  private retriedFor = '';
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
     const { input, results } = d;
-    input.addEventListener('input', event => {
-      this.composing = event instanceof InputEvent && event.isComposing;
-      if (!this.composing) this.queryEdited('text');
+    const searchIn = (ms: number) => {
       clearTimeout(this.tm);
-      this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
+      this.tm = setTimeout(() => {
+        // Composed text begins its attempt here, not as it changes: at a commit WebKit empties the box and fills it again.
+        if (this.composing < 2) this.queryEdited();
+        this.show();
+      }, ms);
+    };
+    input.addEventListener('input', event => {
+      this.composing = composingIn(event);
+      if (!this.composing) this.queryEdited();
+      searchIn(this.composing ? 300 : SEARCH_INPUT_DEBOUNCE_MS);
       this.syncEngaged();
     });
     // The committed character: Chrome and Android WebView send no input event after compositionend, so search here.
     input.addEventListener('compositionend', () => {
-      this.composing = false;
-      this.queryEdited('text');
+      this.composing = 0;
       clearTimeout(this.tm);
-      this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
+      // Leaving search (‹, a chosen row) can be what ended it: once that is through, search is no longer engaged, and stays closed.
+      queueMicrotask(() => {
+        if (!this.engaged) return;
+        this.queryEdited();
+        // A list already drawn for this text stays: TalkBack may be reading a row of it.
+        if (input.value.trim() !== this.drawn) searchIn(SEARCH_INPUT_DEBOUNCE_MS);
+      });
     });
     // Engagement follows focus: wait for it to land (a key that re-renders under focus moves it within the keypad).
     document.addEventListener('focusin', () => this.syncEngaged());
@@ -181,7 +202,17 @@ export class SearchController {
     });
     // Scrolling the results is incidental state, not a new destination: the caller keeps the current search frame current.
     results.addEventListener('scroll', () => d.onScroll(), { passive: true });
+    // a rider who scrolls on after 再試一次 is reading: the list stays where they put it
+    for (const ev of ['touchmove', 'wheel']) results.addEventListener(ev, () => (this.retriedFor = ''), { passive: true });
+    // 再試一次 leaves focus (and the keyboard) in the box: the button goes with the redraw.
+    results.addEventListener('mousedown', e => isRetry(e) && e.preventDefault());
     results.addEventListener('click', e => {
+      if (isRetry(e)) {
+        if (results.contains(document.activeElement)) focusControl(input, false); // pressed from a keyboard
+        this.retriedFor = input.value.trim();
+        d.places?.retry();
+        return this.render();
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
       if (btn.dataset.m !== undefined) {
@@ -204,11 +235,11 @@ export class SearchController {
   /** The on-screen route keypad changes the value without an input event. */
   showFromKeypad() {
     this.cancelPending();
-    this.composing = false;
+    this.composing = 0;
     this.queryEdited('route_keypad');
     this.show();
   }
-  private queryEdited(mode: AttemptMode) {
+  private queryEdited(mode: AttemptMode = 'text') {
     if (!this.d.analytics) return;
     if (!this.d.input.value.trim()) {
       this.abandonAttempt();
@@ -277,6 +308,7 @@ export class SearchController {
   setOpen(open: boolean) {
     this.d.results.hidden = !open;
     if (!open) {
+      this.drawn = null;
       clearTimeout(this.tm); // a tap on the map just after typing: the pending search must not reopen the list
       this.abandonAttempt();
       this.d.setMapContext(null);
@@ -328,24 +360,27 @@ export class SearchController {
       placeState = st === 'idle' ? 'loading' : st;
       if (st === 'ready') {
         this.placeRows = places.rows(q);
-        if (this.placeRows.some(r => r.pending))
-          void places.refine(q).then(loaded => {
-            if (loaded && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
-          });
+        void places.refine(q).then(changed => {
+          if (changed && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
+        });
       }
     }
-    const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
+    const placeHtml = places && placeState ? placeSectionHtml(placeState, places.html(this.placeRows), lang) : '';
     // MRT stations: their own section, among or after the buses (`at`).
     const metro = this.d.metro?.section(q) ?? null;
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
+    /** Why places, or an address's house numbers, are missing from the list. */
+    const problem = placeState === 'failed' || this.placeRows.some(r => r.numbers === 'failed') ? placeNote(lang, placeState!) : '';
+    /** The places are not in: with no other match, that is what the list says, not "no match". */
+    const unread = placeState === 'loading' || (placeState === 'failed' && !none.loading);
     const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;
     const at = (this.metroAt = metro?.at === 'first' ? 0 : metro?.at === 'near' ? near : this.hits.length);
     const among = !!metro && at < this.hits.length;
-    // No bus result: show the places and stations alone (or the places' loading line) rather than "no match";
+    // No bus result: show the places and stations alone (or the places' loading or failed line) rather than "no match";
     // under places or stations, still that other cities are loading.
     const busHtml =
-      !this.hits.length && (placeState === 'loading' || (!none.loading && (this.placeRows.length || this.metroCount)))
+      !this.hits.length && (unread || (!none.loading && (this.placeRows.length || this.metroCount)))
         ? ''
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none, among ? { html: metro.html, at } : undefined);
     const metroHtml = metro?.html ?? '';
@@ -354,16 +389,20 @@ export class SearchController {
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
-      searchResultsStatus(
-        this.hits,
-        lang,
-        placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0,
-        this.metroCount,
-        none,
-      ),
+      unread && !this.hits.length && !this.metroCount
+        ? placeNote(lang, placeState!)
+        : searchResultsStatus(this.hits, lang, Math.min(this.placeRows.length, MAX_PLACE_ROWS), this.metroCount, none) +
+            (problem && tr(lang, '。', '. ') + problem),
     );
+    // The loading line is shorter than the failed one: a list scrolled to its end would show only part of it.
+    const again = results.querySelector('.place-retry');
+    if (again && q === this.retriedFor) {
+      this.retriedFor = '';
+      again.closest('li')!.scrollIntoView({ block: 'nearest' });
+    }
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
-    // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).
+    this.drawn = this.composing ? q : null;
+    // The attempt's outcome follows what the list settled on; half a character never shows here (show() waits).
     const attempt = this.attempt;
     if (attempt) {
       const shown = this.hits.length > 0 || this.placeRows.length > 0 || this.metroCount > 0;
@@ -374,7 +413,7 @@ export class SearchController {
   }
   /** The place data arrived or failed: redraw an open list. */
   placesChanged() {
-    if (!this.d.results.hidden && this.d.input.value.trim()) this.render();
+    if (!this.d.results.hidden && this.d.input.value.trim() && this.composing < 2) this.render();
   }
   /** Render the query and, when it has hits to show, enter Search as a destination. */
   show() {
@@ -396,7 +435,7 @@ export class SearchController {
     }
     if (!this.d.dataLoaded()) return;
     // Mid-character (Zhuyin, Pinyin, handwriting): keep the last results; the committed character searches.
-    if (this.composing) return;
+    if (this.composing > 1) return;
     this.render();
     this.d.enterNavigation();
   }
@@ -406,3 +445,6 @@ export class SearchController {
 function setText(el: HTMLElement, text: string) {
   if (el.textContent !== text) el.textContent = text;
 }
+
+/** On a failed line's 再試一次. */
+const isRetry = (e: Event) => !!(e.target as HTMLElement).closest('.place-retry');

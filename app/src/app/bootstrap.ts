@@ -214,6 +214,7 @@ import {
   type MapFrame,
   type NavigationFrame,
   type PlanEndpoint,
+  type PlanFrame,
   type PlanPoint,
   type RouteFrame,
   type SearchFrame,
@@ -1243,9 +1244,7 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(lang => writeLang(homeStorage, lang));
   language.subscribe(() => localizeStatic());
   language.subscribe(() => reportSheet?.localize());
-  language.subscribe(() => {
-    if (router.mounted === 'plan') plan?.screen.relabel();
-  });
+  language.subscribe(() => plan?.screen.relabel()); // also the pill of a trip that runs behind another screen
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
     if (dataLoaded) prewarmSearch(500); // the keypad's catalog is in the UI language
@@ -1825,7 +1824,6 @@ export function bootstrap(env: AppEnv): void {
     const journey = pendingJourneyOpen;
     pendingJourneyOpen = null;
     if (journey) {
-      launch.stop();
       openJourneyRoute(journey.routeId, journey.direction, journey.occurrence);
     }
     keepQuick(); // the next launch draws these stops from the small copy, unless it already holds them
@@ -2148,9 +2146,7 @@ export function bootstrap(env: AppEnv): void {
         },
         feedsChanged: () => syncJourneyFeed(),
         here: planHere,
-        ended: () => {
-          if (router.mounted === 'plan') plan?.screen.endTrip();
-        },
+        ended: () => plan?.screen.tripEnded(),
       });
       // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
       const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
@@ -2205,6 +2201,12 @@ export function bootstrap(env: AppEnv): void {
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
         detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
         back: () => goBack(),
+        openTrip: frame => {
+          pinCard.hide();
+          const under = router.nav.stack.at(-1);
+          if (under?.kind === 'plan' && under.trip === frame.trip) return goBack();
+          pushPlan({ ...frame, camera: snapshotCamera() });
+        },
       });
       const picker = new PlanPicker($('plan-picker'), {
         lang: () => uiLang(),
@@ -2223,6 +2225,7 @@ export function bootstrap(env: AppEnv): void {
           // More than it shows: a station's exits and same-named places fold under its row.
           rows: q => placeSource.search(q, uiLang(), userFix(), 16),
           refine: q => placeSource.refine(q, 16),
+          retry: () => placeSource.retry(),
           district: (lat, lon) => placeSource.district(lat, lon, uiLang()),
         },
         storage: homeStorage,
@@ -2273,6 +2276,7 @@ export function bootstrap(env: AppEnv): void {
     startBuses(null);
     updateNavControls();
   }
+  const pushPlan = (f: PlanFrame) => (syncCurrentFrame(), router.push(f), applyNavigationFrame(router.nav.current, 'navigate'));
   /** Open the planner to a place or point: place search results, the trip-end picker, the dropped pin, the 規劃路線 menu item
    *  (`window.__tpbus.openPlan` in dev builds). */
   function openPlan(destination: PlanDestination | PlanEndpoint | null, origin: PlanEndpoint | null = { kind: 'you' }) {
@@ -2284,9 +2288,7 @@ export function bootstrap(env: AppEnv): void {
       return;
     }
     const to: PlanEndpoint | null = !destination ? null : 'kind' in destination ? destination : { kind: 'place', ...destination };
-    syncCurrentFrame();
-    router.push({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
-    applyNavigationFrame(router.nav.current, 'navigate');
+    pushPlan({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
   }
   /** Choose one end of the planner's trip: the picker over the plan sheet, at full height. */
   function openPlanPicker(end: 'from' | 'to') {
@@ -3448,7 +3450,7 @@ export function bootstrap(env: AppEnv): void {
     updateRouteRecenter();
   }
   function connectionChanged() {
-    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, regions: schedRegions };
+    const d = { arrivals: arrivalsService, routeArrivals, stopArrivals: stopSession.arrivals, home, regions: schedRegions };
     connectionChangedFor(navigator.onLine, d);
   }
   for (const e of ['online', 'offline']) window.addEventListener(e, connectionChanged);
@@ -3533,6 +3535,7 @@ export function bootstrap(env: AppEnv): void {
       pendingJourneyOpen = { routeId, direction, occurrence };
       return;
     }
+    launch.stop();
     const here = router.nav.current.kind === 'route' && route?.routeId === routeId && route.direction === direction;
     if (!here) {
       if (router.nav.current.kind === 'route' && route?.routeId === routeId) routeScreen.switchDirection(direction, occurrence);
@@ -4293,8 +4296,8 @@ export function bootstrap(env: AppEnv): void {
   });
   const stopLaunchOnTouch = () => launch.stop();
   mapEvents.touched.on(stopLaunchOnTouch); // a native map's touches never reach the page
-  for (const ev of ['pointerdown', 'wheel', 'keydown'])
-    document.addEventListener(ev, stopLaunchOnTouch, { capture: true, once: true, passive: true }); // someone is already using the map: never yank it away
+  for (const ev of ['pointerdown', 'click', 'wheel', 'keydown'])
+    document.addEventListener(ev, stopLaunchOnTouch, { capture: true, once: true, passive: true }); // someone is already using the map (a screen reader's tap is only a click): never yank it away
   trackInputModality(); // no focus rings after a touch or click until a key moves focus
   /** The "you" dot (features/location: the live fix wins over the nearby search's origin; grey once its fix is old); null for no dot. */
   const youPainter = new YouDotPainter(
@@ -4367,7 +4370,7 @@ export function bootstrap(env: AppEnv): void {
           m.watchReturns({
             location: locationService.state,
             touched: mapEvents.touched,
-            launching: () => launch.pending,
+            launch,
             bare: () =>
               router.mounted === 'map' &&
               ['router', 'home-raised', undefined].includes(backChain.peek({ source: 'system' })?.id) && // no card, menu, search or dialog

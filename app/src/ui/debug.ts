@@ -1,3 +1,4 @@
+import './debug.css';
 import { debugField, setDebugField } from './debugfield';
 import { PARAMS, tune, setTune, resetTune, onTune } from './tune';
 import { PERF_FLAGS, perfFlagSource, setPerfFlag } from '../perf';

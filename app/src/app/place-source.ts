@@ -11,6 +11,8 @@ import type { PlaceData } from './place-data';
 const V1_REGIONS = ['TPE', 'NWT'];
 /** After a failed load, a search this much later tries again (offline, or a web page older than the files on its host). */
 export const PLACES_RETRY_MS = 10_000;
+/** Another try that fails at once would look like a dead button: it says it is loading for at least this long. */
+export const RETRY_SHOWN_MS = 600;
 
 export class PlaceSource {
   private data: PlaceData | null = null;
@@ -36,14 +38,22 @@ export class PlaceSource {
     return this.now() - this.failedAt < PLACES_RETRY_MS ? 'failed' : 'idle';
   }
 
+  /** 再試一次: load again what failed to, without waiting PLACES_RETRY_MS. */
+  retry(): void {
+    if (this.data) this.data.retry();
+    else void this.ensure();
+  }
+
   /** Start loading, once; again only after a load failed. */
   ensure(): Promise<void> {
+    const shown = this.failedAt > 0 && new Promise(r => setTimeout(r, RETRY_SHOWN_MS));
     return (this.loading ??= this.load().then(
       data => {
         this.data = data;
         this.d.changed();
       },
-      err => {
+      async err => {
+        await shown;
         this.loading = null;
         this.failedAt = this.now();
         console.warn('[tpbus] place data failed to load', err);
@@ -85,12 +95,17 @@ export class PlaceSource {
     return this.data?.search(q, lang, from, limit) ?? [];
   }
 
+  /** `rows` as the search list draws them. */
+  html(rows: readonly PlaceRow[], lang: Lang): string {
+    return this.data?.html(rows, lang) ?? '';
+  }
+
   /** The district a point is in (大安區, "Da'an District"); '' until the data is in, or outside Taiwan. */
   district(lat: number, lon: number, lang: Lang): string {
     return this.data?.district(lat, lon, lang) ?? '';
   }
 
-  /** Load the house numbers an address query needs (`limit`: the search's); resolves true when any loaded (search again for the refined rows). */
+  /** Load the house numbers an address query needs (`limit`: the search's); resolves true when any loaded or failed (search again). */
   async refine(q: string, limit = 8): Promise<boolean> {
     return this.data?.refine(q, limit) ?? false;
   }

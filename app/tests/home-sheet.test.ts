@@ -492,6 +492,50 @@ describe('zero-state sheet tabs', () => {
     expect(html).toContain('data-unstar="L1"');
     expect(html).toContain('站牌已不在目前資料中');
     expect(html).toContain('data-unstar="tpe:GONE"');
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain('GONE'); // a raw id means nothing to a rider
+  });
+
+  it('after a failed poll, says on every tab with times how old they are, in the stop page’s words', () => {
+    const old = {
+      failed: true,
+      now: 90_000,
+      covered: new Set([side().locationId]),
+      result: { arrivals: [], sourceUpdatedAt: 0, fetchedAt: 0 } as unknown as ArrivalsResult,
+    };
+    const near = model({ carousel: [side()], nearby: [side()], starred: [side({ starred: true })] });
+    const recents = [{ kind: 'stop' as const, side: side() }];
+    const words = 'Update failed; showing data fetched 1 min ago';
+    const at = (over: Partial<HomeView>) => view({ lang: 'en', model: near, recents, ...old, ...over });
+    expect(renderHomeGlance(at({}))).toContain(words);
+    for (const tab of ['nearby', 'starred', 'recent'] as const) expect(renderHomePanel(at({ tab }))).toContain(words);
+    expect(renderHomeGlance(at({ failed: false }))).not.toContain('Update failed');
+    expect(renderHomeGlance(at({ result: null }))).not.toContain('Update failed'); // the cards say it themselves
+    // Nothing listed has times from before (panned elsewhere, only a missing star, only routes): no line about them.
+    expect(renderHomeGlance(at({ covered: new Set(['L9']) }))).not.toContain('Update failed');
+    expect(renderHomePanel(at({ tab: 'starred', model: model({ missingStarred: ['tpe:GONE'] }) }))).not.toContain('Update failed');
+    const route = { kind: 'route' as const, routeId: 'R1', name: '307', toward: 'X', direction: 0 as const };
+    expect(renderHomePanel(at({ tab: 'recent', recents: [route] }))).not.toContain('Update failed');
+  });
+
+  it('when one city’s download failed, names the city, only where its buses are listed', () => {
+    const row = (locationId: string, routeId: string) => ({
+      locationId,
+      routeId,
+      routeName: '1',
+      etaSeconds: null,
+      status: 'unknown',
+      key: routeId,
+    });
+    const result = {
+      arrivals: [row('L1', 'ntpc:1'), row('L2', 'tpe:1')],
+      sourceUpdatedAt: 1,
+      ntpcSourceUpdatedAt: 1,
+      fetchedAt: 1,
+      failedSources: ['ntpc'],
+    } as unknown as ArrivalsResult;
+    const at = (id: string) => renderHomeGlance(view({ model: model({ carousel: [side({ locationId: id })] }), result }));
+    expect(at('L1')).toContain('新北市到站資料更新失敗，顯示較早的資料');
+    expect(at('L2')).not.toContain('更新失敗');
   });
 
   it('explains how to star when there are no stars', () => {

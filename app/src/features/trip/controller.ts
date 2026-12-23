@@ -24,6 +24,7 @@ import {
   startTrip,
   tripActivate,
   tripBoarded,
+  tripExpired,
   tripFix,
   tripReplan,
   TRIP,
@@ -76,6 +77,9 @@ export const ARRIVED_CLOSE_MS = 60_000;
 
 /** The last bus has gone once no bus has been left to come for this long. */
 const NO_BUS_MS = 2 * 60_000;
+/** Polls this far apart: the phone slept. Its first fixes then have this long to say where it is, before a trip ends by itself. */
+const ASLEEP_MS = 3 * 60_000;
+const WAKE_MS = 60_000;
 
 const locationOf = (h: { kind: string; denied?: boolean } | undefined) => (h?.kind !== 'none' ? 'on' : h.denied ? 'denied' : 'off');
 
@@ -84,6 +88,11 @@ export class TripController {
   readonly view: ReadStore<TripView | null> = this.s;
   private state: TripState | null = null;
   private rows: BusRow[] = [];
+  /** The arrival time last shown. */
+  private shownArriveAt = 0;
+  /** The last poll, and when polls came back after a gap (the phone slept). */
+  private polledAt = 0;
+  private wokeAt = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
@@ -130,6 +139,8 @@ export class TripController {
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
     this.walkNow = new WalkNow();
+    this.wokeAt = 0;
+    this.polledAt = this.d.now();
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
     if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
@@ -277,6 +288,7 @@ export class TripController {
     const noBus = this.noBusAt !== null && this.d.now() - this.noBusAt >= NO_BUS_MS;
     // Walking: the walk from here, in "now" and in the timeline alike.
     const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now(), noBus);
+    if (shown) this.shownArriveAt = shown.itinerary.arriveAt;
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
@@ -308,10 +320,18 @@ export class TripController {
       }
       this.publish();
     }
+    // A phone that slept has not said where it is yet: its first fixes may show the rider still on the way.
+    const now = this.d.now();
+    if (now - this.polledAt > ASLEEP_MS) this.wokeAt = now;
+    this.polledAt = now;
+    if (s && now - this.wokeAt >= WAKE_MS && tripExpired(s, this.shownArriveAt, now)) {
+      this.end();
+      return this.d.ended?.();
+    }
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
-      if (s?.stage === 'walk' || s?.stage === 'wait') this.publish(); // standing still, the arrival moves on
+      if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }

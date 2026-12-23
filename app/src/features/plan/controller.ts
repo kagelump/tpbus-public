@@ -13,7 +13,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
-import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
+import { accessLocations, liveArrivals, liveWait, tonightWait } from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import { ACCESS_MAX_M, plan, stationEnd, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
 import type { WaitProvider } from '../../core/planner/timing';
@@ -24,6 +24,7 @@ import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { MetroNetwork } from '../../core/metro';
+import { beats, firstMorningRide, mayWait, type FirstRide } from '../../core/planner/first';
 import { withDepartures, type CityDays } from '../../core/planner/departures';
 import { rideBucket, timedNetwork, type RideTimes } from '../../core/planner/ride-times';
 import { taipeiServiceDay } from '../../core/timetable';
@@ -33,6 +34,8 @@ import {
   fareQuote,
   pickOption,
   type FareQuote,
+  type FirstOption,
+  firstOption,
   optionSteps,
   presentPlan,
   type FareOf,
@@ -106,6 +109,8 @@ export interface PlanView {
   /** When the plan was made (epoch ms). */
   plannedAt: number;
   plan: Plan | null;
+  /** At night with no way to go now (the plan is then empty): the first departure that gets there. */
+  first: FirstOption | null;
   /** The options shown (near-duplicates hidden unless `showAll`), and their itineraries, index for index. */
   rows: OptionRow[];
   itineraries: Itinerary[];
@@ -208,6 +213,7 @@ const IDLE: PlanView = {
   close: false,
   plannedAt: 0,
   plan: null,
+  first: null,
   rows: [],
   itineraries: [],
   hidden: 0,
@@ -268,12 +274,19 @@ export class PlanController {
   /** The last plan's request and live waits, to plan again once walks are ready. */
   private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
 
+  /** The waits for a later start tonight, once live times have come: the first departure named and the trip planned for it skip the same buses. */
+  private tonight: WaitProvider | undefined;
+
   /**
    * The fare registry, once loaded, and when. It outlives the index: the fresh index that replaces the launch one must not take the
    * prices off the plan shown. A failed load is not kept, so the next plan tries again.
    */
   private fares: { at: number; reg: FareRegistry } | null = null;
   private faresLoading = false;
+  /** For a night trip with no way to go now: the first departure of the morning, once looked for (null: none found). */
+  private first: { run: number; ride: FirstRide | null } | null = null;
+  /** The latest search for it. */
+  private search = 0;
   /** The network the shown plan was made on: its rides are positions in that network's stop lists, which a later index may change. */
   private plannedOn: TransitNetwork | null = null;
 
@@ -372,7 +385,8 @@ export class PlanController {
           mine.load = null;
           if (!city) return;
           mine.city = { ...mine.city, ...city };
-          if (this.last && taipeiServiceDay(this.last.req.departAt).date === date && this.s.get().plan) this.replanWithWalks();
+          const asked = this.last && (taipeiServiceDay(this.last.req.departAt).date === date || this.first?.run === this.last.run);
+          if (asked && this.s.get().plan) this.replanWithWalks();
         });
     }
     return d.city;
@@ -480,7 +494,56 @@ export class PlanController {
     const v = this.s.get();
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
-    this.apply(this.planOn(this.planning(last.req.departAt), last.req, last.wait), v.status, v.liveNote);
+    const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
+    if (!mayWait(p, last.req.departAt)) {
+      this.search++; // one still running looked for a trip that had no way to go
+      return this.apply(p, v.status, v.liveNote);
+    }
+    void this.findFirst(p, last.req, last.run).then(found => {
+      if (!found || this.last !== last) return;
+      const now = this.s.get();
+      // Planned again: more may have come in during the search.
+      this.apply(this.planOn(this.planning(last.req.departAt), last.req, last.wait), now.status, now.liveNote);
+    });
+  }
+
+  /**
+   * Look for the first departure of the morning for a night plan without a way to go now, with that day's departures: each plan is a
+   * slice of its own. False when another search or trip took over; the caller plans again after it, with what came in meanwhile.
+   */
+  private async findFirst(p: Plan, req: PlanRequest, run: number): Promise<boolean> {
+    const mine = ++this.search;
+    const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
+    const waited = new Set<string>();
+    const on = async (at: number) => {
+      await pause();
+      const day = taipeiServiceDay(at).date;
+      this.departuresOf(day, at);
+      const load = this.departures.get(day)?.load;
+      if (load && !waited.has(day)) {
+        waited.add(day);
+        await Promise.race([load, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
+      }
+      return this.planning(at);
+    };
+    const top = (q: Plan) =>
+      presentPlan(q, this.d.index(), this.d.lang()).options.find(o => o.itinerary.legs.some(l => l.kind !== 'walk'))?.itinerary;
+    const ride = await firstMorningRide(p, req, on, top, this.tonight).catch(err => {
+      console.warn('[tpbus] first departure not found', err);
+      return null;
+    });
+    if (run !== this.run || mine !== this.search) return false;
+    this.first = { run, ride };
+    return true;
+  }
+
+  /** Whether this run has a first departure that tonight's live times leave standing. */
+  private firstHolds(run: number): boolean {
+    const first = this.first?.run === run ? this.first.ride : null;
+    if (!first) return false;
+    const { routeId, direction, boarding, readyAt } = first.ride;
+    const p = this.planning(readyAt).net.patterns.find(q => q.routeId === routeId && q.direction === direction);
+    return !!p && !!this.tonight?.(p, boarding, readyAt);
   }
 
   /** "Your location" now, without waiting. */
@@ -582,8 +645,16 @@ export class PlanController {
     const leaveAt = departAt !== null;
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
-    this.last = { run, req };
-    this.apply(this.planOn(planning, req), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
+    const later = leaveAt ? this.tonight : undefined;
+    this.last = { run, req, wait: later };
+    let p = this.planOn(planning, req, later);
+    // Nothing to go by now, late at night: still "planning" until the first departure of the morning is found.
+    if (mayWait(p, req.departAt)) {
+      await this.findFirst(p, req, run);
+      if (run !== this.run) return;
+      p = this.planOn(this.planning(planAt), req, later); // the walking map may have come in meanwhile
+    }
+    this.apply(p, 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
     let live: ArrivalsResult;
     try {
@@ -604,11 +675,22 @@ export class PlanController {
     const wait = liveWait(liveArrivals(live), at);
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
-    this.apply(this.planOn(this.planning(at), liveReq, wait), 'live', 'updated');
+    let refined = this.planOn(this.planning(at), liveReq, wait);
+    this.tonight = tonightWait(liveArrivals(live), at);
+    // The first departure found before the live times may be one they rule out, and there may be none only for a way they took away.
+    for (let found = false; !found && mayWait(refined, at) && !this.firstHolds(run);) {
+      found = await this.findFirst(refined, liveReq, run);
+      if (run !== this.run) return;
+      refined = this.planOn(this.planning(at), liveReq, wait);
+    }
+    this.apply(refined, 'live', 'updated');
   }
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
+    const ride = this.first?.run === this.run ? this.first.ride : null;
+    const first = ride && this.last && mayWait(p, this.last.req.departAt) && beats(ride, p) ? ride : null;
+    if (first && p.itineraries.length) p = { itineraries: [], empty: 'noRoute' };
     const onFoot = v.close ? p.itineraries.find(it => it.legs.every(l => l.kind === 'walk')) : undefined;
     let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
     // Very close: the walk, and only what beats it.
@@ -632,6 +714,7 @@ export class PlanController {
       status,
       liveNote,
       plan: p,
+      first: first && firstOption(first, this.d.index(), this.d.lang(), this.d.now()),
       rows,
       itineraries: shown.options.map(o => o.itinerary),
       hidden: shown.hidden,
@@ -731,12 +814,16 @@ export class PlanController {
   relabel(): void {
     const v = this.s.get();
     if (v.status === 'idle') return;
+    this.s.set(this.renamed(v));
+    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
+  }
+
+  /** A plan with its ends named in the language now shown. */
+  renamed(v: PlanView): PlanView {
     const lang = this.d.lang();
     const rename = (e: ResolvedEnd | null, t: PlanEndpoint | null): ResolvedEnd | null =>
       e && t ? { ...e, name: e.lastAt !== undefined ? lastFixName(e.lastAt, lang) : endpointName(t, lang) } : e;
-    const next = { ...v, from: rename(v.from, v.trip.from), to: rename(v.to, v.trip.to) };
-    this.s.set(next);
-    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
+    return { ...v, from: rename(v.from, v.trip.from), to: rename(v.to, v.trip.to) };
   }
 
   release(): void {

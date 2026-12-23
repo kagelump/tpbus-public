@@ -42,12 +42,15 @@ import {
   type HomeView,
 } from '../../ui/home-sheet';
 import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
+import { failedFetchAgeParts } from '../../core/refresh';
 import { patchHtml } from '../../ui/patch-html';
 
 /** A watch's loop, by the shape the sheet uses (services/arrivals `ArrivalsWatch`). */
 export interface HomeArrivalsWatch {
   start(): void;
   stop(): void;
+  /** Back online: poll now, whatever the backoff (data/poller `retryNow`). */
+  retryNow(): void;
 }
 
 export interface HomePanelDeps {
@@ -119,7 +122,7 @@ export class HomePanel {
   private poller: HomeArrivalsWatch | null = null;
   private pollIds = '';
   private result: ArrivalsResult | null = null;
-  /** The poll failed before any times arrived. */
+  /** The last poll failed: times already there stay, with how old they are, and sides without any say theirs are unavailable. */
   private failed = false;
   private tick = 0;
   private shown = false;
@@ -130,6 +133,8 @@ export class HomePanel {
   locate: LocateAvailability = 'ok';
   tab: HomeTab = 'nearby';
   private holding = false;
+  /** A finger (or the mouse button) is down on the sheet. */
+  private down = false;
   private scrolling = 0;
   private pendingFix: (LatLon & { accuracy: number | null }) | null = null;
   private active = 0;
@@ -153,7 +158,7 @@ export class HomePanel {
       sizes: () => this.sizes(),
       scroller: () => (this.drawer.p <= -0.5 ? this.panel : this.glance),
       onMove: (h, p, settled) => this.moved(h, p, settled),
-      onHold: v => this.hold(v),
+      onHold: v => this.hold((this.down = v)),
       // The person moved the sheet to peek or mid, the card marked and the map not moved by hand since it was chosen: the sheet must not cover it.
       // Read once the settle has started (a drag out of put-away clears it just after): a sheet still away or hidden moves nothing.
       onSettle: (stop, ms, px) =>
@@ -256,9 +261,7 @@ export class HomePanel {
     if (away) {
       // Focus inside a sheet that leaves (a swipe by a screen-reader user) goes to the control that brings it back.
       if (this.el.contains(document.activeElement)) focusControl(this.reopenFab, false);
-      this.poller?.stop();
-      this.poller = null;
-      this.pollIds = '';
+      this.stopPolling();
       this.syncMarks();
     } else this.paint();
   }
@@ -340,9 +343,7 @@ export class HomePanel {
       this.leaveTm = window.setTimeout(() => this.endLeaving(), DUR.s);
     }
     if (this.drawer.detent === HOME_AWAY) this.drawer.settle(1, false);
-    this.poller?.stop();
-    this.poller = null;
-    this.pollIds = '';
+    this.stopPolling();
     clearInterval(this.tick);
     if (this.moving) {
       this.moving = false;
@@ -480,7 +481,7 @@ export class HomePanel {
     this.holding = true;
     this.scrolling = window.setTimeout(() => {
       this.scrolling = 0;
-      this.hold(false);
+      this.hold(this.down); // a finger that came to rest after the scroll still holds it
     }, 700);
   }
 
@@ -496,34 +497,39 @@ export class HomePanel {
     const key = ids.join(',');
     if (key === this.pollIds && this.poller) return;
     this.pollIds = key;
-    this.poller?.stop();
+    this.poller?.stop(); // `failed` stays: ranking other sides does not make the times newer
     this.poller = null;
-    this.failed = false;
     if (!ids.length || !this.shown) return;
-    let answered = false;
     // Sides all served by one city's routes: an empty result is polled on that city's clock (data/poller), not Taipei's.
     const city = this.modelIndex ? cityOfLocations(this.modelIndex, ids) : undefined;
     this.poller = this.deps.watch(
       { purpose: 'home', locationIds: ids, city },
       {
         onResult: r => {
-          answered = true;
           this.result = r;
           this.covered = new Set(ids);
           this.failed = false;
           this.paint();
         },
         onError: () => {
-          // Keep the last times (their ages show through etaLabel's freshness); sides this poller has never answered for say the times
-          // could not be loaded, rather than loading for ever.
-          if (!answered && !this.failed) {
-            this.failed = true;
-            this.paint();
-          }
+          if (!this.failed) this.deps.announce(failedFetchAgeParts(0, 0, this.deps.lang())[0]); // once, not at every retry
+          this.failed = true;
+          this.paint();
         },
       },
     );
     this.poller.start();
+  }
+  /** Hidden or put away: no live times. `failed` stays with the times it is about, which are no newer when the sheet comes back. */
+  private stopPolling() {
+    this.poller?.stop();
+    this.poller = null;
+    this.pollIds = '';
+  }
+  /** Back online: ask at once if the last poll failed. Times that are still good keep their schedule, so a signal that comes and goes
+   *  adds no requests. */
+  retryNow() {
+    if (this.failed || this.result?.failedSources) this.poller?.retryNow();
   }
   /** The sides `result` was fetched for. */
   private covered: ReadonlySet<string> | null = null;
@@ -608,16 +614,17 @@ export class HomePanel {
       panelTop = this.panel.scrollTop,
       trackLeft = this.track()?.scrollLeft ?? 0;
     // New times for the same cards and rows (an ETA tick) change only their text in place: the elements keep their scroll and focus, and
-    // nothing is rebuilt (ui/patch-html).
+    // nothing is rebuilt (ui/patch-html). Another shape (a bus more or less on a card, a note) leaves every card that is still there in
+    // the page too: a screen reader on one keeps its place.
     let patched = false;
     if (!v) {
       this.glance.innerHTML = `<p class="home-empty">${loadingStops(this.deps.lang())}</p><div class="home-peek-end"></div>`;
       this.tabBar.innerHTML = '';
       this.panel.innerHTML = '';
     } else {
-      const glance = patchHtml(this.glance, renderHomeGlance(v)),
+      const glance = patchHtml(this.glance, renderHomeGlance(v), { morph: true }),
         bar = patchHtml(this.tabBar, renderHomeTabBar(v.tab, v.lang)),
-        panel = patchHtml(this.panel, renderHomePanel(v));
+        panel = patchHtml(this.panel, renderHomePanel(v), { morph: true });
       patched = glance && bar && panel && !reranked && !want && v.model.carousel === carousel; // a wanted card is scrolled to below
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
       this.el.setAttribute('aria-label', tr(v.lang, '附近與已加星號的站牌', 'Nearby and starred stops'));
@@ -636,7 +643,7 @@ export class HomePanel {
       const left = keep < 0 ? 0 : this.indexAt(track, trackLeft) === keep ? trackLeft : this.startOf(track, keep);
       // The restore's own scroll event is not a person scrolling: it must not count as holding the sheet.
       track.onscroll = () => (track.scrollLeft === left && this.restoring ? (this.restoring = false) : this.trackScrolled());
-      this.restoring = left !== 0;
+      this.restoring = left !== track.scrollLeft; // no scroll event where it already is
       track.scrollLeft = left;
       this.syncDots();
     }

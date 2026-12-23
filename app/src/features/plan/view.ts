@@ -16,14 +16,17 @@ import {
   leaveAtText,
   mapsWalkUrl,
   otherTimeZone,
+  type FirstOption,
   type MapsTarget,
   type MapsWalk,
   type OptionRow,
   type PlanStep,
   rideColour,
+  rideNames,
   farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
+import { tierMark } from '../../ui/icons';
 import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
@@ -95,7 +98,7 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   const body = `<span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
-    s.ride.when ? whenHtml(s.ride.when, lang, 'row', !!rail) : ''
+    s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''
   }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
   // opening a route there would leave the trip.
@@ -275,6 +278,28 @@ function stateHtml(head: string, line: string, buttons: [string, string][], masc
   }</div>`;
 }
 
+/**
+ * At night with no way to go: that, and the first departure that gets there. Its time is a timetable's: the clock mark, and in words for
+ * screen readers.
+ */
+function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
+  const route = rideNames(f.ride, lang);
+  const spoken = tr(
+    lang,
+    `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車，約 ${f.arrive} 到達`,
+    `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}, arriving about ${f.arrive}`,
+  );
+  return `<div class="pl-state" role="status"><p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')}</p>
+<p class="sr-only">${esc(spoken)}</p>
+<p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(
+    tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
+  )}${tierMark('scheduled')}</b></p>
+<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `Board at ${f.stop}, arriving\u00a0~${f.arrive}`))}</p>
+<p class="pl-state-actions"><button type="button" class="pl-state-btn is-main" data-act="first">${tr(lang, '看這班路線', 'See this trip')}</button><button type="button" class="pl-state-btn" data-act="${leaveAt ? 'now' : 'time'}">${
+    leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
+  }</button></p></div>`;
+}
+
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
     switch (v.problem) {
@@ -333,6 +358,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         '',
         [['pick-to', tr(lang, '更改目的地', 'Change destination')]],
       );
+    if (v.first) return firstHtml(v.first, leaveAt, lang);
     return leaveAt
       ? stateHtml(
           m
@@ -489,6 +515,7 @@ export class PlanSheetView {
       if (act === 'locate') return a.locate();
       if (act === 'settings') return a.settings();
       if (act === 'replan') return a.replan();
+      if (act === 'first') return a.setDepartAt(this.v?.first?.leaveAt ?? null);
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
     }

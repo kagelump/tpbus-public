@@ -100,3 +100,52 @@ describe('plan picker and the keyboard', () => {
     expect(el.style.getPropertyValue('--pk-keyboard')).toBe('');
   });
 });
+
+describe('plan picker while an input method composes', () => {
+  it('searches plain letters, waits for a whole character, and draws a committed text once', () => {
+    vi.useFakeTimers();
+    try {
+      const el = document.createElement('div');
+      document.body.append(el);
+      const asked: string[] = [];
+      const ended = vi.fn();
+      const p = new PlanPicker(el, {
+        lang: () => 'zh-Hant',
+        stops: q => (asked.push(q), []),
+        storage: null,
+        pick: () => {},
+        mapMode: () => {},
+        cancel: () => {},
+        center: () => ({ lat: 25, lon: 121.5 }),
+        nameAt: () => ({ name: '', sub: '' }),
+      });
+      open.push(p);
+      p.onSearchEnded = ended;
+      p.show('to', true);
+      const input = el.querySelector<HTMLInputElement>('.pk-input')!;
+      const compose = (text: string) => {
+        input.value = text;
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: text }));
+        vi.advanceTimersByTime(1000);
+      };
+      const commit = () => {
+        input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+        vi.advanceTimersByTime(1000);
+      };
+      compose('shilin');
+      expect(asked).toEqual(['shilin']);
+      commit();
+      expect(asked).toEqual(['shilin']);
+      for (const half of ['ㄕ', 'ㄕˋ', "shi'lin", '士ㄌㄧㄣˊ']) compose(half);
+      p.render(); // the place data arrived
+      expect(asked).toEqual(['shilin']);
+      compose('士林');
+      commit();
+      expect(asked).toEqual(['shilin', '士林']);
+      p.hide();
+      expect(ended).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ last: 'empty', saw_empty: 'yes' }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
