@@ -148,6 +148,17 @@ describe('MRT stations in search', () => {
     const en = searchMetroStations(net, marks, 'taipei', 'en', { lat: 25.052, lon: 121.607 });
     expect(en.map(r => r.name)).toContain('Taipei Main');
   });
+  it('"taipei" finds 台北車站 in the Chinese app too, in the order the English app has', () => {
+    expect(names('taipei')).toContain('台北車站');
+    const complexes = (lang: 'en' | 'zh-Hant') => searchMetroStations(net, marks, 'taipei', lang).map(r => r.complex);
+    expect(complexes('zh-Hant')).toEqual(complexes('en'));
+  });
+  it('lists the few stations that hold a common word whole, and only the nearest of many', () => {
+    const en = (q: string) => searchMetroStations(net, marks, q, 'en').map(r => r.name);
+    expect(en('university')).toContain('National Taipei University');
+    expect(en('university').length).toBeLessThanOrEqual(6);
+    expect(en('park')).toHaveLength(3);
+  });
   it('finds a district office without its 區', () => {
     expect(names('新店公所')).toEqual(['新店區公所']);
     expect(names('新店區公所')).toEqual(['新店區公所']);

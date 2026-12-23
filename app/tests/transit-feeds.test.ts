@@ -5,9 +5,11 @@ import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NTPC_BLOB, TAIPEI_BLOB } from '../src/config';
 import { FixtureProvider, TaipeiProvider } from '../src/data/providers';
+import { repairEnglishNames } from '../src/data/english-names';
 import { mergeIndexes, parseNtpcStatic } from '../src/data/ntpc';
 import { mergeSources, sourceIndex, type StaticTables } from '../src/data/static-index';
 import { parseStatic, parseTaipeiTime, type Feed, type RawEta, type RawRoute, type RawStop } from '../src/data/taipei-parse';
+import type { StaticIndex } from '../src/core/types';
 import { createTransitFeeds, FEED_HOSTS, fixtureFeeds, liveFeeds, type SourceFeeds } from '../src/data/transit-feeds';
 import { VirtualClock } from '../src/sim';
 
@@ -41,6 +43,9 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+
+/** A merged index as mergeSources returns it: with the feeds' faulty English names repaired (data/english-names.ts). */
+const repaired = (ix: StaticIndex): StaticIndex => (repairEnglishNames(ix), ix);
 
 describe('createTransitFeeds', () => {
   const src = (id: 'tpe' | 'ntpc'): SourceFeeds => ({
@@ -186,8 +191,8 @@ describe('static-index (pure builder)', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });
     const tpe = sourceIndex('tpe', taipeiTables()),
       ntpc = sourceIndex('ntpc', ntpcTables());
-    expect(mergeSources(tpe, ntpc)).toEqual(mergeIndexes(tpe, ntpc));
-    expect(mergeSources(tpe, null)).toEqual(tpe); // a copy: same-kerb records fold into it (data/same-kerb.ts), never into the input
+    expect(mergeSources(tpe, ntpc)).toEqual(repaired(mergeIndexes(tpe, ntpc)));
+    expect(mergeSources(tpe, null)).toEqual(repaired(structuredClone(tpe))); // a copy: same-kerb records fold into it (data/same-kerb.ts), never into the input
   });
 });
 
@@ -221,7 +226,7 @@ describe('providers over in-memory feeds (no network)', () => {
     );
     const ix = await p.loadStatic();
     expect(ix.sources).toEqual(['tpe', 'ntpc']);
-    expect(ix).toEqual(mergeIndexes(sourceIndex('tpe', taipeiTables()), sourceIndex('ntpc', ntpcTables())));
+    expect(ix).toEqual(repaired(mergeIndexes(sourceIndex('tpe', taipeiTables()), sourceIndex('ntpc', ntpcTables()))));
     const ntpcSide = Object.keys(ix.visitsByLocation).find(id => ix.visitsByLocation[id]!.some(v => v.routeId === 'ntpc:R18119'))!;
     const r = await p.fetchArrivals(ix, [ntpcSide]);
     expect(r.arrivals.some(a => a.routeId === 'ntpc:R18119' && a.etaSeconds === 120)).toBe(true);
