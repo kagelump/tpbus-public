@@ -3,6 +3,7 @@
 // file I/O and timing, so tests/route-shapes-build.test.ts can pin the output on a small fixture.
 // © OpenStreetMap contributors, ODbL. Geometry is derived from OSM and the stop sequences, not surveyed.
 import { geometryFingerprint, staleLaneKeys } from './route-lane-tags.mjs';
+import { isPassBy } from '../src/core/pass-by.ts';
 import { encodePattern, fitsStops, hashIds, staleOverlayKeys } from '../src/core/geometry/roadshapes.ts';
 
 /** Remove top-level pattern entries `"key":{...}` from compact JSON text without re-serialising the rest. */
@@ -41,11 +42,13 @@ export const learnedFile = src => (src === 'tpe' ? 'route-shapes-learned.json' :
 /**
  * For a `--changed` run: the patterns of a city's shipped bundle that still fit the index's stop lists, so they are kept as they are.
  * Rebuilding them all would also apply newer road rules and drop their learned overlay. A stop that moved but kept its id does not count
- * as a change: its place along the line stays the old one, as it does in the app when the live feed moves it.
+ * as a change: its place along the line stays the old one, as it does in the app when the live feed moves it. Keys in `also` are rebuilt too.
  */
-export const keptPatterns = (bundle, index) =>
+export const keptPatterns = (bundle, index, also = []) =>
   Object.fromEntries(
-    Object.entries(bundle?.patterns ?? {}).filter(([k, e]) => Object.hasOwn(index.sequences, k) && fitsStops(e, index.sequences[k])),
+    Object.entries(bundle?.patterns ?? {}).filter(
+      ([k, e]) => !also.includes(k) && Object.hasOwn(index.sequences, k) && fitsStops(e, index.sequences[k]),
+    ),
   );
 
 /** `keep` and the newly routed patterns as one map, in the index's order. */
@@ -75,7 +78,7 @@ export function routePatterns({ router, laneTags, index, hints = {}, sources, on
     const hint = hints[key];
     const observations = hint?.h === hashIds(seq.map(v => v.locationId)) ? hint.pairs : undefined;
     const r = router.routePattern(
-      stops.map(l => ({ id: l.id, lat: l.lat, lon: l.lon, bearing: l.bearing })),
+      stops.map(l => ({ id: l.id, lat: l.lat, lon: l.lon, bearing: l.bearing, passBy: isPassBy(l) })),
       observations,
     );
     if (!r) {

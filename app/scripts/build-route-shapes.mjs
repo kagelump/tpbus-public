@@ -1,7 +1,7 @@
 // Build step: road-following shapes for every bus route pattern -> public/geo/route-shapes.json
-//   npx vite-node scripts/build-route-shapes.mjs [-- --sources tpe,ntpc] [--only tpe:R10142:0] [--changed]
+//   npx vite-node scripts/build-route-shapes.mjs [-- --sources tpe,ntpc] [--only tpe:R10142:0] [--changed [--also key,key]]
 // --changed routes only the patterns whose stop list no longer fits the shipped shape (after a new seed), and keeps every other pattern,
-// its lanes and its learned overlay byte for byte.
+// its lanes and its learned overlay byte for byte. --also routes these patterns too (after a routing fix that concerns only them).
 // Writes one bundle per city (public/geo/route-shapes.json = Taipei, route-shapes-ntpc.json = New Taipei) so a user only downloads what the app shows.
 // Input: data/street-raw.json (OSM roads from scripts/extract-street-geofabrik.mjs) + public/seed-static.json.gz (stop sequences).
 // Each pattern is routed stop to stop over the road graph (src/core/routeshape.ts); pairs with no sensible road path keep their chord. The
@@ -31,6 +31,7 @@ const arg = (k, d) => {
 const sources = new Set(arg('--sources', 'tpe,ntpc').split(',')),
   only = arg('--only', ''),
   changed = process.argv.includes('--changed'),
+  also = arg('--also', '').split(','),
   pruneLearned = !process.argv.includes('--no-prune-learned');
 if (changed && only) throw new Error('--changed and --only do not go together');
 const raw = JSON.parse(readFileSync(new URL('../data/street-raw.json', import.meta.url), 'utf8'));
@@ -46,7 +47,7 @@ const lanesUrl = new URL('../data/route-shape-lanes.json', import.meta.url);
 const oldLanes = existsSync(lanesUrl) ? JSON.parse(readFileSync(lanesUrl, 'utf8')).patterns : {};
 const readJson = u => (existsSync(u) ? JSON.parse(readFileSync(u, 'utf8')) : null);
 const geoUrl = file => new URL(`../public/geo/${file}`, import.meta.url);
-const kept = Object.fromEntries([...sources].map(src => [src, changed ? keptPatterns(readJson(geoUrl(shapesFile(src))), idx) : {}]));
+const kept = Object.fromEntries([...sources].map(src => [src, changed ? keptPatterns(readJson(geoUrl(shapesFile(src))), idx, also) : {}]));
 const skip = Object.assign({}, ...Object.values(kept));
 const { bySource, lanes, tot, worst } = routePatterns({
   router,
