@@ -531,6 +531,8 @@ export type PlanStep =
       min: number;
       /** "Open in Maps" for this walk (the final walk, a long first walk, a walk-only trip); null: none. */
       maps: MapsWalk | null;
+      /** Between two buildings of one station (WalkLeg.change). */
+      inside?: true;
       aria: string;
     }
   | {
@@ -596,6 +598,7 @@ export function optionSteps(
         : names.destination;
   const walkStep = (w: WalkLeg, i: number): PlanStep => {
     const min = minutesOf((w.arriveAt - w.departAt) / 1000);
+    if (w.change) return { kind: 'walk', min, maps: null, inside: true, aria: changeSpoken(min, w.change, lang) };
     const only = it.legs.length === 1;
     const last = i === it.legs.length - 1;
     const first = i === 0;

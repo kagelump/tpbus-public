@@ -344,7 +344,7 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
 
 /** The mark a complex is chosen as when none of its discs was tapped: its biggest (台北車站: the BL/R one, not the Airport MRT's 400 m
  *  off), else its first station's. */
-export function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: string): MetroMark | null {
+function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: string): MetroMark | null {
   let best: MetroMark | null = null;
   for (const s of net.complexes.get(complex) ?? []) {
     const m = marks.find(x => x.stations.includes(s.id));
@@ -377,6 +377,8 @@ export function searchMetroStations(
     return typed.length > 0 && typed.every(t => ws.some(w => w.startsWith(t)));
   };
   const best = new Map<string, number>();
+  /** The stations of each complex that match the query as well as any of it does. */
+  const hits = new Map<string, MetroStation[]>();
   for (const s of net.stations) {
     const { zh, en } = searchNames(s, k);
     let score = Infinity;
@@ -390,7 +392,10 @@ export function searchMetroStations(
     if (score > 2 && k.length >= 2 && en.some(holdsAll)) score = 2;
     if (s.id.toLowerCase() === k) score = Math.min(score, 3);
     if (score === Infinity) continue;
-    best.set(s.complex, Math.min(best.get(s.complex) ?? Infinity, score));
+    const was = best.get(s.complex) ?? Infinity;
+    if (score < was) hits.set(s.complex, [s]);
+    else if (score === was) hits.get(s.complex)!.push(s);
+    best.set(s.complex, Math.min(was, score));
   }
   const by = lang !== 'en' && /\p{Script=Han}/u.test(k) ? lang : 'en';
   /** Among equal matches: 0 for the main station of the place typed, else the name's length. */
@@ -400,13 +405,17 @@ export function searchMetroStations(
     const members = net.complexes.get(complex) ?? [];
     if (!members.length) continue;
     const lines = net.lines.filter(l => members.some(s => s.lines.includes(l.id)));
-    const m = complexMark(net, marks, complex);
+    // The complex's own mark, unless the query names its other building alone (新埔民生, not 新埔; A1, not BL12): then that one.
+    const typedAs = hits.get(complex)!;
+    let m = complexMark(net, marks, complex);
+    const other = m && !typedAs.some(s => m!.stations.includes(s.id)) ? typedAs[0]! : null;
+    if (other) m = marks.find(x => x.stations.includes(other.id)) ?? m;
     const main = members.some(s => /^(.+)車站$/u.exec(metroSearchKey(s.nameZh))?.[1] === k || metroSearchKey(s.nameEn) === `${k}main`);
     order.set(complex, main ? 0 : metroShortName(metroStationName(members[0]!, by)).length);
     out.push({
       complex,
       station: m?.stations[0] ?? members[0]!.id,
-      name: metroShortName(metroStationName(members[0]!, lang)),
+      name: metroShortName(metroStationName(other ?? members[0]!, lang)),
       lines,
       lon: m?.lon ?? members[0]!.lon,
       lat: m?.lat ?? members[0]!.lat,

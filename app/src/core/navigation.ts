@@ -109,6 +109,8 @@ export type PlanEndpoint =
       station?: string;
       /** ...chosen by name, not by its disc: any station of its complex is it (core/planner PlanEnd). */
       anyPlatform?: boolean;
+      /** A place that is a train station (features/search/places): the planner finds which (core/planner stationOf). */
+      transit?: boolean;
       /** The point is an estimate (an interpolated house number): its name reads 約略位置. */
       approx?: boolean;
       /** Where it is, as its search row said (路 · 區 · 市), in the language it was picked in: tells namesakes apart once picked. */

@@ -12,7 +12,7 @@ import type { CandidateKey } from '../journey-controller';
 import { distM } from '../geo';
 import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
-import { stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
+import { SAME_STATION_M, stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
 import { headwayWait, type WaitProvider, type WaitSource } from './timing';
 import { allRail, RAIL_KEEP_S, railPath } from './rail';
 
@@ -31,13 +31,17 @@ export interface PlanEnd extends LatLon {
   station?: string;
   /** The station was chosen by name, not by its disc: every station of its complex is it (台北車站: the BL/R and the Airport MRT ones). */
   anyPlatform?: boolean;
+  /** A place the place data files as a train station, whose StationID it does not know: `stationOf` finds it. */
+  transit?: boolean;
 }
 
-/** A trip end's `station` (and `anyPlatform`), when it has one (any shape: a plan endpoint, a search row). */
-export const stationEnd = (e: object | null | undefined): { station?: string; anyPlatform?: boolean } =>
+/** What a trip end says about being a station, when it does (any shape: a plan endpoint, a search row). */
+export const stationEnd = (e: object | null | undefined): Omit<PlanEnd, keyof LatLon> =>
   e && 'station' in e && typeof e.station === 'string' && e.station
     ? { station: e.station, ...('anyPlatform' in e && e.anyPlatform === true ? { anyPlatform: true } : {}) }
-    : {};
+    : e && 'transit' in e && e.transit === true
+      ? { transit: true }
+      : {};
 
 export interface PlanRequest {
   from: PlanEnd;
@@ -265,14 +269,40 @@ interface EndStop {
   /** An MRT station: the exit walked to and the street-to-platform seconds included in `s`. */
   exit?: RailExitPoint;
   platformS?: number;
+  /** Not a street walk but the published change from the station end to its complex's other building (WalkLeg.change). */
+  change?: WalkLeg['change'];
 }
 
 const served = (net: TransitNetwork, s: number) => net.patternsAt[s + 1]! > net.patternsAt[s]!;
 
 /** A point this close to a station's building or one of its own exits is at the station: a trip to it ends there, no walk (atStation). */
 export const AT_STATION_M = 50;
-/** Stations of one complex whose buildings are this close are one place to a rider (台北車站 BL12 and R10; not A1, 400 m off). */
-const SAME_STATION_M = 100;
+/** A train station of the place data this close to an MRT station's building or exit is that station (its point is off by up to 90 m). */
+const PLACE_STATION_M = 100;
+
+/**
+ * The one place that says which MRT station a trip end is, however the rider chose it: by its StationID (a disc, a card, a search row);
+ * a train station of the place data (`transit`) by its nearest building or exit, within PLACE_STATION_M. {}: not a station.
+ */
+export function stationOf(net: TransitNetwork, p: PlanEnd): Omit<PlanEnd, keyof LatLon> {
+  if (p.station || !p.transit) return stationEnd(p);
+  return nearestStation(net, p, PLACE_STATION_M, true);
+}
+
+/** The station whose building (with `exits`, or one of its own exits) is nearest to `p`, at most `maxM` away. */
+function nearestStation(net: TransitNetwork, p: LatLon, maxM: number, exits: boolean): { station?: string } {
+  let best = maxM;
+  let id: string | undefined;
+  for (const st of net.rail?.stations ?? [])
+    for (const x of exits ? [st, ...st.exits] : [st]) {
+      const m = distM(p.lat, p.lon, x.lat, x.lon);
+      if (m < best || (m === best && id === undefined)) {
+        best = m;
+        id = st.id;
+      }
+    }
+  return id === undefined ? {} : { station: id };
+}
 
 /** The stop indices of the station `id` names and its complex's stations in the same building (in any, for `anyPlatform`). */
 function stationStops(net: TransitNetwork, { station: id, anyPlatform }: Omit<PlanEnd, keyof LatLon>): number[] {
@@ -295,9 +325,13 @@ export interface StationExit extends LatLon {
   of: readonly string[];
 }
 
-/** The street exits of a station end, for a trip that ends there: those filed under it or its complex's stations that are it too. */
-export function stationExits(net: TransitNetwork, end: Omit<PlanEnd, keyof LatLon>): StationExit[] {
-  return stationStops(net, end).flatMap(s => {
+/**
+ * The street exits of a trip end that is a station: those filed under it or its complex's stations that are it too. A pin or a bus stop
+ * at a station's building (AT_STATION_M) has that station's: a train there ends its trip too.
+ */
+export function stationExits(net: TransitNetwork, p: PlanEnd): StationExit[] {
+  const end = stationOf(net, p);
+  return stationStops(net, end.station ? end : nearestStation(net, p, AT_STATION_M, false)).flatMap(s => {
     const st = net.rail!.stations[net.rail!.stationOf[s]!]!;
     const of = stationStops(net, { station: st.id }).map(i => net.ids[i]!);
     return st.exits.filter(x => x.station === undefined || x.station === st.id).map(x => ({ ...pick(x), of }));
@@ -308,14 +342,35 @@ export function stationExits(net: TransitNetwork, end: Omit<PlanEnd, keyof LatLo
 const atStop = (stop: number): EndStop => ({ stop, s: 0, straightM: 0 });
 
 /** Stops a walk of at most `accessM` straight-line metres (or its walking time, by the graph) from `p`, or to it. */
-function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: PlannerWalks | undefined, toPoint: boolean): EndStop[] {
+function endStops(net: TransitNetwork, end: PlanEnd, accessM: number, walks: PlannerWalks | undefined, toPoint: boolean): EndStop[] {
   const out: EndStop[] = [];
   const seen = new Set<number>();
-  // A station end: its own stations are where the trip starts or ends.
-  for (const stop of stationStops(net, p)) {
+  const { station, anyPlatform } = stationOf(net, end);
+  const p: PlanEnd = { ...pick(end), ...(station ? { station } : {}) };
+  // A station end: its own stations are where the trip starts or ends. Chosen by name, a trip may end at any building of its complex, but
+  // it starts at the one the start's pin is on: a train from another building is a walk away, and the plan must say so.
+  const own = stationStops(net, { ...p, ...(toPoint && anyPlatform ? { anyPlatform } : {}) });
+  for (const stop of own) {
     if (!served(net, stop)) continue;
     seen.add(stop);
     out.push(atStop(stop));
+  }
+  // Its complex's other buildings (台北車站's Airport MRT, 400 m off): the published change, not a street walk. It is the same both ways.
+  const rail = net.rail;
+  if (rail) {
+    const other = new Map<number, EndStop>();
+    for (const a of own)
+      for (let e = rail.changeAt[a]!; e < rail.changeAt[a + 1]!; e++) {
+        const stop = rail.changeTo[e]!;
+        const s = rail.changeS[e]!;
+        if (seen.has(stop) || !served(net, stop) || s >= (other.get(stop)?.s ?? Infinity)) continue;
+        const change = { estimated: rail.changeEst[e] === 1, throughGates: rail.changeGates[e] === 1 };
+        other.set(stop, { stop, s, straightM: distM(p.lat, p.lon, net.lat[stop]!, net.lon[stop]!), change });
+      }
+    for (const [stop, e] of other) {
+      seen.add(stop);
+      out.push(e);
+    }
   }
   if (walks) {
     const r = walks.provider.reachTimes(p, walks.targets as never, walkSeconds(accessM), { toPoint, maxM: accessM * WALK_DETOUR });
@@ -335,7 +390,6 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
   }
   // By the straight line: every stop without the walking map; with it, the MRT stations it did not reach by their buildings (a
   // station counts by its nearest exit, which can be in reach when the building is not).
-  const rail = net.rail;
   const extraM = rail ? rail.maxExitOffsetM : 0;
   for (const a of stopsNear(net, p.lat, p.lon, accessM + extraM)) {
     if (seen.has(a.stop) || !served(net, a.stop)) continue;
@@ -352,7 +406,7 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
  * An MRT station's end of the walk: to its nearest exit, not its building (the building can be 100 m and more from where one goes in),
  * plus the street-to-platform allowance. The walk's time, metres and straight line move by the difference of the two straight lines.
  * A plain point (no `station`) within AT_STATION_M of the building or one of its own exits (filed under it, or within SAME_STATION_M
- * of it: a complex lists all its stations' exits, and 台北車站's M4 is A1's too, 400 m from it) is at the station. As the destination (`toPoint`) the
+ * of it: 紅樹林's light rail lists the MRT's, 180 m off) is at the station. As the destination (`toPoint`) the
  * trip ends there, by that exit; as the start the rider still goes down to the platform, so the allowance stays. Null: its nearest
  * exit is farther than `accessM`. A bus stop as is.
  */
@@ -563,6 +617,7 @@ function raptor(
       walkM: a.straightM,
       ...(a.walk ? { walk: a.walk } : {}),
       ...(a.exit ? { exit: a.exit } : {}),
+      ...(a.change ? { change: a.change } : {}),
       ...(a.platformS ? { platformS: a.platformS } : {}),
     };
     marked[a.stop] = 1;
@@ -822,6 +877,7 @@ function rebuild(
     departAt: (res.at - out.s) * 1000,
     arriveAt: res.at * 1000,
     ...(out.walk ? { walk: out.walk() } : {}),
+    ...(out.change ? { change: out.change } : {}),
     ...(out.platformS ? { platformS: out.platformS } : {}),
   });
   /** The ride arriving at `stop` ends there: its get-off end (the exit, for the last ride, from the egress walk). */
@@ -886,6 +942,7 @@ function rebuild(
         departAt: req.departAt,
         arriveAt: ride.ready * 1000,
         ...(how.walk ? { walk: how.walk() } : {}),
+        ...(how.change ? { change: how.change } : {}),
         ...(how.platformS ? { platformS: how.platformS } : {}),
       });
       break;

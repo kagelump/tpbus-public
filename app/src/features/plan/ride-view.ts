@@ -32,9 +32,9 @@ export const ICON = {
 export const paletteColor = (i: number) => TOKENS.palette[i % TOKENS.palette.length];
 
 /** A walk: the walker and its minutes, always approximate (a straight-line estimate). Compact: "~8"; row: "約 8 分". */
-export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row'): string {
+export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row', note = ''): string {
   const text = size === 'compact' ? `~${min}` : tr(lang, `約 ${min} 分`, `~${min} min`);
-  return `<span class="pl-wk is-${size}">${ICON.walk}<span>${esc(text)}</span></span>`;
+  return `<span class="pl-wk is-${size}">${ICON.walk}<span>${esc(text + note)}</span></span>`;
 }
 
 const tightWord = (lang: Lang, size: 'compact' | 'row') =>

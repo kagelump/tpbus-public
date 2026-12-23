@@ -42,8 +42,9 @@ export class WalkNow {
   ): WalkLeg {
     const to = street(ride.from);
     const straightM = distM(here.lat, here.lon, to.lat, to.lon);
-    // A change of line inside a station keeps its published minutes: no street leads to that platform.
-    if (planned?.change) return { ...planned, straightM };
+    // A change of line inside a station keeps its published minutes: no street leads to that platform. (Not at the trip's start, between a
+    // station's two buildings: the rider may be anywhere on that way, or already past it.)
+    if (planned?.change && planned.from.kind !== 'origin') return { ...planned, straightM };
     let walk: WalkInfo | null = null;
     if (walks && straightM <= ROUTE_MAX_M) walk = walks.provider.walk({ lat: here.lat, lon: here.lon }, { lat: to.lat, lon: to.lon });
     // Down to the platform of the station ahead. The plan's own figure also holds the way up out of a station already left.

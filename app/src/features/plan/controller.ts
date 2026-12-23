@@ -650,7 +650,7 @@ export class PlanController {
       origin: fromYou ? tr(lang, '你的位置', 'Your location') : (v.from?.name ?? ''),
       originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
-      destinationStation: !!stationEnd(v.trip.to).station,
+      destinationStation: Object.keys(stationEnd(v.trip.to)).length > 0,
     });
   }
 

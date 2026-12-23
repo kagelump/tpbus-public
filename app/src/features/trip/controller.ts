@@ -10,7 +10,7 @@ import { store, type ReadStore } from '../../core/store';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import type { TransitNetwork } from '../../core/planner/network';
-import { plan, stationEnd, stationExits, type Itinerary, type PlannerWalks, type RideLeg } from '../../core/planner/router';
+import { plan, stationExits, stationOf, type Itinerary, type PlanEnd, type PlannerWalks, type RideLeg } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
@@ -110,19 +110,17 @@ export class TripController {
    * Start a trip on `itinerary`: active now, or armed (`arm`: a plan from somewhere else or for later). `steps`: the plan's timeline,
    * shown under "now" until the first ride.
    */
-  start(
-    destination: PlanDestination & { station?: string; anyPlatform?: boolean },
-    itinerary: Itinerary,
-    opts: { arm?: ArmOptions; steps?: TripSteps } = {},
-  ): void {
+  start(destination: PlanDestination & PlanEnd, itinerary: Itinerary, opts: { arm?: ArmOptions; steps?: TripSteps } = {}): void {
     this.end();
     const run = ++this.run;
-    const end = stationEnd(destination);
+    const net = this.d.network();
+    const exits = stationExits(net, destination);
     const dest = {
       name: destination.name,
       lat: destination.lat,
       lon: destination.lon,
-      ...(end.station ? { ...end, exits: stationExits(this.d.network(), end) } : {}),
+      ...stationOf(net, destination),
+      ...(exits.length ? { exits } : {}),
     };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;

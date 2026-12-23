@@ -10,7 +10,6 @@ import {
   metroSectionAt,
   searchMetroStations,
   wantsMetro,
-  complexMark,
   type MetroSearchRow,
 } from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
@@ -180,7 +179,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     },
     openFromSearch: i => {
       const r = rows[i];
-      const m = r && complexMark(net, marks, r.complex);
+      const m = r && marks.find(x => x.stations.includes(r.station));
       if (r && m) show(r.complex, m, true);
     },
     section: q => {
