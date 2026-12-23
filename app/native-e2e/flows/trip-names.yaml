@@ -1,0 +1,103 @@
+# The names of a planned trip's stops on the map, for a person to look at: every name whole on the screen, off the sheet, the pin and your
+# own dot. Two trips in English and three in Chinese; the first again after a drag that brings its stops to the edge, and after the sheet
+# went up and came back.
+appId: org.hinoka.tpbus
+name: trip-names
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/plan-trip-shot.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+      FIELD: 'Search for a destination|Destination: stop, place or address'
+      QUERY: 'Gongguan'
+      ROW: 'Gongguan Station, .*'
+      CLOSE: 'Close route planning'
+      OPTION: '.*about .* min, arrive .*'
+      SHOT: map-names-gongguan
+- swipe:
+    start: 75%, 28%
+    end: 35%, 28%
+    duration: 600
+- runFlow: common/map-drawn.yaml
+- takeScreenshot: map-names-dragged
+- swipe:
+    start: 50%, 52%
+    end: 50%, 12%
+    duration: 400
+- waitForAnimationToEnd
+- takeScreenshot: names-sheet-up
+- swipe:
+    start: 50%, 17%
+    end: 50%, 52%
+    duration: 400
+- waitForAnimationToEnd
+- takeScreenshot: names-sheet-back
+- tapOn: 'Close route planning'
+- runFlow:
+    file: common/plan-trip-shot.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+      FIELD: 'Search for a destination|Destination: stop, place or address'
+      QUERY: 'Tamsui'
+      ROW: 'Tamsui Station, .*'
+      CLOSE: 'Close route planning'
+      OPTION: '.*about .* min, arrive .*'
+      SHOT: map-names-tamsui
+- tapOn: 'Close route planning'
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Settings'
+- tapOn: '繁體中文'
+- extendedWaitUntil:
+    visible: '設定'
+    timeout: 10000
+- tapOn: '返回'
+- extendedWaitUntil:
+    notVisible: '設定'
+    timeout: 10000
+- runFlow:
+    file: common/plan-trip-shot.yaml
+    env:
+      MENU: '選單'
+      LABEL: '規劃路線'
+      FIELD: '搜尋目的地|目的地：站牌、地點或地址'
+      QUERY: '公館'
+      ROW: '捷運公館站.*'
+      CLOSE: '關閉路線規劃'
+      OPTION: '.*[0-9]+:[0-9]+ 到.*'
+      SHOT: map-names-zh-gongguan
+- tapOn: '關閉路線規劃'
+- runFlow:
+    file: common/plan-trip-shot.yaml
+    env:
+      MENU: '選單'
+      LABEL: '規劃路線'
+      FIELD: '搜尋目的地|目的地：站牌、地點或地址'
+      QUERY: '淡水'
+      ROW: '捷運淡水站.*'
+      CLOSE: '關閉路線規劃'
+      OPTION: '.*[0-9]+:[0-9]+ 到.*'
+      SHOT: map-names-zh-tamsui
+- tapOn: '關閉路線規劃'
+- runFlow:
+    file: common/plan-trip-shot.yaml
+    env:
+      MENU: '選單'
+      LABEL: '規劃路線'
+      FIELD: '搜尋目的地|目的地：站牌、地點或地址'
+      QUERY: '松山'
+      ROW: '捷運松山站.*'
+      CLOSE: '關閉路線規劃'
+      OPTION: '.*[0-9]+:[0-9]+ 到.*'
+      SHOT: map-names-zh-songshan

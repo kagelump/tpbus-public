@@ -1,0 +1,28 @@
+# Plan a trip from your location with ⋯ → LABEL (MENU is the menu button's name), search QUERY in the field named FIELD, choose ROW, and
+# take SHOT once the trip is on the map. The planner stays open: CLOSE is its close button's name.
+appId: org.hinoka.tpbus
+---
+- runFlow:
+    file: menu.yaml
+    env:
+      MENU: ${MENU}
+      LABEL: ${LABEL}
+- extendedWaitUntil:
+    visible: ${FIELD}
+    timeout: 20000
+- tapOn: ${FIELD}
+- inputText: ${QUERY}
+- extendedWaitUntil:
+    visible: ${ROW}
+    timeout: 20000
+- tapOn: ${ROW}
+- extendedWaitUntil:
+    visible: ${CLOSE}
+    timeout: 20000
+# Late at night there may be no option: the picture then shows the pin alone.
+- extendedWaitUntil:
+    visible: ${OPTION}
+    timeout: 30000
+    optional: true
+- runFlow: map-drawn.yaml
+- takeScreenshot: ${SHOT}
