@@ -49,6 +49,26 @@ describe('route shape bundle', () => {
     expect(s.stopS).toHaveLength(3);
     expect(p.coverage()).toEqual({ roadPatterns: 1, patterns: 1 });
   });
+  it('still serves it when only the city a shared stop is listed under changed, either way', () => {
+    const built = ['ntpc:L1', 'tpe:L2', 'ntpc:L3'];
+    for (const live of [
+      ['tpe:L1', 'tpe:L2', 'ntpc:L3'],
+      ['ntpc:L1', 'ntpc:L2', 'ntpc:L3'],
+    ])
+      expect(new RoadShapeProvider(idx(live), bundle(built)).get('tpe:R1:0')!.quality).toBe('road');
+    // Another stop, another order, and another city's stop of the same number are still changes.
+    for (const live of [
+      ['tpe:L1', 'tpe:L2', 'ntpc:L4'],
+      ['tpe:L2', 'tpe:L1', 'ntpc:L3'],
+      ['kl:L1', 'tpe:L2', 'ntpc:L3'],
+    ])
+      expect(new RoadShapeProvider(idx(live), bundle(built)).get('tpe:R1:0')!.quality).toBe('stops');
+    // A bundle from before this hash behaves as it did.
+    const old = bundle(built);
+    delete old.patterns['tpe:R1:0']!.u;
+    expect(new RoadShapeProvider(idx(built), old).get('tpe:R1:0')!.quality).toBe('road');
+    expect(new RoadShapeProvider(idx(['tpe:L1', 'tpe:L2', 'ntpc:L3']), old).get('tpe:R1:0')!.quality).toBe('stops');
+  });
   it('falls back to the stop-to-stop shape when the live stop list changed (new stop, reordered, renamed id)', () => {
     for (const live of [
       ['a', 'b', 'c', 'd'],

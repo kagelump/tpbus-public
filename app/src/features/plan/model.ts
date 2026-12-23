@@ -4,7 +4,7 @@
 //
 // Honesty (AGENTS.md, "ETAs are load-bearing truth"): every time here is an estimate, so the trip length is "約" / "about"; a wait
 // read from a live ETA says so, and one from a headway or a guess reads as frequency, never as a countdown.
-import { decodePattern, hashIds, type EncodedPattern } from '../../core/geometry/roadshapes';
+import { decodePattern, fitsStops, type EncodedPattern } from '../../core/geometry/roadshapes';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { distM } from '../../core/geo';
 import { inCoverage } from '../../core/nearby';
@@ -777,7 +777,7 @@ function busPoints(l: BusLeg, index: Pick<StaticIndex, 'sequences' | 'locations'
   const key = `${l.routeId}:${l.direction}`;
   const seq = (index.sequences[key] ?? []).filter(v => !!v);
   const pattern = shapes(key);
-  if (pattern && pattern.s.length === seq.length && pattern.h === hashIds(seq.map(v => v.locationId ?? ''))) {
+  if (pattern && fitsStops(pattern, seq)) {
     const { pts, stopIdx } = decodePattern(pattern);
     const a = stopIdx[l.boarding],
       b = stopIdx[l.alighting];

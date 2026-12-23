@@ -25,7 +25,7 @@ import { asset } from '../data/asset';
 import { tune } from '../ui/tune';
 import { LIVE_VIEW } from '../core/prediction/policy';
 import type { PatternKey } from '../core/prediction/types';
-import { decodePattern, hashIds, type RoadBundle } from '../core/geometry/roadshapes';
+import { decodePattern, fitsStops, type RoadBundle } from '../core/geometry/roadshapes';
 import { RoadShapeSet } from '../data/routeshapes';
 import { busRouteLabel } from '../core/busLabel';
 import { loadBusColors } from '../data/buscolors';
@@ -3638,10 +3638,7 @@ export function bootstrap(env: AppEnv): void {
       }
       const seq = catIndex()?.sequences[key],
         pattern = b.patterns[key];
-      const points =
-        pattern && seq && pattern.s.length === seq.length && pattern.h === hashIds(seq.map(v => v.locationId))
-          ? decodePattern(pattern).pts
-          : [];
+      const points = pattern && seq && fitsStops(pattern, seq) ? decodePattern(pattern).pts : [];
       layer.setRoute(points.length >= 2 ? [points.map(p => [p.lon, p.lat])] : null, key);
     });
   }

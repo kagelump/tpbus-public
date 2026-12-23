@@ -14,7 +14,7 @@
 //     left-of-centre pins is more likely a misdrawn road than two misplaced pins; an unmeasured one may be a median stop).
 // The pin keeps its position along the road. Scripts: build-pin-fixes.mjs (CLI); the app applies the list with core/pin-fixes.ts.
 import { CARRIAGEWAY, underground, roadWidthM, Grid } from '../src/core/street.ts';
-import { decodePattern, hashIds } from '../src/core/geometry/roadshapes.ts';
+import { decodePattern, fitsStops } from '../src/core/geometry/roadshapes.ts';
 
 export const SNAP = {
   shapeAgreeDeg: 25,
@@ -98,7 +98,7 @@ function travelDirections(index, shapes) {
   for (const [k, seq] of Object.entries(index.sequences)) {
     const e = shapes[k];
     // a shape built for another stop list would put these stops at other places on the line (the app checks the same before drawing)
-    if (!e || e.s.length !== seq.length || e.h !== hashIds(seq.map(v => v.locationId))) continue;
+    if (!e || !fitsStops(e, seq)) continue;
     const { pts, stopIdx } = decodePattern(e),
       P = pts.map(q => m([q.lon, q.lat]));
     seq.forEach((v, i) => {

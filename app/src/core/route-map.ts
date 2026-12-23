@@ -8,7 +8,7 @@ import type { Direction, Id, RouteVisit, StopLocation } from './types';
 import { fitStopCamera } from './fit';
 import { distM } from './geo';
 import { occurrenceAfterContext } from './route-sync';
-import { decodePattern, hashIds, routeShapeToken, type EncodedPattern } from './geometry/roadshapes';
+import { decodePattern, fitsStops, routeShapeToken, type EncodedPattern } from './geometry/roadshapes';
 
 export const ROUTE_DIRECTION_COLOURS: readonly [string, string] = ['#146d50', '#2f5f9e'];
 export const ROUTE_SELECTION_COLOUR = '#c7703a';
@@ -206,8 +206,8 @@ export function routeMapPairs(
 }
 
 function routeRoadGeometry(pattern: EncodedPattern | undefined, sequence: RouteMapInput['sequence'], key?: string) {
-  if (!pattern || !sequence || pattern.s.length !== sequence.length || pattern.p.length < 4 || pattern.p.length % 2 !== 0) return null;
-  if (pattern.h !== hashIds(sequence.map(visit => visit.locationId ?? ''))) return null;
+  if (!pattern || !sequence || pattern.p.length < 4 || pattern.p.length % 2 !== 0) return null;
+  if (!fitsStops(pattern, sequence)) return null;
   const { pts, stopIdx } = decodePattern(pattern);
   if (
     !pts.every(({ lat, lon }) => finite(lat) && finite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) ||
