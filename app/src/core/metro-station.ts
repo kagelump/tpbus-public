@@ -390,7 +390,7 @@ export function searchMetroStations(
     if (!members.length) continue;
     const lines = net.lines.filter(l => members.some(s => s.lines.includes(l.id)));
     const m = markOf.get(members[0]!.id);
-    const main = members.some(s => metroSearchKey(s.nameZh) === `${k}車站` || metroSearchKey(s.nameEn) === `${k}main`);
+    const main = members.some(s => /^(.+)車站$/u.exec(metroSearchKey(s.nameZh))?.[1] === k || metroSearchKey(s.nameEn) === `${k}main`);
     order.set(complex, main ? 0 : metroShortName(metroStationName(members[0]!, by)).length);
     out.push({
       complex,
