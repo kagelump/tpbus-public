@@ -38,11 +38,12 @@ describe('nameSides', () => {
     ];
     expect(nameSides(marks, { ...around, pins: [{ x: 350, y: 280 }], rings: marks }).map(s => s?.[0])).toEqual(['bottom', 'top-right']);
   });
-  it('names stops in the trip’s order where they cannot all be named', () => {
+  it('names where the trip boards and gets off before the changes, where they cannot all be named', () => {
     const marks = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(n => ({ x: 200, y: 250, name: `${n} Long Street Junction` }));
-    const sides = nameSides(marks, { ...around, rings: marks });
+    const sides = nameSides(marks, around);
     expect(sides[0]).not.toBeNull();
-    expect(sides.at(-1)).toBeNull();
+    expect(sides.at(-1)).not.toBeNull();
+    expect(sides).toContain(null);
   });
   it('keeps a name off another stop’s ring and off the rider’s dot', () => {
     const marks = [{ x: 200, y: 250, name: 'City Hall' }],

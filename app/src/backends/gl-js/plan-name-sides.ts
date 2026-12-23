@@ -160,8 +160,9 @@ export interface NamedMark extends Point {
 }
 /**
  * A side for each name, by index, clear of the sheet, the pins and the other names; null (the name is not drawn) where it has none. Names
- * are placed in the trip's order, and again with the fewest sides to choose from first, so one at the edge is not shut in by a neighbour that
- * could go anywhere: the order that names more of them wins, then the one with the better sides.
+ * are placed with the trip's first and last stops first, and again with the fewest sides to choose from first, so one at the edge is not shut
+ * in by a neighbour that could go anywhere: the order that names those two wins, then the one that names more, then the one with the better
+ * sides.
  */
 export function nameSides(marks: readonly NamedMark[], around: Around): (Side | null)[] {
   const { sheet } = around,
@@ -169,7 +170,8 @@ export function nameSides(marks: readonly NamedMark[], around: Around): (Side | 
       ...around.pins.map(p => grown({ x0: p.x - PIN_SIZE.w / 2, y0: p.y - PIN_SIZE.h, x1: p.x + PIN_SIZE.w / 2, y1: p.y }, PIN_PAD)),
       ...(sheet ? [sheet] : []),
     ],
-    order = marks.map((_, i) => i);
+    isEnd = (i: number) => i === 0 || i === marks.length - 1,
+    order = marks.map((_, i) => i).sort((a, b) => Number(isEnd(b)) - Number(isEnd(a)) || a - b);
   const place = (indices: number[]) => {
     const taken = [...fixed],
       sides = marks.map((): Side | null => null);
@@ -181,15 +183,15 @@ export function nameSides(marks: readonly NamedMark[], around: Around): (Side | 
       const best = clear.reduce((a, s) => (s.cost < a.cost ? s : a));
       taken.push(grown(best.box, NAME_PAD));
       sides[i] = best.side;
-      named++;
+      named += isEnd(i) ? marks.length : 1; // an end counts for more than all between
       cost += best.cost;
     }
     return { sides, named, cost };
   };
   const inOrder = place(order);
-  if (inOrder.named === marks.length && !inOrder.cost) return inOrder.sides;
+  if (!inOrder.cost && inOrder.sides.every(s => s)) return inOrder.sides;
   const choices = marks.map(m => spots(m, around, fixed).length),
-    tight = place([...order].sort((a, b) => choices[a]! - choices[b]! || a - b));
+    tight = place([...order].sort((a, b) => choices[a]! - choices[b]! || order.indexOf(a) - order.indexOf(b)));
   return tight.named > inOrder.named || (tight.named === inOrder.named && tight.cost < inOrder.cost) ? tight.sides : inOrder.sides;
 }
 
