@@ -238,6 +238,19 @@ describe('trip stages', () => {
       s = tripFix(s, fix(500, T0 + 60_000), net);
       s = tripFix(s, { ...at(750, 200), at: T0 + 100_000, accuracy: 8 }, net);
       expect(stopsLeft(s)).toBe(8);
+      // Nor after a while off the line at a bus's pace: the time does not count, only the way.
+      let t = tripBoarded(tripFix(tripTo(2150, -5), fix(-5, T0), NET), {
+        routeId: 'tpe:M',
+        direction: 0,
+        boarding: 0,
+        alighting: 9,
+        vehicle: null,
+      });
+      t = tripFix(t, fix(500, T0 + 60_000), net);
+      t = tripFix(t, { ...at(620, 400), at: T0 + 90_000, accuracy: 8 }, net);
+      for (let i = 1; i <= 20; i++) t = tripFix(t, { ...at(620, 400 + i * 25), at: T0 + 90_000 + i * 10_000, accuracy: 8 }, net);
+      t = tripFix(t, { ...at(750, 200), at: T0 + 300_000, accuracy: 8 }, net);
+      expect(stopsLeft(t)).toBe(8);
     });
     it('claims nothing at the stop where two legs meet, or away from the route', () => {
       let s = tripFix(riding(), fix(500, T0 + 60_000), NET);

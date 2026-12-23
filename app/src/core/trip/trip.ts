@@ -84,7 +84,7 @@ export interface TripState {
   last: TripFix | null;
   /** The first fix after a silence (TRIP.upGapMs, or none before it): where a rider comes up from below ground. */
   upFrom?: TripFix | null;
-  /** On board and not yet placed along the way: since when, boarding or the last fix before a gap (TRIP.gapMs). */
+  /** On board and not yet placed along the way since boarding or a gap in the fixes (TRIP.gapMs): how many metres it may have come. */
   unplaced?: number | null;
   /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
   railAway?: TripFix | null;
@@ -337,10 +337,10 @@ function progress(net: TransitNetwork | null, bus: OnBus, reached: number | null
 /**
  * Where a rider seen again after a gap is on the known route: the last stop before the leg (a straight line between stops) they are
  * nearest to, or null when no leg is within TRIP.passedM. A leg counts only if it is TRIP.atStopPassM nearer than every earlier one, so a
- * road used twice, or a stop where two legs meet, says the earlier. Nor does one the bus could not have come to in `ms` (TRIP.gapMps): the
+ * road used twice, or a stop where two legs meet, says the earlier. Nor does one the bus could not have come to in `reach` metres: the
  * road may bend away from its own line and come by a much later one.
  */
-function legAfterGap(net: TransitNetwork | null, bus: OnBus, reached: number | null, f: TripFix, ms: number): number | null {
+function legAfterGap(net: TransitNetwork | null, bus: OnBus, reached: number | null, f: TripFix, reach: number): number | null {
   if (!net || bus.routeId === null || bus.direction === null || bus.boarding === null || bus.alighting === null) return null;
   const p = patternOf(net, bus.routeId, bus.direction);
   if (p === null) return null;
@@ -355,7 +355,7 @@ function legAfterGap(net: TransitNetwork | null, bus: OnBus, reached: number | n
     if (s < 0) continue;
     if (from >= 0) {
       const a = stops[from]!;
-      if (way > (TRIP.gapMps * ms) / 1000) break;
+      if (way > reach) break;
       const x = (net.lon[a]! - f.lon) * k,
         y = net.lat[a]! - f.lat;
       const dx = (net.lon[s]! - net.lon[a]!) * k,
@@ -491,8 +491,14 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
           return tripFix({ ...moved, last: s.last }, f, net);
         }
       }
-      if (s.last && f.at - s.last.at >= TRIP.gapMs) n = { ...n, unplaced: n.unplaced ?? s.last.at };
-      const seen = n.unplaced != null && n.onBus ? legAfterGap(net, n.onBus, n.reached, f, f.at - n.unplaced) : null;
+      const quiet = s.last ? f.at - s.last.at : 0;
+      if (s.last && (n.unplaced != null || quiet >= TRIP.gapMs)) {
+        const came = quiet >= TRIP.gapMs ? (TRIP.gapMps * quiet) / 1000 : distM(s.last.lat, s.last.lon, f.lat, f.lon);
+        n = { ...n, unplaced: (n.unplaced ?? 0) + came };
+      }
+      // A train may be first seen anywhere along its line, and its line does not double back.
+      const seen =
+        n.unplaced != null && n.onBus ? legAfterGap(net, n.onBus, n.reached, f, b.kind === 'rail' ? Infinity : n.unplaced) : null;
       if (seen !== null) n = { ...n, reached: Math.max(n.reached ?? 0, seen), unplaced: null };
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
@@ -525,7 +531,7 @@ function ride(s: TripState, bus: OnBus): TripState {
     stage: 'ride',
     onBus: bus,
     reached: bus.boarding,
-    unplaced: s.last?.at ?? null,
+    unplaced: 0,
     atGetOff: false,
     atPole: false,
     slow: null,
