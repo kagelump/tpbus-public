@@ -50,7 +50,8 @@ export interface OnBus {
 
 /**
  * Where the trip goes. `station`: it is an MRT station (its TDX StationID), and `exits` are that station's exits: a trip to a station is
- * over once the rider is off the train there, or at any exit, however far its building's centre is.
+ * over once the rider is off the train there, or at any exit, however far its building's centre is. `exits` without `station`: a pin or
+ * a bus stop at a station's building, where a trip that ends by train ends the same way.
  */
 export interface TripDestination {
   name: string;
@@ -234,7 +235,7 @@ export function tripTarget(s: TripState): { lat: number; lon: number } {
 export const street = (e: RideLeg['from']): { lat: number; lon: number } => e.exitAt ?? e;
 
 /** The destination's own points: a station's exits beside its building, else the place alone. */
-const doors = (d: TripDestination): readonly { lat: number; lon: number }[] => (d.exits?.length ? [d, ...d.exits] : [d]);
+const doors = (d: TripDestination): readonly { lat: number; lon: number }[] => (d.station && d.exits?.length ? [d, ...d.exits] : [d]);
 /** The one nearest the rider (the destination itself with no fix). */
 function nearestDoor(d: TripDestination, f: TripFix | null): { lat: number; lon: number } {
   if (!f) return d;

@@ -5,7 +5,7 @@
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
 // pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop arms the trip (its detail until the rider is in
 // position), and Start now guides at once. A long trip is framed above the half sheet, whichever option is shown and whenever it changes.
-// A trip to an MRT station shows one walking time and ends at the exit the rider leaves by. No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
+// A trip to an MRT station shows one walking time and ends at the exit the rider leaves by; one between a station's two buildings shows that walk. No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
 // options (a train first, or nothing running), and the flow asks for a bus.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -402,6 +402,15 @@ try {
   await page.locator('#plan-sheet .pl-end[data-end="from"]').click();
   await page.locator('#plan-picker .pk-row', { hasText: 'Shilin Station' }).first().click();
   await page.waitForFunction(() => window.__tpbus.planView?.trip.from?.station === 'R16', null, { timeout: 15000 });
+
+  // ---- From the red and blue lines' Taipei Main Station to the airport: the 10 minutes to the Airport MRT's building, before Start.
+  await page.evaluate(() => {
+    const main = { kind: 'place', name: 'Taipei Main Station', lat: 25.0462, lon: 121.5175, station: 'BL12', anyPlatform: true };
+    window.__tpbus.openPlan({ kind: 'place', name: 'Airport Terminal 1 Station', lat: 25.0808, lon: 121.2378, station: 'A12' }, main);
+  });
+  await page.waitForFunction(() => window.__tpbus.planView?.to?.name === 'Airport Terminal 1 Station', null, { timeout: 15000 });
+  await planned();
+  assert.match((await page.locator('#plan-sheet .pl-step.is-walk').first().textContent()) ?? '', /~10 min, exit and re-enter the gates/);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');

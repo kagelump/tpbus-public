@@ -292,6 +292,15 @@ export function changeSpoken(min: number, c: NonNullable<WalkLeg['change']>, lan
   );
 }
 
+/** The walk between a station's two buildings at a trip's start (`board`: to its first train) or end, in words. */
+function buildingsSpoken(min: number, c: NonNullable<WalkLeg['change']>, board: boolean, lang: Lang): string {
+  return (
+    tr(lang, `步行約 ${min} 分`, `Walk about ${min} min`) +
+    (c.estimated ? tr(lang, '（估計）', ' (estimated)') : '') +
+    (board ? tr(lang, '，需出站再進站', ', exit and re-enter the gates') : '')
+  );
+}
+
 const pickLL = (p: { lat: number; lon: number }) => ({ lat: p.lat, lon: p.lon });
 
 /** The options a plan shows: near-duplicates hidden, at most MAX_OPTIONS, each with what it is best at. */
@@ -406,10 +415,16 @@ export function optionRow(
   const seq: SeqItem[] = [];
   const spoken: string[] = [];
   let ri = 0;
-  it.legs.forEach(l => {
+  it.legs.forEach((l, i) => {
     if (l.kind === 'walk') {
       const min = minutesOf((l.arriveAt - l.departAt) / 1000);
-      spoken.push(l.change ? changeSpoken(min, l.change, lang) : walkSpoken(min, l, lang));
+      spoken.push(
+        !l.change
+          ? walkSpoken(min, l, lang)
+          : i && i < it.legs.length - 1
+            ? changeSpoken(min, l.change, lang)
+            : buildingsSpoken(min, l.change, !i, lang),
+      );
       if (!buses.length || (l.arriveAt - l.departAt) / 1000 >= SEQ_WALK_MIN_S) seq.push({ kind: 'walk', min });
       return;
     }
@@ -531,6 +546,8 @@ export type PlanStep =
       min: number;
       /** "Open in Maps" for this walk (the final walk, a long first walk, a walk-only trip); null: none. */
       maps: MapsWalk | null;
+      /** From one building of a station to the train at its other one (WalkLeg.change): out of the gates and in again. */
+      gates?: true;
       aria: string;
     }
   | {
@@ -596,6 +613,7 @@ export function optionSteps(
         : names.destination;
   const walkStep = (w: WalkLeg, i: number): PlanStep => {
     const min = minutesOf((w.arriveAt - w.departAt) / 1000);
+    if (w.change) return { kind: 'walk', min, maps: null, ...(i ? {} : { gates: true }), aria: buildingsSpoken(min, w.change, !i, lang) };
     const only = it.legs.length === 1;
     const last = i === it.legs.length - 1;
     const first = i === 0;

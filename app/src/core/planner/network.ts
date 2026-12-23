@@ -456,6 +456,9 @@ export function withWalkTransfers(
 /** The farthest a station's exit can be from its point (台北車站's are up to about 650 m); farther is an error in the feed. */
 export const EXIT_MAX_OFFSET_M = 800;
 
+/** Stations of one complex whose buildings are this close are one place to a rider (台北車站 BL12 and R10; not A1, 400 m off). */
+export const SAME_STATION_M = 100;
+
 function buildRail(metro: MetroNetwork, ids: readonly Id[], indexOf: ReadonlyMap<Id, number>, busStops: number): RailNetworkInfo {
   const n = ids.length;
   const stationOf = new Int32Array(n).fill(-1);
@@ -481,9 +484,11 @@ function buildRail(metro: MetroNetwork, ids: readonly Id[], indexOf: ReadonlyMap
       en: railShortName(st.nameEn),
       complex: complexIx.get(st.complex)!,
       platformS: platformS[s]!,
-      // An interchange's exits are all its lines' (TDX lists 西門's under BL11 only, none under G12).
+      // An interchange's exits are all its lines' (TDX lists 西門's under BL11 only, none under G12), but another building's only for a
+      // station that has none itself (紅樹林's light rail): 台北車站's M4 is the red and blue lines', a 10-minute walk from the Airport MRT.
       // An exit far from the station is a misplaced point in the feed (象山 exit 2 sits 3 km away): left out.
       exits: (metro.complexes.get(st.complex) ?? [st])
+        .filter(x => !exitsOf.has(st.id) || distM(st.lat, st.lon, x.lat, x.lon) <= SAME_STATION_M)
         .flatMap(x => exitsOf.get(x.id) ?? [])
         .filter(x => distM(st.lat, st.lon, x.lat, x.lon) <= EXIT_MAX_OFFSET_M),
       lat: st.lat,

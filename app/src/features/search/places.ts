@@ -60,6 +60,8 @@ export interface PlaceRow {
   /** Straight-line metres from the rider, when known. */
   distM: number | null;
   poiId?: string;
+  /** It is a train station itself (not its bike dock, or the hospital it is named after). */
+  transit?: boolean;
   /** Where the location comes from, for the credit line: © OpenStreetMap contributors, or a county's own dataset. */
   credit: string;
 }
@@ -72,9 +74,13 @@ function where(gaz: Gazetteer, lat: number, lon: number, lang: Lang): { text: st
   return { text: county ? `${name(d)} · ${name(county)}` : name(d), region: regionOf(gaz, d) };
 }
 
+/** The place data's categories of a train station: public_transport=station, building=train_station, building=transportation. */
+const STATION = /=(train_)?station$|g=transp/;
+
 /** Place search's hits as rows (streets are not searched: Ryan, 2026-12-11). `from`: the rider, for the distance. */
 export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang, from: { lat: number; lon: number } | null): PlaceRow[] {
   const out: PlaceRow[] = [];
+  const { pois } = places.index;
   for (const h of hits) {
     if (h.kind === 'street') continue;
     const lat = (h.kind === 'poi' ? h.lat : h.location.lat) / 1e5;
@@ -85,7 +91,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
       out.push({
         key: `poi:${h.id}`,
         kind: 'poi',
-        name: poiName(places.index.pois, h.poi, lang),
+        name: poiName(pois, h.poi, lang),
         sub: w.text,
         area: w.text,
         lat,
@@ -95,6 +101,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         inArea: PLAN_REGIONS.has(w.region),
         distM: d,
         poiId: h.id,
+        transit: STATION.test(pois.categories[pois.category[h.poi]!]!),
         credit: OSM_CREDIT,
       });
     } else {
@@ -152,6 +159,7 @@ export function placeEndpoint(r: PlaceRow): PlanPoint {
     lat: r.lat,
     lon: r.lon,
     ...(r.poiId ? { poiId: r.poiId } : {}),
+    ...(r.transit && { transit: true }),
     ...(r.approx ? { approx: true } : {}),
     ...(r.area ? { where: r.area } : {}),
   };

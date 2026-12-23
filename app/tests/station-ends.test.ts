@@ -1,0 +1,268 @@
+// A trip that ends at an MRT station ends there whichever way the rider chose the station: every way in goes through core/planner
+// stationOf and stationExits. And a station of two buildings a walk apart (台北車站's red and blue lines, and its Airport MRT) costs that
+// walk, before Start too. On the real network (metro.json), through the planner and the trip controller.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { metroStationName, parseMetroNetwork } from '../src/core/metro';
+import { metroFullName, searchMetroStations } from '../src/core/metro-station';
+import { metroMarks, metroShortName } from '../src/core/metro-style';
+import type { PlanPoint } from '../src/core/navigation';
+import { buildAddressBook } from '../src/core/places/address-book';
+import { buildPlaceIndex, searchPlaces } from '../src/core/places/place-search';
+import { parsePois } from '../src/core/places/pois';
+import type { Places } from '../src/core/places/transfer';
+import { buildTransitNetwork, walkSeconds } from '../src/core/planner/network';
+import { plan, stationEnd, stationOf, type Itinerary, type RailLeg, type WalkLeg } from '../src/core/planner/router';
+import { startTrip, type TripFix } from '../src/core/trip/trip';
+import { WalkNow } from '../src/core/trip/walk-now';
+import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+import { optionSteps } from '../src/features/plan/model';
+import { pickerRows } from '../src/features/plan/picker';
+import { placeEndpoint, placeRows } from '../src/features/search/places';
+import { TripController } from '../src/features/trip/controller';
+
+const INDEX = {
+  version: 1,
+  builtAt: 0,
+  sourceUpdatedAt: '',
+  locations: {},
+  routes: {},
+  sequences: {},
+  visitsByLocation: {},
+  stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+} as unknown as StaticIndex;
+const metro = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')))!;
+const NET = buildTransitNetwork(INDEX, metro);
+const marks = metroMarks(metro);
+const T0 = Date.parse('2026-12-16T10:00+08:00');
+const north = (p: { lat: number; lon: number }, m: number) => ({ lat: p.lat + m / 111_195, lon: p.lon });
+const st = (id: string) => {
+  const { lat, lon } = metro.stationById.get(id)!;
+  return { lat, lon };
+};
+const exitOf = (station: string, exit: string) => {
+  const { lat, lon } = metro.exits.find(e => e.station === station && e.exit === exit)!;
+  return { lat, lon };
+};
+/** A station tapped on the map (its disc or card), and one picked by name. */
+const disc = (id: string): PlanPoint => ({ kind: 'place', name: metro.stationById.get(id)!.nameZh, ...st(id), station: id });
+const byName = (q: string): PlanPoint => {
+  const row = pickerRows(
+    {
+      query: q,
+      stops: [],
+      places: [],
+      recents: [],
+      offerYou: false,
+      placeState: 'ready',
+      stations: searchMetroStations(metro, marks, q, 'zh-Hant'),
+    },
+    'zh-Hant',
+  )[0]!;
+  if (row.kind !== 'station') throw new Error(row.kind);
+  return row.end;
+};
+/** The main search's place row of a POI: `category` as the place data files it. */
+async function place(name: string, category: string, p: { lat: number; lon: number }): Promise<PlanPoint> {
+  const at = [p.lat, p.lon].map(v => String(Math.round(v * 1e5)));
+  const index = buildPlaceIndex(
+    parsePois(['n1', name, '', '0', ...at, '', '', ''].join('\t') + '\n', `${category}\n`),
+    await buildAddressBook([]),
+  );
+  const places = { index, gazetteer: { byId: new Map(), areas: [] } } as unknown as Places;
+  return placeEndpoint(placeRows(places, searchPlaces(index, name), 'zh-Hant', null)[0]!);
+}
+const planTo = (from: PlanPoint, to: PlanPoint) =>
+  plan(NET, {
+    from: { lat: from.lat, lon: from.lon, ...stationEnd(from) },
+    to: { lat: to.lat, lon: to.lon, ...stationEnd(to) },
+    departAt: T0,
+  });
+const lines = (it: Itinerary) => it.legs.flatMap(l => (l.kind === 'rail' ? [l.line] : []));
+
+/** The trip Start makes of `it`, with the fixes that `go` feeds it. */
+function trip(to: PlanPoint, it: Itinerary) {
+  let now = T0;
+  let fix: TripFix | null = null;
+  let onFix: (f: TripFix) => void = () => {};
+  const c = new TripController({
+    index: () => INDEX,
+    network: () => NET,
+    lang: () => 'en',
+    now: () => now,
+    arrivals: () => Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult),
+    fix: () => fix,
+    onFix: fn => ((onFix = fn), () => {}),
+    after: () => () => {},
+  });
+  c.start({ name: to.name, lat: to.lat, lon: to.lon, ...stationEnd(to) }, it);
+  const go = (p: { lat: number; lon: number }, s: number) => {
+    now += s * 1000;
+    fix = { ...p, at: now, accuracy: 10 };
+    onFix(fix);
+    return c.trip!.stage;
+  };
+  /** Out of the station by the exit at `p` after `underS` without a fix, then on from it at walking pace; the stages passed. */
+  const outAt = (p: { lat: number; lon: number }, underS = 300) =>
+    Array.from({ length: 8 }, (_, k) => go(north(p, -k * 12), k ? 15 : underS));
+  return { c, go, outAt };
+}
+/** On board: at the platform it boards at, then between stations. */
+function ride(t: ReturnType<typeof trip>, it: Itinerary) {
+  const l = it.legs.find((l): l is RailLeg => l.kind === 'rail')!;
+  t.go(l.from, 600);
+  // Fixes along the first half of the way, then none (below ground).
+  const half = l.path.slice(1, Math.ceil(l.path.length / 2) + 1);
+  for (const [lon, lat] of half) t.go({ lat: lat!, lon: lon! }, 30);
+  expect(t.c.trip!.stage).toMatch(/ride|getOff/);
+}
+
+describe('a trip to 士林 (R16) ends at its exit 2, about 70 m from its middle, however it was chosen', () => {
+  const out = exitOf('R16', '2');
+  const ways: [string, () => PlanPoint | Promise<PlanPoint>][] = [
+    ['its disc or card', () => disc('R16')],
+    ['its row in the planner’s search', () => byName('士林')],
+    ['that row from the recents (stored, read back)', () => JSON.parse(JSON.stringify(byName('士林'))) as PlanPoint],
+    [
+      'a recent kept before rows said which station they are',
+      () => {
+        const { kind, name, lat, lon } = byName('士林');
+        return { kind, name, lat, lon };
+      },
+    ],
+    ['the station as a place in the main search', () => place('士林', 'public_transport=station', north(st('R16'), 60))],
+    ['its building as a place', () => place('捷運士林站', 'building=train_station', st('R16'))],
+    ['a pin dropped on it', () => ({ kind: 'pin', name: '', ...north(st('R16'), 30) })],
+    ['a bus stop at it', () => ({ kind: 'stop', name: '捷運士林站', ...north(st('R16'), 40), locationId: 'tpe:x' })],
+  ];
+  it.each(ways)('%s', async (_, way) => {
+    const to = await way();
+    const it0 = planTo(disc('R14'), to).itineraries.find(i => i.legs.at(-1)!.kind === 'rail')!;
+    expect(it0, 'the plan ends on the train').toBeTruthy();
+    const t = trip(to, it0);
+    ride(t, it0);
+    const stages = t.outAt(out);
+    expect(stages.at(-1)).toBe('arrived');
+    expect(stages).not.toContain('finalWalk');
+  });
+
+  it('a place that is not a station is walked to: a bike dock named after it, a hospital beside its own', async () => {
+    const dock = await place('捷運士林站', 'amenity=bicycle_rental', north(st('R16'), 90));
+    const hospital = await place('萬芳醫院', 'amenity=hospital', north(st('BR04'), 78));
+    for (const p of [dock, hospital]) expect(stationEnd(p)).toEqual({});
+    expect(planTo(disc('BR01'), hospital).itineraries.every(i => i.legs.at(-1)!.kind === 'walk')).toBe(true);
+  });
+  it('every station’s row kept from before is still that station', () => {
+    for (const s of metro.stations)
+      for (const lang of ['zh-Hant', 'en'] as const) {
+        const m = marks.find(x => x.stations.includes(s.id))!;
+        const old = {
+          kind: 'place' as const,
+          name: metroFullName(metroShortName(metroStationName(s, lang)), lang),
+          lat: m.lat,
+          lon: m.lon,
+        };
+        const end = stationOf(NET, { ...old, ...stationEnd(old) });
+        expect(metro.stationById.get(end.station ?? '')?.complex, `${s.id} ${old.name}`).toBe(s.complex);
+      }
+  });
+  it('a place beside a station’s middle, left by a far exit: the walk to it is still shown', async () => {
+    const shop = await place('公館商店', 'shop=books', north(st('BL12'), 40));
+    const it0 = planTo(disc('BL18'), shop).itineraries.find(i => lines(i).join() === 'BL' && i.legs.at(-1)!.kind === 'rail')!;
+    const pin: PlanPoint = { kind: 'pin', name: '', lat: shop.lat, lon: shop.lon };
+    for (const to of [shop, pin]) {
+      const t = trip(to, it0);
+      ride(t, it0);
+      const stages = t.outAt(exitOf('BL12', 'M2'));
+      expect(stages).toContain('finalWalk');
+      expect(stages).not.toContain('arrived');
+    }
+  });
+  it('a train station of another railway, farther off, is not the MRT’s', async () => {
+    const far = await place('板橋', 'public_transport=station', north(st('BL07'), 400));
+    expect(planTo(disc('BL05'), far).itineraries.every(i => i.legs.at(-1)!.kind === 'walk')).toBe(true);
+  });
+});
+
+describe('台北車站: two buildings, ten minutes apart', () => {
+  const A12 = disc('A12');
+  const firstWalk = (it: Itinerary) => it.legs[0] as WalkLeg;
+  const M4 = exitOf('BL12', 'M4');
+
+  it('from the red and blue lines’ building to the airport: the published 10 minutes first, tapped or by name', () => {
+    for (const from of [disc('BL12'), disc('R10'), byName('台北車站')]) {
+      const it0 = planTo(from, A12).itineraries[0]!;
+      expect(lines(it0)).toEqual(['A']);
+      const w = firstWalk(it0);
+      expect(w.kind).toBe('walk');
+      expect((w.arriveAt - w.departAt) / 60_000).toBe(10);
+      expect(w.change).toEqual({ estimated: true, throughGates: true });
+      expect((it0.legs[1] as RailLeg).from.exit).toBeUndefined();
+      const step = optionSteps(it0, INDEX, 'en', { origin: from.name, originYou: false, destination: A12.name })[1]!;
+      expect(step).toMatchObject({
+        kind: 'walk',
+        min: 10,
+        gates: true,
+        maps: null,
+        aria: 'Walk about 10 min (estimated), exit and re-enter the gates',
+      });
+    }
+  });
+  it('from the Airport MRT’s own building: no walk', () => {
+    expect(planTo(disc('A1'), A12).itineraries[0]!.legs[0]!.kind).toBe('rail');
+  });
+  it('a complex’s other building typed by its own name or code starts there', () => {
+    expect(byName('新埔')).toMatchObject({ name: '捷運新埔站', station: 'BL08' });
+    expect(byName('新埔民生')).toMatchObject({ name: '捷運新埔民生站', station: 'Y17' });
+    expect(byName('A1')).toMatchObject({ name: '捷運台北車站', station: 'A1' });
+    expect(planTo(byName('新埔民生'), disc('Y14')).itineraries[0]!.legs[0]!.kind).toBe('rail');
+  });
+  it('after Start, on the way there: the walk left from where the rider is, not still 10 minutes', () => {
+    const it0 = planTo(byName('台北車站'), A12).itineraries[0]!;
+    const near = { ...north(st('A1'), 120), at: T0 };
+    const s = { ...startTrip({ name: A12.name, ...st('A12') }, it0, null), last: near };
+    const w = firstWalk(new WalkNow().of(s, undefined, NET).itinerary);
+    expect((w.arriveAt - w.departAt) / 60_000).toBeLessThan(7);
+    // 120 m of street and the way down.
+    const down = NET.rail!.platformS[NET.indexOf.get('metro:A1')!]!;
+    expect((w.arriveAt - w.departAt) / 1000).toBeGreaterThan(walkSeconds(120) + down - 5);
+    // And no jump down to a street estimate with the first steps (板橋: 11 minutes, then 6).
+    const banqiao = planTo(byName('板橋'), disc('Y14')).itineraries[0]!;
+    const off = { ...north(st('BL07'), 20), at: T0 };
+    const first = new WalkNow().of({ ...startTrip({ name: 'Y14', ...st('Y14') }, banqiao, null), last: off }, undefined, NET);
+    const left = firstWalk(first.itinerary);
+    expect((left.arriveAt - left.departAt) / 60_000).toBeGreaterThan(9);
+  });
+  it('from the street at exit M4: not by M4, which is the other building’s', () => {
+    const w = firstWalk(planTo({ kind: 'pin', name: '', ...M4 }, A12).itineraries[0]!);
+    expect((w.arriveAt - w.departAt) / 60_000).toBeGreaterThan(8);
+  });
+
+  it('from the airport to the tapped red and blue building: past the Airport MRT’s exits, over at its own', () => {
+    const to = disc('BL12');
+    const it0 = planTo(A12, to).itineraries.find(i => lines(i).join() === 'A')!;
+    const w = it0.legs.at(-1) as WalkLeg;
+    expect((w.arriveAt - w.departAt) / 60_000).toBe(10);
+    const t = trip(to, it0);
+    ride(t, it0);
+    expect(t.outAt(exitOf('A1', 'A1-E2'))).not.toContain('arrived');
+    expect(t.c.trip!.stage).toBe('finalWalk');
+    expect(t.outAt(M4, 420).at(-1)).toBe('arrived');
+  });
+  it('from the airport to 台北車站 by name: over at the Airport MRT’s own exit', () => {
+    const to = byName('台北車站');
+    const it0 = planTo(A12, to).itineraries.find(i => lines(i).join() === 'A')!;
+    expect(it0.legs.at(-1)!.kind).toBe('rail');
+    const t = trip(to, it0);
+    ride(t, it0);
+    expect(t.outAt(exitOf('A1', 'A1-E2')).at(-1)).toBe('arrived');
+  });
+  it('by the red line to the tapped Airport MRT: past exit M4, over at its own', () => {
+    const to = disc('A1');
+    const it0 = planTo(disc('R14'), to).itineraries.find(i => lines(i).join() === 'R')!;
+    const t = trip(to, it0);
+    ride(t, it0);
+    expect(t.outAt(M4)).not.toContain('arrived');
+    expect(t.outAt(exitOf('A1', 'A1-E2'), 420).at(-1)).toBe('arrived');
+  });
+});

@@ -646,11 +646,12 @@ export class PlanController {
    * at the rider's fix (a trip planned again from where the rider is), whatever the plan's start was.
    */
   stepsOf(it: Itinerary, lang: Lang, v: PlanView = this.s.get(), fromYou = false): PlanStep[] {
+    const to = stationEnd(v.trip.to);
     return optionSteps(it, this.d.index(), lang, {
       origin: fromYou ? tr(lang, '你的位置', 'Your location') : (v.from?.name ?? ''),
       originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
-      destinationStation: !!stationEnd(v.trip.to).station,
+      destinationStation: !!to.station || !!to.transit,
     });
   }
 

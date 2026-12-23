@@ -104,8 +104,8 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>`;
 }
 
-function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): string {
-  return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row')}</span>${maps}</div>`;
+function walkRowHtml(min: number, aria: string, lang: Lang, maps: string, gates = false): string {
+  return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row', gates ? tr(lang, '（需出站再進站）', ', exit and re-enter the gates') : '')}</span>${maps}</div>`;
 }
 
 function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean, still = false): string {
@@ -117,7 +117,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
         s.name,
       )}${exitRingHtml(s.exit)}</span>${s.time ? `<span class="pl-at" aria-hidden="true">${esc(s.time)}</span>` : ''}</li>`;
     case 'walk':
-      return `<li class="pl-step is-walk">${walkRowHtml(s.min, s.aria, lang, s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : '')}</li>`;
+      return `<li class="pl-step is-walk">${walkRowHtml(s.min, s.aria, lang, s.maps && !walkOnly ? mapsLinkHtml(s.maps, ui, lang) : '', s.gates)}</li>`;
     case 'ride': {
       const c = s.change;
       const style = `--pl-c:${esc(rideColour(s.ride, paletteColor))}`;
