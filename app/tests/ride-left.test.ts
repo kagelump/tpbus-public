@@ -120,6 +120,6 @@ describe('RideLeftWatch', () => {
     const place = { ...route(ROAD, 'proximity'), coordinates: [[frame.lon(500), 25]] as const } as unknown as RideRouteSnapshot;
     const watch = new RideLeftWatch(status({ alertDistanceM: undefined }), place, T);
     const at = (x: number, s: number) => watch.fix({ lon: frame.lon(x), lat: 25, at: T + s * 1000, accuracy: 10 }, T + s * 1000);
-    expect([at(400, 0), at(490, 5), at(720, 10), at(760, 15), at(800, 20)]).toEqual([false, false, false, false, true]);
+    expect([at(400, 0), at(490, 5), at(1120, 10), at(1160, 15), at(1200, 20)]).toEqual([false, false, false, false, true]);
   });
 });

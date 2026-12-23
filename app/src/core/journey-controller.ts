@@ -150,7 +150,7 @@ export type JourneyEvent =
   | { type: 'reminder'; status: RideStatus | null; snapshot?: RideRouteSnapshot; plate?: string }
   /** The rider closed a final state on the bar. */
   | { type: 'dismiss' }
-  /** After the alert, the rider's position is clearly past or away from the get-off stop; `riding`: at a bus's speed, so carried past it. */
+  /** After the alert, the rider's position is clearly past or away from the get-off stop; `riding`: at a bus's speed, so perhaps carried past it. */
   | { type: 'left'; riding?: boolean }
   /** From the candidate service (D9). */
   | { type: 'candidates'; list: CandidateWatch[] }
@@ -202,6 +202,8 @@ export function finalCardMs(status: RideStatus): number {
 
 /** How long the bar says the rider has left the stop before it goes. */
 export const LEFT_CARD_MS = 8_000;
+/** The same when the rider is moving at a bus's speed. */
+export const CARRIED_CARD_MS = 120_000;
 
 /**
  * When the bar's final card goes by itself, or null. "Get off next" and "Destination passed" are out of date `finalCardMs` after the ride
@@ -466,8 +468,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
     }
     case 'left':
       if (s.reminder?.status.state !== 'alerted' || s.leftUntil !== undefined) return done(s);
-      // Carried past the stop, the rider may look up only later: the line stays as long as the card would.
-      return done({ ...s, leftUntil: e.riding ? Infinity : now + LEFT_CARD_MS });
+      // Carried past the stop, the rider may look up only later. Not for long: they may as well have changed to another bus.
+      return done({ ...s, leftUntil: now + (e.riding ? CARRIED_CARD_MS : LEFT_CARD_MS) });
     case 'candidates': {
       // The list replaces the live candidates. Retired ones stay retired, listed or not (the committed one is the trip), so a missed
       // bus can fall back to the next.

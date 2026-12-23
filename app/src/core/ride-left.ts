@@ -35,7 +35,7 @@ export class RideLeftWatch {
   private readonly loops: boolean = false;
   private readonly leftM: number = LEFT_M;
   private readonly lateAt: number;
-  /** Once left: whether at a bus's speed, so carried past the stop. */
+  /** Once left: whether at a bus's speed, so perhaps carried past the stop. */
   riding = false;
   private atStop = false;
   private away = 0;
@@ -50,6 +50,7 @@ export class RideLeftWatch {
     this.stop = point ? { lon: point[0], lat: point[1] } : null;
     this.lateAt = endedAt + Math.max(LATE_MS, 2000 * (status.alertSeconds ?? 0));
     this.reachM = status.alertDistanceM ?? 0;
+    if (route.mode) this.leftM = LEFT_UNSHAPED_M;
     if (route.mode === 'proximity' || !this.stop) return;
     let from = to - 1;
     while (from > 0 && isPassBy(stops[from]!)) from--;
@@ -66,7 +67,6 @@ export class RideLeftWatch {
     }
     if (route.mode === 'stop-sequence') {
       this.reachM = Math.max(this.reachM, 1.5 * left); // straight lines: the road is longer
-      this.leftM = LEFT_UNSHAPED_M;
     } else {
       this.leg = leg;
       if (status.alertDistanceM === undefined) this.reachM = left;

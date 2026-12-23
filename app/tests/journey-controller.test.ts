@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../src/core/geometry/frame';
 import { encodePattern } from '../src/core/geometry/roadshapes';
 import {
+  CARRIED_CARD_MS,
   FINAL_CARD_MS,
   idleJourney,
   journeyDeadline,
@@ -214,7 +215,7 @@ describe('the reminder as the journey', () => {
     expect(until({ alertDistanceM: 6000 })).toBe(T + 36 * 60_000);
     expect(until({ alertSeconds: 1100, alertDistanceM: 5000 })).toBe(T + 2_200_000);
     expect(until({ alertDistanceM: 15_000 })).toBe(T + 60 * 60_000);
-    expect(until({}, [{ type: 'left', riding: true }])).toBe(T + FINAL_CARD_MS);
+    expect(until({}, [{ type: 'left', riding: true }])).toBe(T + CARRIED_CARD_MS);
   });
 
   it('does not take a ride that native ended only at this launch for a recent one', () => {
