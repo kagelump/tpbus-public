@@ -77,10 +77,11 @@ export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (
   );
   return rows.map(({ p, full, starts, city, tell }) => {
     const [name, bracket] = stopLines(full);
+    const where = [...tell, cities ? city : ''].filter(Boolean).join(' · ');
     return {
-      end: { kind: 'stop', name: full, lat: p.lat, lon: p.lon, locationId: p.id },
+      end: { kind: 'stop', name: full, lat: p.lat, lon: p.lon, locationId: p.id, ...(where ? { where } : {}) },
       name,
-      sub: [bracket, ...tell, cities ? city : ''].filter(Boolean).join(' · '),
+      sub: [bracket, where].filter(Boolean).join(' · '),
       starts,
     };
   });

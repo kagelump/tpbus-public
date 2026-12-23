@@ -94,6 +94,14 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+:is(#plan-sheet, #trip-sheet) .pl-end-name small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.2;
+  color: var(--muted, #5b6670);
+}
 :is(#plan-sheet, #trip-sheet) .pl-end-word {
   font-size: 13px;
   color: var(--muted, #5b6670);

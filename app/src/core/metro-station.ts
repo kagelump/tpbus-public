@@ -2,6 +2,7 @@
 // station, with its two ends and how often trains run now; near a direction's last train the line's row splits per direction, and a
 // closed line says when the first train is. Times are the timetable's (core/metro.ts), never live: frequencies read `每 N 分`, never a
 // countdown. In the MRT chunk (features/metro): nothing here is in the launch bundle.
+import { distM } from './geo';
 import { tr, type Lang } from './i18n';
 import {
   firstLastAt,
@@ -298,9 +299,11 @@ export function metroSearchKey(s: string): string {
     .replace(/[-‐‑'’.()（）]/g, '');
 }
 
-/** Whether a query searches stations: not only digits, and at least one Chinese character or two letters (`R1` counts). */
+/** Whether a query searches stations: not only digits (but 101), and at least one Chinese character or two letters (`R1` counts). */
 export function wantsMetro(q: string): boolean {
   const k = metroSearchKey(q);
+  // 101 is a station (台北101/世貿) as well as a route; every other number is only a route's.
+  if (k === '101') return true;
   if (!k || /^\d+$/.test(k)) return false;
   return /\p{Script=Han}/u.test(k) || (k.match(/[a-z]/g) ?? []).length >= 2 || /^[a-z]{1,2}\d{1,2}a?$/.test(k);
 }
@@ -335,8 +338,16 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
   return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
 }
 
-/** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). */
-export function searchMetroStations(net: MetroNetwork, marks: readonly MetroMark[], q: string, lang: Lang, limit = 3): MetroSearchRow[] {
+/** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). Of equal
+ *  matches the nearest to `from` come first (醫院: the hospitals near you), or with no `from` the shortest names. */
+export function searchMetroStations(
+  net: MetroNetwork,
+  marks: readonly MetroMark[],
+  q: string,
+  lang: Lang,
+  from?: { lat: number; lon: number } | null,
+  limit = 3,
+): MetroSearchRow[] {
   const k = metroSearchKey(q);
   if (!k) return [];
   const typed = words(q);
@@ -377,7 +388,10 @@ export function searchMetroStations(net: MetroNetwork, marks: readonly MetroMark
       score,
     });
   }
-  return out.sort((a, b) => a.score - b.score || a.name.length - b.name.length || (a.complex < b.complex ? -1 : 1)).slice(0, limit);
+  const far = (r: MetroSearchRow) => (from ? distM(from.lat, from.lon, r.lat, r.lon) : 0);
+  return out
+    .sort((a, b) => a.score - b.score || far(a) - far(b) || a.name.length - b.name.length || (a.complex < b.complex ? -1 : 1))
+    .slice(0, limit);
 }
 
 // ---- Taps ----

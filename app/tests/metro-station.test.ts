@@ -133,6 +133,18 @@ describe('MRT stations in search', () => {
     expect(searchMetroStations(net, marks, 'world trade', 'en')[0]).toMatchObject({ score: 1 });
     expect(searchMetroStations(net, marks, 'stat', 'en').filter(r => r.score <= 2)).toEqual([]);
   });
+  it('of equal matches the nearest come first, never above a better match', () => {
+    const near = (q: string, lat: number, lon: number) => searchMetroStations(net, marks, q, 'zh-Hant', { lat, lon }).map(r => r.name);
+    expect(near('醫院', 25.0418, 121.5165)[0]).toBe('台大醫院');
+    expect(near('醫院', 24.9994, 121.5581)[0]).toBe('萬芳醫院');
+    expect(near('中山', 25.0626, 121.5265).slice(0, 2)).toEqual(['中山', '中山國小']);
+  });
+  it('101 is a station too', () => {
+    expect(wantsMetro('101')).toBe(true);
+    expect(names('101')).toEqual(['台北101/世貿']);
+    expect(metroSectionAt(searchMetroStations(net, marks, '101', 'en'))).toBe('near');
+    for (const q of ['1', '10', '1011']) expect(wantsMetro(q), q).toBe(false);
+  });
   it('a single character or a number alone is not a station search', () => {
     expect(wantsMetro('2')).toBe(false);
     expect(wantsMetro('307')).toBe(false);

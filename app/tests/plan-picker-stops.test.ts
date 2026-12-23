@@ -51,6 +51,17 @@ describe('the picker’s stop rows', () => {
   const district = (lang: 'zh-Hant' | 'en') => (lat: number) =>
     lat > 25 ? (lang === 'en' ? 'Ruifang District' : '瑞芳區') : lang === 'en' ? 'Xindian District' : '新店區';
 
+  it('the picked end keeps what tells it apart, without the road its name already has', () => {
+    const ends = (places: Place[]) =>
+      pickerStops(
+        places.map(place => ({ place, starts: true })),
+        'zh-Hant',
+        district('zh-Hant'),
+      ).map(r => [r.end.name, r.end.where]);
+    expect(ends(gas)[1]).toEqual(['加油站', '新烏路二段198巷 · 新店區']);
+    expect(ends([at('c1', '市政府(松壽)', '', 25.03588, 121.56471)])).toEqual([['市政府(松壽)', undefined]]);
+  });
+
   it('tells namesakes in one city apart by district, and by road too when the district is the same', () => {
     expect(rows(gas, 'zh-Hant', district('zh-Hant')).map(r => r[1])).toEqual(['瑞芳區', '新烏路二段198巷 · 新店區', '寶橋路 · 新店區']);
     expect(rows(gas, 'en', district('en')).map(r => r[1])).toEqual([

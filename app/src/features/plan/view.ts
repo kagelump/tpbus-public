@@ -200,12 +200,14 @@ function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
     empty = true;
     name = tr(lang, '選擇出發地', 'Choose a start');
   }
+  const where = !empty && t && t.kind !== 'you' ? (t.where ?? '') : '';
+  const said = where ? `${name}${tr(lang, '，', ', ')}${where}` : name;
   const icon = end === 'to' ? 'is-dest' : t?.kind === 'you' && !empty ? 'is-you' : 'is-start';
   const label =
     end === 'from'
-      ? tr(lang, `出發地：${name}，按兩下更改`, `Start: ${name}. Double-tap to change`)
-      : tr(lang, `目的地：${name}，按兩下更改`, `Destination: ${name}. Double-tap to change`);
-  return `<button type="button" class="pl-end${empty ? ' is-empty' : ''}" data-end="${end}" aria-label="${esc(label)}"><span class="pl-end-icon ${icon}" aria-hidden="true"></span><span class="pl-end-word" aria-hidden="true">${word}</span><span class="pl-end-name">${esc(name)}</span></button>`;
+      ? tr(lang, `出發地：${said}，按兩下更改`, `Start: ${said}. Double-tap to change`)
+      : tr(lang, `目的地：${said}，按兩下更改`, `Destination: ${said}. Double-tap to change`);
+  return `<button type="button" class="pl-end${empty ? ' is-empty' : ''}" data-end="${end}" aria-label="${esc(label)}"><span class="pl-end-icon ${icon}" aria-hidden="true"></span><span class="pl-end-word" aria-hidden="true">${word}</span><span class="pl-end-name">${esc(name)}${where ? `<small>${esc(where)}</small>` : ''}</span></button>`;
 }
 
 function liveNoteText(v: PlanView, lang: Lang): string {

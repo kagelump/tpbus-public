@@ -695,6 +695,13 @@ describe('planSheetHtml', () => {
     const html = planSheetHtml(base, 'zh-Hant', UI);
     expect(html).toMatch(/data-end="from"[^>]*aria-label="出發地：你的位置，按兩下更改"/);
     expect(html).toMatch(/data-end="to"[^>]*aria-label="目的地：目的地，按兩下更改"/);
+    const where = planSheetHtml(
+      { ...base, trip: { ...base.trip, to: { kind: 'place', name: '目的地', lat: 25, lon: 121.52, where: '寶橋路 · 新店區' } } },
+      'zh-Hant',
+      UI,
+    );
+    expect(where).toMatch(/data-end="to"[^>]*aria-label="目的地：目的地，寶橋路 · 新店區，按兩下更改"/);
+    expect(where).toContain('目的地<small>寶橋路 · 新店區</small>');
     expect(html).toContain('對調出發地和目的地');
     expect(html).toContain('現在出發 ▾');
     expect(html).toContain('規劃路線中');

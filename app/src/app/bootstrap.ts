@@ -2212,6 +2212,7 @@ export function bootstrap(env: AppEnv): void {
             return place ? [{ place, starts: startsWithQuery(h) }] : [];
           }),
         metro: metroMap.network,
+        here: userFix,
         places: {
           get state() {
             return placeSource.state;
