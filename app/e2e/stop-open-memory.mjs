@@ -158,7 +158,14 @@ try {
   const after = [];
   for (let i = 0; i < CYCLES; i++) {
     await cycle();
-    after.push(await measure());
+    // A busy machine can read the close's last listeners (about 54, with no DOM node of theirs left) up to 250 ms before they go. Read
+    // again: a leaked one stays, and still fails below.
+    let m = await measure();
+    for (let k = 0; k < 4 && Math.abs(m.jsEventListeners - base.jsEventListeners) > LISTENER_SLACK; k++) {
+      await page.waitForTimeout(250);
+      m = await measure();
+    }
+    after.push(m);
   }
   const last = after.at(-1);
   const grew = last.heapMB - base.heapMB;

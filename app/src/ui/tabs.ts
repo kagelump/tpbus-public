@@ -53,7 +53,8 @@ export function renderTabsHtml(
   return place.locations
     .map((l, i) => {
       const pal = palOf(i),
-        { direction } = tabLabel(l.id, index, lang),
+        // "Southeastbound" is wider than a quarter of the sheet: a tab says "Southeast to …".
+        direction = tabLabel(l.id, index, lang).direction.replace('bound', ''),
         best = tabBest(place, l.id, result, now, lang);
       const time = best
         ? `<span class="t${best.label.kind === 'now' ? ' dueNow' : ''}" aria-hidden="true">${timeHtml(best.label, lang)}</span>`
