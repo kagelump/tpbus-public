@@ -71,6 +71,11 @@ export interface PlanOptions {
   walks?: PlannerWalks;
   /** Only the way that arrives soonest is wanted (core/planner/first.ts): no search for a bus about to leave or a shorter walk. */
   soonest?: boolean;
+  /**
+   * Only the way with these rides, by their stops, however much sooner another or the walk would be (a trip under way: the one its rider
+   * picked). `elsewhere`: its first route may also be boarded at another of its stops.
+   */
+  way?: { rides: readonly RideLeg[]; elsewhere?: boolean };
 }
 
 /** One walk's numbers, as core/walking reports them. */
@@ -514,6 +519,7 @@ const LEAVING_WALK_GAIN_S = 10 * 60;
 export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = {}): Plan {
   const wait = opts.wait ?? headwayWait;
   const accessM = req.accessM ?? ACCESS_MAX_M;
+  if (opts.way) return raptor(net, req, wait, accessM, INF, opts.walks, undefined, opts.way);
   const t0 = req.departAt / 1000;
   const itineraries: Itinerary[] = [];
   const directM = distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon);
@@ -605,7 +611,7 @@ function paretoFront(its: Itinerary[]): Itinerary[] {
 
 /**
  * One RAPTOR search: the earliest arrival for each number of rides, walking at most `accessM` at either end. With `only`, it rides only
- * the patterns that pass it.
+ * the patterns that pass it. With `way`, only its rides, in order.
  */
 function raptor(
   net: TransitNetwork,
@@ -615,8 +621,9 @@ function raptor(
   beat: number,
   walks: PlannerWalks | undefined,
   only?: (p: Pattern) => boolean,
+  way?: PlanOptions['way'],
 ): { itineraries: Itinerary[]; empty?: Plan['empty'] } {
-  const rounds = Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
+  const rounds = way?.rides.length ?? Math.max(1, Math.min(5, (req.maxTransfers ?? 2) + 1));
   const n = net.ids.length;
   const t0 = req.departAt / 1000; // seconds; internal times are epoch seconds
   const itineraries: Itinerary[] = [];
@@ -674,6 +681,7 @@ function raptor(
     const prevReady = ready[k]!;
     const arr = new Float64Array(n).fill(INF);
     const parents: (RideParent | undefined)[] = [];
+    const as = way?.rides[k];
     for (const [pi, start] of from) {
       const p = net.patterns[pi]!;
       let board = -1;
@@ -683,7 +691,7 @@ function raptor(
       for (let pos = start; pos < p.stops.length; pos++) {
         const s = p.stops[pos]!;
         if (s < 0) continue;
-        if (board >= 0) {
+        if (board >= 0 && (!as || net.ids[s] === as.to.locationId)) {
           const t = boardDepart + rideS(p, board, pos, boardInfo!.tripAt);
           if (t < arr[s]! && t < bestArrive[s]! && t < bestTarget) {
             arr[s] = t;
@@ -694,6 +702,7 @@ function raptor(
         }
         const r = prevReady[s]!;
         if (r === INF || !p.boardable[pos]) continue;
+        if (as && net.ids[s] !== as.from.locationId && !(way.elsewhere && !k && p.routeId === as.routeId)) continue;
         const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
         const dep = r + w.waitS;
@@ -727,7 +736,7 @@ function raptor(
 
     // Can the destination be reached sooner after this many rides?
     let roundBest: { stop: number; at: number } | null = null;
-    for (const [s, ws] of egressS) {
+    for (const [s, ws] of way && k < rounds - 1 ? [] : egressS) {
       const t = arr[s]! + ws;
       if (t < bestTarget && (!roundBest || t < roundBest.at)) roundBest = { stop: s, at: t };
     }
@@ -738,7 +747,8 @@ function raptor(
     if (k === rounds - 1) break;
 
     // Ready for the next ride: where this round's rides arrived (after a buffer), and the stops a short walk from there.
-    const next = Float64Array.from(prevReady);
+    // By `way` only from this ride's end: not on foot past it to the next.
+    const next = way ? new Float64Array(n).fill(INF) : Float64Array.from(prevReady);
     const nextFrom = readyFrom[k]!.slice();
     const improve = (t: number, at: number, parent: ReadyParent) => {
       if (at < next[t]! && at < bestTarget) {

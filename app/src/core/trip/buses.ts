@@ -64,6 +64,26 @@ const OVERDUE_SORT_S = 10 * 60;
 
 const NOT_HERE: ReadonlySet<LiveArrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
 
+/** The feed says, now, that the route does not run here. Not from an old row: last night's 末班已過 says nothing this morning. */
+const notHere = (a: LiveArrival | undefined, now: number): boolean =>
+  !!a &&
+  a.tier !== 'scheduled' &&
+  a.sourceUpdatedAt != null &&
+  Math.abs(now - a.sourceUpdatedAt) <= FRESHNESS.planEtaMs &&
+  NOT_HERE.has(a.status);
+
+/** When the feed said so of every bus that would do (its oldest such row); 0 when it does not. */
+export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): number {
+  let at = Infinity;
+  for (const c of cands) {
+    const stopId = net.patterns[c.pattern]!.stopIds[c.boarding];
+    const a = arrivals.find(a => a.routeId === c.routeId && a.stopId === stopId);
+    if (!notHere(a, now)) return 0;
+    at = Math.min(at, a!.sourceUpdatedAt!);
+  }
+  return cands.length ? at : 0;
+}
+
 /**
  * The rows for a stop: candidates with their times, soonest first (at the stop, then by live minutes, listed times and
  * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
@@ -77,9 +97,7 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
     const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
     const clock = a?.sourceUpdatedAt;
-    // "Not running here now" only from a fresh row: last night's 末班已過 says nothing this morning.
-    const current = clock != null && Math.abs(now - clock) <= FRESHNESS.planEtaMs;
-    if (a && a.tier !== 'scheduled' && current && NOT_HERE.has(a.status)) continue;
+    if (notHere(a, now)) continue;
     const fresh =
       a &&
       a.tier !== 'scheduled' &&

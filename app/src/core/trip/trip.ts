@@ -140,7 +140,7 @@ export const TRIP = {
   /** Without a known route, the get-off warning comes this close to the stop. */
   getOffUnknownM: 500,
   rideMovedM: 500,
-  /** Silent re-plan bar: another way must arrive at least this much sooner. */
+  /** Another stop of the trip's own route must bring the rider there at least this much sooner. */
   replanGainMs: 5 * 60_000,
   /** A train: within this of a later station of the ride (or of the next train's, after a change), the rider is on it. */
   railStationM: 250,
