@@ -170,6 +170,18 @@ try {
   assert.ok((await kmTo(untouched, TAICHUNG)) < 1, 'never touched: the map went with the sheet');
   await untouched.close();
   console.log('back after 90 s, the map never touched: the map goes with the sheet');
+  // A screen reader's tap is only a click: it counts as using the app.
+  const spoken = await open(TAIPEI);
+  await spoken.evaluate(at => window.__fixComes(at), TAIPEI);
+  await spoken.waitForTimeout(1500);
+  await spoken.evaluate(() => document.getElementById('home-handle').click());
+  await spoken.evaluate(() => window.__away(90_000));
+  await spoken.waitForTimeout(500);
+  await spoken.evaluate(at => window.__fixComes(at), TAICHUNG);
+  await countyLoads(spoken, 'back soon, used with a screen reader');
+  await spoken.waitForTimeout(1500);
+  assert.ok((await kmTo(spoken, TAIPEI)) < 2, 'used with a screen reader: the map stays');
+  await spoken.close();
   const busy = await open(TAIPEI);
   await busy.locator('#q').tap();
   await busy.evaluate(at => window.__fixComes(at), TAIPEI);

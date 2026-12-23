@@ -356,7 +356,7 @@ export function renderHomeGlance(v: HomeView): string {
   const slots = model.carousel.map((s, i) => `<div role="listitem" class="hc-slot" data-i="${i}">${homeCard(s, v)}</div>`).join('');
   const dots =
     model.carousel.length > 1
-      ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i data-i="${i}"${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>`
+      ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i class="dot${i ? '' : ' on'}" data-i="${i}"></i>`).join('')}</div>`
       : '';
   const carousel = slots
     ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}${moreStopsNote(v)}`

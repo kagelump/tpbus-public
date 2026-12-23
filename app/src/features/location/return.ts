@@ -27,7 +27,7 @@ export interface ReturnDeps {
   lang(): Lang;
   now(): number;
 }
-const TOUCHES = ['pointerdown', 'wheel', 'keydown'] as const;
+const TOUCHES = ['pointerdown', 'click', 'wheel', 'keydown'] as const; // a screen reader's tap is only a click
 
 /** Watch for returns until the returned function is called. */
 export function watchReturns(
@@ -43,6 +43,7 @@ export function watchReturns(
   };
   const onVisibility = () => {
     if (doc.hidden) {
+      d.announce(''); // the same words after the next return are news again to a screen reader
       if (back && d.now() - back.at > RETURN_WAIT_MS) done();
       back = null;
       const f = d.location.get().fix;

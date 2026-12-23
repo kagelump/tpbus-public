@@ -1824,7 +1824,6 @@ export function bootstrap(env: AppEnv): void {
     const journey = pendingJourneyOpen;
     pendingJourneyOpen = null;
     if (journey) {
-      launch.stop();
       openJourneyRoute(journey.routeId, journey.direction, journey.occurrence);
     }
     keepQuick(); // the next launch draws these stops from the small copy, unless it already holds them
@@ -3536,6 +3535,7 @@ export function bootstrap(env: AppEnv): void {
       pendingJourneyOpen = { routeId, direction, occurrence };
       return;
     }
+    launch.stop();
     const here = router.nav.current.kind === 'route' && route?.routeId === routeId && route.direction === direction;
     if (!here) {
       if (router.nav.current.kind === 'route' && route?.routeId === routeId) routeScreen.switchDirection(direction, occurrence);
@@ -4296,8 +4296,8 @@ export function bootstrap(env: AppEnv): void {
   });
   const stopLaunchOnTouch = () => launch.stop();
   mapEvents.touched.on(stopLaunchOnTouch); // a native map's touches never reach the page
-  for (const ev of ['pointerdown', 'wheel', 'keydown'])
-    document.addEventListener(ev, stopLaunchOnTouch, { capture: true, once: true, passive: true }); // someone is already using the map: never yank it away
+  for (const ev of ['pointerdown', 'click', 'wheel', 'keydown'])
+    document.addEventListener(ev, stopLaunchOnTouch, { capture: true, once: true, passive: true }); // someone is already using the map (a screen reader's tap is only a click): never yank it away
   trackInputModality(); // no focus rings after a touch or click until a key moves focus
   /** The "you" dot (features/location: the live fix wins over the nearby search's origin; grey once its fix is old); null for no dot. */
   const youPainter = new YouDotPainter(
