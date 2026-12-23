@@ -5,6 +5,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
+import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { planStepsHtml, type PlanSheetUi } from '../plan/view';
 import type { Badge, RowView, StripDot, TrainView, TripNow, TripView } from './model';
@@ -138,17 +139,14 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   const steps = v.steps.map((s, i) => {
     if (i !== first || s.kind !== 'ride') return s;
     const w = s.ride.when;
-    if (shown || (away && w?.kind === 'live')) return { ...s, ride: { ...s.ride, when: null } };
+    let when: RideWhen | null;
+    if (shown || (away && w?.kind === 'live')) when = null;
     // Minutes from the trip's start go stale under way: the timetable's clock time does not.
-    return w?.kind === 'sched'
-      ? {
-          ...s,
-          ride: {
-            ...s.ride,
-            when: { kind: 'at' as const, clock: w.clock, listed: true as const, ...(w.tight ? { tight: true as const } : {}) },
-          },
-        }
-      : s;
+    else if (w?.kind === 'sched') when = { kind: 'at', clock: w.clock, listed: true, ...(w.tight ? { tight: true } : {}) };
+    else return s;
+    const ride = { ...s.ride, when };
+    // Said as shown: the words were written when the trip started.
+    return { ...s, ride, aria: s.aria.replace(rideSpoken(s.ride, lang), () => rideSpoken(ride, lang)) };
   });
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),

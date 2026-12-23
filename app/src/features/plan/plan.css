@@ -424,6 +424,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 12px;
   font-weight: 600;
 }
+:is(#plan-sheet, #trip-sheet) .pl-label.is-tight {
+  background: #fdeccf;
+  color: #8a4b00;
+}
 :is(#plan-sheet, #trip-sheet) .pl-top .pl-label {
   margin-left: auto;
 }
