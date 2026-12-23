@@ -32,7 +32,7 @@ import {
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
 import * as replay from '../native-e2e/lib/replay.mjs';
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
-import { basemapFailures } from '../native-e2e/lib/app-log.mjs';
+import { basemapFailures, crashLine } from '../native-e2e/lib/app-log.mjs';
 // @ts-expect-error plain .mjs helpers of the native gate (native-e2e/), no type declarations
 import { logSink } from '../native-e2e/lib/devices.mjs';
 
@@ -243,6 +243,17 @@ describe('native gate app log', () => {
       'tiles.example.org: A TLS error caused the secure connection to fail.',
     ]);
     expect(basemapFailures('no map errors here')).toEqual([]);
+  });
+
+  it("names the process that crashed and where, from the Mac's crash report", () => {
+    const report = {
+      procName: 'SpringBoard',
+      threads: [{ frames: [{ imageIndex: 0 }] }, { triggered: true, frames: [{ imageIndex: 1 }, { imageIndex: 0 }] }],
+      usedImages: [{ name: 'libdispatch.dylib' }, { name: 'XCTAutomationSupport' }],
+    };
+    expect(crashLine(`{"app_name":"SpringBoard"}\n${JSON.stringify(report, null, 2)}`)).toBe('SpringBoard crashed in XCTAutomationSupport');
+    expect(crashLine(`{}\n${JSON.stringify({ procName: 'App' })}`)).toBe('App crashed');
+    expect(crashLine('{"app_name":"App"}')).toBe('a crash report that could not be read');
   });
 
   /**

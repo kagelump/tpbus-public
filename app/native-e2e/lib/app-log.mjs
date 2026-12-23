@@ -13,3 +13,16 @@ export function basemapFailures(log) {
   }
   return [...seen].map(([k, n]) => (n > 1 ? `${k} ×${n}` : k));
 }
+
+/** A macOS crash report (.ips: a line of JSON, then the report's JSON) in a few words, e.g. `SpringBoard crashed in XCTAutomationSupport`. */
+export function crashLine(ips) {
+  try {
+    const report = JSON.parse(ips.slice(ips.indexOf('\n') + 1));
+    if (!report.procName) throw Error('no process');
+    const frame = report.threads?.find(t => t.triggered)?.frames?.[0];
+    const image = report.usedImages?.[frame?.imageIndex]?.name;
+    return `${report.procName} crashed${image ? ` in ${image}` : ''}`;
+  } catch {
+    return 'a crash report that could not be read';
+  }
+}

@@ -3,7 +3,24 @@
 appId: org.hinoka.tpbus
 name: reminder-dismiss
 ---
-- tapOn: 'Dismiss'
+# The bar must be there first: on the home screen (the app or the simulator's own went down) there is nothing to close.
 - extendedWaitUntil:
-    notVisible: 'Dismiss'
+    visible: 'Dismiss'
+    timeout: 15000
+# A press the slow CI simulator stalls in may never become a click, so the page hears nothing: tap again while the bar is still there.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            visible: 'Dismiss'
+          commands:
+            - tapOn: 'Dismiss'
+      - extendedWaitUntil:
+          notVisible: 'Dismiss'
+          timeout: 15000
+# The app is still there: a home screen (the app went down on the tap) has no Dismiss either. `reminder` ends on the route, `webview-reset`
+# on home.
+- extendedWaitUntil:
+    visible: '.*Stop sequence.*|Show nearby stops'
     timeout: 15000
