@@ -324,6 +324,7 @@ export class StopSheetView {
     if (!loc) return;
     const content = $('card-content'),
       cardSnap = snapshotFocus(content);
+    if (!preserveScroll) this.tiles?.open(); // a side opens
     const lab = nextStopLabel(d.catIndex(), selLoc);
     const shortLab = d.uiLang() === 'en' ? (lab.shortEn ?? lab.short) : lab.short;
     const fullLab = d.uiLang() === 'en' ? (lab.nextEn ?? lab.next) : lab.next;

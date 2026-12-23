@@ -328,6 +328,21 @@ async function check(locale, scale) {
     .locator('.pl-rwhen', { hasText: /every \d+ min|每 \d+ 分/ });
   await wide.waitFor({ timeout: 15_000 }); // the wide line is there to check
   await whole('plan', 'half');
+  // The search box for an end of the trip: its hint is whole, and in the middle of the box.
+  await page.locator('#plan-sheet .pl-end').first().tap();
+  await page.locator('#plan-picker .pk-input').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-picker.png`, outDir).pathname });
+  const end = await page.evaluate(() => {
+    const q = document.querySelector('#plan-picker .pk-input'),
+      cs = getComputedStyle(q),
+      pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${getComputedStyle(q, '::placeholder').fontSize} ${cs.fontFamily}`;
+    return { text: pen.measureText(q.placeholder).width, room: q.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) };
+  });
+  assert.ok(end.text <= end.room, `${run}: the planner's hint is whole (${JSON.stringify(end)})`);
+  await page.locator('#plan-picker .pk-back').tap();
+  await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 15_000 });
   await settle(-1);
   await whole('plan', 'full');
   const crowded = await page.locator('#plan-sheet .pl-ride').evaluateAll(els =>

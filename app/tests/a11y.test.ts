@@ -166,7 +166,9 @@ describe('accessibility contracts', () => {
     expect(zh).toContain('<span class="sr-only">往北 乙，299，4 分，第 1 個，共 1 個站位</span>');
     expect(zh).not.toContain('aria-label');
     const en = renderTabsHtml(place, 'tpe:L1', index, result([arrival()]), t0 + 60_000, 'en');
-    expect(en).toContain('<span class="sr-only">Northbound to Beta, 299, 4 min, side 1 of 1</span>');
+    // "Southeastbound" would not fit a quarter of the sheet: a tab says the direction without "bound", and its name says the same.
+    expect(en).toContain('<i aria-hidden="true">North to Beta</i>');
+    expect(en).toContain('<span class="sr-only">North to Beta, 299, 4 min, side 1 of 1</span>');
   });
 
   it('keeps the home stop as one star action on the sheet, not a multi-stop board', () => {

@@ -102,6 +102,38 @@ describe('StopTiles (features/stop/tiles)', () => {
     }
   });
 
+  it('does not take a scroll of the app for a touch: a side opened just after one is sorted on its first answer', () => {
+    const { cards, show, tiles, touch, at, repaint } = setup();
+    // Closing a scrolled stop sends a scroll event, and opening the next one scrolls it to the top: nobody touched the cards.
+    cards.dispatchEvent(new Event('scroll'));
+    expect(show('A', result(), [row('307', 9), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    // A card tapped on the way out holds nothing on the side that opens next, nor does the scroll event after it.
+    at(11_000);
+    touch();
+    tiles.open();
+    tiles.reset(); // as the placeholders do, in the same paint
+    cards.dispatchEvent(new Event('scroll'));
+    expect(show('B', result(), [row('307', 9), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    expect(repaint).not.toHaveBeenCalled();
+    // Once sorted, a scroll alone (a screen reader's sends no touch) holds a new answer.
+    at(12_000);
+    cards.dispatchEvent(new Event('scroll'));
+    at(12_200);
+    expect(show('B', result({ fetchedAt: 1 }), [row('307', 1), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    tiles.reset(); // drops the held sort's timer
+  });
+
+  it("holds the first sort of a side for the person's own wheel and the scrolling after it", () => {
+    const { cards, show, tiles, at } = setup();
+    tiles.open();
+    cards.dispatchEvent(new Event('wheel'));
+    at(10_200);
+    cards.dispatchEvent(new Event('scroll'));
+    at(10_400);
+    expect(show('A', result(), [row('307', 9), row('5', 12), row('20', 3)])).toEqual(['5', '20', '307']);
+    tiles.reset();
+  });
+
   it('holds a sort while a finger stays on the cards or they scroll, and for HOLD_MS after', () => {
     vi.useFakeTimers();
     try {
