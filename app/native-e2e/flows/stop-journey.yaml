@@ -18,7 +18,7 @@ name: stop-journey
 - runFlow:
     file: common/choose-side.yaml
     env:
-      SIDE: Southbound to Daan Junior High School
+      SIDE: South(bound)? to Daan Junior High School
 - extendedWaitUntil:
     visible: 'Open route details for 688 to .*'
     timeout: 10000

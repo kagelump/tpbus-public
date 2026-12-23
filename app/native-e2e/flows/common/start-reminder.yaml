@@ -6,7 +6,7 @@ appId: org.hinoka.tpbus
 - runFlow:
     file: choose-side.yaml
     env:
-      SIDE: Westbound to XinYi & DaAn Intersection
+      SIDE: West(bound)? to XinYi & DaAn Intersection
 - extendedWaitUntil:
     visible: 'Open route details for 22 to .*'
     timeout: 10000
