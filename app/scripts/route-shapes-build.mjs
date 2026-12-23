@@ -40,7 +40,8 @@ export const learnedFile = src => (src === 'tpe' ? 'route-shapes-learned.json' :
 
 /**
  * For a `--changed` run: the patterns of a city's shipped bundle that still fit the index's stop lists, so they are kept as they are.
- * Rebuilding them could only change their line for reasons other than the stops (a newer road rule), and would drop their learned overlay.
+ * Rebuilding them all would also apply newer road rules and drop their learned overlay. A stop that moved but kept its id does not count
+ * as a change: its place along the line stays the old one, as it does in the app when the live feed moves it.
  */
 export const keptPatterns = (bundle, index) =>
   Object.fromEntries(

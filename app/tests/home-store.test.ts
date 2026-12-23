@@ -276,12 +276,17 @@ describe('favourites follow folded location ids', () => {
   });
   it('follows a shared stop to the other city when only that one lists its number, both ways', () => {
     const d = addFavoriteStop(addFavoriteStop(emptyHomeStore(), 'tpe:L1000521', 1), 'ntpc:L430', 2);
-    const next = remapFavorites(d, undefined, id => id === 'ntpc:L1000521' || id === 'tpe:L430');
+    const next = remapFavorites(d, undefined, id => id === 'ntpc:L1000521' || id === 'tpe:L430', ['tpe', 'ntpc']);
     expect(next.order).toEqual(['ntpc:L1000521', 'tpe:L430']);
     // an id of a third source is never moved, and a stop neither city lists stays as saved
     const other = addFavoriteStop(emptyHomeStore(), 'kl:L5', 1);
-    expect(remapFavorites(other, undefined, id => id !== 'kl:L5')).toBe(other);
-    expect(remapFavorites(d, undefined, () => false)).toBe(d);
+    expect(remapFavorites(other, undefined, id => id !== 'kl:L5', ['tpe', 'ntpc', 'kl'])).toBe(other);
+    expect(remapFavorites(d, undefined, () => false, ['tpe', 'ntpc'])).toBe(d);
+  });
+  it('leaves a favourite of a city the index does not have, though the other city lists its number', () => {
+    const d = addFavoriteStop(emptyHomeStore(), 'ntpc:L4139', 1);
+    expect(remapFavorites(d, undefined, id => id === 'tpe:L4139', ['tpe'])).toBe(d);
+    expect(remapFavorites(d, undefined, id => id === 'tpe:L4139')).toBe(d);
   });
   it('leaves an id the index still lists, and returns the same object when nothing moves', () => {
     const d = saved();
