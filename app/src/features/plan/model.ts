@@ -687,9 +687,7 @@ export function optionSteps(
         rideSpoken(ride, lang) +
         tr(lang, `，在 ${from} 上車`, `, board at ${from}`) +
         exitWords(fromExit, lang) +
-        (l.kind === 'rail'
-          ? tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`)
-          : tr(lang, `，搭 ${stops} 站。查看路線`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}. Open the route`)),
+        tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`),
     });
     lastRide = l;
     lastColour = l.kind === 'rail' ? l.colour : undefined;

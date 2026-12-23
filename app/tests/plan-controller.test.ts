@@ -841,6 +841,20 @@ describe('planSheetHtml', () => {
     // No fare (or an unknown one: fareRowText gives null) shows nothing on the row.
     expect(planSheetHtml(u, 'zh-Hant', UI)).not.toContain('pl-fare');
   });
+  it('says on the card that a listed bus about to leave might be missed, in place of any label', () => {
+    const when = { kind: 'sched' as const, min: 2, clock: '13:00', tight: true as const };
+    const row = (w: typeof when | (Omit<typeof when, 'tight'> & { tight?: true })) => ({
+      ...ROW,
+      labelText: '最快',
+      seq: [{ kind: 'ride' as const, ride: { routes: ['F815'], colorIndex: 0, when: w } }],
+    });
+    const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [row(when)] };
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('<span class="pl-label is-tight">可能趕不上</span>');
+    expect(planSheetHtml(v, 'en', UI)).toContain('>might miss it</span>');
+    expect(planSheetHtml(v, 'zh-Hant', UI)).not.toContain('最快');
+    const sure = planSheetHtml({ ...v, rows: [row({ kind: 'sched', min: 9, clock: '13:07' })] }, 'zh-Hant', UI);
+    expect(sure).toContain('<span class="pl-label">最快</span>');
+  });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個相近選項');

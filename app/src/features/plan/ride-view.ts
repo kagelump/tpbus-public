@@ -37,8 +37,10 @@ export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row'): 
   return `<span class="pl-wk is-${size}">${ICON.walk}<span>${esc(text)}</span></span>`;
 }
 
+/** A bus the rider may miss, in words. */
+export const tightText = (lang: Lang) => tr(lang, '可能趕不上', 'might miss it');
 const tightWord = (lang: Lang, size: 'compact' | 'row') =>
-  size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : '';
+  size === 'row' ? `<span class="pl-tight-word">${esc(tightText(lang))}</span>` : '';
 
 /** WHEN: live and estimate are separate families (colour, weight, icon, the word 每), so a frequency never reads as a countdown. */
 export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train = false): string {
