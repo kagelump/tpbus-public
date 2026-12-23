@@ -204,7 +204,7 @@ html[data-text='xl'] #sheet.is-peek .bus .route.sp {
 html[data-text='xl'] #sheet.is-peek .bus .route.sp b {
   font-size: calc(17px * var(--grow-title));
 }
-html[data-text='xl'] .tab i {
+html[data-text='xl'] .tab > i {
   font-size: calc(11px * var(--grow-title));
   line-height: calc(12px * var(--grow-title));
 }
@@ -223,12 +223,24 @@ html[data-text='xl'] .tab .r {
   font-size: calc(11px * var(--grow-title));
 }
 
-/* The time's signal mark is an <i> too: beside the time, not a two-line label under it. */
+/* ---- marks beside text, sized in em: Android draws the text larger and leaves the em box, so they grow here. A walk without its feet
+   would read as an arrival time. */
+html[data-text] .walk-feet {
+  width: calc(1.05em * var(--text-scale));
+  height: calc(1.05em * var(--text-scale));
+}
 html[data-text] .tab .t .tier {
-  display: inline-block;
-  width: calc(6px * var(--box-title));
-  height: calc(6px * var(--box-title));
-  padding: 0;
+  width: calc(0.55em * var(--text-scale));
+  height: calc(0.55em * var(--text-scale));
+}
+/* (`:where`: the icons with a px size of their own keep it) */
+html:where([data-text]) :is(#plan-sheet, #trip-sheet) .pl-ic {
+  width: calc(1.1em * var(--text-scale));
+  height: calc(1.1em * var(--text-scale));
+}
+html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
+  width: calc(0.85em * var(--text-scale));
+  height: calc(0.85em * var(--text-scale));
 }
 
 /* ---- a route: the list keeps the sheet; the note about the data is whole when the sheet is up. A short window (split screen) keeps its
@@ -259,6 +271,9 @@ html[data-text] .tab .t .tier {
   }
   html[data-text='xl'] #sheet.is-route #route-sheet .rd-name {
     font-size: calc(15px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-next-bus {
+    font-size: calc(12px * var(--grow-title));
   }
   html[data-text='xl'] #sheet.is-route #route-sheet .rd-tag {
     font-size: calc(9px * var(--grow-title));
