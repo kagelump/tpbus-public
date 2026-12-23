@@ -98,7 +98,7 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   const body = `<span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
-    s.ride.when ? whenHtml(s.ride.when, lang, 'row', !!rail) : ''
+    s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''
   }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
   // opening a route there would leave the trip.
@@ -294,7 +294,7 @@ function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
 <p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(
     tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
   )}${tierMark('scheduled')}</b></p>
-<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `Board at ${f.stop}, arriving ~${f.arrive}`))}</p>
+<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `Board at ${f.stop}, arriving\u00a0~${f.arrive}`))}</p>
 <p class="pl-state-actions"><button type="button" class="pl-state-btn is-main" data-act="first">${tr(lang, '看這班路線', 'See this trip')}</button><button type="button" class="pl-state-btn" data-act="${leaveAt ? 'now' : 'time'}">${
     leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
   }</button></p></div>`;

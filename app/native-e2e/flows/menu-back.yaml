@@ -1,0 +1,23 @@
+# Android's Back button with the ⋯ menu open closes the menu, not the app.
+appId: org.hinoka.tpbus
+name: menu-back
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: 'Menu'
+      - extendedWaitUntil:
+          visible: 'Plan a trip'
+          timeout: 10000
+- pressKey: Back
+- extendedWaitUntil:
+    notVisible: 'Plan a trip'
+    timeout: 10000
+- assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'

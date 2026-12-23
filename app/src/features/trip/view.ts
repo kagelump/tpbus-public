@@ -141,14 +141,13 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   // The first ride's times are already in "now" above (its rows or its train): not twice.
   const n = v.now;
   const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.some(r => r.time.kind !== 'none') || !!n.train);
-  // Armed with no live rows (the rider is away, or leaves later): no live countdown for a bus that is not theirs either.
-  const away = n.kind === 'armed' && !shown;
   const first = v.steps.findIndex(s => s.kind === 'ride');
   const steps = v.steps.map((s, i) => {
     if (i !== first || s.kind !== 'ride') return s;
     const w = s.ride.when;
     let when: RideWhen | null;
-    if (shown || (away && w?.kind === 'live')) when = null;
+    // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.
+    if (shown || w?.kind === 'live') when = null;
     // Minutes from the trip's start go stale under way: the timetable's clock time does not.
     else if (w?.kind === 'sched') when = { kind: 'at', clock: w.clock, listed: true, ...(w.tight ? { tight: true } : {}) };
     else return s;

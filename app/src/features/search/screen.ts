@@ -34,6 +34,7 @@ import { SearchController, type MetroSectionAt } from './controller';
 import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
 import { DUR } from '../../ui/motion';
+import { onOutsideTouch } from '../../ui/outside-touch';
 
 /** bootstrap.ts's objects and free functions, under the names the moved bodies use. */
 export interface SearchScreenDeps {
@@ -233,8 +234,7 @@ export class SearchScreenController {
     $('top').addEventListener('pointerdown', e => {
       if (e.target === e.currentTarget && searchCtl.engaged) e.preventDefault();
     });
-    document.addEventListener('pointerdown', e => {
-      const t = e.target as HTMLElement;
+    onOutsideTouch(document, t => {
       if (t.closest('#top') || t.closest('#routekeys')) return;
       // ◎ leaves search on its own click: going back here brings the zero-state sheet up under the finger and moves ◎ away before the
       // release, so the tap would land on something else.

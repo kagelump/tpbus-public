@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
 import { beats, firstMorningRide, mayWait } from '../src/core/planner/first';
+import { tonightWait, type LiveArrival } from '../src/core/planner/live';
 import type { Pattern, TransitNetwork } from '../src/core/planner/network';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan, type PlanRequest } from '../src/core/planner/router';
@@ -82,6 +83,28 @@ describe('a night bus that publishes its hours', () => {
   it('is planned on as before, with a headway or without', () => {
     expect(headwayWait(pattern(hours('23:30', '05:00', '3030')), 0, taipei('02:30'))).toMatchObject({ source: 'headway' });
     expect(headwayWait(pattern(hours('23:30', '05:00')), 0, taipei('02:30'))).toMatchObject({ source: 'unknown' });
+  });
+});
+
+describe('a bus the live feed says has stopped for the night', () => {
+  const p = pattern(hours('00:00', '23:59', '1010'));
+  const row = (at: number, over: Partial<LiveArrival> = {}) =>
+    [
+      { routeId: p.routeId, stopId: p.stopIds[0], status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: at, ...over },
+    ] as LiveArrival[];
+  it('is not waited for there before morning, and is after it', () => {
+    for (const now of [taipei('23:30', '2026-12-23'), taipei('00:30')]) {
+      const wait = tonightWait(row(now), now);
+      expect(wait(p, 0, taipei('01:30'))).toBeNull();
+      expect(wait(p, 1, taipei('01:30'))).not.toBeNull();
+      expect(wait(p, 0, taipei('05:20'))).not.toBeNull();
+    }
+  });
+  it('takes nothing from an old row, a bus on its way, or one read in the morning or by day', () => {
+    const now = taipei('00:30');
+    for (const rows of [row(now - 3600_000), row(now, { status: 'eta', etaSeconds: 60 })])
+      expect(tonightWait(rows, now)(p, 0, taipei('01:30'))).not.toBeNull();
+    for (const t of ['04:30', '15:00']) expect(tonightWait(row(taipei(t)), taipei(t))(p, 0, taipei(t) + 3600_000)).not.toBeNull();
   });
 });
 

@@ -41,30 +41,35 @@ function plansAtNight(at: number): boolean {
 }
 
 /** The first ride is one that is published: a guess is no first departure. */
-const published: WaitProvider = (pattern, pos, readyAt, ctx) => {
-  const w = headwayWait(pattern, pos, readyAt, ctx);
-  return w?.guess && !ctx?.rides ? null : w;
-};
+const published =
+  (wait: WaitProvider): WaitProvider =>
+  (pattern, pos, readyAt, ctx) => {
+    const w = wait(pattern, pos, readyAt, ctx);
+    return w?.guess && !ctx?.rides ? null : w;
+  };
 
 const firstRide = (it: Itinerary) => it.legs.find((l): l is RideLeg => l.kind !== 'walk');
 
 /**
  * For a night trip whose `now` plan has no way, or only ones over LONG_TRIP_MS: the later departure that arrives soonest, when that is
  * well before the best way now does. Null: go by `now`. `on` gives the network timed for a moment (and lets the page breathe); `top` is
- * the option of a plan the rider will be shown first, so that the ride named is the one they find when they plan for `leaveAt`.
+ * the option of a plan the rider will be shown first, so that the ride named is the one they find when they plan for `leaveAt`. `by`: the
+ * waits, less the buses the live feed says have stopped for the night (live.ts tonightWait).
  */
 export async function firstMorningRide(
   now: Plan,
   req: PlanRequest,
   on: (at: number) => Promise<{ net: TransitNetwork; walks?: PlannerWalks }>,
   top: (p: Plan) => Itinerary | undefined = p => p.itineraries.find(firstRide),
+  by: WaitProvider = headwayWait,
 ): Promise<FirstRide | null> {
   if (!mayWait(now, req.departAt)) return null;
+  const wait = published(by);
   const nowAt = soonest(now) - SOONER_MS;
   let best: { at: number; itinerary: Itinerary; ride: RideLeg } | null = null;
   for (let at = req.departAt + STEP_MS; at < (best?.itinerary.arriveAt ?? nowAt) && plansAtNight(at); at += STEP_MS) {
     const { net, walks } = await on(at);
-    for (const itinerary of plan(net, { ...req, departAt: at }, { wait: published, walks, soonest: true }).itineraries) {
+    for (const itinerary of plan(net, { ...req, departAt: at }, { wait, walks, soonest: true }).itineraries) {
       const ride = firstRide(itinerary);
       if (ride && itinerary.arriveAt <= (best?.itinerary.arriveAt ?? nowAt)) best = { at, itinerary, ride };
     }
@@ -78,7 +83,7 @@ export async function firstMorningRide(
   const from = round - at <= waitMs / 2 ? round : Math.ceil(at / 60_000) * 60_000;
   const leaveAt = Math.max(from, Math.floor((at + waitMs - IN_HAND_MS) / 300_000) * 300_000);
   const { net, walks } = await on(leaveAt);
-  const shown = top(plan(net, { ...req, departAt: leaveAt }, { wait: published, walks }));
+  const shown = top(plan(net, { ...req, departAt: leaveAt }, { wait, walks }));
   const first = shown && firstRide(shown);
   return first ? { leaveAt, itinerary: shown, ride: first } : { leaveAt, itinerary, ride };
 }
