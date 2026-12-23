@@ -460,7 +460,7 @@ class RideReminderPlugin : Plugin() {
                 .put("destinationRevision", ride.status.optInt("destinationRevision") + 1)
                 .put("state", "acquiring").put("confidence", "low").remove("reason")
             RideRuntime.clearProgress(ride)
-            RideRuntime.service?.armSilentAlert(ride)
+            RideRuntime.service?.disarmSilentAlert() // it was to the old stop
             if (!RideRuntime.persist(ride)) RideRuntime.terminal(ride, "failed", "start-failed")
             else RideRuntime.service?.refreshTrackingNotice()
             RideRuntime.listener?.invoke(ride.status)
@@ -908,7 +908,7 @@ class RideReminderService : Service() {
      * alert goes out without another good fix; each good fix moves it. A fix that is no good raises it by itself, this timer when none
      * comes at all: an alarm, which also wakes a sleeping device, and a Handler in case the system refuses or delays the alarm.
      */
-    internal fun armSilentAlert(ride: Ride) {
+    private fun armSilentAlert(ride: Ride) {
         disarmSilentAlert()
         val by = RideMatcher.alertBy(ride.handle)
         if (by <= 0) return
@@ -921,7 +921,7 @@ class RideReminderService : Service() {
         }
     }
 
-    private fun disarmSilentAlert() {
+    internal fun disarmSilentAlert() {
         RideRuntime.main.removeCallbacks(silentAlert)
         runCatching { getSystemService(AlarmManager::class.java).cancel(silentAlarm) }
     }
