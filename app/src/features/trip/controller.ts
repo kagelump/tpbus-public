@@ -74,6 +74,9 @@ export const REPLAN_FIX_MAX_AGE_MS = 60_000;
 /** How long "到了" stays before the trip closes itself. */
 export const ARRIVED_CLOSE_MS = 60_000;
 
+/** The last bus has gone once no bus has been left to come for this long. */
+const NO_BUS_MS = 2 * 60_000;
+
 const locationOf = (h: { kind: string; denied?: boolean } | undefined) => (h?.kind !== 'none' ? 'on' : h.denied ? 'denied' : 'off');
 
 export class TripController {
@@ -81,6 +84,8 @@ export class TripController {
   readonly view: ReadStore<TripView | null> = this.s;
   private state: TripState | null = null;
   private rows: BusRow[] = [];
+  /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
+  private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
   private detector: BoardingDetector | null = null;
   /** The stop and get-off stop the detector and rows are for. */
@@ -163,6 +168,7 @@ export class TripController {
     this.detector = null;
     this.stopKey = '';
     this.rows = [];
+    this.noBusAt = null;
     this.arrivals = [];
     this.s.set(null);
     this.d.feedsChanged?.();
@@ -259,6 +265,7 @@ export class TripController {
     const leg = s && currentBus(s);
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, this.d.now()) : [];
+    this.noBusAt = leg?.kind === 'bus' && waiting && this.detector && !this.rows.length ? (this.noBusAt ?? this.d.now()) : null;
   }
 
   private publish(): void {
@@ -266,8 +273,10 @@ export class TripController {
     const lang = this.d.lang();
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
+    // A bus that just left takes its row with it, before the rider's speed says they are on it.
+    const noBus = this.noBusAt !== null && this.d.now() - this.noBusAt >= NO_BUS_MS;
     // Walking: the walk from here, in "now" and in the timeline alike.
-    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now());
+    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now(), noBus);
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
@@ -275,6 +284,7 @@ export class TripController {
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now: this.d.now(),
+            missed: this.walkNow.missed,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
           })
@@ -301,7 +311,7 @@ export class TripController {
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
-      if (s?.stage === 'walk') this.publish(); // standing still, the arrival moves on
+      if (s?.stage === 'walk' || s?.stage === 'wait') this.publish(); // standing still, the arrival moves on
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }

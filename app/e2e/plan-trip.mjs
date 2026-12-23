@@ -5,7 +5,8 @@
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
 // pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop arms the trip (its detail until the rider is in
 // position), and Start now guides at once. A long trip is framed above the half sheet, whichever option is shown and whenever it changes.
-// A trip to an MRT station shows one walking time and ends at the exit the rider leaves by; one from a station of two buildings says how far apart they are. No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
+// A trip to an MRT station shows one walking time and ends at the exit the rider leaves by; one from a station of two buildings says how far apart they are;
+// one whose last train of the day has gone says that, and plans again. No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
 // options (a train first, or nothing running), and the flow asks for a bus.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -421,6 +422,39 @@ try {
     'no walk is counted: the name does not say where the rider is',
   );
   assert.match((await page.locator('#plan-sheet .pl-ride').first().textContent()) ?? '', /~10 min walk from the R\/BL lines, not included/);
+
+  // ---- Late in the evening, started and left until the day's last train has gone (23:38): it says so with no arrival time, and Plan
+  // again plans to the same place from where you are.
+  const clockTo = time => page.evaluate(t => (window.__later += Date.parse(`2026-12-02T${t}:00+08:00`) - Date.now()), time);
+  const pill = () => page.locator('#trip-pill .tp-dest').textContent();
+  await clockTo('23:20');
+  await page.evaluate(() => {
+    const main = { kind: 'place', name: 'Taipei Main Station', lat: 25.0462, lon: 121.5175, station: 'BL12', anyPlatform: true };
+    window.__tpbus.openPlan({ kind: 'place', name: 'Airport Terminal 1 Station', lat: 25.0808, lon: 121.2378, station: 'A12' }, main);
+  });
+  await page.waitForFunction(
+    () => window.__tpbus.planView?.rows.length && window.__tpbus.planView.plan?.itineraries[0].arriveAt > Date.now(),
+    null,
+    {
+      timeout: 60000,
+    },
+  );
+  await page.locator('#plan-sheet .pl-start').click();
+  await page.locator('#trip-sheet:not([hidden])').waitFor({ timeout: 15000 });
+  assert.match((await pill()) ?? '', /~00:\d\d$/);
+  await clockTo('23:41');
+  await go([25.0845, 121.525], 1000); // away from the station
+  await page.locator('#trip-sheet .tp-missed').waitFor({ timeout: 30000 });
+  assert.match((await page.locator('#trip-sheet').textContent()) ?? '', /Last train has left.*Taipei Main \(Airport MRT\).*last 23:38/);
+  assert.equal(await pill(), '⚑Airport Terminal 1 Station', 'no arrival time holds');
+  await page.locator('#trip-sheet [data-act="again"]').click();
+  await page.locator('#plan-sheet:not([hidden])').waitFor({ timeout: 15000 });
+  const after = await page.evaluate(() => ({
+    trip: window.__tpbus.tripState,
+    from: window.__tpbus.planView.trip.from,
+    to: window.__tpbus.planView.trip.to,
+  }));
+  assert.deepEqual([after.trip, after.from?.kind, after.to?.name], [null, 'you', 'Airport Terminal 1 Station']);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
