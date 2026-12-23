@@ -48,7 +48,8 @@ export function watchTabs(tabs: HTMLElement): void {
     fitTabs(tabs);
   };
   const names = () => [...tabs.querySelectorAll('.tab > i')].map(n => n.textContent).join('\n');
-  // Both run before the next paint. A refresh changes only the times, and measures nothing.
+  // Before the next paint. A refresh changes only the times, and measures nothing.
   new MutationObserver(() => names() !== fitted && fit()).observe(tabs, { childList: true, characterData: true, subtree: true });
-  new ResizeObserver(fit).observe(tabs);
+  // In the next frame: a second row makes the tabs taller, which the browser reports as an error inside the observer itself.
+  new ResizeObserver(() => requestAnimationFrame(fit)).observe(tabs);
 }

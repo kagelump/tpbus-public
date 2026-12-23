@@ -38,6 +38,7 @@ describe('side tab names (features/stop/tab-fit)', () => {
 
   it('looks again when a name or the size changes, not when only a time does', async () => {
     let resized = () => {};
+    vi.stubGlobal('requestAnimationFrame', (f: () => void) => f());
     vi.stubGlobal(
       'ResizeObserver',
       class {
