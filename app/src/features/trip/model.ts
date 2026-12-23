@@ -118,7 +118,7 @@ export interface TripView {
   place: string;
   /** Empty while no arrival holds (a last train missed). */
   arrive: string;
-  /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left. */
+  /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left; or the bus is not coming. */
   late?: string;
   now: TripNow;
   /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
@@ -136,6 +136,8 @@ export interface TripViewContext {
   steps?: PlanStep[];
   /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
   missed?: Missed | null;
+  /** The feed says that no bus of this ride is coming. */
+  notServed?: boolean;
 }
 
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -286,11 +288,16 @@ export function tripView(
       },
     };
   }
-  const pill = missed
+  const late = missed
+    ? lateText(missed, endName(index, missed.ride.from, lang), lang)
+    : ctx.notServed
+      ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
+      : null;
+  const pill = late
     ? {
         place: s.destination.name,
         arrive: '',
-        late: lateText(missed, endName(index, missed.ride.from, lang), lang),
+        late,
         // No arrival time holds: the last row is only where to.
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }

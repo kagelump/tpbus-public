@@ -1,19 +1,30 @@
 // features/trip/controller: the active trip's session, headless (Ryan's v2 design of 2026-12-11). It holds core/trip's state and
 // feeds it: the rider's fixes, the live arrivals at the stop the rider is walking to or waiting at (every ARRIVALS_POLL_MS), and the bus
 // feed while the rider may have boarded (core/trip/boarding). Before boarding it re-plans quietly on each arrivals refresh: the same stop
-// updates its times, and another way takes over only when it arrives TRIP.replanGainMs sooner and no listed bus is pulling in. No DOM.
+// updates its times. It never turns to another way: that is the rider's to pick. No DOM.
 //
 // An armed trip (a plan from somewhere else, or for later) shows its detail and the first ride's live times, guides nothing, and
 // becomes active by itself once the rider is in position and the time has come (core/trip `armedReady`), or on "Start now". It is
 // planned again as it activates (the plan's times have moved on): the first quiet re-plan keeps the same boarding and get-off stops.
 import { store, type ReadStore } from '../../core/store';
+import { distM } from '../../core/geo';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import type { TransitNetwork } from '../../core/planner/network';
-import { plan, stationExits, stationOf, type Itinerary, type PlanEnd, type PlannerWalks, type RideLeg } from '../../core/planner/router';
+import {
+  ACCESS_MAX_M,
+  plan,
+  stationExits,
+  stationOf,
+  type Itinerary,
+  type Leg,
+  type PlanEnd,
+  type PlannerWalks,
+  type RideLeg,
+} from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
+import { busRows, noneServed, tripCandidates, type BusRow } from '../../core/trip/buses';
 import {
   ARMED_EXPIRE_MS,
   nextBus,
@@ -77,6 +88,8 @@ export const ARRIVED_CLOSE_MS = 60_000;
 
 /** The last bus has gone once no bus has been left to come for this long. */
 const NO_BUS_MS = 2 * 60_000;
+/** Said after this many: one odd answer is not enough. */
+const UNSERVED_POLLS = 3;
 /** Polls this far apart: the phone slept. Its first fixes then have this long to say where it is, before a trip ends by itself. */
 const ASLEEP_MS = 3 * 60_000;
 const WAKE_MS = 60_000;
@@ -93,6 +106,8 @@ export class TripController {
   /** The last poll, and when polls came back after a gap (the phone slept). */
   private polledAt = 0;
   private wokeAt = 0;
+  /** Polls in a row in which the feed said that no bus of this ride is coming. */
+  private unservedPolls = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
@@ -180,6 +195,7 @@ export class TripController {
     this.stopKey = '';
     this.rows = [];
     this.noBusAt = null;
+    this.unservedPolls = 0;
     this.arrivals = [];
     this.s.set(null);
     this.d.feedsChanged?.();
@@ -259,6 +275,7 @@ export class TripController {
     const key = leg ? `${leg.from.locationId}>${leg.to.locationId}` : '';
     if (key !== this.stopKey) {
       this.stopKey = key;
+      this.unservedPolls = 0;
       this.arrivals = [];
       // A train has no bus feed to name it and no arrivals: no candidates, no detector, no rows.
       const cands = leg?.kind === 'bus' ? tripCandidates(this.d.network(), leg.from.locationId, leg.to.locationId) : [];
@@ -297,6 +314,7 @@ export class TripController {
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now: this.d.now(),
             missed: this.walkNow.missed,
+            notServed: (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
           })
@@ -350,12 +368,16 @@ export class TripController {
       // Keep the last rows; their times age out to frequency on their own.
     }
     if (run !== this.run) return;
+    this.unservedPolls = this.noneServed() ? this.unservedPolls + 1 : 0;
     this.refreshRows();
     this.publish();
     this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
   }
 
-  /** Before boarding: the best way from here now. Same stop and get-off stop: fresher times. Another way: only when clearly sooner. */
+  /**
+   * Before boarding: the trip the rider picked, from here now, with fresh times. Never another way, however much sooner: they passed that
+   * one over, or would not know. Only its first route at another stop, when that is clearly sooner or the trip's own is out of reach.
+   */
   private replan(res: ArrivalsResult): void {
     const s = this.state;
     const here = this.d.fix();
@@ -364,37 +386,35 @@ export class TripController {
     const now = this.d.now();
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
-    const p = plan(
-      this.d.network(),
-      { from: here, to: s.destination, departAt: now },
-      {
-        wait: liveWait(liveArrivals(res), now),
-        walks: this.d.walks?.(),
-      },
-    );
-    const first = (it: Itinerary) => it.legs.find((l): l is RideLeg => l.kind !== 'walk');
-    const same = p.itineraries.filter(it => {
-      const b = first(it);
-      return b && b.from.locationId === leg.from.locationId && b.to.locationId === leg.to.locationId;
-    });
-    const soonest = (list: Itinerary[]) => list.reduce<Itinerary | null>((a, it) => (!a || it.arriveAt < a.arriveAt ? it : a), null);
-    const best = soonest(p.itineraries.filter(it => first(it)));
-    const kept = soonest(same);
+    const isRide = (l: Leg): l is RideLeg => l.kind !== 'walk';
+    const rides = s.itinerary.legs.slice(s.bus).filter(isRide);
+    const wait = liveWait(liveArrivals(res), now);
+    const again = (elsewhere: boolean) =>
+      plan(this.d.network(), { from: here, to: s.destination, departAt: now }, { wait, walks: this.d.walks?.(), way: { rides, elsewhere } })
+        .itineraries[0];
+    const kept = again(false);
+    const ride = kept?.legs.find(isRide);
     // The trip's own listed bus is still to come here, though too soon for a new plan to count on it, and the rider is at the stop or
     // about in time for it: not on to its next, hours later.
     const due =
-      leg.kind === 'bus' &&
       leg.wait === 'timetable' &&
-      !!kept &&
-      first(kept)!.departAt > leg.departAt + SAME_BUS_MS &&
-      (s.stage === 'wait' || first(kept)!.readyAt <= leg.departAt + SAME_BUS_MS) &&
+      !!ride &&
+      ride.departAt > leg.departAt + SAME_BUS_MS &&
+      (s.stage === 'wait' || ride.readyAt <= leg.departAt + SAME_BUS_MS) &&
       this.rows.some(r => r.routeId === leg.routeId && r.time.kind === 'listed' && Math.abs(r.time.at - leg.departAt) <= SAME_BUS_MS);
-    const keep = due ? null : kept;
-    const pulling = this.rows.some(r => r.time.kind === 'arriving');
-    // Another way only when clearly sooner than staying (the fresh estimate from this stop, else the trip's own) and no bus is pulling in.
-    const stay = keep?.arriveAt ?? s.itinerary.arriveAt;
-    if (best && best !== kept && best.arriveAt < stay - TRIP.replanGainMs && !pulling) this.state = tripReplan(s, best);
-    else if (keep) this.state = tripReplan(s, keep);
+    if (kept && !due) this.state = tripReplan(s, kept);
+    // Not from a live time, or the word of the feed that none is coming, to a guess at a stop whose times nobody has read.
+    else if (kept || this.noneServed()) return this.sync();
+    if (ride?.wait !== 'live' && !this.rows.some(r => r.time.kind === 'arriving')) {
+      const moved = again(true);
+      const far = !kept && distM(here.lat, here.lon, leg.from.lat, leg.from.lon) > ACCESS_MAX_M;
+      if (moved && (far || moved.arriveAt < (kept ?? s.itinerary).arriveAt - TRIP.replanGainMs)) this.state = tripReplan(s, moved);
+    }
     this.sync();
+  }
+
+  /** The feed says that no bus of the ride ahead is coming. */
+  private noneServed(): boolean {
+    return !!this.detector && noneServed(this.d.network(), this.detector.candidates, this.arrivals, this.d.now());
   }
 }
