@@ -59,6 +59,8 @@ internal object RideMatcher {
     external fun create(coordinates: DoubleArray, vertices: IntArray, metres: DoubleArray, destination: Int, boarding: Int, stopSequence: Boolean): Long
     external fun markPassBy(handle: Long, stop: Int)
     external fun createProximity(lon: Double, lat: Double, fromLon: Double, fromLat: Double): Long
+    /** How far out a location-only alert may go, in metres. */
+    external fun warnWithin(handle: Long, metres: Double)
     external fun destroy(handle: Long)
     external fun change(handle: Long, destination: Int, now: Double): Boolean
     external fun fix(handle: Long, lon: Double, lat: Double, accuracy: Double, at: Double, now: Double, speed: Double, heading: Double): DoubleArray
@@ -167,6 +169,7 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
             val handle = if (proximity) {
                 if (route.exactInt("proximityOccurrence") != destination || config.has("boardingOccurrence") || points.length() > 2) return null
                 RideMatcher.createProximity(coordinates[0], coordinates[1], coordinates.getOrElse(2) { Double.NaN }, coordinates.getOrElse(3) { Double.NaN })
+                    .also { if (it != 0L) RideMatcher.warnWithin(it, route.optDouble("alertWithinM")) }
             } else {
                 val vertices = IntArray(stops.length())
                 val metres = DoubleArray(stops.length())

@@ -97,6 +97,7 @@ private final class RideSession {
         if route["mode"] as? String == "proximity" {
             let from = coords.count == 2 ? coords[1] : [.nan, .nan]
             matcher = ride_matcher_create_proximity(first[0], first[1], from[0], from[1])
+            if let matcher, let metres = route["alertWithinM"] as? Double { ride_matcher_warn_within(matcher, metres) }
         } else {
             matcher = makeRouteMatcher(coords, stops, destination, boarding ?? config["boardingOccurrence"] as? Int ?? -1)
         }

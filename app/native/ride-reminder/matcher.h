@@ -24,6 +24,9 @@ void ride_matcher_use_stop_sequence(RideMatcher *matcher);
 void ride_matcher_mark_pass_by(RideMatcher *matcher, int stop);
 /* A location-only alert never reports stop order or ETA. Set the approach to NaN if unknown. */
 RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_lon, double from_lat);
+/* How far out, in metres, a location-only alert may go: the page knows how near the bus comes on the way to the stop before. Kept between 20 and 400;
+   130 when not told, or NaN. Once the bus was seen to leave the stop before, at least 130. */
+void ride_matcher_warn_within(RideMatcher *matcher, double metres);
 void ride_matcher_destroy(RideMatcher *matcher);
 bool ride_matcher_change(RideMatcher *matcher, int destination, double now_ms);
 RideMatchResult ride_matcher_fix(RideMatcher *matcher, double lon, double lat, double accuracy,

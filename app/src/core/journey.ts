@@ -184,7 +184,7 @@ export function journeyView(
     case 'failed':
       return view('failed', tr(lang, '已停止追蹤', 'Tracking stopped'), noLine);
   }
-  if (status.mode === 'proximity') return view('location', tr(lang, 'GPS 地點提醒', 'GPS location alert'), noLine);
+  if (status.mode === 'proximity') return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert is on'), noLine);
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), destinationOnly);
   if (status.state === 'uncertain' && status.reason === 'off-route')
     return view(

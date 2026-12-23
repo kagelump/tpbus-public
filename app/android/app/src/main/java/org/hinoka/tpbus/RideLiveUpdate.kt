@@ -193,7 +193,7 @@ internal class RideCardCopy(val card: RideCard, private val zh: Boolean) {
             }
             return when {
                 card.phase == RideCardPhase.WAITING -> text("位置尚未更新", "Waiting for a location update")
-                card.locationOnly && card.fresh -> text("GPS 地點提醒", "GPS location alert")
+                card.locationOnly && card.fresh -> text("GPS 提醒已開啟", "GPS alert is on")
                 card.phase == RideCardPhase.ACQUIRING -> text("正在確認位置", "Finding your position")
                 card.countless -> text("提醒已開啟，暫無站數", "Alert on · No stop count")
                 else -> text("位置尚不確定", "Position uncertain")

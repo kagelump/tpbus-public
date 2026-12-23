@@ -632,6 +632,107 @@ describe.skipIf(!hasCc)('tracking by stop order, without a road shape', () => {
   });
 });
 
+describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
+  /** The bus comes from the west (or along `path`) to a stop at 0, 0. The stop before is `gap` metres west. One word per fix: the alert, or the state. */
+  const near = (fixes: Row[], { gap = 158, within = 'nan' as number | string, from = true } = {}) => {
+    const lines = [
+      `proximity ${frame.lon(0)} ${frame.lat(0)} ${from ? `${frame.lon(-gap)} ${frame.lat(0)}` : 'nan nan'}`,
+      `within ${within}`,
+      ...fixes.map(
+        ([s, x, y, accuracy]) => `fix ${frame.lon(x)} ${frame.lat(y)} ${accuracy ?? 8} ${EPOCH + s * 1000} ${EPOCH + s * 1000} nan nan`,
+      ),
+    ];
+    const out = execFileSync(driver, { input: lines.join('\n') + '\n' })
+      .toString()
+      .trim()
+      .split('\n');
+    expect(out.slice(0, 2)).toEqual(['ok', 'ok']);
+    return out.slice(2).map(line => fromC(line));
+  };
+  /** East along y at `speed` from `from`, a fix every `every` seconds, standing `halt` seconds at `haltAt`. */
+  const drive = ({ from = -700, to = 200, y = 0, speed = 8, every = 2, halt = 0, haltAt = -158, accuracy = 8 }): Row[] => {
+    const rows: Row[] = [];
+    let stood = 0;
+    for (let s = 0, x = from; x <= to; s++) {
+      if (s % every === 0) rows.push([s, x, y, accuracy]);
+      if (x + speed > haltAt && x <= haltAt && stood < halt) {
+        x = haltAt;
+        stood++;
+      } else x += speed;
+    }
+    return rows;
+  };
+  /** Metres from the stop when the alert went out; undefined: it never did. */
+  const alertAt = (fixes: Row[], options?: Parameters<typeof near>[1]) => {
+    const i = near(fixes, options).findIndex(said => said.alert);
+    return i < 0 ? undefined : Math.hypot(fixes[i]![1], fixes[i]![2]);
+  };
+
+  it('comes 95 to 130 m out after a halt at a close stop before, at any speed and pace of fixes', () => {
+    for (const speed of [4, 6, 8, 10, 14])
+      for (const every of [1, 2, 3])
+        for (const halt of [0, 15, 90]) {
+          const at = alertAt(drive({ speed, every, halt }));
+          expect(at, `${speed} m/s, a fix every ${every} s, ${halt} s halt`).toBeGreaterThanOrEqual(85);
+          expect(at, `${speed} m/s, a fix every ${every} s, ${halt} s halt`).toBeLessThanOrEqual(130);
+        }
+  });
+  it('comes on a wide road, on a turn, and with a poor position', () => {
+    expect(alertAt(drive({ y: 30, halt: 15 }))).toBeGreaterThan(90);
+    expect(alertAt(drive({ accuracy: 30, halt: 15 }))).toBeGreaterThan(80);
+    const turn = Array.from({ length: 60 }, (_, i): Row => (i < 38 ? [i * 2, -700 + i * 16, 300] : [i * 2, -92 + 0, 300 - (i - 38) * 16]));
+    expect(alertAt(turn, { gap: 500 })).toBeGreaterThan(80);
+  });
+  it('goes out farther away where the page says the bus has not been that near before', () => {
+    expect(alertAt(drive({ speed: 14 }), { gap: 600, within: 400 })).toBeGreaterThan(350);
+    expect(alertAt(drive({ speed: 6 }), { gap: 600, within: 400 })).toBeLessThanOrEqual(180);
+    expect(alertAt(drive({ speed: 14 }), { gap: 600, within: 9000 })).toBeLessThanOrEqual(400);
+    expect(alertAt(drive({ speed: 14 }), { gap: 600, within: 10 })).toBeGreaterThan(90);
+  });
+  it('waits for the bus to leave a stop before that is nearer than 130 m, and for the last leg where the bus passes near earlier', () => {
+    const at = alertAt(drive({ halt: 20, haltAt: -100 }), { gap: 100, within: 70 })!;
+    expect(at).toBeLessThan(80);
+    expect(at).toBeGreaterThan(50);
+    // Past the stop 60 m off on the way to the stop before, 400 m farther on, and back.
+    const rows: Row[] = [];
+    let s = 0;
+    for (let x = -600; x <= 400; x += 16) rows.push([(s += 2), x, 60]);
+    for (let x = 400; x >= 0; x -= 16) rows.push([(s += 2), x, 0]);
+    const i = near(rows, { gap: -400, within: 30 }).findIndex(said => said.alert);
+    expect(rows[i]![2]).toBe(0);
+    expect(rows[i]![1]).toBeGreaterThan(100);
+    expect(near(rows, { gap: -400, within: 30 }).some(said => said.state === 'missed')).toBe(false);
+  });
+  it('comes after a gap in the fixes, as soon as the bus is seen again', () => {
+    const fixes = drive({}).filter(([, x]) => x < -400 || x > -110);
+    expect(alertAt(fixes)).toBeGreaterThan(85);
+  });
+  it('is not for someone who walks there, waits there, or was never farther away', () => {
+    expect(alertAt(drive({ speed: 1.4, from: -400 }))).toBeUndefined();
+    expect(alertAt(drive({ from: -100 }))).toBeUndefined();
+    const waiting = Array.from({ length: 200 }, (_, i): Row => [i * 2, -158 + 8 * Math.sin(i), 8 * Math.cos(i * 1.7)]);
+    expect(alertAt(waiting)).toBeUndefined();
+  });
+  it('is not for a bus that comes from the other side, turns away or jumps there', () => {
+    const back = drive({}).map(([s, x, y, a]): Row => [s, -x, y, a]);
+    expect(alertAt(back)).toBeUndefined();
+    const away: Row[] = [...drive({ from: -500, to: -180 }), [42, -180, -40], [44, -180, -60], [46, -180, -80]];
+    expect(alertAt(away)).toBeUndefined();
+    expect(alertAt([...drive({ to: -400 }).slice(0, 15), [30, -100, 0]])).toBeUndefined();
+  });
+  it('says so when the stop has gone by unseen', () => {
+    const fixes = drive({ to: 300 }).filter(([, x]) => x < -200 || x > 40);
+    const said = near(fixes);
+    expect(said.some(s => s.alert)).toBe(false);
+    expect(said.at(-1)!.state).toBe('missed');
+    expect(near(drive({ to: 300 }).filter(([, x]) => x < -200)).at(-1)!.state).toBe('tracking');
+  });
+  it('has a position from the first good fix, halted or not', () => {
+    const states = near(drive({ halt: 30 }).filter(([, x]) => x <= -150)).map(s => s.state);
+    expect(new Set(states)).toEqual(new Set(['tracking']));
+  });
+});
+
 describe.skipIf(!hasCc)('the minutes the rider reads', () => {
   /** Stops 400 m apart; the bus drives at 10 m/s and stands `halts[i]` seconds at stop i. */
   const line = stopsAt(...Array.from({ length: 21 }, (_, i): [number, number] => [i * 400, 0]));

@@ -64,7 +64,7 @@ struct RideLiveActivityContentTests {
             fix: now, expires: expiry, now: now, locationOnly: true
         )
         let locationCopy = RideLiveActivityCopy(state: location.state, isStale: false, chinese: false, now: now)
-        precondition(locationCopy.detail == "GPS location alert")
+        precondition(locationCopy.detail == "GPS alert is on")
         precondition(location.state.remainingStops == nil && location.state.nextStop == nil && location.state.estimatedMinutes == nil)
         precondition(location.staleDate == now.addingTimeInterval(15))
 

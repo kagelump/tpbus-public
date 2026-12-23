@@ -145,7 +145,7 @@ class RideLiveUpdateTest {
         assertNull(RideTrack.of(c))
         val copy = RideCardCopy(c, zh = false)
         assertEquals("中山國中", copy.title)
-        assertEquals("GPS location alert", copy.body)
+        assertEquals("GPS alert is on", copy.body)
         assertNull(copy.chip)
     }
 

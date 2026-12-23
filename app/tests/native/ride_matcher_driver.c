@@ -4,6 +4,7 @@
                                                    -> "ok" or "refused"
      passby <stop>                                 -> "ok"
      proximity <lon> <lat> <fromLon> <fromLat>     -> "ok" or "refused"
+     within <metres>                               -> "ok"
      fix <lon> <lat> <accuracy> <timestamp> <now> <speed|nan> <bearing|nan>
                                                    -> "state reason alert lastPassed next remaining highConfidence"
      silent <now>                                  -> as `fix`: the alert that goes out without another good fix, once its time has come
@@ -47,6 +48,11 @@ int main(void) {
             if (m) ride_matcher_destroy(m);
             m = ride_matcher_create_proximity(lon, lat, from_lon, from_lat);
             puts(m ? "ok" : "refused");
+        } else if (!strcmp(cmd, "within")) {
+            double metres;
+            if (scanf("%lf", &metres) != 1 || !m) return 2;
+            ride_matcher_warn_within(m, metres);
+            puts("ok");
         } else if (!strcmp(cmd, "fix")) {
             double lon, lat, accuracy, timestamp, now, speed, bearing;
             if (scanf("%lf %lf %lf %lf %lf %lf %lf", &lon, &lat, &accuracy, &timestamp, &now, &speed, &bearing) != 7 || !m) return 2;
