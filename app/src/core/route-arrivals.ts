@@ -16,6 +16,8 @@ export interface RouteArrivals {
   sourceUpdatedAt: number | null;
   simulated: boolean;
   byOccurrence: Readonly<Record<number, RouteArrival>>;
+  /** The direction has neither a live feed nor a timetable: no stop of it ever has a time. */
+  noTimes?: boolean;
   /** When these rows were downloaded (ms epoch; ArrivalsResult.fetchedAt), for the failure note's fetch age. Not a source clock. */
   fetchedAt?: number;
   /**
@@ -72,8 +74,13 @@ export function routeLoopArrivalRequest(detail: RouteDetail, direction: Directio
 /** Preserve the worker/static join, including the exact boarding side, at the sheet boundary. */
 export function matchRouteArrivals(request: RouteArrivalRequest, result: ArrivalsResult): RouteArrivals {
   const byOccurrence: Record<number, RouteArrival> = {};
+  let noTimes = false;
   for (const a of result.arrivals) {
-    if (a.routeId !== request.scope.routeId || a.direction !== request.scope.direction || a.status === 'no_data') continue;
+    if (a.routeId !== request.scope.routeId || a.direction !== request.scope.direction) continue;
+    if (a.status === 'no_data') {
+      noTimes ||= a.fallback === 'nothing';
+      continue;
+    }
     const stop = request.stopById.get(a.stopId);
     if (!stop || stop.locationId !== a.locationId) continue;
     byOccurrence[stop.occurrence] = {
@@ -88,7 +95,13 @@ export function matchRouteArrivals(request: RouteArrivalRequest, result: Arrival
       ...(a.routeServedToday ? { routeServedToday: true as const } : {}),
     };
   }
-  return { sourceUpdatedAt: result.sourceUpdatedAt, simulated: result.simulated, fetchedAt: result.fetchedAt, byOccurrence };
+  return {
+    sourceUpdatedAt: result.sourceUpdatedAt,
+    simulated: result.simulated,
+    fetchedAt: result.fetchedAt,
+    byOccurrence,
+    ...(noTimes && { noTimes }),
+  };
 }
 
 /**

@@ -75,6 +75,9 @@ try {
         cityStops: gl.getLayoutProperty('stop-dot', 'visibility') !== 'none',
         kinds: [...new Set(marks.map(p => p.kind))].sort(),
         names: marks.filter(p => p.kind === 'planStop' && p.label).map(p => p.label),
+        // Each name has one side of its mark once the camera has rested (an anchor and its offset), or none where it would be cut off.
+        sided: marks.filter(p => p.kind === 'planStop' && p.label && p.sides?.length === 2).length,
+        waiting: marks.filter(p => p.kind === 'planStop' && p.label && p.sides?.length > 2).length,
       };
     });
 
@@ -239,6 +242,8 @@ try {
   await page.evaluate(e => window.__tpbus.openPlan(e.to, e.from), far);
   await planned();
   await framed();
+  marks = await mapMarks();
+  assert.ok(marks.sided >= 2 && marks.waiting === 0, `the stops' names have a side where they are whole (${JSON.stringify(marks)})`);
   // Each other option, once shown.
   const keys = await options.evaluateAll(els => els.map(el => el.getAttribute('data-key')));
   assert.ok(keys.length >= 2, `the long trip has options to change between (${keys.length})`);
