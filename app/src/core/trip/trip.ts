@@ -201,6 +201,12 @@ export function armedFrom(s: TripState): number {
 
 /** An armed trip this long past its planned arrival is over: nobody went. */
 export const ARMED_EXPIRE_MS = 60 * 60_000;
+/**
+ * A started trip nobody has seen arrive (a phone in a pocket, underground) is over this long after the arrival it shows, and at the latest
+ * this long after the planned one: with the rider somewhere on the way, the arrival shown can move on for ever.
+ */
+export const TRIP_EXPIRE_MS = 60 * 60_000;
+export const TRIP_EXPIRE_MAX_MS = 3 * 60 * 60_000;
 
 /** An armed trip whose rider is in position, at a time it can start (any time, for a plan leaving now): activate it. */
 export function armedReady(s: TripState, now: number): boolean {

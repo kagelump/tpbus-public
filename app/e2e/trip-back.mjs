@@ -1,6 +1,6 @@
 // Back during a started trip (features/plan/screen, features/trip/view), on ?fixture data: the trip goes on, and its pill over the map, a
 // stop or a route is the way back to it. Covers: Back (the browser's, and Android's event) from a trip opened over the map, a stop and
-// search; the pill, Back and the pill again, with no history piling up; ✕ after coming back; another plan looked at meanwhile, whose
+// search; the pill, Back and the pill again, with no history piling up; ✕ after coming back; a get-off reminder running as well; another plan looked at meanwhile, whose
 // place "Plan again" must not take; another Start, which replaces the trip; what the pill says when the last train is missed; and that it
 // stays clear of the search box and ⋯. (What it says on arrival, and that it then goes, is in tests/trip-view.test.ts.) No page errors.
 //   node e2e/trip-back.mjs http://127.0.0.1:5199
@@ -13,6 +13,7 @@ import { startClockAt } from './clock-lib.mjs';
 
 const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
 url.searchParams.set('fixture', '');
+url.searchParams.set('ridesim', ''); // the get-off reminder on the simulated runtime
 const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
@@ -22,6 +23,12 @@ const browser = await chromium.launch({
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   await ctx.grantPermissions(['geolocation']);
+  // A bus route of four stops with a road shape, which the get-off reminder needs (patterns are keyed by a hash of the stop ids).
+  const route = { id: 'tpe:rr', names: ['Boarding', 'Middle', 'Get off', 'End'] };
+  const ids = route.names.map((_, i) => `${route.id}:${i},`).join('');
+  const hash = [...ids].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0;
+  const shape = { h: hash, p: [12153200, 2503700, 200, 0, 200, 0, 200, 0], s: [0, 1, 1, 1], q: [3, 3] };
+  await ctx.route('**/geo/route-shapes.json', r => r.fulfill({ json: { v: 1, patterns: { [`${route.id}:0`]: shape } } }));
   const page = await ctx.newPage();
   // A clock the flow can move on (as plan-trip does): time and the stamps of location fixes together.
   await page.addInitScript(() => {
@@ -86,7 +93,7 @@ try {
   await onScreen('map');
   await pill.waitFor();
   assert.equal(await tripTo(), S.A12.name, 'Back must not end the trip');
-  assert.match(await pill.getAttribute('aria-label'), /^Back to trip: .+, arriving ~\d\d:\d\d$/);
+  assert.match(await pill.getAttribute('aria-label'), /^Back to trip: .+, arriving about \d\d:\d\d$/);
   // A keyboard or a screen reader that was in the trip is on the way back to it.
   await page.waitForFunction(() => document.activeElement?.matches('#trip-pill.is-away .tp-dest'));
   const box = await pill.boundingBox();
@@ -141,6 +148,39 @@ try {
   await pill.click();
   await onScreen('plan');
   assert.equal(await depth(), 2);
+  await browserBack();
+  await onScreen('stop');
+
+  // ---- A get-off reminder runs as well: its bar is above the pill, and ✕ on the trip's own screen still takes the tap.
+  await page.evaluate(({ id, names }) => {
+    const { index } = window.__tpbus;
+    index.routes[id] = { id, name: 'Test', departure: names[0], destination: names[3], operator: '' };
+    index.sequences[`${id}:0`] = names.map((name, i) => {
+      const stopId = `${id}:${i}`;
+      index.locations[stopId] = { id: stopId, name, lon: 121.532 + i * 0.002, lat: 25.037, address: '', bearing: '' };
+      return { routeId: id, stopId, direction: 0, seq: i, locationId: stopId, name };
+    });
+    window.__tpbus.openRouteDetail(id, 0);
+  }, route);
+  await page.locator('#route-sheet .rd-stop[data-occurrence="2"]').click();
+  await page.locator('#route-sheet .rr-bell[data-occurrence="2"]').click();
+  const bar = page.locator('#journey-bar');
+  await bar.locator('[data-journey="end"]').waitFor();
+  const below = async (l, what) => {
+    const [b, p] = [await bar.boundingBox(), await l.boundingBox()];
+    assert.ok(p.y >= b.y + b.height, `${what} is below the reminder's bar: ${JSON.stringify([b, p])}`);
+  };
+  await below(pill, 'the pill over a route');
+  await pill.click();
+  await onScreen('plan');
+  await below(page.locator('#trip-pill .tp-end'), '✕');
+  await endTrip();
+  await bar.locator('[data-journey="end"]').waitFor(); // Back and ✕ are the trip's: the reminder goes on
+  await bar.locator('[data-journey="end"]').click();
+  await bar.waitFor({ state: 'hidden', timeout: 20000 });
+  await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
+  await onScreen('stop');
+  await start('A12');
   await browserBack();
   await onScreen('stop');
 

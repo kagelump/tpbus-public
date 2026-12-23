@@ -350,11 +350,11 @@ describe('the pill over another screen', () => {
     expect(t.pill.hidden).toBe(false);
     expect(document.body.classList.contains('is-trip')).toBe(false);
     expect(t.pill.querySelectorAll('button')).toHaveLength(1);
-    expect(t.button().getAttribute('aria-label')).toBe('Back to trip: Night Market, arriving ~19:20');
+    expect(t.button().getAttribute('aria-label')).toBe('Back to trip: Night Market, arriving about 19:20');
     t.button().click();
     expect(t.counts()).toEqual([1, 0]);
     t.view.away(trip({}), 'zh-Hant');
-    expect(t.button().getAttribute('aria-label')).toBe('回到行程：Night Market，~19:20 到');
+    expect(t.button().getAttribute('aria-label')).toBe('回到行程：Night Market，約 19:20 到');
   });
   it('says what the trip has to say instead, once aloud, and never a new time', () => {
     const t = setup();

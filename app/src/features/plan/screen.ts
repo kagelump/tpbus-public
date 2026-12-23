@@ -40,7 +40,7 @@ export interface PlanScreenDeps {
   detent(): Detent;
   /** Back out of the planner. */
   back(): void;
-  /** Show the running trip again (`frame`) over what is on screen; Back returns there. */
+  /** Show the running trip again: back to it where it is just beneath, else `frame` over what is on screen (Back returns there). */
   openTrip(frame: PlanFrame): void;
 }
 
@@ -176,10 +176,10 @@ export class PlanScreen {
     if (this.showsTrip) this.endTrip();
   }
 
-  /** The plan the trip was started from: the planner's own while it still has it (its names follow the language). */
+  /** The plan the trip was started from: the planner's own while it still has it. */
   private tripPlan(plan = this.started!.plan): PlanView {
     const now = this.d.controller.view.get();
-    return now.trip === plan.trip ? now : plan;
+    return now.trip === plan.trip ? now : this.d.controller.renamed(plan);
   }
 
   /** The trip's last train or bus is missed: end it, and plan to the same place from where the rider is, leaving now. */

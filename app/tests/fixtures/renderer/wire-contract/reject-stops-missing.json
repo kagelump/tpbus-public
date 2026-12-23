@@ -2,10 +2,7 @@
   "protocolVersion": 2,
   "generation": 3,
   "initialCamera": {
-    "center": [
-      121.5171,
-      25.0478
-    ],
+    "center": [121.5171, 25.0478],
     "zoom": 17,
     "bearingDeg": 0,
     "tilt": "flat"
@@ -44,18 +41,9 @@
           "routeId": "tpe:R10443",
           "direction": 0,
           "points": [
-            [
-              121.5171,
-              25.0478
-            ],
-            [
-              121.518,
-              25.0479
-            ],
-            [
-              121.5189,
-              25.0482
-            ]
+            [121.5171, 25.0478],
+            [121.518, 25.0479],
+            [121.5189, 25.0482]
           ],
           "approximate": false,
           "opacity": 0.85,
@@ -71,14 +59,8 @@
           "routeId": "tpe:R10443",
           "direction": 0,
           "points": [
-            [
-              121.5189,
-              25.0482
-            ],
-            [
-              121.5195,
-              25.049
-            ]
+            [121.5189, 25.0482],
+            [121.5195, 25.049]
           ],
           "approximate": false,
           "branch": true
@@ -89,32 +71,14 @@
           "id": "board:tpe:loc-2001",
           "kind": "boardingArea",
           "points": [
-            [
-              121.5171,
-              25.0477
-            ],
-            [
-              121.5173,
-              25.0477
-            ]
+            [121.5171, 25.0477],
+            [121.5173, 25.0477]
           ],
           "polygon": [
-            [
-              121.5171,
-              25.0476
-            ],
-            [
-              121.5173,
-              25.0476
-            ],
-            [
-              121.5173,
-              25.0478
-            ],
-            [
-              121.5171,
-              25.0478
-            ]
+            [121.5171, 25.0476],
+            [121.5173, 25.0476],
+            [121.5173, 25.0478],
+            [121.5171, 25.0478]
           ],
           "colorIndex": 0,
           "selected": true
@@ -123,14 +87,8 @@
           "id": "lane:tpe:loc-2001",
           "kind": "lane",
           "points": [
-            [
-              121.5165,
-              25.0477
-            ],
-            [
-              121.5171,
-              25.0477
-            ]
+            [121.5165, 25.0477],
+            [121.5171, 25.0477]
           ],
           "colorIndex": 0,
           "towardStart": true,
@@ -141,10 +99,7 @@
         {
           "id": "side:tpe:loc-2001",
           "kind": "boardingSide",
-          "anchor": [
-            121.5172,
-            25.0477
-          ],
+          "anchor": [121.5172, 25.0477],
           "text": "往 松山",
           "secondaryText": "To Songshan",
           "colorIndex": 0,
@@ -160,10 +115,7 @@
         {
           "id": "side:tpe:loc-2002",
           "kind": "boardingSide",
-          "anchor": [
-            121.5174,
-            25.0481
-          ],
+          "anchor": [121.5174, 25.0481],
           "text": "往 板橋",
           "colorIndex": 1,
           "emphasis": "muted",
@@ -180,19 +132,10 @@
             "id": "tpe:R307:1~0"
           },
           "points": [
-            [
-              121.5171,
-              25.0478
-            ],
-            [
-              121.518,
-              25.0478
-            ]
+            [121.5171, 25.0478],
+            [121.518, 25.0478]
           ],
-          "cumulativeMetres": [
-            0,
-            90
-          ]
+          "cumulativeMetres": [0, 90]
         },
         {
           "ref": {
@@ -200,19 +143,10 @@
             "id": "tpe:R10443:0~shape"
           },
           "points": [
-            [
-              121.5171,
-              25.0478
-            ],
-            [
-              121.518,
-              25.0479
-            ]
+            [121.5171, 25.0478],
+            [121.518, 25.0479]
           ],
-          "cumulativeMetres": [
-            0,
-            91
-          ],
+          "cumulativeMetres": [0, 91],
           "shape": {
             "key": "tpe:R10443:0",
             "token": "f75bcb7d"
@@ -253,10 +187,7 @@
               "breakBefore": true
             }
           ],
-          "offsetMetres": [
-            1.5,
-            -0.5
-          ]
+          "offsetMetres": [1.5, -0.5]
         },
         {
           "id": "tpe:bus-307",
@@ -288,10 +219,7 @@
           "validUntilEpochMs": 1800000060000,
           "correction": "snap",
           "pointPosition": {
-            "coordinate": [
-              121.5175,
-              25.0481
-            ],
+            "coordinate": [121.5175, 25.0481],
             "headingDeg": 85
           }
         }
@@ -301,10 +229,7 @@
       "heads": [
         {
           "id": "sig:tpe:1234:N",
-          "coordinate": [
-            121.5176,
-            25.0479
-          ],
+          "coordinate": [121.5176, 25.0479],
           "bearingDeg": 180,
           "phases": [
             {
@@ -345,10 +270,7 @@
     "location": {
       "source": "estimatedJourney",
       "visibility": "visible",
-      "coordinate": [
-        121.5172,
-        25.0478
-      ],
+      "coordinate": [121.5172, 25.0478],
       "accuracyMetres": 12
     },
     "interaction": {
@@ -379,10 +301,7 @@
         "id": "watch:stop",
         "target": {
           "kind": "point",
-          "coordinate": [
-            121.5172,
-            25.0477
-          ]
+          "coordinate": [121.5172, 25.0477]
         },
         "marginPt": 0
       }

@@ -1,1166 +1,1166 @@
 {
- "data": {
-  "route": {
-   "estimateTimes": {
-    "edges": [
-     {
-      "node": {
-       "sid": 13567,
-       "comeTime": "20:40",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
+  "data": {
+    "route": {
+      "estimateTimes": {
+        "edges": [
+          {
+            "node": {
+              "sid": 13567,
+              "comeTime": "20:40",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 19437,
+              "comeTime": "20:40",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 19435,
+              "comeTime": "20:41",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 19433,
+              "comeTime": "20:43",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 11257,
+              "comeTime": "20:49",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 16564,
+              "comeTime": "20:51",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 696,
+              "comeTime": "20:53",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 18163,
+              "comeTime": "20:54",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 10967,
+              "comeTime": "20:56",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 10730,
+              "comeTime": "20:57",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 9993,
+              "comeTime": "20:59",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 1311,
+              "comeTime": "21:02",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 1309,
+              "comeTime": "21:04",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 8503,
+              "comeTime": "21:06",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": []
+            }
+          },
+          {
+            "node": {
+              "sid": 19431,
+              "comeTime": "21:09",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 0,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19430,
+              "comeTime": "21:10",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 2,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 6053,
+              "comeTime": "21:12",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 3,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 10724,
+              "comeTime": "21:14",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 5,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1301,
+              "comeTime": "21:16",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 7,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19264,
+              "comeTime": "21:19",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 9,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19265,
+              "comeTime": "21:19",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 10,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 5386,
+              "comeTime": "21:20",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 11,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 13530,
+              "comeTime": "21:21",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 12,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 2381,
+              "comeTime": "21:22",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 13,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 22398,
+              "comeTime": "21:23",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 14,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 12251,
+              "comeTime": "21:25",
+              "goBack": 1,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 16,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 12251,
+              "comeTime": "20:56",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 1,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 1,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 16,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1754,
+              "comeTime": "21:01",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 4,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 5,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 5,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 22,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 22417,
+              "comeTime": "21:02",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 5,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 6,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 6,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 23,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1865,
+              "comeTime": "21:03",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 6,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 7,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 7,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 24,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1864,
+              "comeTime": "21:04",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 7,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 8,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 8,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 25,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1272,
+              "comeTime": "21:06",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 9,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 10,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 10,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 27,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1271,
+              "comeTime": "21:08",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 0,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 10,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 12,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 12,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 28,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 22416,
+              "comeTime": "21:10",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 3,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 13,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 14,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 14,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 31,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19429,
+              "comeTime": "21:11",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 3,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 14,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 15,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 15,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 32,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1268,
+              "comeTime": "21:13",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 5,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 16,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 17,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 17,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 34,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 8403,
+              "comeTime": "21:16",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 7,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 18,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 19,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 19,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 36,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1264,
+              "comeTime": "21:18",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 10,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 21,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 22,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 22,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 39,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 1262,
+              "comeTime": "21:20",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 12,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 23,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 24,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 24,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 41,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 11053,
+              "comeTime": "21:23",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 1,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 15,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 26,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 27,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 27,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 44,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 606,
+              "comeTime": "21:25",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 3,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 16,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 27,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 28,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 28,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 45,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 10966,
+              "comeTime": "21:26",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 3,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 17,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 28,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 29,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 29,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 46,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 22399,
+              "comeTime": "21:28",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 5,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 20,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 31,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 32,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 32,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 49,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 657,
+              "comeTime": "21:30",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 7,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 22,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 33,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 34,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 34,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 51,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 16601,
+              "comeTime": "21:32",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 10,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 24,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 35,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 36,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 36,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 53,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 7104,
+              "comeTime": "21:34",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 12,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 26,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 37,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 38,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 38,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 55,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19432,
+              "comeTime": "21:40",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 17,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 32,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 42,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 44,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 44,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 60,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19434,
+              "comeTime": "21:42",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 19,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 33,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 44,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 45,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 45,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 62,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 19436,
+              "comeTime": "21:43",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 20,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 35,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 46,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 47,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 47,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 64,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          },
+          {
+            "node": {
+              "sid": 21478,
+              "comeTime": "21:44",
+              "goBack": 2,
+              "isOperationDay": true,
+              "isSuspended": false,
+              "etas": [
+                {
+                  "etaTime": 22,
+                  "busId": "EAL-2225"
+                },
+                {
+                  "etaTime": 36,
+                  "busId": "EAL-6021"
+                },
+                {
+                  "etaTime": 47,
+                  "busId": "EAL-6067"
+                },
+                {
+                  "etaTime": 48,
+                  "busId": "EAL-5361"
+                },
+                {
+                  "etaTime": 48,
+                  "busId": "EAL-5390"
+                },
+                {
+                  "etaTime": 65,
+                  "busId": "KKA-5785"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "buses": {
+        "edges": [
+          {
+            "goBack": 1,
+            "node": {
+              "id": "EAL-5390",
+              "lat": 24.138908,
+              "lon": 120.687808,
+              "dataTime": "1797338388"
+            }
+          },
+          {
+            "goBack": 1,
+            "node": {
+              "id": "KKA-5759",
+              "lat": 24.250538,
+              "lon": 120.56596,
+              "dataTime": "1797338387"
+            }
+          },
+          {
+            "goBack": 2,
+            "node": {
+              "id": "EAL-2225",
+              "lat": 24.174281,
+              "lon": 120.632286,
+              "dataTime": "1797338400"
+            }
+          },
+          {
+            "goBack": 2,
+            "node": {
+              "id": "EAL-6067",
+              "lat": 24.140198,
+              "lon": 120.687738,
+              "dataTime": "1797338403"
+            }
+          },
+          {
+            "goBack": 2,
+            "node": {
+              "id": "EAL-6021",
+              "lat": 24.152595,
+              "lon": 120.667765,
+              "dataTime": "1797338404"
+            }
+          },
+          {
+            "goBack": 1,
+            "node": {
+              "id": "EAL-5361",
+              "lat": 24.1402,
+              "lon": 120.687548,
+              "dataTime": "1797338404"
+            }
+          },
+          {
+            "goBack": 1,
+            "node": {
+              "id": "KKA-5785",
+              "lat": 24.159386,
+              "lon": 120.655233,
+              "dataTime": "1797338405"
+            }
+          },
+          {
+            "goBack": 1,
+            "node": {
+              "id": "EAL-2232",
+              "lat": 24.225596,
+              "lon": 120.576776,
+              "dataTime": "1797338406"
+            }
+          }
+        ]
       }
-     },
-     {
-      "node": {
-       "sid": 19437,
-       "comeTime": "20:40",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 19435,
-       "comeTime": "20:41",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 19433,
-       "comeTime": "20:43",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 11257,
-       "comeTime": "20:49",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 16564,
-       "comeTime": "20:51",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 696,
-       "comeTime": "20:53",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 18163,
-       "comeTime": "20:54",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 10967,
-       "comeTime": "20:56",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 10730,
-       "comeTime": "20:57",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 9993,
-       "comeTime": "20:59",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 1311,
-       "comeTime": "21:02",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 1309,
-       "comeTime": "21:04",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 8503,
-       "comeTime": "21:06",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": []
-      }
-     },
-     {
-      "node": {
-       "sid": 19431,
-       "comeTime": "21:09",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 0,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19430,
-       "comeTime": "21:10",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 2,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 6053,
-       "comeTime": "21:12",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 3,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 10724,
-       "comeTime": "21:14",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 5,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1301,
-       "comeTime": "21:16",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 7,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19264,
-       "comeTime": "21:19",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 9,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19265,
-       "comeTime": "21:19",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 10,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 5386,
-       "comeTime": "21:20",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 11,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 13530,
-       "comeTime": "21:21",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 12,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 2381,
-       "comeTime": "21:22",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 13,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 22398,
-       "comeTime": "21:23",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 14,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 12251,
-       "comeTime": "21:25",
-       "goBack": 1,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 16,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 12251,
-       "comeTime": "20:56",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 1,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 1,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 16,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1754,
-       "comeTime": "21:01",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 4,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 5,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 5,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 22,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 22417,
-       "comeTime": "21:02",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 5,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 6,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 6,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 23,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1865,
-       "comeTime": "21:03",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 6,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 7,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 7,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 24,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1864,
-       "comeTime": "21:04",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 7,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 8,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 8,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 25,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1272,
-       "comeTime": "21:06",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 9,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 10,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 10,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 27,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1271,
-       "comeTime": "21:08",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 0,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 10,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 12,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 12,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 28,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 22416,
-       "comeTime": "21:10",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 3,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 13,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 14,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 14,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 31,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19429,
-       "comeTime": "21:11",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 3,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 14,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 15,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 15,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 32,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1268,
-       "comeTime": "21:13",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 5,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 16,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 17,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 17,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 34,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 8403,
-       "comeTime": "21:16",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 7,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 18,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 19,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 19,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 36,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1264,
-       "comeTime": "21:18",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 10,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 21,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 22,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 22,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 39,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 1262,
-       "comeTime": "21:20",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 12,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 23,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 24,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 24,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 41,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 11053,
-       "comeTime": "21:23",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 1,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 15,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 26,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 27,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 27,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 44,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 606,
-       "comeTime": "21:25",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 3,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 16,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 27,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 28,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 28,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 45,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 10966,
-       "comeTime": "21:26",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 3,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 17,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 28,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 29,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 29,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 46,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 22399,
-       "comeTime": "21:28",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 5,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 20,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 31,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 32,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 32,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 49,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 657,
-       "comeTime": "21:30",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 7,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 22,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 33,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 34,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 34,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 51,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 16601,
-       "comeTime": "21:32",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 10,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 24,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 35,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 36,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 36,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 53,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 7104,
-       "comeTime": "21:34",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 12,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 26,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 37,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 38,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 38,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 55,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19432,
-       "comeTime": "21:40",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 17,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 32,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 42,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 44,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 44,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 60,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19434,
-       "comeTime": "21:42",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 19,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 33,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 44,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 45,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 45,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 62,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 19436,
-       "comeTime": "21:43",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 20,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 35,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 46,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 47,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 47,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 64,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     },
-     {
-      "node": {
-       "sid": 21478,
-       "comeTime": "21:44",
-       "goBack": 2,
-       "isOperationDay": true,
-       "isSuspended": false,
-       "etas": [
-        {
-         "etaTime": 22,
-         "busId": "EAL-2225"
-        },
-        {
-         "etaTime": 36,
-         "busId": "EAL-6021"
-        },
-        {
-         "etaTime": 47,
-         "busId": "EAL-6067"
-        },
-        {
-         "etaTime": 48,
-         "busId": "EAL-5361"
-        },
-        {
-         "etaTime": 48,
-         "busId": "EAL-5390"
-        },
-        {
-         "etaTime": 65,
-         "busId": "KKA-5785"
-        }
-       ]
-      }
-     }
-    ]
-   },
-   "buses": {
-    "edges": [
-     {
-      "goBack": 1,
-      "node": {
-       "id": "EAL-5390",
-       "lat": 24.138908,
-       "lon": 120.687808,
-       "dataTime": "1797338388"
-      }
-     },
-     {
-      "goBack": 1,
-      "node": {
-       "id": "KKA-5759",
-       "lat": 24.250538,
-       "lon": 120.56596,
-       "dataTime": "1797338387"
-      }
-     },
-     {
-      "goBack": 2,
-      "node": {
-       "id": "EAL-2225",
-       "lat": 24.174281,
-       "lon": 120.632286,
-       "dataTime": "1797338400"
-      }
-     },
-     {
-      "goBack": 2,
-      "node": {
-       "id": "EAL-6067",
-       "lat": 24.140198,
-       "lon": 120.687738,
-       "dataTime": "1797338403"
-      }
-     },
-     {
-      "goBack": 2,
-      "node": {
-       "id": "EAL-6021",
-       "lat": 24.152595,
-       "lon": 120.667765,
-       "dataTime": "1797338404"
-      }
-     },
-     {
-      "goBack": 1,
-      "node": {
-       "id": "EAL-5361",
-       "lat": 24.1402,
-       "lon": 120.687548,
-       "dataTime": "1797338404"
-      }
-     },
-     {
-      "goBack": 1,
-      "node": {
-       "id": "KKA-5785",
-       "lat": 24.159386,
-       "lon": 120.655233,
-       "dataTime": "1797338405"
-      }
-     },
-     {
-      "goBack": 1,
-      "node": {
-       "id": "EAL-2232",
-       "lat": 24.225596,
-       "lon": 120.576776,
-       "dataTime": "1797338406"
-      }
-     }
-    ]
-   }
+    }
   }
- }
 }

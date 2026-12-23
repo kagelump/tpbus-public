@@ -13,9 +13,7 @@
       "entry": "submit",
       "about": "stop open: a boarding side selected (routes by shape reference, stops, highlights, callouts)",
       "bytes": 1845,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "accept"
     },
     {
@@ -23,9 +21,7 @@
       "entry": "submit",
       "about": "route view: route stop occurrences, next-bus road, route stop and terminus callouts",
       "bytes": 1549,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "accept"
     },
     {
@@ -33,9 +29,7 @@
       "entry": "submit",
       "about": "one part alone (a next-bus or ride-ahead redraw): the parts it leaves out are unchanged",
       "bytes": 219,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "accept"
     },
     {
@@ -43,9 +37,7 @@
       "entry": "submit",
       "about": "close: every part cleared with an empty list",
       "bytes": 206,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "accept"
     },
     {
@@ -53,9 +45,7 @@
       "entry": "submit",
       "about": "a planner trip: a bus and a train leg, the stops they use by name, the start's ring and the destination's pin",
       "bytes": 772,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "accept"
     },
     {
@@ -63,9 +53,7 @@
       "entry": "submit",
       "about": "fleet: a path by road shape reference, a path with points, compact route-matched and off-route tracks",
       "bytes": 1252,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "accept"
     },
     {
@@ -73,9 +61,7 @@
       "entry": "submit",
       "about": "fleet: no buses, no paths",
       "bytes": 130,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "accept"
     },
     {
@@ -83,9 +69,7 @@
       "entry": "submit",
       "about": "signal heads: ball phases, an arrow lamp, emphasis and kerb placement",
       "bytes": 580,
-      "parts": [
-        "signals"
-      ],
+      "parts": ["signals"],
       "expect": "accept"
     },
     {
@@ -93,14 +77,7 @@
       "entry": "submit",
       "about": "viewport, basemap, device location, interaction, profile and cleared watches together",
       "bytes": 632,
-      "parts": [
-        "viewport",
-        "basemap",
-        "location",
-        "interaction",
-        "profile",
-        "watches"
-      ],
+      "parts": ["viewport", "basemap", "location", "interaction", "profile", "watches"],
       "expect": "accept"
     },
     {
@@ -108,9 +85,7 @@
       "entry": "submit",
       "about": "the MRT layer in full with a station open: its ring, name and exits",
       "bytes": 284,
-      "parts": [
-        "metro"
-      ],
+      "parts": ["metro"],
       "expect": "accept"
     },
     {
@@ -153,9 +128,7 @@
       "entry": "submit",
       "about": "a stop with an unknown role",
       "bytes": 1847,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -163,35 +136,25 @@
       "entry": "submit",
       "about": "a stop coordinate with one number",
       "bytes": 1834,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject",
-      "rejectedBy": [
-        "android"
-      ]
+      "rejectedBy": ["android"]
     },
     {
       "file": "reject-highlight-kind.json",
       "entry": "submit",
       "about": "a highlight of an unknown kind",
       "bytes": 1840,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject",
-      "rejectedBy": [
-        "android"
-      ]
+      "rejectedBy": ["android"]
     },
     {
       "file": "reject-occurrence-missing.json",
       "entry": "submit",
       "about": "a route stop occurrence without its index",
       "bytes": 1534,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -206,9 +169,7 @@
       "entry": "submit",
       "about": "a context part sent as null (clear one with an empty list)",
       "bytes": 1314,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -216,9 +177,7 @@
       "entry": "submit",
       "about": "a protocol 1 message (whole contexts only): an older bundle",
       "bytes": 1845,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -226,9 +185,7 @@
       "entry": "submit",
       "about": "a track with an unknown role",
       "bytes": 1250,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "reject"
     },
     {
@@ -236,9 +193,7 @@
       "entry": "submit",
       "about": "a fleet without tracks",
       "bytes": 382,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "reject"
     },
     {
@@ -246,9 +201,7 @@
       "entry": "submit",
       "about": "a signal head without a bearing",
       "bytes": 563,
-      "parts": [
-        "signals"
-      ],
+      "parts": ["signals"],
       "expect": "reject"
     },
     {
@@ -263,9 +216,7 @@
       "entry": "submit",
       "about": "two callouts with one id",
       "bytes": 1845,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -273,9 +224,7 @@
       "entry": "submit",
       "about": "a callout with empty text",
       "bytes": 1835,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -283,9 +232,7 @@
       "entry": "submit",
       "about": "a callout colour index past the palette",
       "bytes": 1845,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject"
     },
     {
@@ -293,9 +240,7 @@
       "entry": "submit",
       "about": "signal phases out of time order",
       "bytes": 580,
-      "parts": [
-        "signals"
-      ],
+      "parts": ["signals"],
       "expect": "reject"
     },
     {
@@ -303,9 +248,7 @@
       "entry": "submit",
       "about": "two arrow lamps for one move",
       "bytes": 698,
-      "parts": [
-        "signals"
-      ],
+      "parts": ["signals"],
       "expect": "reject"
     },
     {
@@ -313,14 +256,7 @@
       "entry": "submit",
       "about": "two framing watches with one id",
       "bytes": 791,
-      "parts": [
-        "viewport",
-        "basemap",
-        "location",
-        "interaction",
-        "profile",
-        "watches"
-      ],
+      "parts": ["viewport", "basemap", "location", "interaction", "profile", "watches"],
       "expect": "reject"
     },
     {
@@ -328,14 +264,7 @@
       "entry": "submit",
       "about": "a framing watch with a negative margin",
       "bytes": 712,
-      "parts": [
-        "viewport",
-        "basemap",
-        "location",
-        "interaction",
-        "profile",
-        "watches"
-      ],
+      "parts": ["viewport", "basemap", "location", "interaction", "profile", "watches"],
       "expect": "reject"
     },
     {
@@ -343,35 +272,25 @@
       "entry": "submit",
       "about": "a stop colour index past the palette",
       "bytes": 1845,
-      "parts": [
-        "context"
-      ],
+      "parts": ["context"],
       "expect": "reject",
-      "rejectedBy": [
-        "android"
-      ]
+      "rejectedBy": ["android"]
     },
     {
       "file": "reject-track-duplicate-id.json",
       "entry": "submit",
       "about": "two tracks with one id",
       "bytes": 1252,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "reject",
-      "rejectedBy": [
-        "android"
-      ]
+      "rejectedBy": ["android"]
     },
     {
       "file": "reject-compact-motion-columns.json",
       "entry": "submit",
       "about": "compact motion columns of different lengths",
       "bytes": 1249,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "reject"
     },
     {
@@ -379,9 +298,7 @@
       "entry": "submit",
       "about": "path metres that go backwards",
       "bytes": 1252,
-      "parts": [
-        "fleet"
-      ],
+      "parts": ["fleet"],
       "expect": "reject"
     }
   ]

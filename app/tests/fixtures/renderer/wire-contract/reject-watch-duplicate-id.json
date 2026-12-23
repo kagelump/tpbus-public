@@ -53,10 +53,7 @@
           "id": "watch:x",
           "target": {
             "kind": "point",
-            "coordinate": [
-              121.5,
-              25
-            ]
+            "coordinate": [121.5, 25]
           },
           "marginPt": 0
         },
@@ -64,10 +61,7 @@
           "id": "watch:x",
           "target": {
             "kind": "point",
-            "coordinate": [
-              121.5,
-              25
-            ]
+            "coordinate": [121.5, 25]
           },
           "marginPt": 0
         }

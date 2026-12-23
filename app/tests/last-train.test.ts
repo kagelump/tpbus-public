@@ -96,9 +96,10 @@ function start(
     steps: (i, l, you) => optionSteps(i, INDEX, l, { origin: 'Here', originYou: you, destination: 'There' }),
     ...(o.arm ? { arm: { origin: from, departAt: null } } : {}),
   });
-  /** Until `hhmm`, polls every 20 s, with a fix at `p` each time (null: none comes). */
-  const until = async (hhmm: string, p: { lat: number; lon: number } | null, accuracy = 10) => {
-    while (now < clock(hhmm)) {
+  /** Until `to`, polls every 20 s, with a fix at `p` each time (null: none comes). */
+  const until = async (to: string | number, p: { lat: number; lon: number } | null, accuracy = 10) => {
+    const end = typeof to === 'number' ? to : clock(to);
+    while (now < end) {
       now += 20_000;
       if (p) onFix((fix = { ...p, at: now, accuracy }));
       const due = timers.filter(t => t.at <= now);
@@ -154,6 +155,17 @@ describe('the last train', () => {
     const v = await t.until('23:50', { lon: mid[0]!, lat: mid[1]! });
     expect(v.now.kind).toMatch(/ride|getOff/);
     expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
+  it('missed, or never seen arriving, the trip ends by itself in the night', async () => {
+    const hour = 3_600_000;
+    for (const p of [st('A1'), null, north(st('A12'), 400)]) {
+      const t = start(station('A1'), station('A12'), '23:20');
+      await t.until('23:30', st('A1'));
+      await t.until(clock('23:59'), p);
+      expect(t.c.trip).not.toBeNull();
+      await t.until(clock('23:59') + 4 * hour, p);
+      expect(t.c.trip).toBeNull();
+    }
   });
   it('an armed trip, away from its start', async () => {
     const t = start(station('A1'), station('A12'), '23:20', { arm: true });

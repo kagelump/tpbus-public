@@ -731,12 +731,16 @@ export class PlanController {
   relabel(): void {
     const v = this.s.get();
     if (v.status === 'idle') return;
+    this.s.set(this.renamed(v));
+    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
+  }
+
+  /** A plan with its ends named in the language now shown. */
+  renamed(v: PlanView): PlanView {
     const lang = this.d.lang();
     const rename = (e: ResolvedEnd | null, t: PlanEndpoint | null): ResolvedEnd | null =>
       e && t ? { ...e, name: e.lastAt !== undefined ? lastFixName(e.lastAt, lang) : endpointName(t, lang) } : e;
-    const next = { ...v, from: rename(v.from, v.trip.from), to: rename(v.to, v.trip.to) };
-    this.s.set(next);
-    if (v.plan) this.apply(v.plan, v.status, v.liveNote);
+    return { ...v, from: rename(v.from, v.trip.from), to: rename(v.to, v.trip.to) };
   }
 
   release(): void {

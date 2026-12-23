@@ -114,6 +114,7 @@ describe('a started trip while another screen shows', () => {
         view,
         start: async (t: PlanView['trip']) => void log.push(`plan ${(t.to as { name: string } | null)?.name}`),
         select: () => {},
+        renamed: (v: PlanView) => v,
         selected: () => ({ row: { key: 'k' }, itinerary: { legs: [] } }),
         release: () => view.set({ status: 'idle', trip: {}, plan: null, rows: [], itineraries: [] } as unknown as PlanView),
       },

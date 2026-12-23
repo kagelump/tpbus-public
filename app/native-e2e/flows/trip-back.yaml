@@ -35,7 +35,8 @@ name: trip-back
     when:
       visible: '.*about .* min, arrive .*'
     commands:
-      - tapOn: 'Start.*'
+      # Not "Start: Your location", the From row.
+      - tapOn: 'Start\. .*'
       - extendedWaitUntil:
           visible: 'End trip'
           timeout: 15000

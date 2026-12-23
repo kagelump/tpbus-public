@@ -76,6 +76,9 @@ export function bundledCity(): BundledCity {
       token: routeShapeToken(pattern),
     });
   }
-  memo = Object.assign(assembleCity(0, places, index.locations, routes, p => placeVisitWeight(index, p)), { roadShaped });
+  memo = Object.assign(
+    assembleCity(0, places, index.locations, routes, p => placeVisitWeight(index, p)),
+    { roadShaped },
+  );
   return memo;
 }
