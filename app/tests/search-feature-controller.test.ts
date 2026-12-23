@@ -124,6 +124,74 @@ describe('SearchController', () => {
     expect(ctl.hits[0]!.label).toContain('信義敦化');
   });
 
+  describe('while an input method composes', () => {
+    const compose = (input: HTMLInputElement, text: string) => {
+      input.value = text;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    };
+    const commit = (input: HTMLInputElement) => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+
+    it('searches plain letters after a longer pause (Gboard with TalkBack on), and does not draw them again when they are committed', () => {
+      const { ctl, d } = setup();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+      vi.advanceTimersByTime(300);
+      expect(ctl.hits.length).toBeGreaterThan(0);
+      const row = d.results.querySelector('.search-hit');
+      commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('keeps the list through half a character, also when places arrive, then searches the character', () => {
+      const { ctl, d } = setup();
+      type(d.input, '敦化');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      const row = d.results.querySelector('.search-hit');
+      for (const half of ['敦化ㄋ', '敦化ㄋㄢˊ', "敦化nan'lu", "tai'bei"]) {
+        compose(d.input, half);
+        vi.advanceTimersByTime(1000);
+        ctl.placesChanged();
+        expect(d.results.querySelector('.search-hit'), half).toBe(row);
+      }
+      compose(d.input, '信義');
+      commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.hits[0]!.label).toContain('信義');
+    });
+
+    it('empties the list when the composed text is deleted before the pause', () => {
+      const { ctl, d } = setup();
+      type(d.input, '信義');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      compose(d.input, '');
+      commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+    });
+
+    it('counts a search as having come up empty only by committed text', () => {
+      const seen = (end: (input: HTMLInputElement) => void) => {
+        const track = vi.fn<(e: AnalyticsEvent) => void>();
+        const { d } = setup({ analytics: { track } as unknown as SearchControllerDeps['analytics'] });
+        compose(d.input, 'zzqq');
+        vi.advanceTimersByTime(1000);
+        end(d.input);
+        vi.advanceTimersByTime(1000);
+        type(d.input, '');
+        vi.advanceTimersByTime(1000);
+        return track.mock.calls.map(([e]) => e.properties);
+      };
+      expect(seen(commit)).toMatchObject([{ last: 'empty', saw_empty: 'yes' }]);
+      const pinyin = seen(input => {
+        compose(input, '信義');
+        commit(input);
+      });
+      expect(pinyin).toMatchObject([{ last: 'results', saw_empty: 'no' }]);
+    });
+  });
+
   it('Enter chooses the first hit; a click chooses the hit clicked', () => {
     const { ctl, d, calls } = setup();
     type(d.input, '信義');

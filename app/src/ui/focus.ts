@@ -162,3 +162,10 @@ export const escapeClosesStop = (hasStop: boolean, dialogOpen: boolean): boolean
  * legacy keyCode 229 marks it.
  */
 export const isImeKey = (e: { isComposing?: boolean; keyCode?: number }): boolean => e.isComposing === true || e.keyCode === 229;
+
+/** What an input method is composing: nothing (0), plain Latin text (1), or half a character (2: 注音, 倉頡, "tai'bei"). Half a character is
+ *  not searched. With TalkBack on, Gboard composes plain words too, and ends them only at Enter: those are searched as they stand, after
+ *  a longer pause. 拼音 letters without a mark between them look the same, and match English names until the characters are chosen. */
+export type Composing = 0 | 1 | 2;
+export const composingIn = (e: Event): Composing =>
+  !(e as InputEvent).isComposing ? 0 : /^[ -&(-~]*$/.test((e.target as HTMLInputElement).value) ? 1 : 2;
