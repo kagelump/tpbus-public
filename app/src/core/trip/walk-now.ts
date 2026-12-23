@@ -6,7 +6,7 @@ import { walkSeconds, type TransitNetwork } from '../planner/network';
 import { TRANSFER_BUFFER_S } from '../planner/router';
 import { headwayWait, type WaitEstimate } from '../planner/timing';
 import type { Itinerary, Leg, PlannerWalks, RailLeg, RideLeg, WalkInfo, WalkLeg } from '../planner/router';
-import { currentBus, street, type TripFix, type TripState } from './trip';
+import { currentBus, patternOf, street, type TripFix, type TripState } from './trip';
 
 /** Within this of the plan's own start, the plan's walk is still the walk. */
 const AT_START_M = 15;
@@ -30,6 +30,10 @@ const BUS_LATE_MS = 2 * 60_000;
 const BEHIND_M = 300;
 /** Nor one this far from the way it goes. */
 const OFF_WAY_M = 500;
+
+/** On board, the arrival moves when the ride is this much later than shown, or this much sooner: not at every light. */
+const LATER_MS = 60_000;
+const SOONER_MS = 2 * 60_000;
 
 /**
  * The day's last service of a ride that the rider has not caught: it has left (`gone`), or will have at this pace. `ahead`: not of the
@@ -98,7 +102,17 @@ export class WalkNow {
       aboard = !this.missed && over(now) && (!behind || (now - here.at > FIX_FRESH_MS && trip.warned !== ride));
     }
     if (s.stage === 'armed') return s;
-    if (s.stage !== 'walk' || !ride) return this.later(s, trip, net, now, behind, aboard);
+    if (s.stage !== 'walk' || !ride) {
+      const moved = this.later(s, trip, net, now, behind, aboard);
+      const end = ride && !boarding ? rideEnd(net, ride, s, Math.max(here.at, Math.min(now, here.at + FIX_FRESH_MS))) : null;
+      if (end === null) return moved;
+      const by = end - moved.itinerary.legs[s.bus]!.arriveAt;
+      if (by < LATER_MS && by > -SOONER_MS) return moved;
+      // Never sooner than planned: what comes after it waits for its own time.
+      trip.left = { leg: s.bus, ms: Math.max(0, end - ride!.arriveAt) };
+      this.missed = null;
+      return this.later(s, trip, net, now, behind, aboard);
+    }
     const before = s.itinerary.legs[s.bus - 1];
     const planned = before?.kind === 'walk' ? before : null;
     // A change inside a station keeps the plan's minutes: it says nothing new about how late the trip is, only how far is left.
@@ -315,18 +329,47 @@ function stayedBehind(
   return way.length > 1 && offWayM(here, way) > OFF_WAY_M + (here.accuracy ?? 0);
 }
 
+/** When a rider on board, where their last fix is, reaches the get-off stop, by the plan's own times between the stops; null: unknown. */
+function rideEnd(net: TransitNetwork, ride: RideLeg, s: TripState, at: number): number | null {
+  const p = net.patterns?.[patternOf(net, ride.routeId, ride.direction) ?? -1];
+  const whole = p ? p.at[ride.alighting]! - p.at[ride.boarding]! : 0;
+  if (!p || !(whole > 0)) return null;
+  const from = s.onBus?.routeId === ride.routeId ? (s.reached ?? ride.boarding) : ride.boarding;
+  // The nearest stretch between two stops; the first of those about as near (a route can come back along the same street).
+  let best: { m: number; left: number } | null = null;
+  let last = -1;
+  for (let pos = from; pos <= ride.alighting; pos++) {
+    const b = p.stops[pos]!;
+    if (b < 0) continue;
+    if (last >= 0) {
+      const a = p.stops[last]!;
+      const { m, t } = toSegment(s.last!, [net.lon[a]!, net.lat[a]!], [net.lon[b]!, net.lat[b]!]);
+      // Between two stops far apart, the road can lie well off the straight line.
+      const off = Math.max(OFF_WAY_M, distM(net.lat[a]!, net.lon[a]!, net.lat[b]!, net.lon[b]!) * 0.3) + (s.last!.accuracy ?? 0);
+      const left = p.at[ride.alighting]! - (p.at[last]! + t * (p.at[pos]! - p.at[last]!));
+      if (m <= off && (!best || m < best.m - SAME_WAY_M)) best = { m, left };
+    }
+    last = pos;
+  }
+  // At the get-off stop already.
+  if (last === from) return at;
+  return best && at + (best.left / whole) * (ride.arriveAt - ride.departAt);
+}
+const SAME_WAY_M = 100;
+
+/** Metres from a point to a segment of [lon, lat] points, and how far along it the nearest point is (0 to 1). */
+function toSegment(p: { lat: number; lon: number }, a: readonly [number, number], b: readonly [number, number]): { m: number; t: number } {
+  const kx = 111_195 * Math.cos((p.lat * Math.PI) / 180);
+  const [ax, ay, bx, by] = [(a[0] - p.lon) * kx, (a[1] - p.lat) * 111_195, (b[0] - p.lon) * kx, (b[1] - p.lat) * 111_195];
+  const dx = bx - ax,
+    dy = by - ay;
+  const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+  return { m: Math.hypot(ax + t * dx, ay + t * dy), t };
+}
+
 /** Metres from a point to a line of [lon, lat] points. */
 function offWayM(p: { lat: number; lon: number }, way: readonly (readonly [number, number])[]): number {
-  const kx = 111_195 * Math.cos((p.lat * Math.PI) / 180);
-  const xy = way.map(([lon, lat]) => [(lon - p.lon) * kx, (lat - p.lat) * 111_195] as const);
   let best = Infinity;
-  for (let i = 1; i < xy.length; i++) {
-    const [ax, ay] = xy[i - 1]!,
-      [bx, by] = xy[i]!;
-    const dx = bx - ax,
-      dy = by - ay;
-    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
-    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
-  }
+  for (let i = 1; i < way.length; i++) best = Math.min(best, toSegment(p, way[i - 1]!, way[i]!).m);
   return best;
 }
