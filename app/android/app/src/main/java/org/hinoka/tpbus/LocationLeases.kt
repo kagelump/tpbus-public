@@ -54,7 +54,8 @@ internal class LocationLeases<F>(private val devices: LocationDevices<F>) {
     private val registered = HashMap<String, Long>()
     private var listeningHeading = false
     private var sample: F? = null
-    private var sampleProvider: String? = null
+    /** Whether [sample] came with precise permission. One from before the person changed that is not used: an area is not a place. */
+    private var samplePrecise = false
 
     /** Interval each provider is registered at (absent: not registered). */
     val registrations: Map<String, Long> get() = HashMap(registered)
@@ -89,7 +90,7 @@ internal class LocationLeases<F>(private val devices: LocationDevices<F>) {
         if (!devices.granted) return null
         val now = devices.now()
         val cached = PROVIDERS.filter { it != GPS || devices.precise }.mapNotNull { runCatching { devices.lastKnown(it) }.getOrNull() }
-        val allowedSample = sample?.takeIf { sampleProvider != GPS || devices.precise }
+        val allowedSample = sample?.takeIf { samplePrecise == devices.precise }
         return (cached + listOfNotNull(allowedSample)).filter {
             now - devices.elapsedNanos(it) / 1_000_000 in 0..maxAge
         }.maxByOrNull { devices.elapsedNanos(it) }
@@ -101,7 +102,7 @@ internal class LocationLeases<F>(private val devices: LocationDevices<F>) {
         val latest = fixes.maxByOrNull { devices.elapsedNanos(it) } ?: return null
         if (devices.elapsedNanos(latest) >= (sample?.let { devices.elapsedNanos(it) } ?: 0)) {
             sample = latest
-            sampleProvider = provider
+            samplePrecise = devices.precise
         }
         for ((id, lease) in clients.toList()) {
             if (clients[id] !== lease || !needs(lease.client, provider)) continue

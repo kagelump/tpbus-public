@@ -114,10 +114,10 @@ describe('measurement outcomes: every end and failure has a value', () => {
     ]);
     expect(SCENE_REJECTION_CAUSE.staleGeneration).toBeNull();
     expect(SCENE_REJECTION_CAUSE.internalError).toBe('internal');
-    expect(LOCATION_CAUSE).toMatchObject({ denied: null, off: null }); // the person's choice, not a failure
+    expect(LOCATION_CAUSE).toMatchObject({ denied: null, off: null, approximate: null }); // the person's choice, not a failure
     // The UI's location failures are all covered by the location mapping.
     expectTypeOf<NearbyFailure>().toEqualTypeOf<LocationFailure>();
-    expect(Object.keys(LOCATION_CAUSE)).toEqual(['denied', 'off', 'unavailable', 'timeout', 'unsupported', 'invalid']);
+    expect(Object.keys(LOCATION_CAUSE)).toEqual(['denied', 'off', 'unavailable', 'timeout', 'unsupported', 'invalid', 'approximate']);
   });
 });
 

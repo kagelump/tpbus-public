@@ -26,10 +26,14 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
   private var updatingHeading = false
 
   private(set) var latestLocation: CLLocation?
+  /** `isApproximate` when it was last looked at. */
+  private var wasApproximate = false
   private(set) var latestHeadingDeg: Double?
 
   var authorizationStatus: CLAuthorizationStatus { manager.authorizationStatus }
   var accuracyAuthorization: CLAccuracyAuthorization { manager.accuracyAuthorization }
+  /** Precise Location is off for this app: fixes are an area, not a place. */
+  var isApproximate: Bool { isAuthorized && manager.accuracyAuthorization == .reducedAccuracy }
   var isLocationServicesEnabled: Bool { CLLocationManager.locationServicesEnabled() }
 
   var isAuthorized: Bool { manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways }
@@ -108,25 +112,38 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
       completion(.failure(CLError(.denied)))
       return
     }
-    if !highAccuracy, let loc = latestLocation, LocationPolicy.fresh(loc.timestamp, now: Date(), maxAge: LocationPolicy.replayMaxAge) {
+    let approximate = isApproximate
+    if let maxAge = LocationPolicy.knownFixMaxAge(highAccuracy: highAccuracy, approximate: approximate), let loc = knownLocation(),
+      LocationPolicy.fresh(loc.timestamp, now: Date(), maxAge: maxAge)
+    {
       completion(.success(loc))
       return
     }
     let id = UUID()
     oneShotWaiters.append((id: id, highAccuracy: highAccuracy, completion: completion))
     reconcile()
-    DispatchQueue.main.asyncAfter(deadline: .now() + LocationPolicy.timeoutSeconds(timeoutMs)) { [weak self] in
+    DispatchQueue.main.asyncAfter(deadline: .now() + LocationPolicy.timeoutSeconds(timeoutMs, approximate: approximate)) { [weak self] in
       guard let self, let idx = self.oneShotWaiters.firstIndex(where: { $0.id == id }) else { return }
       let waiter = self.oneShotWaiters.remove(at: idx)
       self.reconcile()
-      if let fallback = self.latestLocation,
-        LocationPolicy.fresh(fallback.timestamp, now: Date(), maxAge: LocationPolicy.timeoutFallbackMaxAge)
+      if let fallback = self.knownLocation(),
+        LocationPolicy.fresh(fallback.timestamp, now: Date(), maxAge: LocationPolicy.fallbackMaxAge(approximate: self.isApproximate))
       {
         waiter.completion(.success(fallback))
       } else {
         waiter.completion(.failure(CLError(.locationUnknown)))
       }
     }
+  }
+
+  /**
+   The newest fix there is. When only an approximate one is allowed, Core Location's own last fix counts too: the next may be a quarter of
+   an hour away.
+   */
+  private func knownLocation() -> CLLocation? {
+    guard isApproximate, let last = manager.location else { return latestLocation }
+    guard let ours = latestLocation, ours.timestamp > last.timestamp else { return last }
+    return ours
   }
 
   // MARK: - Requirement Reconciliation
@@ -170,6 +187,10 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
   func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
     let status = manager.authorizationStatus
     let accuracy = manager.accuracyAuthorization
+    if isApproximate != wasApproximate {
+      wasApproximate = isApproximate
+      latestLocation = nil // a precise place must not outlive the permission, nor an area stand in for one
+    }
     if status != .notDetermined && !authWaiters.isEmpty {
       let waiters = authWaiters
       authWaiters.removeAll()
@@ -183,7 +204,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
     guard let newest = locations.last else { return }
     latestLocation = newest
     if !oneShotWaiters.isEmpty {
-      let accurate = LocationPolicy.answers(highAccuracy: true, horizontalAccuracy: newest.horizontalAccuracy)
+      let accurate = LocationPolicy.answers(
+        highAccuracy: true, horizontalAccuracy: newest.horizontalAccuracy, approximate: isApproximate)
       let remaining = oneShotWaiters.filter { $0.highAccuracy && !accurate }
       let resolved = oneShotWaiters.filter { !$0.highAccuracy || accurate }
       oneShotWaiters = remaining
@@ -245,6 +267,7 @@ public final class LocationServicePlugin: CAPPlugin, CAPBridgedPlugin {
     ]
     if loc.speed >= 0 { obj["speed"] = loc.speed }
     if loc.course >= 0 { obj["course"] = loc.course }
+    if LocationService.shared.isApproximate { obj["approximate"] = true }
     return obj
   }
 
@@ -281,7 +304,12 @@ public final class LocationServicePlugin: CAPPlugin, CAPBridgedPlugin {
         switch result {
         case let .success(loc): call.resolve(self.serializeFix(loc))
         case let .failure(err):
-          guard (err as? CLError)?.code == .denied else { return call.reject(err.localizedDescription, "3") }
+          guard (err as? CLError)?.code == .denied else {
+            if LocationService.shared.isApproximate {
+              return call.reject(LocationPolicy.approximateMessage, LocationPolicy.approximateCode)
+            }
+            return call.reject(err.localizedDescription, "3")
+          }
           LocationService.shared.checkServicesOff { off in
             if off {
               call.reject(LocationPolicy.offMessage, LocationPolicy.offCode)

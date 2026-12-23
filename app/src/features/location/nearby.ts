@@ -6,7 +6,7 @@
 // 2.6b), the hint card's listeners, and every effect outside nearby, which it passes in `NearbyDeps`.
 
 import { tr, type Lang } from '../../core/i18n';
-import { isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
+import { areaZoom, isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { DeviceFix } from '../../ports/location';
 import { locateFailure, nearbyHint, refusedPermission, type HintView, type NearbyFailure } from '../../ui/nearby';
 import { failureRepeat, nearbyWithin } from './model';
@@ -39,8 +39,9 @@ export interface NearbyDeps {
   leave(): void;
   /** After the nearby state is cleared: ◎ supersedes a pan still coming to rest, and the search field loses focus. */
   afterClear(): void;
-  /** Recentre on the fix: 3D when the user prefers it, else 2D north-up. */
-  centre(origin: LatLon): void;
+  /** Recentre on the fix: 3D when the user prefers it, else 2D north-up. With `zoom`, the fix is only an area: 2D, at
+   *  that zoom, which shows all of it. */
+  centre(origin: LatLon, zoom?: number): void;
   /** On a route: move the map to the fix (bootstrap.ts checks it is still the route and the fix is valid). */
   routeLocated(fix: DeviceFix): void;
   paintYou(): void;
@@ -64,6 +65,8 @@ export class NearbyController {
   private pendingNow = false;
   private originNow: LatLon | null = null;
   private accuracyNow: number | null = null;
+  /** Set when the origin is an approximate fix (the person allows no better): the zoom that shows its area. */
+  private areaNow: number | undefined;
   private radius = NEARBY_RADIUS_M;
   private lastFailureNow: NearbyFailure | null = null;
   private failRepeat = 0;
@@ -92,9 +95,11 @@ export class NearbyController {
     return this.lastFailureNow === 'off' && !this.pendingNow && !(fixAt !== undefined && fixAt > this.failedAt);
   }
   /** A live fix measured at `takenAt` arrived. A failed ◎ is over then: its card ("Location timed out") would contradict the nearby
-   *  stops now listed. "Off" stays until a fix measured after it. The map is left where the person has it. */
-  fixArrived(takenAt: number): void {
-    if (this.pendingNow || this.hintNow?.kind !== 'error' || this.isOff(takenAt)) return;
+   *  stops now listed. "Off" stays until a fix measured after it, "Precise Location is off" until one that is not approximate. The map
+   *  is left where the person has it. */
+  fixArrived({ takenAt, approximate }: Pick<DeviceFix, 'takenAt' | 'approximate'>): void {
+    const v = this.hintNow;
+    if (this.pendingNow || v?.kind !== 'error' || this.isOff(takenAt) || (approximate && v.reason === 'approximate')) return;
     this.lastFailureNow = null;
     this.failRepeat = 0;
     this.showHint(null);
@@ -144,6 +149,7 @@ export class NearbyController {
   locateThen(then: () => void): void {
     void this.deps
       .request('locate')
+      .then(f => f.approximate && this.toastReason('approximate'))
       .catch((e: unknown) => this.toastReason(locateFailure(e), refusedPermission(e)))
       .then(then);
   }
@@ -164,7 +170,7 @@ export class NearbyController {
     if (focusHintAction) this.deps.view.focusAction();
   }
 
-  /** Rank around the origin and recentre on it; no card and no toast: the dot and the sheet are the answer. */
+  /** Rank around the origin and recentre on it. */
   paint(): void {
     const origin = this.originNow;
     if (!origin) return;
@@ -176,12 +182,11 @@ export class NearbyController {
     this.radius = radiusM;
     this.deps.paintYou();
     // ◎ recentres on you: the zero-state sheet lists the nearby stops, so the map no longer frames or dims them.
-    if (result.status === 'ok') this.deps.centre(origin);
+    if (result.status === 'ok') this.deps.centre(origin, this.areaNow);
     // No card and no toast either way: the dot and the home sheet are the answer (the sheet says when nothing is near). Screen readers
-    // hear the same short line.
-    const h = nearbyHint({ kind: 'results', result, accuracyM: this.accuracyNow }, this.deps.lang());
-    this.showHint(null);
-    this.deps.announce(h.announce);
+    // hear the same short line. An approximate fix is the exception: the card says why the map shows an area, with the way to Settings.
+    this.showHint(this.areaNow ? this.errorView('approximate', 0) : null);
+    if (!this.areaNow) this.deps.announce(nearbyHint({ kind: 'results', result }, this.deps.lang()).text);
   }
 
   /** Relocalize a successful nearby announcement without moving the map or requesting another fix. */
@@ -189,8 +194,7 @@ export class NearbyController {
     const origin = this.originNow;
     if (!origin || this.pendingNow) return;
     const result = this.deps.find(origin, this.radius);
-    if (result.status === 'ok')
-      this.deps.announce(nearbyHint({ kind: 'results', result, accuracyM: this.accuracyNow }, this.deps.lang()).announce);
+    if (result.status === 'ok') this.deps.announce(nearbyHint({ kind: 'results', result }, this.deps.lang()).text);
   }
 
   /** The language changed: the hint again (not announced), the locating notice, or the result. */
@@ -239,6 +243,7 @@ export class NearbyController {
         this.lastFailureNow = null;
         this.failRepeat = 0;
         this.originNow = { lat: fix.lat, lon: fix.lon };
+        this.areaNow = fix.approximate ? areaZoom(fix.accuracyM) : undefined;
         this.accuracyNow = fix.accuracyM; // in memory only; cleared on ✕, a stop opening, or the next ◎
         deps.forceHomeOrigin({ lat: fix.lat, lon: fix.lon, accuracy: fix.accuracyM });
         deps.syncHome();
@@ -280,6 +285,7 @@ export class NearbyController {
         if (token !== this.token) return;
         done();
         deps.routeLocated(fix);
+        if (fix.approximate) this.toastReason('approximate');
       },
       e => {
         cancel();

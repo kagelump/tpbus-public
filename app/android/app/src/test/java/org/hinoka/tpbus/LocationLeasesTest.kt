@@ -283,6 +283,16 @@ class LocationLeasesTest {
         assertNull(leases.latest(60_000))
     }
 
+    @Test fun latestDropsAnApproximateSampleAfterPreciseIsAllowed() {
+        device.precise = false
+        leases.listen("watch", client("watch", 1000))
+        val area = Fix("network", 99_500, accuracy = 2000f)
+        leases.deliver("network", listOf(area))
+        assertEquals(area, leases.latest(60_000))
+        device.precise = true
+        assertNull(leases.latest(60_000))
+    }
+
     @Test fun latestSurvivesAProviderThatThrows() {
         device.lastKnown["gps"] = Fix("gps", 99_000)
         device.disabled += "network-throws"

@@ -71,6 +71,17 @@ struct LocationPolicyTests {
     precondition(!LocationPolicy.answers(highAccuracy: true, horizontalAccuracy: 65.1))
     precondition(!LocationPolicy.answers(highAccuracy: true, horizontalAccuracy: -1)) // Core Location's "invalid"
 
+    // Precise Location off: any valid fix answers, one up to 10 minutes old at once and up to 30 at the timeout, a second before the page's.
+    precondition(LocationPolicy.answers(highAccuracy: true, horizontalAccuracy: 5000, approximate: true))
+    precondition(!LocationPolicy.answers(highAccuracy: true, horizontalAccuracy: -1, approximate: true))
+    precondition(LocationPolicy.knownFixMaxAge(highAccuracy: true, approximate: false) == nil)
+    precondition(LocationPolicy.knownFixMaxAge(highAccuracy: false, approximate: false) == 60)
+    precondition(LocationPolicy.knownFixMaxAge(highAccuracy: true, approximate: true) == 600)
+    precondition(LocationPolicy.fallbackMaxAge(approximate: false) == 120)
+    precondition(LocationPolicy.fallbackMaxAge(approximate: true) == 1800)
+    precondition(LocationPolicy.timeoutSeconds(12_000, approximate: true) == 11)
+    precondition(LocationPolicy.timeoutSeconds(500, approximate: true) == 0.5)
+
     // Timeouts are milliseconds, never under half a second.
     precondition(LocationPolicy.timeoutSeconds(10_000) == 10)
     precondition(LocationPolicy.timeoutSeconds(100) == 0.5)

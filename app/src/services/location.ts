@@ -148,6 +148,7 @@ export class PageLocationService implements LocationService {
       source: SOURCE[f.source],
       ...(f.speed != null ? { speedMps: f.speed } : {}),
       ...(f.course != null ? { courseDeg: f.course } : {}),
+      ...(f.approximate ? { approximate: true } : {}),
     };
     this.projected.set(f, fix);
     return fix;
