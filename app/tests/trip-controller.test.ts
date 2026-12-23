@@ -175,3 +175,26 @@ describe('TripController armed', () => {
     expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
   });
 });
+
+describe('TripController, a started trip never seen arriving', () => {
+  it('is over an hour after the arrival it shows, with no fix since the start', async () => {
+    const t = setup();
+    t.c.startNow();
+    for (let i = 0; i < 400 && t.c.trip; i++) await t.tick(20_000);
+    expect(t.c.trip).toBeNull();
+    expect(t.ended).toHaveLength(1);
+    expect(t.ended[0]! - t.it.arriveAt).toBeGreaterThan(60 * 60_000);
+    expect(t.ended[0]! - t.it.arriveAt).toBeLessThan(3 * 60 * 60_000);
+  });
+  it('goes on for a rider still waiting, whose arrival moves on', async () => {
+    const t = setup();
+    t.c.startNow();
+    for (let i = 0; i < 100; i++) {
+      await t.tick(60_000);
+      t.move(-20);
+      for (let k = 0; k < 5; k++) await Promise.resolve();
+    }
+    expect(t.c.trip?.stage).toBe('wait');
+    expect(t.ended).toEqual([]);
+  });
+});

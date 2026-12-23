@@ -7,7 +7,7 @@ import type { Itinerary } from '../src/core/planner/router';
 import type { TransitNetwork } from '../src/core/planner/network';
 import type { StaticIndex } from '../src/core/types';
 import { WalkNow } from '../src/core/trip/walk-now';
-import { distanceText, tripView } from '../src/features/trip/model';
+import { distanceText, tripView, type TripView } from '../src/features/trip/model';
 import { TripSheetView, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
 import { rideSpoken, type PlanStep } from '../src/features/plan/model';
 import type { PlanSheetUi } from '../src/features/plan/view';
@@ -326,5 +326,68 @@ describe('armed trip (trip detail)', () => {
     sheet.querySelector<HTMLElement>('[data-act="settings"]')!.click();
     pill.querySelector<HTMLElement>('.tp-end')!.click();
     expect(calls).toEqual(['now', 'settings', 'end']);
+  });
+});
+
+describe('the pill over another screen', () => {
+  const trip = (now: Partial<TripView['now']>, more: Partial<TripView> = {}) =>
+    ({ place: 'Night Market', arrive: '~19:20', steps: [], now: { kind: 'walk', ...now }, ...more }) as TripView;
+  const setup = () => {
+    document.body.innerHTML = '<div id="sheet"></div><div id="pill"></div>';
+    const [sheet, pill] = ['sheet', 'pill'].map(id => document.getElementById(id)!) as [HTMLElement, HTMLElement];
+    let opened = 0;
+    let ended = 0;
+    const view = new TripSheetView(sheet, pill, { end: () => ended++ });
+    view.open = () => opened++;
+    view.hidden = true;
+    const said = () => document.querySelector('[role="status"]')!.textContent;
+    return { view, pill, said, button: () => pill.querySelector('button')!, counts: () => [opened, ended] };
+  };
+
+  it('is one button back to the trip: where to and when, with no ✕ to end it by accident', () => {
+    const t = setup();
+    t.view.away(trip({}), 'en');
+    expect(t.pill.hidden).toBe(false);
+    expect(document.body.classList.contains('is-trip')).toBe(false);
+    expect(t.pill.querySelectorAll('button')).toHaveLength(1);
+    expect(t.button().getAttribute('aria-label')).toBe('Back to trip: Night Market, arriving about 19:20');
+    t.button().click();
+    expect(t.counts()).toEqual([1, 0]);
+    t.view.away(trip({}), 'zh-Hant');
+    expect(t.button().getAttribute('aria-label')).toBe('回到行程：Night Market，約 19:20 到');
+  });
+  it('says what the trip has to say instead, once aloud, and never a new time', () => {
+    const t = setup();
+    t.view.away(trip({}), 'en');
+    t.view.away(trip({}, { arrive: '~19:25' }), 'en');
+    expect(t.said()).toBe('');
+    t.view.away(trip({ kind: 'getOff', title: 'Get off next stop' }), 'en');
+    expect(t.pill.textContent).toContain('Get off next stop');
+    expect(t.pill.textContent).not.toContain('19:20');
+    expect(t.button().classList.contains('is-warn')).toBe(true);
+    expect(t.button().getAttribute('aria-label')).toBe('Back to trip: Night Market, Get off next stop');
+    expect(t.said()).toBe('Get off next stop');
+    t.view.away(trip({}, { arrive: '', late: 'You might miss the last train' }), 'en');
+    expect(t.said()).toBe('You might miss the last train');
+    t.view.away(trip({ kind: 'arrived', title: 'You’re here' }), 'en');
+    expect(t.button().classList.contains('is-warn')).toBe(false);
+    expect(t.said()).toBe('You’re here');
+    // The trip is over: nothing left of it.
+    t.view.away(null, 'en');
+    expect([t.pill.hidden, t.pill.innerHTML, t.said()]).toEqual([true, '', '']);
+  });
+  it('a message it came up with is in its name, not said again', () => {
+    const t = setup();
+    t.view.away(trip({ kind: 'missed', title: 'Last bus has left' }, { arrive: '' }), 'en');
+    expect(t.said()).toBe('');
+  });
+  it('gives way to the trip’s own pill, with its ✕', () => {
+    const t = setup();
+    t.view.away(trip({}), 'en');
+    t.view.hidden = false;
+    t.view.render(trip({ kind: 'finalWalk', distance: '~80 m', place: 'Night Market' }), 'en');
+    expect(t.pill.classList.contains('is-away')).toBe(false);
+    t.pill.querySelector<HTMLElement>('.tp-end')!.click();
+    expect(t.counts()).toEqual([0, 1]);
   });
 });

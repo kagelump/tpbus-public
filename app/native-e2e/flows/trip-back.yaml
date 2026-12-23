@@ -1,0 +1,66 @@
+# Android's own Back during a started trip: the trip goes on behind the map, its pill leads back to it, and ✕ there ends it. Only while
+# buses run: late at night there is no option to start, and the flow stops at the planner.
+appId: org.hinoka.tpbus
+name: trip-back
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+- extendedWaitUntil:
+    visible: 'Search for a destination|Destination: stop, place or address'
+    timeout: 20000
+- tapOn: 'Search for a destination|Destination: stop, place or address'
+- inputText: 'Songzhi'
+- extendedWaitUntil:
+    visible: 'Taipei City Hall.?Songzhi'
+    timeout: 20000
+- tapOn: 'Taipei City Hall.?Songzhi'
+- extendedWaitUntil:
+    visible: 'Routes to Taipei City Hall \(Songzhi\)'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '.*about .* min, arrive .*'
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible: '.*about .* min, arrive .*'
+    commands:
+      # Not "Start: Your location", the From row.
+      - tapOn: 'Start\. .*'
+      - extendedWaitUntil:
+          visible: 'End trip'
+          timeout: 15000
+      - takeScreenshot: trip
+      - pressKey: Back
+      - extendedWaitUntil:
+          visible: 'Back to trip: .*'
+          timeout: 15000
+      - assertVisible: 'Show nearby stops'
+      - takeScreenshot: trip-behind-map
+      - tapOn: 'Back to trip: .*'
+      - extendedWaitUntil:
+          visible: 'End trip'
+          timeout: 15000
+      - pressKey: Back
+      - extendedWaitUntil:
+          visible: 'Back to trip: .*'
+          timeout: 15000
+      - tapOn: 'Back to trip: .*'
+      - extendedWaitUntil:
+          visible: 'End trip'
+          timeout: 15000
+      - tapOn: 'End trip'
+      - extendedWaitUntil:
+          visible: 'Show nearby stops'
+          timeout: 15000
+      - assertNotVisible: 'Back to trip: .*'

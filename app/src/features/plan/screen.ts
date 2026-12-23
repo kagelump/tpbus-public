@@ -40,10 +40,16 @@ export interface PlanScreenDeps {
   detent(): Detent;
   /** Back out of the planner. */
   back(): void;
+  /** Show the running trip again: back to it where it is just beneath, else `frame` over what is on screen (Back returns there). */
+  openTrip(frame: PlanFrame): void;
 }
 
 export class PlanScreen {
   private unsub: (() => void) | null = null;
+  /** What this screen shows; null: another screen is up (with the trip's pill over it, while one runs). */
+  private showing: 'plan' | 'trip' | null = null;
+  /** The last trip started: its number, its plan (the planner may show another one meanwhile) and its frame. */
+  private started: { id: number; plan: PlanView; frame: PlanFrame | null } | null = null;
   private shapes = new Map<string, RoadBundle | null>();
   private loading = new Set<string>();
   /** The shape (optionShape) of the option the map was last framed on. */
@@ -54,6 +60,14 @@ export class PlanScreen {
 
   constructor(private readonly d: PlanScreenDeps) {
     d.tripView.again = () => this.planFromHere();
+    d.tripView.open = () => {
+      if (d.trip.active && this.started?.frame) d.openTrip(this.started.frame);
+    };
+  }
+
+  /** The sheet follows the started trip (not a plan). */
+  get showsTrip(): boolean {
+    return this.showing === 'trip';
   }
 
   /** Mount `frame`: plan again (the time and live arrivals have moved on), keeping the option it showed; or follow the started trip. */
@@ -62,7 +76,9 @@ export class PlanScreen {
     this.unsub?.();
     this.framedKey = null;
     this.endsKey = null;
-    if (frame.trip && d.trip.active) return this.showTrip(frame.detent);
+    // A frame of an earlier trip in the history shows its plan, not the trip that runs now.
+    if (frame.trip !== undefined && frame.trip === this.started?.id && d.trip.active) return this.showTrip(frame.detent);
+    this.showing = 'plan';
     d.tripView.hidden = true;
     d.view.hidden = false;
     d.showSheet(frame.detent);
@@ -125,11 +141,13 @@ export class PlanScreen {
     if (!sel || !v.to) return false;
     const now = v.from?.you && v.trip.departAt === null;
     const it = sel.itinerary;
+    const started = (this.started = { id: (this.started?.id ?? 0) + 1, plan: v, frame: null as PlanFrame | null });
+    this.showing = 'trip';
     d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...stationEnd(v.trip.to) }, it, {
-      steps: (itinerary, lang, fromYou) => d.controller.stepsOf(itinerary, lang, undefined, fromYou),
+      steps: (itinerary, lang, fromYou) => d.controller.stepsOf(itinerary, lang, this.tripPlan(started.plan), fromYou),
       ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
     });
-    d.updateFrame(f => ({ ...f, trip: true, selectedKey: sel.row.key }));
+    d.updateFrame(f => (started.frame = { ...f, trip: started.id, selectedKey: sel.row.key, detent: 'half' }));
     this.unsub?.();
     this.showTrip('half');
     return true;
@@ -145,22 +163,38 @@ export class PlanScreen {
    * card), then Back leaves the planner.
    */
   endTrip(): void {
+    const plan = this.tripPlan();
     this.leaveTrip();
     this.render(this.d.controller.view.get());
     this.d.back();
+    // Still here after a visit elsewhere, which dropped the plan: plan it again.
+    if (this.showing && this.d.controller.view.get().status === 'idle') void this.d.controller.start(plan.trip);
+  }
+
+  /** The trip ended by itself: away from it, only its pill goes. */
+  tripEnded(): void {
+    if (this.showsTrip) this.endTrip();
+  }
+
+  /** The plan the trip was started from: the planner's own while it still has it. */
+  private tripPlan(plan = this.started!.plan): PlanView {
+    const now = this.d.controller.view.get();
+    return now.trip === plan.trip ? now : this.d.controller.renamed(plan);
   }
 
   /** The trip's last train or bus is missed: end it, and plan to the same place from where the rider is, leaving now. */
   private planFromHere(): void {
+    const { to } = this.tripPlan().trip;
     this.leaveTrip();
-    this.replanWith({ from: { kind: 'you' }, to: this.d.controller.view.get().trip.to, departAt: null });
+    this.replanWith({ from: { kind: 'you' }, to, departAt: null });
   }
 
   private leaveTrip(): void {
     const d = this.d;
     d.trip.end();
-    d.updateFrame(f => ({ ...f, trip: false }));
+    d.updateFrame(({ trip: _, ...f }) => f);
     this.unsub?.();
+    this.showing = 'plan';
     d.tripView.hidden = true;
     d.view.hidden = false;
     this.unsub = d.controller.view.subscribe(v => this.render(v));
@@ -168,6 +202,7 @@ export class PlanScreen {
 
   private showTrip(detent: Detent): void {
     const d = this.d;
+    this.showing = 'trip';
     this.tripFramed = null;
     d.view.hidden = true;
     d.tripView.hidden = false;
@@ -184,7 +219,7 @@ export class PlanScreen {
     const rest = { ...s.itinerary, legs: remainingLegs(s) };
     const lines = optionLines(rest, d.index(), key => this.lookup(key), true).map(h => ({ ...h, id: `trip-${h.id}` }));
     // The start only until it is behind the rider: with the first leg gone, its ring would stand alone.
-    const plan = d.controller.view.get(),
+    const plan = this.tripPlan(),
       atStart = rest.legs.length === s.itinerary.legs.length && s.stage !== 'ride' && s.stage !== 'getOff';
     d.writeLegs([...lines, ...optionMarks(rest, d.index(), d.lang()), ...endMarks(atStart ? plan.from : null, s.destination)]);
     // Frame "now" once per stage: the walk and the start of the ride while walking or waiting, the ride while riding.
@@ -217,16 +252,21 @@ export class PlanScreen {
     this.d.trip.relabel();
   }
 
+  /** Another screen is shown. A running trip goes on: its pill, over that screen, is the way back to it. Its ✕, another Start, arriving or its time limit ends it. */
   release(): void {
+    const d = this.d;
     this.unsub?.();
     this.unsub = null;
-    this.d.controller.release();
-    this.d.view.reset();
-    // The trip lives on this screen until it has a surface of its own elsewhere (the journey bar, the lock screen): leaving it ends it.
-    if (this.d.trip.active) this.d.trip.end();
-    this.d.writeLegs([]);
-    this.d.view.hidden = true;
-    this.d.tripView.hidden = true;
+    this.showing = null;
+    d.controller.release();
+    d.view.reset();
+    d.writeLegs([]);
+    d.view.hidden = true;
+    const focused = d.tripView.focused;
+    d.tripView.hidden = true;
+    if (!d.trip.active) return;
+    this.unsub = d.trip.view.subscribe(v => d.tripView.away(v, d.lang()));
+    d.tripView.away(d.trip.view.get(), d.lang(), focused);
   }
 
   private render(v: PlanView): void {
@@ -292,9 +332,8 @@ export class PlanScreen {
       b => {
         this.shapes.set(source, b);
         this.loading.delete(source);
-        if (!this.unsub) return;
-        if (this.d.trip.active) this.renderTrip(this.d.trip.view.get());
-        else this.render(this.d.controller.view.get());
+        if (this.showsTrip) this.renderTrip(this.d.trip.view.get());
+        else if (this.showing) this.render(this.d.controller.view.get());
       },
       () => {
         this.shapes.set(source, null);

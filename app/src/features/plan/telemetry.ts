@@ -152,6 +152,8 @@ export class TripRun {
 export interface PlanParts {
   controller: { view: ReadStore<PlanView> };
   trip: { view: ReadStore<unknown>; readonly trip: TripState | null };
+  /** Whether the plan screen follows the trip; one can also run while the rider plans another. */
+  screen?: { readonly showsTrip: boolean };
   picker: { onSearchEnded: ((p: Props<'search_ended'>) => void) | null };
 }
 
@@ -175,17 +177,17 @@ export function wirePlanTelemetry(
   };
   let visit: PlanVisit | null = null;
   let run: TripRun | null = null;
-  // A trip that ends leaves the plan screen behind it (End trip goes Back; leaving the screen ends the trip first): no new visit until
-  // the screen has been left and opened again.
+  // A trip that ends leaves the plan screen behind it (End trip goes Back): no new visit until the screen has been left and opened again.
   let afterTrip = false;
+  const showsTrip = () => (d.screen ? d.screen.showsTrip : !!d.trip.trip);
   const sync = () => {
     if (screen.get().mounted !== 'plan') afterTrip = false;
-    const onPlan = screen.get().mounted === 'plan' && !d.trip.trip && !afterTrip;
+    const onPlan = screen.get().mounted === 'plan' && !showsTrip() && !afterTrip;
     if (onPlan && !visit) {
       visit = new PlanVisit();
       visit.see(d.controller.view.get());
     } else if (!onPlan && visit) {
-      send(visit.end(d.trip.trip ? 'started' : 'left'));
+      send(visit.end(showsTrip() ? 'started' : 'left'));
       visit = null;
     }
   };
@@ -198,7 +200,8 @@ export function wirePlanTelemetry(
     else if (run) {
       send(run.end(now()));
       run = null;
-      afterTrip = true;
+      // Not one that ended while the rider planned another.
+      afterTrip = !visit;
     }
     sync();
   });

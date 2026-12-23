@@ -24,6 +24,7 @@ import {
   startTrip,
   tripActivate,
   tripBoarded,
+  tripExpired,
   tripFix,
   tripReplan,
   TRIP,
@@ -84,6 +85,8 @@ export class TripController {
   readonly view: ReadStore<TripView | null> = this.s;
   private state: TripState | null = null;
   private rows: BusRow[] = [];
+  /** The arrival time last shown. */
+  private shownArriveAt = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
@@ -277,6 +280,7 @@ export class TripController {
     const noBus = this.noBusAt !== null && this.d.now() - this.noBusAt >= NO_BUS_MS;
     // Walking: the walk from here, in "now" and in the timeline alike.
     const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now(), noBus);
+    if (shown) this.shownArriveAt = shown.itinerary.arriveAt;
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
@@ -307,6 +311,10 @@ export class TripController {
         return this.d.ended?.();
       }
       this.publish();
+    }
+    if (s && tripExpired(s, this.shownArriveAt, this.d.now())) {
+      this.end();
+      return this.d.ended?.();
     }
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);

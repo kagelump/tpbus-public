@@ -96,9 +96,10 @@ function start(
     steps: (i, l, you) => optionSteps(i, INDEX, l, { origin: 'Here', originYou: you, destination: 'There' }),
     ...(o.arm ? { arm: { origin: from, departAt: null } } : {}),
   });
-  /** Until `hhmm`, polls every 20 s, with a fix at `p` each time (null: none comes). */
-  const until = async (hhmm: string, p: { lat: number; lon: number } | null, accuracy = 10) => {
-    while (now < clock(hhmm)) {
+  /** Until `to`, polls every 20 s, with a fix at `p` each time (null: none comes). */
+  const until = async (to: string | number, p: { lat: number; lon: number } | null, accuracy = 10) => {
+    const end = typeof to === 'number' ? to : clock(to);
+    while (now < end) {
       now += 20_000;
       if (p) onFix((fix = { ...p, at: now, accuracy }));
       const due = timers.filter(t => t.at <= now);
@@ -154,6 +155,46 @@ describe('the last train', () => {
     const v = await t.until('23:50', { lon: mid[0]!, lat: mid[1]! });
     expect(v.now.kind).toMatch(/ride|getOff/);
     expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
+  it('missed, or never seen arriving, the trip ends by itself in the night', async () => {
+    const hour = 3_600_000;
+    for (const p of [st('A1'), null, north(st('A12'), 400)]) {
+      const t = start(station('A1'), station('A12'), '23:20');
+      await t.until('23:30', st('A1'));
+      await t.until(clock('23:59'), p);
+      expect(t.c.trip).not.toBeNull();
+      await t.until(clock('23:59') + 4 * hour, p);
+      expect(t.c.trip).toBeNull();
+    }
+  });
+  it('held up on board for over an hour, with fixes, the trip goes on to "get off"; without them, or after three hours, it ends', async () => {
+    const minute = 60_000;
+    const ride = async () => {
+      const t = start(station('A1'), station('A12'), '12:00');
+      const rail = t.it.legs.find(l => l.kind === 'rail') as RailLeg;
+      await t.until(rail.departAt + 20_000, st('A1'));
+      const mid = rail.path[Math.floor(rail.path.length / 3)]!;
+      const held = { lon: mid[0]!, lat: mid[1]! };
+      await t.until(t.it.arriveAt + 30 * minute, held);
+      expect(t.c.trip!.stage).toBe('ride');
+      return { t, held };
+    };
+    const seen = await ride();
+    await seen.t.until(seen.t.it.arriveAt + 100 * minute, seen.held);
+    expect(seen.t.c.trip?.stage).toBe('ride');
+    // It moves on, a track point at a time, to the station before theirs.
+    const near = (p: [number, number]) => Math.hypot(p[0] - st('A11').lon, p[1] - st('A11').lat);
+    const { path } = seen.t.it.legs.find(l => l.kind === 'rail') as RailLeg;
+    const stop = path.reduce((best, p, i) => (near(p as [number, number]) < near(path[best] as [number, number]) ? i : best), 0);
+    let at = seen.t.it.arriveAt + 100 * minute;
+    for (const [lon, lat] of path.slice(Math.floor(path.length / 3), stop + 1)) await seen.t.until((at += 20_000), { lon, lat });
+    expect(seen.t.c.view.get()!.now.kind).toBe('getOff');
+    await seen.t.until(seen.t.it.arriveAt + 182 * minute, seen.held);
+    expect(seen.t.c.trip).toBeNull();
+
+    const silent = await ride();
+    await silent.t.until(silent.t.it.arriveAt + 100 * minute, null);
+    expect(silent.t.c.trip).toBeNull();
   });
   it('an armed trip, away from its start', async () => {
     const t = start(station('A1'), station('A12'), '23:20', { arm: true });

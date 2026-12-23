@@ -132,6 +132,48 @@ describe('plan telemetry', () => {
     for (const e of events) expect(cleanEvent(e)).toEqual(e);
   });
 
+  it('counts a plan looked at while a trip runs, and the trip it is replaced by', () => {
+    const events: AnalyticsEvent[] = [];
+    const screen = store({ mounted: 'plan' });
+    const tripView = store<unknown>(null);
+    let trip: TripState | null = null;
+    const plan = { showsTrip: false };
+    const parts = {
+      controller: { view: store(view({})) },
+      trip: {
+        view: tripView,
+        get trip() {
+          return trip;
+        },
+      },
+      screen: plan,
+      picker: { onSearchEnded: null },
+    };
+    wirePlanTelemetry(parts, { track: e => void events.push(e) }, screen);
+    const start = () => {
+      plan.showsTrip = true;
+      if (trip) tripView.set((trip = null));
+      trip = tripState('walk');
+      tripView.set({});
+    };
+    const sent = () => events.splice(0).map(e => [e.name, (e.properties as { outcome?: string }).outcome]);
+    start();
+    expect(sent()).toEqual([['plan_ended', 'started']]);
+    // Back: the trip goes on behind the map.
+    plan.showsTrip = false;
+    screen.set({ mounted: 'map' });
+    screen.set({ mounted: 'plan' });
+    expect(sent()).toEqual([]);
+    screen.set({ mounted: 'map' });
+    expect(sent()).toEqual([['plan_ended', 'left']]);
+    screen.set({ mounted: 'plan' });
+    start();
+    expect(sent()).toEqual([
+      ['trip_ended', 'ended'],
+      ['plan_ended', 'started'],
+    ]);
+  });
+
   it('sends nothing without analytics', () => {
     const picker = { onSearchEnded: null };
     wirePlanTelemetry(

@@ -214,6 +214,7 @@ import {
   type MapFrame,
   type NavigationFrame,
   type PlanEndpoint,
+  type PlanFrame,
   type PlanPoint,
   type RouteFrame,
   type SearchFrame,
@@ -1244,7 +1245,7 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(() => localizeStatic());
   language.subscribe(() => reportSheet?.localize());
   language.subscribe(() => {
-    if (router.mounted === 'plan') plan?.screen.relabel();
+    plan?.screen.relabel(); // also the pill of a trip that runs behind another screen
   });
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
@@ -2148,9 +2149,7 @@ export function bootstrap(env: AppEnv): void {
         },
         feedsChanged: () => syncJourneyFeed(),
         here: planHere,
-        ended: () => {
-          if (router.mounted === 'plan') plan?.screen.endTrip();
-        },
+        ended: () => plan?.screen.tripEnded(),
       });
       // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
       const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
@@ -2205,6 +2204,12 @@ export function bootstrap(env: AppEnv): void {
         updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
         detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
         back: () => goBack(),
+        openTrip: frame => {
+          pinCard.hide();
+          const under = router.nav.stack.at(-1);
+          if (under?.kind === 'plan' && under.trip === frame.trip) return goBack();
+          pushPlan({ ...frame, camera: snapshotCamera() });
+        },
       });
       const picker = new PlanPicker($('plan-picker'), {
         lang: () => uiLang(),
@@ -2274,6 +2279,7 @@ export function bootstrap(env: AppEnv): void {
     startBuses(null);
     updateNavControls();
   }
+  const pushPlan = (f: PlanFrame) => (syncCurrentFrame(), router.push(f), applyNavigationFrame(router.nav.current, 'navigate'));
   /** Open the planner to a place or point: place search results, the trip-end picker, the dropped pin, the 規劃路線 menu item
    *  (`window.__tpbus.openPlan` in dev builds). */
   function openPlan(destination: PlanDestination | PlanEndpoint | null, origin: PlanEndpoint | null = { kind: 'you' }) {
@@ -2285,9 +2291,7 @@ export function bootstrap(env: AppEnv): void {
       return;
     }
     const to: PlanEndpoint | null = !destination ? null : 'kind' in destination ? destination : { kind: 'place', ...destination };
-    syncCurrentFrame();
-    router.push({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
-    applyNavigationFrame(router.nav.current, 'navigate');
+    pushPlan({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
   }
   /** Choose one end of the planner's trip: the picker over the plan sheet, at full height. */
   function openPlanPicker(end: 'from' | 'to') {
