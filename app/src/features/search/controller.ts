@@ -121,22 +121,26 @@ export class SearchController {
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
     const { input, results } = d;
+    // Composed text begins its attempt when it is searched, not as it changes: at a commit WebKit empties the box and fills it again, and
+    // leaving search ends the attempt before the composition.
+    const searchTyped = () => {
+      if (this.composing < 2) this.queryEdited('text');
+      this.show();
+    };
     input.addEventListener('input', event => {
       this.composing = composingIn(event);
-      if (this.composing < 2) this.queryEdited('text');
+      if (!this.composing) this.queryEdited('text');
       clearTimeout(this.tm);
-      this.tm = setTimeout(() => this.show(), this.composing ? 300 : SEARCH_INPUT_DEBOUNCE_MS);
+      this.tm = setTimeout(searchTyped, this.composing ? 300 : SEARCH_INPUT_DEBOUNCE_MS);
       this.syncEngaged();
     });
     // The committed character: Chrome and Android WebView send no input event after compositionend, so search here.
     input.addEventListener('compositionend', () => {
-      // Plain text began its attempt as it was typed: leaving search ends that one, then the composition, and must not begin another.
-      if (this.composing > 1) this.queryEdited('text');
       this.composing = 0;
       clearTimeout(this.tm);
       // A list already drawn for this text stays: TalkBack may be reading a row of it.
       if (input.value.trim() === this.drawn) return;
-      this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
+      this.tm = setTimeout(searchTyped, SEARCH_INPUT_DEBOUNCE_MS);
     });
     // Engagement follows focus: wait for it to land (a key that re-renders under focus moves it within the keypad).
     document.addEventListener('focusin', () => this.syncEngaged());

@@ -212,7 +212,7 @@ describe('SearchController', () => {
         commit(d.input);
         type(d.input, '');
         vi.advanceTimersByTime(1000);
-        expect(sent()).toMatchObject([{ outcome: 'abandoned', last: wait ? 'results' : 'none' }]);
+        expect(sent()).toMatchObject(wait ? [{ outcome: 'abandoned', last: 'results' }] : []); // left before it was searched: no search
       }
       // A row chosen while the text is still composed.
       compose(d.input, 'xinyi');
@@ -222,6 +222,40 @@ describe('SearchController', () => {
       type(d.input, '');
       vi.advanceTimersByTime(1000);
       expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      // WebKit ends a composition with two more composing inputs: the box emptied, then the final text.
+      const webkitCommit = (text: string) => {
+        d.input.value = '';
+        d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: null }));
+        compose(d.input, text);
+        commit(d.input);
+      };
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      webkitCommit('信義');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toEqual([]);
+      type(d.input, '');
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      ctl.closeTransient();
+      webkitCommit('xinyi');
+      type(d.input, '');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      // Half a character over a list, left there; and alone, deleted again.
+      type(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      compose(d.input, 'ㄒ', 'xinyi');
+      ctl.closeTransient();
+      commit(d.input);
+      type(d.input, '');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'ㄒ');
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      expect(sent()).toEqual([]);
       // A character: the search begins when it is chosen.
       compose(d.input, 'ㄒ');
       compose(d.input, '信義');
