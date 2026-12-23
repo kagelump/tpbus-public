@@ -8,6 +8,7 @@ import { SearchScreenController, type SearchScreenDeps } from '../src/features/s
 import { Router } from '../src/shell/router';
 import type { CameraSnapshot, MapFrame, NavigationFrame } from '../src/core/navigation';
 import { buildSearchIndex, type SearchHit, type SearchIndex } from '../src/core/search';
+import type { PlaceRow } from '../src/features/search/places';
 import type { Place, StaticIndex } from '../src/core/types';
 
 const CAM: CameraSnapshot = { center: [121.5, 25], zoom: 14, pitch: 0, bearing: 0 };
@@ -124,6 +125,33 @@ describe('features/search screen', () => {
     expect(s.res.textContent).not.toContain('臺北市 ·');
     await vi.waitFor(() => expect(s.res.textContent).toContain('臺北市 · 1 個站位'));
     expect(s.res.textContent).toContain('臺中市 · 1 個站位');
+  });
+
+  it('lists a place the data has twice once', async () => {
+    vi.useRealTimers();
+    const place = (key: string, lat: number) =>
+      ({
+        key,
+        kind: 'poi',
+        name: '市政府',
+        sub: '信義區',
+        lat,
+        lon: 121.5645,
+        distM: null,
+        inArea: true,
+        credit: '',
+      }) as unknown as PlaceRow;
+    const { s } = harness({
+      places: {
+        state: 'ready',
+        ensure: async () => {},
+        search: () => [place('a', 25.0375), place('b', 25.0381)],
+        refine: async () => false,
+      },
+    });
+    s.qi.value = '市政府';
+    s.qi.focus();
+    await vi.waitFor(() => expect(s.res.querySelectorAll('.place-hit')).toHaveLength(1));
   });
 
   it('does not redraw the loading line for the outlines while the stop data is still on its way', async () => {

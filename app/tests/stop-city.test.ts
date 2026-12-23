@@ -1,6 +1,6 @@
 // core/stop-city: which city or county a stop stands in, from the thinned outlines.
 import { describe, expect, it } from 'vitest';
-import { cityOf } from '../src/core/stop-city';
+import { cityOf, onePerPlace } from '../src/core/stop-city';
 import type { Place } from '../src/core/types';
 
 const at = (id: string, lat: number, lon: number) => cityOf({ lat, lon, locations: [{ id }] } as unknown as Place);
@@ -25,5 +25,15 @@ describe('cityOf', () => {
     const sea = [23.0, 119.0] as const;
     expect(at('pif:L9', ...sea)?.en).toBe('Pingtung County');
     for (const id of ['tpe:L1', 'ntpc:L1', 'kl:L1', 'thb:L1', '1']) expect(at(id, ...sea)).toBeUndefined();
+  });
+});
+
+describe('onePerPlace', () => {
+  const row = (name: string, lat: number) => ({ name, lat, lon: 121.5645 });
+  it('lists a place the data has twice once, its best match, and keeps two shops of a chain', () => {
+    const hall = [row('市政府', 25.0375), row('臺北市政府', 25.0376), row('市政府', 25.0381)];
+    expect(onePerPlace(hall)).toEqual(hall.slice(0, 2));
+    expect(onePerPlace([row('Taipei 101', 25.034), row('Taipei101', 25.0341)])).toHaveLength(1);
+    expect(onePerPlace([row('7-Eleven', 25.034), row('7-Eleven', 25.0375)])).toHaveLength(2);
   });
 });

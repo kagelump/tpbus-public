@@ -303,15 +303,21 @@ describe('stop rows riders can tell apart', () => {
     expect(subs('西門')).toEqual(['西門: 中華路一段 · 2 個站位 · 南 北', '西門: 龍米路三段 · 2 個站位 · 東 西', '西門市場: 1 個站位 · 西']);
   });
 
-  it('in English, name the street only when the address is English; else the sides tell the two apart, with no Chinese', () => {
-    const rows = search(index, 'ximen', 20, 'en').filter(h => h.label === 'Ximen');
-    expect(rows.map(h => h.sub)).toEqual(['2 boarding sides · S N', '2 boarding sides · E W']);
-    expect(rows.every(h => !/\p{Script=Han}/u.test(h.sub + h.subEn))).toBe(true);
-    const en = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
-      { ...stop('e1', '西門', loc('m1', 'Zhonghua Rd. Sec. 1(向南)', 'S')), nameEn: 'Ximen' },
-      { ...stop('e2', '西門', loc('m2', '龍米路三段11號(向西)', 'S')), nameEn: 'Ximen' },
-    ]);
-    expect(search(en, 'ximen', 20, 'en').map(h => h.sub)).toEqual(['Zhonghua Rd. Sec. 1 · 1 boarding side · S', '1 boarding side · S']);
+  it('in English, sides of one road need no street; two places apart name theirs, in Chinese when that is all there is', () => {
+    const none = { routes: {}, visitsByLocation: {} } as unknown as StaticIndex;
+    const ximen = (address: string, lat: number) =>
+      search(
+        buildSearchIndex(none, [
+          { ...stop('e1', '西門', loc('m1', address, 'S')), nameEn: 'Ximen' },
+          { ...stop('e2', '西門', loc('m2', '龍米路三段11號(向西)', 'W')), nameEn: 'Ximen', lat },
+        ]),
+        'ximen',
+        20,
+        'en',
+      ).map(h => h.sub);
+    expect(ximen('中華路一段166號(向南)', 25.001)).toEqual(['1 boarding side · S', '1 boarding side · W']);
+    expect(ximen('中華路一段166號(向南)', 25.1)).toEqual(['中華路一段 · 1 boarding side · S', '龍米路三段 · 1 boarding side · W']);
+    expect(ximen('Zhonghua Rd. Sec. 1(向南)', 25.1)[0]).toBe('Zhonghua Rd. Sec. 1 · 1 boarding side · S');
   });
 
   it('in English, say which part of a terminal two rows of one name are, from what their Chinese address says', () => {

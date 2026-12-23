@@ -1,7 +1,8 @@
 // Which city or county a stop is in, for search results that span more than one (core/search `cityOf`). By where the stop stands, not by
 // its data source or address: a third of the stops in Taipei's feed are in New Taipei, New Taipei's feed has stops in Keelung and Taoyuan,
 // and most addresses name no city. The outlines (scripts/build-county-outlines.mjs) are thinned to about 200 m, so a stop right on a
-// border can read as its neighbour's. Its own chunk, loaded when search opens (features/search/screen); not needed for launch.
+// border can read as its neighbour's. Also here: the other words and checks that keep two results from reading the same. Its own chunk, loaded when search opens (features/search/screen); not needed for launch.
+import { distM } from './geo';
 import type { CityName } from './search';
 import type { Place } from './types';
 import outlines from './county-outlines.json';
@@ -60,4 +61,18 @@ export function spotEn(p: Place): string {
   const off = /下[客車](?:處|站|月台)/.test(s),
     on = /上[客車](?:處|站|月台)/.test(s);
   return off === on ? '' : off ? 'Drop-off area' : 'Pick-up area';
+}
+
+/** Two places of one name (spacing aside) this close are one (metres): the data has a building and its grounds, or a station twice. */
+const SAME_PLACE_M = 200;
+
+/** Place rows with each place once, the first of its rows. Two shops of one chain across town stay two. */
+export function onePerPlace<T extends { name: string; lat: number; lon: number }>(rows: readonly T[]): T[] {
+  const seen: { k: string; r: T }[] = [];
+  return rows.filter(r => {
+    const k = r.name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+    if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < SAME_PLACE_M)) return false;
+    seen.push({ k, r });
+    return true;
+  });
 }

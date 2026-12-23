@@ -115,6 +115,19 @@ describe('MRT stations in search', () => {
     expect(names('mrt shilin')[0]).toBe('士林');
     expect(names('mrt')).toEqual([]);
   });
+  it('keeps a station while the word Station is being typed after its name', () => {
+    const at = (q: string) => {
+      const rows = searchMetroStations(net, marks, q, 'en');
+      return [rows[0]?.name, metroSectionAt(rows)];
+    };
+    for (const end of ['', ' ', ' s', ' st', ' sta', ' stat', ' stati', ' statio', ' station'])
+      expect(at(`taipei main${end}`), end).toEqual(['Taipei Main', 'first']);
+    expect(at('Taipei City Hall Stat')).toEqual(['Taipei City Hall', 'first']);
+    // Another word, or an s that begins a word of a name, is not that.
+    expect(at('taipei main street')[0]).toBeUndefined();
+    expect(at('taipei stadium')[0]).toBeUndefined();
+    expect(at('zhongshan s')[0]).toMatch(/School$/);
+  });
   it('a name that holds every typed word goes near the top, one that only contains the letters last', () => {
     const at = (q: string) => {
       const rows = searchMetroStations(net, marks, q, 'en');

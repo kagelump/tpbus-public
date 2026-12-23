@@ -355,6 +355,10 @@ function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: st
   return best;
 }
 
+/** The start of "Station" being typed after a name (taipei main stat): not part of the name. "sta" and "station" whole are
+ *  `metroSearchKey`'s. */
+const STATION_BEGUN = /(?<=\S\s)\s*s(?:t|tat|tati|tatio)?\s*$/i;
+
 /** How many stations that only hold the query are few enough to list whole. */
 const HOLDS_LIMIT = 6;
 
@@ -428,6 +432,9 @@ export function searchMetroStations(
   out.sort(
     (a, b) => a.score - b.score || far(a) - far(b) || order.get(a.complex)! - order.get(b.complex)! || (a.complex < b.complex ? -1 : 1),
   );
+  // Half a word typed: keep the stations of the words before it, unless it begins a word of a name itself.
+  const before = out.length ? q : q.replace(STATION_BEGUN, '');
+  if (before !== q) return searchMetroStations(net, marks, before, lang, from, limit);
   const holds = out[0]?.score === 2 ? out.filter(r => r.score === 2).length : 0;
   return out.slice(0, holds <= HOLDS_LIMIT ? Math.max(limit, holds) : limit);
 }

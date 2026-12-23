@@ -138,9 +138,7 @@ describe('accessibility contracts', () => {
         kind: 'place' as const,
         placeId: 'place:tpe:L1',
         label: '甲',
-        labelEn: 'Alpha',
         sub: '1 個站位 · N',
-        subEn: '1 boarding side · N',
         score: 1,
       },
     ];
