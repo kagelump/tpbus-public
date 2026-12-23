@@ -1,6 +1,5 @@
 // OTA web-bundle updates via a self-hosted @capgo/capacitor-updater (manual mode: no Capgo cloud, no stats, no device id sent anywhere).
 // Keep this file small: a bundle that breaks the updater cannot be rolled back by the updater. The decision logic is pure and unit-tested.
-import * as ed from '@noble/ed25519';
 import { OTA_ENABLED, OTA_BASE, OTA_PUBLIC_KEY } from './config';
 import { manifestPayload, platformPayload } from './ota-payload.mjs';
 import { timeoutSignal } from './platform/timeout-signal';
@@ -66,9 +65,11 @@ function isPlatformMins(v: unknown, sig: unknown): boolean {
 export const requiredNative = (m: OtaManifest, platform?: string): string | undefined =>
   (platform === 'ios' || platform === 'android' ? m.minNativeByPlatform?.[platform] : undefined) ?? m.minNativeVersion;
 const hex = (h: string) => Uint8Array.from(h.match(/../g) ?? [], b => parseInt(b, 16));
-ed.hashes.sha512Async = async m => new Uint8Array(await crypto.subtle.digest('SHA-512', m as BufferSource));
-/** The manifest must carry a valid Ed25519 signature from the key whose public half is compiled in; a compromised host cannot push code without it. */
+/** The manifest must carry a valid Ed25519 signature from the key whose public half is compiled in; a compromised host cannot push code without it.
+ *  The signature code loads here, with the first manifest to check, not at launch; if it cannot load, nothing is verified and the check throws. */
 export async function verifyManifest(m: OtaManifest, publicKeyHex: string = OTA_PUBLIC_KEY): Promise<boolean> {
+  const ed = await import('@noble/ed25519');
+  ed.hashes.sha512Async = async b => new Uint8Array(await crypto.subtle.digest('SHA-512', b as BufferSource));
   try {
     const key = hex(publicKeyHex);
     if (!(await ed.verifyAsync(hex(m.signature), new TextEncoder().encode(manifestPayload(m)), key))) return false;

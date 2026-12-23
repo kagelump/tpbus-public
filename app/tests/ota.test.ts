@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -202,5 +202,38 @@ describe('per-platform native requirement', () => {
     expect(await verifyManifest({ ...signed, minNativeByPlatform: { android: '0.0.1' } }, pub)).toBe(false); // map tampered
     expect(await verifyManifest({ ...signed, minNativeByPlatform: { android: '1.0.0', ios: '1.0.0' } }, pub)).toBe(false);
     expect(await verifyManifest({ ...signed, platformSignature: 'c'.repeat(128) }, pub)).toBe(false);
+  });
+});
+
+// The signature code is a chunk of its own, loaded with the first manifest to check: one that cannot load must never pass a bundle.
+describe('the signature code failing to load', () => {
+  afterEach(() => {
+    vi.doUnmock('@noble/ed25519');
+    vi.resetModules();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  it('takes no bundle, and says so', async () => {
+    vi.resetModules();
+    vi.doMock('@noble/ed25519', () => {
+      throw new TypeError('Failed to fetch dynamically imported module');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ota = await import('../src/ota');
+    const manifest = { ...good, version: '99.0.0' };
+    await expect(ota.verifyManifest(manifest, 'c'.repeat(64))).rejects.toThrow();
+    const fetched = vi.fn(async () => ({ ok: true, json: async () => manifest }));
+    vi.stubGlobal('fetch', fetched);
+    const updater = {
+      notifyAppReady: vi.fn(async () => {}),
+      getBuiltinVersion: vi.fn(async () => ({ version: '1.0.0' })),
+      download: vi.fn(async () => ({ id: 'x' })),
+      next: vi.fn(async () => {}),
+    };
+    await ota.otaAppReady('1.0.0', { platform: 'ios', updater: async () => updater, enabled: true, publicKey: 'c'.repeat(64) });
+    expect(fetched).toHaveBeenCalledTimes(1);
+    expect(updater.notifyAppReady).toHaveBeenCalledTimes(1);
+    expect(updater.download).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('[tpbus] ota:', expect.any(String));
   });
 });
