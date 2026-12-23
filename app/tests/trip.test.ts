@@ -31,9 +31,14 @@ const LAT0 = 25,
 const at = (x: number, y = 0) => ({ lat: LAT0 + y / 111_195, lon: LON0 + x / (111_195 * Math.cos((LAT0 * Math.PI) / 180)) });
 const SVC: RouteService = { first: '00:00', last: '23:59', peakHeadway: '0810', offPeakHeadway: '0810', note: null };
 
-function index(stops: Record<string, number>, routes: Record<string, string[]>, service: Record<string, RouteService | null> = {}) {
+function index(
+  stops: Record<string, number | [number, number]>,
+  routes: Record<string, string[]>,
+  service: Record<string, RouteService | null> = {},
+) {
   const locations: Record<string, StopLocation> = {};
-  for (const [id, x] of Object.entries(stops)) locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...at(x) };
+  for (const [id, x] of Object.entries(stops))
+    locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...(typeof x === 'number' ? at(x) : at(...x)) };
   const sequences: Record<string, RouteVisit[]> = {};
   const visitsByLocation: Record<string, RouteVisit[]> = {};
   for (const [id, list] of Object.entries(routes)) {
@@ -74,6 +79,14 @@ const STOPS = { S0: 0, S1: 500, S2: 1000, S3: 1500, S4: 2000, S5: 2500 };
 const NET = buildTransitNetwork(
   index(STOPS, { A: ['S0', 'S1', 'S2', 'S3', 'S4', 'S5'], B: ['S0', 'S1', 'S3', 'S4'], C: ['S0', 'S1', 'S2'] }, { B: null }),
 );
+const NETS = {
+  bend: buildTransitNetwork(
+    index(
+      { M0: 0, M1: 500, M2: 1000, M3: 2000, M4: 3000, M5: [3000, 1000], M6: [2000, 1000], M7: [1500, 200], M8: [300, 200], M9: [0, 900] },
+      { M: ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'] },
+    ),
+  ),
+};
 const T0 = Date.UTC(2026, 11, 11, 3, 0); // 11:00 Taipei, a Friday: off-peak
 
 const fix = (x: number, t: number, accuracy = 8): TripFix => ({ ...at(x), at: t, accuracy });
@@ -204,10 +217,27 @@ describe('trip stages', () => {
       expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
     });
     it('also when the bus is named only after stops have gone by', () => {
-      let s = tripFix(riding(), fix(1700, T0 + 10_000), NET);
+      let s = tripFix(riding(), fix(1700, T0 + 90_000), NET);
       expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
       s = tripFix(riding('B', 3), fix(700, T0 + 10_000), NET);
       expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
+    });
+    it('goes by a gap of half a minute, and not by a place the bus had no time to reach', () => {
+      const s = tripFix(riding(), fix(500, T0 + 60_000), NET);
+      expect(stopsLeft(tripFix(s, fix(1250, T0 + 90_000), NET))).toBe(2);
+      expect(stopsLeft(tripFix(s, fix(1750, T0 + 60_000 + 10_000), NET))).toBe(3);
+      expect(stopsLeft(tripFix(s, fix(1750, T0 + 60_000 + 26_000), NET))).toBe(1);
+    });
+    it('is not led ahead by a way back that comes near where the road bends off its own line', () => {
+      // Out along the street with a bend 200 m off it, and back 9 stops later along that bend.
+      const net = NETS.bend;
+      let s = tripBoarded(
+        { ...tripFix(tripTo(2150, -5), fix(-5, T0), NET) },
+        { routeId: 'tpe:M', direction: 0, boarding: 0, alighting: 9, vehicle: null },
+      );
+      s = tripFix(s, fix(500, T0 + 60_000), net);
+      s = tripFix(s, { ...at(750, 200), at: T0 + 100_000, accuracy: 8 }, net);
+      expect(stopsLeft(s)).toBe(8);
     });
     it('claims nothing at the stop where two legs meet, or away from the route', () => {
       let s = tripFix(riding(), fix(500, T0 + 60_000), NET);
@@ -217,16 +247,19 @@ describe('trip stages', () => {
       s = tripFix(s, fix(1250, T0 + 70_000), NET);
       expect(stopsLeft(s)).toBe(3);
     });
-    it('takes the earlier of two passes of the same road', () => {
+    it('takes the earlier of two passes of the same road, 20 m apart', () => {
       const net = buildTransitNetwork(
-        index({ P0: 0, P1: 600, P2: 1200, P3: 650, P4: 50, P5: -600 }, { L: ['P0', 'P1', 'P2', 'P3', 'P4', 'P5'] }),
+        index({ P0: 0, P1: 600, P2: 1200, P3: [650, 20], P4: [50, 20], P5: [-600, 20] }, { L: ['P0', 'P1', 'P2', 'P3', 'P4', 'P5'] }),
       );
-      const p = plan(net, { from: at(-5), to: at(-700), departAt: T0 });
-      const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'));
-      const base = startTrip({ name: 'Place', ...at(-700) }, it ?? tripTo(2150).itinerary, null);
-      let s = tripBoarded({ ...base, stage: 'wait' }, { routeId: 'tpe:L', direction: 0, boarding: 0, alighting: 5, vehicle: null });
+      let s = tripBoarded(tripFix(tripTo(2150, -5), fix(-5, T0), NET), {
+        routeId: 'tpe:L',
+        direction: 0,
+        boarding: 0,
+        alighting: 5,
+        vehicle: null,
+      });
       s = tripFix(s, fix(300, T0 + 60_000), net);
-      s = tripFix(s, fix(900, T0 + 180_000), net); // on the way out, or on the way back
+      s = tripFix(s, { ...at(900, 14), at: T0 + 180_000, accuracy: 8 }, net); // nearer the way back, by less than fixes err
       expect(stopsLeft(s)).toBe(4);
     });
   });
