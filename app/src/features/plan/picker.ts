@@ -18,7 +18,7 @@ import { metroMarks, type MetroMark } from '../../core/metro-style';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
-import type { PlaceRow, PlaceState } from '../search/places';
+import { placeEndpoint, type PlaceRow, type PlaceState } from '../search/places';
 import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
 import type { AnalyticsEvent } from '../../analytics';
 
@@ -91,7 +91,7 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
         kind: 'end' as const,
         chip: 'recent' as const,
         name: end.name || tr(lang, '地圖上的位置', 'Point on map'),
-        sub: '',
+        sub: end.where ?? '',
         end,
       })),
     ];
@@ -116,21 +116,10 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
         chip: r.kind === 'poi' ? ('place' as const) : ('address' as const),
         name: r.name,
         sub: r.sub,
-        end: placePoint(r),
+        end: placeEndpoint(r),
         disabled: r.pending || !r.inArea,
       })),
   ];
-}
-
-function placePoint(r: PlaceRow): PlanPoint {
-  return {
-    kind: 'place',
-    name: r.name,
-    lat: r.lat,
-    lon: r.lon,
-    ...(r.poiId ? { poiId: r.poiId } : {}),
-    ...(r.approx ? { approx: true } : {}),
-  };
 }
 
 const CHIP: Record<'recent' | 'stop' | 'place' | 'address', [string, string]> = {
@@ -177,6 +166,7 @@ export function readRecents(storage: Pick<Storage, 'getItem'> | null): PlanPoint
               typeof e === 'object' &&
               (e.kind === 'place' || e.kind === 'stop' || e.kind === 'pin') &&
               typeof e.name === 'string' &&
+              (e.where === undefined || typeof e.where === 'string') &&
               Number.isFinite(e.lat) &&
               Number.isFinite(e.lon),
           )
@@ -191,7 +181,10 @@ export function readRecents(storage: Pick<Storage, 'getItem'> | null): PlanPoint
 export function rememberRecent(storage: Pick<Storage, 'getItem' | 'setItem'> | null, e: PlanEndpoint): void {
   if (e.kind === 'you' || !storage) return;
   const key = endpointKey(e);
-  const next = [e, ...readRecents(storage).filter(r => endpointKey(r) !== key)].slice(0, MAX_RECENTS);
+  const old = readRecents(storage);
+  // Picked again from a list where nothing shared its name: what told it apart before still does.
+  const where = e.where ?? old.find(r => endpointKey(r) === key && r.name === e.name)?.where;
+  const next = [where ? { ...e, where } : e, ...old.filter(r => endpointKey(r) !== key)].slice(0, MAX_RECENTS);
   try {
     storage.setItem(RECENTS_KEY, JSON.stringify(next));
   } catch {
@@ -205,6 +198,8 @@ export interface PlanPickerDeps {
   stops(q: string): FoundStop[];
   /** The MRT network, for station rows (null: not available; absent: none). */
   metro?(): Promise<MetroNetwork | null>;
+  /** The rider's location, when known: of stations matching equally well the nearest come first. */
+  here?(): { lat: number; lon: number } | null;
   places?: {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
@@ -464,7 +459,7 @@ export class PlanPicker {
   /** Stations matching `q`; the first station-shaped query loads the network, and the list redraws when it is in. */
   private stations(q: string, lang: Lang): MetroSearchRow[] {
     if (!this.d.metro || !wantsMetro(q)) return [];
-    if (this.metro) return searchMetroStations(this.metro.net, this.metro.marks, q, lang);
+    if (this.metro) return searchMetroStations(this.metro.net, this.metro.marks, q, lang, this.d.here?.());
     if (this.metro === null && Date.now() - this.metroNullAt < 30_000) return [];
     this.metroP ??= this.d
       .metro()

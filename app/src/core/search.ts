@@ -148,17 +148,20 @@ export function* searchIndexSteps(
   // Both Chinese and English keys are always indexed: searching works in either language regardless of the UI locale.
   const placeKeys: SearchIndex['places'] = [];
   for (let i = 0; i < places.length; i++) {
-    const p = places[i]!;
+    const p = places[i]!,
+      k = norm(p.name),
+      short = k.replace(OFFICE, '$1');
     placeKeys.push({
       p,
-      k: norm(p.name),
+      k,
       kEn: norm((p.nameEn ?? '').trim()),
       aliases: [
         ...new Set(
           p.locations
             .flatMap(l => [l.nameEn, ...(index.visitsByLocation[l.id] ?? []).flatMap(v => [v.nameEn, v.name])])
             .filter((s): s is string => !!s?.trim())
-            .map(alias),
+            .map(alias)
+            .concat(short === k ? [] : short),
         ),
       ],
       a: norm(p.locations.map(l => l.address).join('|')),
@@ -178,6 +181,9 @@ export function* searchIndexSteps(
   }
   return { places: placeKeys, routes: routeKeys };
 }
+
+/** A district's office is said without its 區: 士林行政中心 is 士林區行政中心, 新店公所 is 新店區公所. */
+const OFFICE = /^((?:捷運)?..)區(?=公所|行政)/u;
 
 function routeKey(r: Route): SearchIndex['routes'][number] {
   const nameEn = englishName(r.nameEn),

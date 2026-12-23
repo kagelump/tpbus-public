@@ -189,7 +189,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     section: q => {
       if (!wantsMetro(q)) return ((rows = []), null);
       const lang = d.lang();
-      rows = searchMetroStations(net, marks, q, lang);
+      rows = searchMetroStations(net, marks, q, lang, d.fix());
       if (!rows.length) return null;
       const items = rows
         .map(

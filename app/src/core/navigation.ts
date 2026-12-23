@@ -109,6 +109,8 @@ export type PlanEndpoint =
       station?: string;
       /** The point is an estimate (an interpolated house number): its name reads 約略位置. */
       approx?: boolean;
+      /** Where it is, as its search row said (路 · 區 · 市), in the language it was picked in: tells namesakes apart once picked. */
+      where?: string;
     };
 export type PlanPoint = Exclude<PlanEndpoint, { kind: 'you' }>;
 

@@ -2214,16 +2214,14 @@ export function bootstrap(env: AppEnv): void {
             return place ? [{ place, starts: startsWithQuery(h) }] : [];
           }),
         metro: metroMap.network,
+        here: userFix,
         places: {
           get state() {
             return placeSource.state;
           },
           ensure: () => placeSource.ensure(),
-          rows: q => {
-            const f = userFix();
-            // More than it shows: a station's exits and same-named places fold under its row.
-            return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null, 16);
-          },
+          // More than it shows: a station's exits and same-named places fold under its row.
+          rows: q => placeSource.search(q, uiLang(), userFix(), 16),
           refine: q => placeSource.refine(q, 16),
           district: (lat, lon) => placeSource.district(lat, lon, uiLang()),
         },
