@@ -1,6 +1,7 @@
 // Which side of its mark a planned trip's stop name takes on the GL JS map: one where the whole name is on the visible map, above the
 // sheet, and clear of the destination's pin and of the names before it. MapLibre keeps names apart, but lets one run off the screen or
 // under the sheet, so each name is given its side (`text-variable-anchor-offset`) again once the camera rests.
+// iOS has the same rule in Swift (BusOverlay's TripNameSides): keep the two alike.
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { Anchor, Rect } from '../../core/stoplabels';
 
