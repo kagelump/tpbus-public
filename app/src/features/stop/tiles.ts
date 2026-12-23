@@ -12,6 +12,8 @@ import { cardKey, esc, nameHtml } from '../../ui/cards';
 // The progress line it marks for (out of the launch styles with the rest of this chunk).
 import './sheet.css';
 
+export { watchTabs } from './tab-fit';
+
 /** How long after a touch on the cards (or their scroll) they hold still (ms). */
 export const HOLD_MS = 300;
 const ENDS = ['touchend', 'touchcancel'] as const;

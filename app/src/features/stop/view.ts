@@ -116,6 +116,7 @@ export class StopSheetView {
     // Once the chunk is in, the cards are painted again through it (the placeholders take over from the loading line).
     void import('./tiles')
       .then(m => {
+        m.watchTabs($('tabs'));
         this.tiles = new m.StopTiles($('cards'), () => this.renderCards());
         this.renderCards();
       })

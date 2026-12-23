@@ -14,6 +14,7 @@ import { tr, type Lang } from '../core/i18n';
 import { ReportSendError } from '../data/report-client';
 import { ICON_CLOSE } from './icons';
 import { mascotSvg } from './mascot';
+import './report-sheet.css';
 
 export interface ReportSheetDeps {
   lang(): Lang;
