@@ -145,13 +145,13 @@ describe('features/search screen', () => {
       places: {
         state: 'ready',
         ensure: async () => {},
-        search: () => [place('a', 25.0375), place('b', 25.0381)],
+        search: () => [place('a', 25.0375), place('b', 25.03758), place('c', 25.0385)],
         refine: async () => false,
       },
     });
     s.qi.value = '市政府';
     s.qi.focus();
-    await vi.waitFor(() => expect(s.res.querySelectorAll('.place-hit')).toHaveLength(1));
+    await vi.waitFor(() => expect(s.res.querySelectorAll('.place-hit')).toHaveLength(2));
   });
 
   it('does not redraw the loading line for the outlines while the stop data is still on its way', async () => {

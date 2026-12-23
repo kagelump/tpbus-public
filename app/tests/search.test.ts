@@ -317,6 +317,8 @@ describe('stop rows riders can tell apart', () => {
       ).map(h => h.sub);
     expect(ximen('中華路一段166號(向南)', 25.001)).toEqual(['1 boarding side · S', '1 boarding side · W']);
     expect(ximen('中華路一段166號(向南)', 25.1)).toEqual(['中華路一段 · 1 boarding side · S', '龍米路三段 · 1 boarding side · W']);
+    // Which side of a terminal its first bay is says nothing true of a stop with both.
+    expect(ximen('二期航站北側大客車下車處', 25.1)[0]).toBe('1 boarding side · S');
     expect(ximen('Zhonghua Rd. Sec. 1(向南)', 25.1)[0]).toBe('Zhonghua Rd. Sec. 1 · 1 boarding side · S');
   });
 

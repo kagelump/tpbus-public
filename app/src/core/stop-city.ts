@@ -63,15 +63,13 @@ export function spotEn(p: Place): string {
   return off === on ? '' : off ? 'Drop-off area' : 'Pick-up area';
 }
 
-/** Two places of one name (spacing aside) this close are one (metres): the data has a building and its grounds, or a station twice. */
-const SAME_PLACE_M = 200;
-
-/** Place rows with each place once, the first of its rows. Two shops of one chain across town stay two. */
-export function onePerPlace<T extends { name: string; lat: number; lon: number }>(rows: readonly T[]): T[] {
+/** Place rows with each place once, the first of its rows: two of one name (spacing aside) within `m` metres are one. The data has
+ *  some buildings twice, a few metres apart; two shops of one chain can be 50 m apart, so the default is well under that. */
+export function onePerPlace<T extends { name: string; lat: number; lon: number }>(rows: readonly T[], m = 30): T[] {
   const seen: { k: string; r: T }[] = [];
   return rows.filter(r => {
     const k = r.name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-    if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < SAME_PLACE_M)) return false;
+    if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < m)) return false;
     seen.push({ k, r });
     return true;
   });

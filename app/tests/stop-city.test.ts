@@ -31,9 +31,12 @@ describe('cityOf', () => {
 describe('onePerPlace', () => {
   const row = (name: string, lat: number) => ({ name, lat, lon: 121.5645 });
   it('lists a place the data has twice once, its best match, and keeps two shops of a chain', () => {
-    const hall = [row('市政府', 25.0375), row('臺北市政府', 25.0376), row('市政府', 25.0381)];
+    const hall = [row('市政府', 25.0375), row('臺北市政府', 25.0376), row('市政府', 25.03758)];
     expect(onePerPlace(hall)).toEqual(hall.slice(0, 2));
     expect(onePerPlace([row('Taipei 101', 25.034), row('Taipei101', 25.0341)])).toHaveLength(1);
-    expect(onePerPlace([row('7-Eleven', 25.034), row('7-Eleven', 25.0375)])).toHaveLength(2);
+    // Two shops 50 m apart are two; a caller that wants one per block says how wide.
+    const shops = [row('7-Eleven', 25.034), row('7-Eleven', 25.03445), row('7-Eleven', 25.0351)];
+    expect(onePerPlace(shops)).toHaveLength(3);
+    expect(onePerPlace(shops, 200)).toHaveLength(1);
   });
 });

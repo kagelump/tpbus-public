@@ -54,6 +54,8 @@ export interface PickerInput {
   stations?: readonly MetroSearchRow[];
 }
 
+/** Two places of one name this close are one trip end (metres). */
+const SAME_PLACE_M = 200;
 /** A place that is one of a station's exits (「2號出口」, "Exit 2"), when this close to it (metres). */
 const EXIT = /出口|\bexit\b/i;
 const EXIT_M = 300;
@@ -68,7 +70,7 @@ const FACILITY = /置物櫃|寄物|locker|\batm\b|提款機|停車場|parking/i;
  */
 export function pickerPlaces(places: readonly PlaceRow[], stations: readonly MetroSearchRow[], q: string): PlaceRow[] {
   const named = new Set(stations.map(s => metroSearchKey(s.name)));
-  const keep = onePerPlace(places).filter(r => {
+  const keep = onePerPlace(places, SAME_PLACE_M).filter(r => {
     if (!stations.length || r.kind !== 'poi') return true;
     const exit = EXIT.test(r.name) && stations.some(s => distM(s.lat, s.lon, r.lat, r.lon) < EXIT_M);
     return !named.has(metroSearchKey(r.name)) && (!exit || NAMES_EXIT.test(q));
@@ -82,18 +84,28 @@ const farAway = (m: number, lang: Lang) =>
     ? tr(lang, `${Math.round(m / 10) * 10} 公尺`, `${Math.round(m / 10) * 10} m`)
     : tr(lang, `${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`);
 
-/** What tells two rows of one name in one district apart (two shops of a chain): the bus stop each is near, then how far away it is (this
- *  not kept with the picked end: it is only true from here). The place data has an address for fewer than half of the shops, and only in
- *  Chinese. */
+/** What tells the rows of one name apart when two are in one district (two shops of a chain): the bus stop each is near, in place of the
+ *  city; then, when that is one stop, how far away each is (not kept with the picked end: it is only true from here). Every row of the
+ *  name says it, so none looks like a different kind of place. The place data has an address for fewer than half of the shops, and only
+ *  in Chinese. */
 function tellApart(rows: readonly PlaceRow[], near: PickerInput['near'], lang: Lang): PlaceRow[] {
-  const line = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
-  const alike = (all: readonly PlaceRow[], r: PlaceRow) =>
-    r.kind === 'poi' && all.some(o => o !== r && o.name === r.name && o.sub === r.sub);
-  const by = rows.map(r => {
-    const stop = alike(rows, r) && near?.(r.lat, r.lon);
-    return stop ? { ...r, sub: line(stop, r.sub), area: line(stop, r.area) } : r;
+  /** `add` on every row whose name has two rows that read the same. */
+  const step = (all: readonly PlaceRow[], add: (r: PlaceRow) => PlaceRow) => {
+    const seen = new Set<string>(),
+      alike = new Set<string>();
+    for (const r of all.filter(r => r.kind === 'poi')) {
+      const key = JSON.stringify([r.name, r.sub]);
+      if (seen.has(key)) alike.add(r.name);
+      seen.add(key);
+    }
+    return all.map(r => (r.kind === 'poi' && alike.has(r.name) ? add(r) : r));
+  };
+  const named = step(rows, r => {
+    const stop = near?.(r.lat, r.lon);
+    const where = stop && [stop, r.sub.split(' · ')[0]].filter(Boolean).join(' · ');
+    return where ? { ...r, sub: where, area: where } : r;
   });
-  return by.map(r => (r.distM !== null && alike(by, r) ? { ...r, sub: line(farAway(r.distM, lang), r.sub) } : r));
+  return step(named, r => (r.distM === null ? r : { ...r, sub: [farAway(r.distM, lang), r.sub].filter(Boolean).join(' · ') }));
 }
 
 /** The rows to show, in order. */
@@ -524,7 +536,8 @@ export class PlanPicker {
       places: placeRows,
       placeState,
       stations: q ? this.stations(q, lang) : [],
-      near: (lat, lon) => this.d.nameAt(lat, lon).name,
+      // A stop out of service still marks the spot; its note would read as the shop's.
+      near: (lat, lon) => this.d.nameAt(lat, lon).name.replace(/\(暫時裁撤\)/, ''),
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);

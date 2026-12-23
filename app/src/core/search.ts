@@ -305,7 +305,9 @@ const ONE_PLACE_M = 300;
 
 /** A city or county as addresses write it (not the 縣 of a county road, 南投縣道). */
 const CITY = '(?:..縣(?!道)|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)';
-const CITY_NAMED = new RegExp(CITY, 'u');
+/** Not said on an English row in Chinese: an address that names its city, or which side of a terminal it is (下車處: the stop's other side
+ *  can be where buses pick up). */
+const NOT_IN_EN = new RegExp(`${CITY}|[上下]車處`, 'u');
 /** The start of an address: a postcode, 臺灣, and its city, which some feeds write twice with the district between (嘉義市西區嘉義市西區). */
 const CITY_START = new RegExp(`^\\s*\\d*(?:[臺台]灣省?)?(?:${CITY}.{1,3}[區鄉鎮市](?=${CITY}))?${CITY}`, 'u');
 /** An address without what every row around it shares: its city, its village and neighbourhood (only between a district and a road, and
@@ -400,7 +402,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     .slice(0, limit);
   // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places: its district and road,
   // with the house number only when a namesake is on the same road. The feed's addresses are Chinese only: an English row names its
-  // street only when the address has no Chinese in it, and otherwise is told apart by its sides (S N, E W), which it already lists.
+  // street in Chinese only when its sides (S N, E W), which it already lists, do not tell it apart (below).
   const address = (h: SearchHit) => localAddress(placeOf.get(h)?.locations[0]?.address ?? '');
   const twins = (h: SearchHit) => out.filter(o => o !== h && o.kind === 'place' && o.label === h.label);
   const where = new Map<SearchHit, string>();
@@ -434,7 +436,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     prefix(h, lang === 'en' && HAN.test(a) ? part : a);
   }
   // Other English rows of one name in one city: when they read the same, or stand apart, the Chinese street is named too, as a street sign
-  // shows it (unless it still names a city, which an English row never does in Chinese). The sides buses stop on (N S, E W) tell the two
+  // shows it (NOT_IN_EN aside). The sides buses stop on (N S, E W) tell the two
   // sides of one road apart, not two places.
   const elsewhere = (h: SearchHit, o: SearchHit) => {
     const p = placeOf.get(h)!,
@@ -444,7 +446,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   if (lang === 'en')
     for (const h of out.filter(h => twins(h).some(o => (o.sub === h.sub || elsewhere(h, o)) && cities.get(o)?.en === cities.get(h)?.en))) {
       const a = where.get(h);
-      if (a && !CITY_NAMED.test(a)) prefix(h, a);
+      if (a && !NOT_IN_EN.test(a)) prefix(h, a);
     }
   // Stops in more than one city: each row says which, first.
   for (const [h, c] of cities) {

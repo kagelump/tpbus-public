@@ -127,6 +127,7 @@ describe('MRT stations in search', () => {
     expect(at('taipei main street')[0]).toBeUndefined();
     expect(at('taipei stadium')[0]).toBeUndefined();
     expect(at('zhongshan s')[0]).toMatch(/School$/);
+    expect(at('10 stat')[0]).toBeUndefined();
   });
   it('a name that holds every typed word goes near the top, one that only contains the letters last', () => {
     const at = (q: string) => {

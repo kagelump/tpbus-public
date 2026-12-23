@@ -434,7 +434,7 @@ export function searchMetroStations(
   );
   // Half a word typed: keep the stations of the words before it, unless it begins a word of a name itself.
   const before = out.length ? q : q.replace(STATION_BEGUN, '');
-  if (before !== q) return searchMetroStations(net, marks, before, lang, from, limit);
+  if (before !== q && wantsMetro(before)) return searchMetroStations(net, marks, before, lang, from, limit);
   const holds = out[0]?.score === 2 ? out.filter(r => r.score === 2).length : 0;
   return out.slice(0, holds <= HOLDS_LIMIT ? Math.max(limit, holds) : limit);
 }
