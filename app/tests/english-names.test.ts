@@ -19,6 +19,19 @@ describe('tidyEnglish', () => {
     ['Xi´an Rd.Entrance', "Xi'an Rd. Entrance"],
     ['MacArthurBridge', 'MacArthur Bridge'],
     ['MilitaryPoliceTrainingCenter', 'Military Police Training Center'],
+    ['Forde &#160;Street', 'Forde Street'],
+    ['Shilin Farmers&apos; Assn.', "Shilin Farmers' Assn."],
+    ['&quot;Ching-Shan Village kindergarten&quot;', 'Ching-Shan Village kindergarten'],
+    ['Lover`s Gorge', "Lover's Gorge"],
+    ['St. John‘s University', "St. John's University"],
+    ["Keelung Girls'Senior High School", "Keelung Girls' Senior High School"],
+    ['【FongRong Elementary School', 'FongRong Elementary School'],
+    ['Ming Jheng Elementary school ((MRT Caoya Station))', 'Ming Jheng Elementary school (MRT Caoya Station)'],
+    ['(Daganlin (First))', 'Daganlin (First)'],
+    ['CityCouncil', 'City Council'],
+    ['ZihqiangTunnel', 'Zihqiang Tunnel'],
+    ['TCUHZhongxinBranch', 'TCUH Zhongxin Branch'],
+    ['CMPCMovieCity', 'CMPC Movie City'],
   ])('%s', (raw, want) => expect(tidyEnglish(raw)).toBe(want));
   it.each([
     'MacKay Memorial Hospital',
@@ -29,6 +42,10 @@ describe('tidyEnglish', () => {
     'SongShan Sta.',
     'B&Q Warehouse',
     'iBus',
+    'BeiXiangHu',
+    "Su'ao Station",
+    '‘Syabutay',
+    'Y1 (Via TNNUA (Han Pao-Teh Memorial Museum) To Sinying)',
   ])('leaves %s as it is', name => expect(tidyEnglish(name)).toBe(name));
 });
 
@@ -103,6 +120,28 @@ describe('repairEnglishNames', () => {
         ['市政府', 'City Hall Sta.'],
       ]),
     ).toEqual(['City Hall', 'City Hall Sta.']);
+  });
+  it('takes the words apart as another row of the stop has them, and not at a stray space', () => {
+    expect(
+      names([
+        ['行政院', 'ExecutiveYuan'],
+        ['行政院', 'Executive Yuan'],
+        ['北香湖公園', 'BeiXiangHu Park'],
+        ['北香湖公園', 'BeiXiangH u Park'],
+      ]),
+    ).toEqual(['Executive Yuan', 'Executive Yuan', 'BeiXiangHu Park', 'BeiXiangH u Park']);
+  });
+  it('drops a name that is not the stop’s, and completes the known cut one', () => {
+    expect(names([['中華商海', 'China Sea professionals']])).toEqual([undefined]);
+    expect(
+      names([
+        ['林口', 'Linkou'],
+        ['林口', 'DevelopmentBankofSingapore'],
+      ]),
+    ).toEqual(['Linkou', 'Linkou']);
+    expect(names([['體育大學行政教學大樓', 'National Taiwan Sport University Administrative ed']])).toEqual([
+      'National Taiwan Sport University Administrative and Teaching Building',
+    ]);
   });
   it('pairs brackets', () => {
     expect(
