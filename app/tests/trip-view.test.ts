@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
 import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
+import type { TransitNetwork } from '../src/core/planner/network';
 import type { StaticIndex } from '../src/core/types';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView } from '../src/features/trip/model';
@@ -261,24 +262,33 @@ describe('armed trip (trip detail)', () => {
     if (v.now.kind !== 'walk') throw new Error(v.now.kind);
     expect([v.now.distance, v.now.minutes]).toEqual(['~100 m', '~3 min']);
     // From a fix: the straight line's estimate (about 600 m away).
-    const from = new WalkNow().of({ ...walk, last: { lat: 25.001 - 600 / 111_195, lon: 121.5, at: T } }, undefined);
+    const from = new WalkNow().of({ ...walk, last: { lat: 25.001 - 600 / 111_195, lon: 121.5, at: T } }, undefined, {
+      indexOf: new Map(),
+    } as unknown as TransitNetwork);
     const away = tripView(from, [], INDEX, 'zh-Hant');
     if (away.now.kind !== 'walk') throw new Error(away.now.kind);
     expect([away.now.distance, away.now.minutes]).toEqual(['~600 m', '約 10 分']);
   });
-  it('a bus the plan says the rider may miss stays marked: on its own row, not on another bus or once at the stop', () => {
-    const legs = IT.legs.map((l, i) => (i === 1 ? { ...l, tight: true, departAt: T + 6 * 60_000 } : l)) as Itinerary['legs'];
+  it('a bus the plan says the rider may miss stays marked: and so is every row the walk above is too long for, but none at the stop', () => {
+    const legs = IT.legs.map((l, i) =>
+      i === 1 ? { ...l, tight: true, departAt: T + 6 * 60_000 } : i === 0 ? { ...l, arriveAt: T + 5 * 60_000 } : l,
+    ) as Itinerary['legs'];
     const walk: TripState = { ...base, stage: 'walk', itinerary: { ...IT, legs } };
     const at = (min: number): BusRow[] => [{ ...ROWS[0]!, time: { kind: 'live', min } }, { ...ROWS[1]! }];
     const tights = (s: TripState, rows: BusRow[]) => {
       const n = tripView(s, rows, INDEX, 'en', { now: T }).now;
       return n.kind === 'walk' || n.kind === 'wait' ? n.rows.map(r => !!r.tight) : null;
     };
-    expect(tights(walk, at(6))).toEqual([true, false]);
-    expect(tights(walk, at(15))).toEqual([false, false]);
+    expect(tights(walk, at(6))).toEqual([true, true]); // both 6 min away, a 5 min walk
+    expect(tights(walk, at(2))).toEqual([true, true]);
+    expect(tights(walk, at(15))).toEqual([false, true]);
+    expect(tights(walk, [ROWS[2]!, ROWS[3]!])).toEqual([false, false]); // no time to judge by
+    // The plan's own mark stays, whatever the walk.
+    const near = { ...walk, itinerary: { ...IT, legs: legs.map((l, i) => (i === 0 ? { ...l, arriveAt: T } : l)) } };
+    expect(tights(near, at(6))).toEqual([true, false]);
     expect(tights({ ...walk, stage: 'wait' }, at(6))).toEqual([false, false]);
     const zh = tripSheetHtml(tripView(walk, at(6), INDEX, 'zh-Hant', { now: T }), 'zh-Hant');
-    expect(zh.match(/tp-tight/g)).toHaveLength(1);
+    expect(zh.match(/tp-tight/g)).toHaveLength(2);
     expect(zh).toContain('可能趕不上</span>');
     expect(zh).toContain('6 分鐘後到站，可能趕不上');
     // By the timetable, with no row for it: on the timeline, beside its clock time.

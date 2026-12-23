@@ -4,6 +4,7 @@
 import { passBysBetween } from '../../core/pass-by';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
+import { CATCH_MARGIN_S } from '../../core/planner/live';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import type { PlanStep } from '../plan/model';
@@ -21,7 +22,7 @@ export interface Badge {
 export interface RowView {
   badge: Badge;
   time: BusTime;
-  /** The planned bus, reached with little time to spare: the rider may miss it. */
+  /** Reached with little time to spare, or too late: the rider may miss it. */
   tight?: true;
   /** "6 分", "進站", "每 12 分", "" (nothing known). */
   timeText: string;
@@ -213,12 +214,18 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
 
 /** A row's bus is the planned one when their times are this close: a row and the plan are read up to a poll apart. */
 const SAME_BUS_MS = 2 * 60_000;
-/** Whether a row is the bus the plan says the rider may miss (`tight`), as its option said before Start. */
-function mayMiss(leg: RideLeg | null, r: BusRow, now: number | undefined): boolean {
-  if (leg?.kind !== 'bus' || !leg.tight || r.routeId !== leg.routeId || r.direction !== leg.direction || now === undefined) return false;
+/**
+ * Whether the rider may miss a row's bus: it is the one the plan says so of (`tight`, as its option said before Start), or, walking, it
+ * comes before the walk shown above it is done with CATCH_MARGIN_S to spare. Judged for every row, so an unmarked one can be caught.
+ */
+function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | undefined): boolean {
+  if (leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
   const t = r.time;
   const at = t.kind === 'arriving' ? now : t.kind === 'live' ? now + t.min * 60_000 : t.kind === 'listed' ? t.at : null;
-  return at !== null && Math.abs(at - leg.departAt) <= SAME_BUS_MS;
+  if (at === null) return false;
+  if (leg.tight && r.routeId === leg.routeId && r.direction === leg.direction && Math.abs(at - leg.departAt) <= SAME_BUS_MS) return true;
+  const walk = s.itinerary.legs[s.bus - 1];
+  return s.stage === 'walk' && walk?.kind === 'walk' && at < now + (walk.arriveAt - walk.departAt) + CATCH_MARGIN_S * 1000;
 }
 
 /** At most this many bus rows: the soonest. */
@@ -236,7 +243,7 @@ export function tripView(
   const rowViews = (): RowView[] =>
     rows.slice(0, MAX_ROWS).map(r => {
       const name = routeName(index, r.routeId, lang);
-      const tight = s.stage !== 'wait' && mayMiss(leg, r, ctx.now);
+      const tight = mayMiss(s, leg, r, ctx.now);
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
@@ -249,7 +256,8 @@ export function tripView(
   const target = tripTarget(s);
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
-  const pill = { place: s.destination.name, arrive: `~${taipeiClock(s.itinerary.arriveAt)}`, steps: before ? (ctx.steps ?? []) : [] };
+  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
+  const pill = { place: s.destination.name, arrive, steps: before ? (ctx.steps ?? []) : [] };
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -301,9 +309,10 @@ export function tripView(
         now: {
           kind: 'walk',
           distance: distanceText(m),
-          minutes: planned?.platformS
-            ? tr(lang, `到月台約 ${min} 分`, `~${min} min to the platform`)
-            : tr(lang, `約 ${min} 分`, `~${min} min`),
+          minutes:
+            train && planned?.platformS
+              ? tr(lang, `到月台約 ${min} 分`, `~${min} min to the platform`)
+              : tr(lang, `約 ${min} 分`, `~${min} min`),
           place: leg ? endName(index, leg.from, lang) : '',
           rows: rowViews(),
           ...(train ? { train } : {}),

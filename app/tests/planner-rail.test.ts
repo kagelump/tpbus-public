@@ -572,7 +572,7 @@ describe('the walk to a train, from where the rider is', () => {
     return s;
   };
   const shown = (s: ReturnType<typeof walk>, walks?: PlannerWalks) => {
-    const from = new WalkNow().of(s, walks);
+    const from = new WalkNow().of(s, walks, NET);
     const steps = optionSteps(from.itinerary, INDEX, 'en', { origin: 'You', originYou: true, destination: 'End' });
     const { now } = tripView(from, [], INDEX, 'en', { now: WED_10, steps });
     if (now.kind !== 'walk') throw new Error(now.kind);
@@ -586,6 +586,32 @@ describe('the walk to a train, from where the rider is', () => {
     expect(b.distance).toBe('~300 m');
     expect(b.minutes).toBe(`~${b.step} min to the platform`);
     expect(b.step).toBe(Math.round((walkSeconds(300) + PLATFORM_S.underground) / 60));
+  });
+  it('from a station: the way down is still in it', () => {
+    const from = plan(NET, { from: { ...at(0, 0), station: 'R1' }, to: at(4000, -400), departAt: WED_10 }).itineraries.find(
+      it => it.legs[0]!.kind === 'rail',
+    )!;
+    const s = startTrip({ name: 'End', ...at(4000, -400) }, from, { ...at(0, 110), at: WED_10, accuracy: 10 });
+    const { now } = tripView(new WalkNow().of(s, undefined, NET), [], INDEX, 'en');
+    const min = Math.round((walkSeconds(110) + PLATFORM_S.underground) / 60);
+    expect(now.kind === 'walk' && now.minutes).toBe(`~${min} min to the platform`);
+  });
+  it('off a train to a bus: only the walk left, no platform', () => {
+    const p = plan(NET, { from: at(0, 400), to: at(4100, 3000), departAt: WED_10 });
+    const it1 = p.itineraries.find(it => it.legs.some((l, i) => l.kind === 'bus' && it.legs[i - 2]?.kind === 'rail'))!;
+    const bus = it1.legs.findIndex(l => l.kind === 'bus');
+    const planned = it1.legs[bus - 1] as WalkLeg;
+    expect(planned.platformS).toBeGreaterThan(0);
+    const s = { ...startTrip({ name: 'End', ...at(4100, 3000) }, it1, null), bus };
+    const minutes = (x: typeof s) => {
+      const { now } = tripView(new WalkNow().of(x, undefined, NET), [], INDEX, 'en');
+      return now.kind === 'walk' ? now.minutes : now.kind;
+    };
+    const to = (it1.legs[bus] as BusLeg).from;
+    expect(minutes({ ...s, last: { lat: to.lat - 100 / 111_195, lon: to.lon, at: WED_10 } })).toBe(
+      `~${Math.round(walkSeconds(100) / 60)} min`,
+    );
+    expect(minutes(s)).not.toContain('platform');
   });
   it('along the walking map when it is there, for both', () => {
     const asked: number[] = [];
@@ -605,10 +631,10 @@ describe('the walk to a train, from where the rider is', () => {
     const w = new WalkNow();
     asked.length = 0;
     const s = walk(600);
-    w.of(s, walks);
-    w.of({ ...s, last: { ...at(0, 595), at: WED_10 + 5000 } }, walks);
+    w.of(s, walks, NET);
+    w.of({ ...s, last: { ...at(0, 595), at: WED_10 + 5000 } }, walks, NET);
     expect(asked).toHaveLength(1);
-    w.of({ ...s, last: { ...at(0, 580), at: WED_10 + 9000 } }, walks);
+    w.of({ ...s, last: { ...at(0, 580), at: WED_10 + 9000 } }, walks, NET);
     expect(asked).toHaveLength(2);
   });
 });

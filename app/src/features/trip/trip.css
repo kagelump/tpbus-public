@@ -186,17 +186,13 @@
   font-size: 14px;
 }
 #trip-sheet .tp-time.is-muted {
-  color: #8a949c;
+  color: var(--muted, #5b6670);
   font-weight: 400;
 }
 #trip-sheet .tp-time.is-muted b {
   font-weight: 500;
 }
 /* A frequency: smaller than a time, with the plan's ↻, so it never reads as a countdown. */
-#trip-sheet .tp-time.is-every,
-#trip-sheet .tp-row.is-first .tp-time.is-every {
-  color: var(--muted, #5b6670);
-}
 #trip-sheet .tp-row .tp-time.is-every b {
   font-size: 18px;
 }
@@ -206,7 +202,7 @@
   align-self: center;
   fill: currentColor;
 }
-/* The planned bus may leave before the rider gets there: said under its time. */
+/* The bus may leave before the rider gets there: said under its time. */
 #trip-sheet .tp-row:has(.tp-tight) {
   flex-wrap: wrap;
   row-gap: 0;

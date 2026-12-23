@@ -268,7 +268,7 @@ export class TripController {
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     // Walking: the walk from here, in "now" and in the timeline alike.
-    const shown = s && this.walkNow.of(s, this.d.walks?.());
+    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network());
     this.s.set(
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
