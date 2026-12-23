@@ -517,6 +517,33 @@ describe('route sheet UI state', () => {
     expect(noClock).not.toContain('4 分');
   });
 
+  it('says the same as a stop does when a direction never has times, and otherwise that there are none now', () => {
+    const peek = (lang: 'zh-Hant' | 'en', noTimes = true) =>
+      renderRouteSheetHtml(
+        detail(),
+        { direction: 0, selectedOccurrence: 1 },
+        { sourceUpdatedAt: 1000, now: 1000, byOccurrence: {}, noTimes },
+        lang,
+      );
+    expect(peek('zh-Hant', false)).toContain('<span class="rd-pin-status">暫無到站資訊</span>');
+    expect(peek('en', false)).toContain('<span class="rd-pin-status">No times now</span>');
+    expect(peek('zh-Hant')).toContain('<span class="rd-pin-status">無到站資訊</span>');
+    expect(peek('en')).toContain('<span class="rd-pin-status">No times</span>');
+  });
+
+  it('a direction with neither a live feed nor a timetable says so, and blames no update time', () => {
+    const page = (lang: 'zh-Hant' | 'en') =>
+      renderRouteSheetHtml(
+        detail(),
+        { direction: 0, selectedOccurrence: 1 },
+        { sourceUpdatedAt: null, now: 1000, byOccurrence: {}, noTimes: true },
+        lang,
+      );
+    expect(page('zh-Hant')).toContain('此方向無到站資訊');
+    expect(page('zh-Hant')).not.toContain('更新時間未知');
+    expect(page('en')).toContain('No arrival times for this direction');
+  });
+
   it('shows the selected stop ETA in peek without an open-stop button or redundant labels', () => {
     const html = renderRouteSheetHtml(
       detail(),

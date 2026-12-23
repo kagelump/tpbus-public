@@ -77,7 +77,7 @@ const VIEWPORTS = [
   { width: 320, height: 568, name: 'small phone' },
   { width: 844, height: 390, name: 'landscape' },
 ];
-const HONEST_STATUS = /載入中|離線中|暫無到站時間|Loading|Offline|No ETA/;
+const HONEST_STATUS = /載入中|離線中|無到站資訊|Loading|Offline|No times/;
 
 /** Each detent's content on one viewport, in one language. */
 async function detentContent(viewport, lang) {
