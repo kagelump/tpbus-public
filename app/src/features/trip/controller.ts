@@ -16,8 +16,6 @@ import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
 import {
   ARMED_EXPIRE_MS,
-  TRIP_EXPIRE_MAX_MS,
-  TRIP_EXPIRE_MS,
   nextBus,
   armedFrom,
   armedReady,
@@ -26,6 +24,7 @@ import {
   startTrip,
   tripActivate,
   tripBoarded,
+  tripExpired,
   tripFix,
   tripReplan,
   TRIP,
@@ -313,12 +312,9 @@ export class TripController {
       }
       this.publish();
     }
-    if (s && s.stage !== 'armed' && s.stage !== 'arrived') {
-      const over = Math.min(this.shownArriveAt + TRIP_EXPIRE_MS, s.itinerary.arriveAt + TRIP_EXPIRE_MAX_MS);
-      if (this.d.now() > over) {
-        this.end();
-        return this.d.ended?.();
-      }
+    if (s && tripExpired(s, this.shownArriveAt, this.d.now())) {
+      this.end();
+      return this.d.ended?.();
     }
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);

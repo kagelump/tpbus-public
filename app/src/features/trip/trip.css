@@ -86,7 +86,7 @@ body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away {
   text-align: start;
 }
 /* The largest text leaves the name no room beside the time: the name stays. */
-html[data-text='xl'] #trip-pill.is-away .tp-eta {
+html[data-text='xl'] #trip-pill .tp-eta {
   display: none;
 }
 #trip-pill.is-away .tp-go {

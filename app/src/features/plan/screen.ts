@@ -252,7 +252,7 @@ export class PlanScreen {
     this.d.trip.relabel();
   }
 
-  /** Another screen is shown. A running trip goes on: its pill, over that screen, is the way back to it. Only ✕ or another Start ends it. */
+  /** Another screen is shown. A running trip goes on: its pill, over that screen, is the way back to it. Its ✕, another Start, arriving or its time limit ends it. */
   release(): void {
     const d = this.d;
     this.unsub?.();

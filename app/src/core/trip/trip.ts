@@ -205,8 +205,17 @@ export const ARMED_EXPIRE_MS = 60 * 60_000;
  * A started trip nobody has seen arrive (a phone in a pocket, underground) is over this long after the arrival it shows, and at the latest
  * this long after the planned one: with the rider somewhere on the way, the arrival shown can move on for ever.
  */
-export const TRIP_EXPIRE_MS = 60 * 60_000;
-export const TRIP_EXPIRE_MAX_MS = 3 * 60 * 60_000;
+const TRIP_EXPIRE_MS = 60 * 60_000;
+const TRIP_EXPIRE_MAX_MS = 3 * 60 * 60_000;
+/** On board with a fix this fresh, the ride is only late (a coach in holiday traffic): it still needs its "get off", so no hour's limit. */
+const RIDE_SEEN_MS = 10 * 60_000;
+/** Whether a started trip, showing its arrival at `shownArriveAt`, is over although nobody saw it end. */
+export function tripExpired(s: TripState, shownArriveAt: number, now: number): boolean {
+  if (s.stage === 'armed' || s.stage === 'arrived') return false;
+  if (now > s.itinerary.arriveAt + TRIP_EXPIRE_MAX_MS) return true;
+  const seenRiding = (s.stage === 'ride' || s.stage === 'getOff') && !!s.last && now - s.last.at <= RIDE_SEEN_MS;
+  return !seenRiding && now > shownArriveAt + TRIP_EXPIRE_MS;
+}
 
 /** An armed trip whose rider is in position, at a time it can start (any time, for a plan leaving now): activate it. */
 export function armedReady(s: TripState, now: number): boolean {
