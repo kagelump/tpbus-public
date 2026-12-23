@@ -12,14 +12,22 @@ name: location-approximate
     visible: '.*[Ss]how nearby stops'
     timeout: 90000
 - runFlow: common/map-drawn.yaml
-- tapOn: '.*[Ss]how nearby stops'
+# A tap soon after launch may not take on a slow simulator: tap again while nothing has answered it.
+- retry:
+    maxRetries: 2
+    commands:
+      - runFlow:
+          when:
+            visible: '.*[Ss]how nearby stops'
+          commands:
+            - tapOn: '.*[Ss]how nearby stops'
+      - extendedWaitUntil:
+          visible: 'Allow While Using App|Precise Location is off\..*'
+          timeout: 20000
 - runFlow:
     when:
       platform: iOS
     commands:
-      - extendedWaitUntil:
-          visible: 'Allow While Using App'
-          timeout: 30000
       - tapOn: 'Allow While Using App'
 - extendedWaitUntil:
     visible: 'Precise Location is off\. Turn it on in Settings\.'
