@@ -1,15 +1,39 @@
-# Focus the search field and type QUERY. iOS names the field by its label; Android's WebView exposes only the DOM id as its resource id.
+# Focus the search box and type QUERY once it takes text. iOS names the box by its label; Android's WebView exposes only the DOM id as its
+# resource id. On the CI devices a tap on the box can take seconds to land (right after a launch), or not take at all, and what is typed
+# before then is lost: the box ended up empty or with "ongshan" for "Longshan". So type only once search is engaged, which ‹ ("Leave
+# search") shows, and on Android once the box has the focus. On iOS a tap that did not engage search is tried again (at most twice more).
 appId: org.hinoka.tpbus
 ---
 - runFlow:
     when:
       platform: iOS
     commands:
-      - tapOn: 'Search stops or routes.*'
+      - retry:
+          maxRetries: 2
+          commands:
+            - tapOn: 'Search stops or routes.*'
+            - extendedWaitUntil:
+                visible: 'Leave search'
+                timeout: 10000
+      - inputText: '${QUERY}'
 - runFlow:
     when:
       platform: Android
     commands:
       - tapOn:
           id: 'q'
-- inputText: '${QUERY}'
+      - extendedWaitUntil:
+          visible: 'Leave search'
+          timeout: 20000
+      - extendedWaitUntil:
+          visible:
+            id: 'q'
+            focused: true
+          timeout: 10000
+      - inputText: '${QUERY}'
+      # The whole query is in the box: otherwise the flow says so here, not as a result that was not found.
+      - extendedWaitUntil:
+          visible:
+            id: 'q'
+            text: '${QUERY}'
+          timeout: 10000
