@@ -175,6 +175,21 @@ function arrivalInView() {
   });
   return whole ? '' : 'no arrival is whole on the sheet';
 }
+/** At the largest text size, the arrow is in the middle of its Back button (shown for the measure: this stop was opened from the map). */
+function arrowInButton() {
+  const back = document.querySelector('#stopback');
+  const { hidden, textContent } = back;
+  back.hidden = false;
+  back.textContent = '‹';
+  const line = document.createRange();
+  line.selectNodeContents(back);
+  const at = line.getBoundingClientRect(),
+    box = back.getBoundingClientRect();
+  back.textContent = textContent;
+  back.hidden = hidden;
+  const off = (at.top + at.bottom - box.top - box.bottom) / 2;
+  return box.height > 0 && Math.abs(off) < 2 ? '' : `the Back arrow is ${off} px off the middle of its button (${box.height} px high)`;
+}
 /** The planner has no bus to time at night (the emulator runs on the real clock). */
 const atNight = { noTimes: true };
 /** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
@@ -361,7 +376,10 @@ export const FLOWS = [
       { page: sheetKept('#cards', TIMES.stop, { larger: true }), shot: 'stop-large-text' },
       // The largest size: a next arrival is whole with no drag (ui/large-text.css)
       { display: { fontScale: 2 } },
-      { page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})()`, shot: 'stop-largest-text' },
+      {
+        page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})() || (${arrowInButton})()`,
+        shot: 'stop-largest-text',
+      },
       { display: { fontScale: 1.3 } },
       { page: sheetKept('#cards', TIMES.stop, { larger: true }) },
       'display-route.yaml',

@@ -86,11 +86,30 @@ async function check(locale, scale) {
     return card.bottom <= innerHeight;
   });
   await whole('home', 'peek');
+  const hint = await page.evaluate(() => {
+    const q = document.getElementById('q'),
+      pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${getComputedStyle(q, '::placeholder').fontSize} ${getComputedStyle(q).fontFamily}`;
+    return { text: pen.measureText(q.placeholder).width, room: q.clientWidth };
+  });
+  if (locale === 'en-US') assert.ok(hint.text <= hint.room, `${run}: the search hint is whole (${JSON.stringify(hint)})`);
   const handle = page.locator('#home-handle');
   await handle.click();
   await whole('home', 'mid');
   await handle.click();
   await whole('home', 'full');
+
+  /** A Back arrow's line sits in the middle of its button: out of it, the button looks empty. */
+  const arrowCentred = async id => {
+    const off = await page.locator(`#${id}`).evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const line = range.getBoundingClientRect(),
+        box = el.getBoundingClientRect();
+      return (line.top + line.bottom - box.top - box.bottom) / 2;
+    });
+    assert.ok(Math.abs(off) < 2, `${run}: the arrow of #${id} is in the middle of its button (${off} px off)`);
+  };
 
   // ---- a stop
   await page.evaluate(() => {
@@ -105,13 +124,60 @@ async function check(locale, scale) {
     .evaluateAll(els => els.map(el => ({ label: el.textContent, lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) })));
   assert.ok(tabs.length > 1, 'side tabs');
   for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${run}: "${t.label}" keeps two whole lines (${t.lines})`);
+  if (locale === 'en-US') {
+    const broken = await page.locator('#tabs .tab > i').evaluateAll(els =>
+      els.flatMap(el => {
+        const text = el.firstChild,
+          range = document.createRange();
+        return [...text.data.matchAll(/\S+/g)]
+          .filter(m => {
+            range.setStart(text, m.index);
+            range.setEnd(text, m.index + m[0].length);
+            return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1;
+          })
+          .map(m => m[0]);
+      }),
+    );
+    assert.deepEqual(broken, [], `${run}: no word of a side tab is broken over two lines`);
+  }
   await settle(-1);
   await whole('stop', 'full');
+
+  // ---- another stop from it: ‹ is in the title row. A number with a letter keeps its proportion to the others.
+  await page.evaluate(() => {
+    const app = window.__tpbus;
+    window.__firstStop = app.place.id;
+    app.selectPlace(app.places.find(p => p.name === '捷運忠孝敦化站').id);
+  });
+  await page.locator('#stopback').waitFor({ timeout: 15_000 });
+  await page.locator('#cards .bus .time').first().waitFor({ timeout: 15_000 });
+  await whole('stop', 'back');
+  await arrowCentred('stopback');
+  const [split, plain] = await page.evaluate(() => {
+    const card = document.querySelector('#cards .bus');
+    const sizeOf = html => {
+      const el = document.createElement('span');
+      el.innerHTML = html;
+      card.append(el);
+      const size = parseFloat(getComputedStyle(el.querySelector('.sized')).fontSize);
+      el.remove();
+      return size;
+    };
+    return [
+      sizeOf('<span class="route sp"><b class="sized">1915</b><span class="q">B</span></span>'),
+      sizeOf('<span class="route s4 sized">1917</span>'),
+    ];
+  });
+  assert.ok(split / plain < 1.25, `${run}: "1915 B" is as large as its neighbours (${split} px beside ${plain} px)`);
+  await page.locator('#stopback').click();
+  await page.waitForFunction(() => window.__tpbus.place?.id === window.__firstStop);
+  await page.locator('#cards .bus[data-route-id="tpe:R10832"]').waitFor({ timeout: 15_000 });
 
   // ---- a route from it
   await page.locator('#cards .bus[data-route-id="tpe:R10832"]').click();
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
+  await arrowCentred('routeback');
   assert.ok((await inView('.rd-eta', '.rd-stops')) >= 2, `${run}: a route shows its next times`);
   const headings = await page.evaluate(() =>
     ['.rd-head h2', '.rd-sub', '.rd-stops-head', '.rd-truth .rd-note'].map(s =>

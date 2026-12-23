@@ -15,6 +15,23 @@ html[data-text] .tag.sel:not(.rt-pill) {
   font-size: calc(15px * var(--grow-map));
 }
 
+/* ---- the Back arrows: text in a 44 px button. Its line is as tall as the button at any size (the system scales a px line height too). */
+html[data-text] #title #stopback {
+  font-size: calc(22px * var(--grow-title));
+  line-height: calc(44px / var(--text-scale));
+}
+html[data-text] #route-sheet .rd-back {
+  font-size: calc(26px * var(--grow-title));
+}
+
+/* ---- the search box's hint; what a rider types keeps the full size */
+html[data-text] #q::placeholder {
+  font-size: calc(16px * var(--grow-title));
+}
+html[data-text] #q:placeholder-shown {
+  text-overflow: ellipsis;
+}
+
 /* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
 html[data-text] :is(#plan-sheet, #trip-sheet) .pl-start {
   flex-wrap: wrap;
@@ -74,6 +91,16 @@ html[data-text='xl'] .bus .route {
 html[data-text='xl'] .bus .time {
   font-size: calc(24px * var(--grow-time));
 }
+/* A number with a letter ("1915 B") has sizes of its own, in the same proportion. */
+html[data-text='xl'] .bus .route.sp {
+  font-size: calc(15px * var(--grow-time));
+}
+html[data-text='xl'] .bus .route.sp b {
+  font-size: calc(20px * var(--grow-time));
+}
+html[data-text='xl'] .bus .route.sp .q {
+  font-size: calc(11px * var(--grow-time));
+}
 /* "Just left" is two short lines: it leaves the destination its room. */
 html[data-text='xl'] .bus.departed .time {
   font-size: calc(15px * var(--grow-title));
@@ -90,9 +117,20 @@ html[data-text='xl'] .bus.status .time {
 html[data-text='xl'] #sheet.is-peek .bus :is(.route, .time) {
   font-size: calc(17px * var(--grow-title));
 }
+html[data-text='xl'] #sheet.is-peek .bus .route.sp {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] #sheet.is-peek .bus .route.sp b {
+  font-size: calc(17px * var(--grow-title));
+}
 html[data-text='xl'] .tab i {
   font-size: calc(11px * var(--grow-title));
   line-height: calc(12px * var(--grow-title));
+}
+/* English: "Southbound" is one word on its line, in a quarter of the sheet. */
+html[data-text]:lang(en) .tab i {
+  font-size: calc(11px * var(--grow-map));
+  line-height: calc(12px * var(--grow-map));
 }
 html[data-text='xl'] .tab .t {
   font-size: calc(18px * var(--grow-title));
