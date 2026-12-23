@@ -200,6 +200,35 @@ async function menuOverPinCard() {
   }
 }
 
+// Android's Back swipe: the page sees a touch begin at the side and then loses it, before Back comes. The menu is still there for Back to
+// close, so the app stays. A tap at the side closes the menu as one elsewhere does.
+async function menuBackSwipe() {
+  const { context, page } = await open(browser, errors);
+  try {
+    const cdp = await context.newCDPSession(page);
+    const touch = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const { width } = page.viewportSize();
+    for (const x of [3, width - 3]) {
+      await page.locator('#menubtn').click();
+      await page.locator('#menu').waitFor({ state: 'visible' });
+      await touch('touchStart', { x, y: 400 });
+      await touch('touchCancel');
+      await page.waitForTimeout(400); // past the menu's closing
+      assert.equal(await page.locator('#menu').isVisible(), true, 'the menu waits for Back');
+      await BACKS.android(page);
+      await page.waitForFunction(() => document.getElementById('menu').hidden, null, { timeout: 5000 });
+      await stillInApp(page);
+    }
+    await page.locator('#menubtn').click();
+    await page.locator('#menu').waitFor({ state: 'visible' });
+    await touch('touchStart', { x: 3, y: 400 });
+    await touch('touchEnd');
+    await page.waitForFunction(() => document.getElementById('menu').hidden, null, { timeout: 5000 });
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await Promise.all(Object.keys(BACKS).map(pinCardBack));
   console.log("Back closes a dropped pin's card and stays in the app (Android, browser, Escape): passed");
@@ -213,6 +242,8 @@ try {
   console.log("browser Back dismisses a route's loading and stays in the app: passed");
   await dropdownBack();
   console.log('browser Back closes the results dropdown: passed');
+  await menuBackSwipe();
+  console.log("Android's Back swipe closes the open ⋯ menu, not the app: passed");
   await menuEscape();
   console.log('Escape closes the ⋯ menu: passed');
   await homeEscapeThenRoot();

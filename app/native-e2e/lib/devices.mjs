@@ -352,9 +352,9 @@ export const android = {
   },
   /**
    * The rider's display settings, as Settings (or a turn, or a fold) sets them while the app runs: `fontScale`, `density` (Display size,
-   * dpi), `size` ("1600x2560") and `rotation` (0-3, held there). Only what is named changes; `resetDisplay` puts all of it back.
+   * dpi), `size` ("1600x2560"), `rotation` (0-3, held there) and `gestures` (Back by a swipe from a side, not a button). Only what is named changes; `resetDisplay` puts all of it back.
    */
-  display(dev, { fontScale, density, size, rotation }) {
+  display(dev, { fontScale, density, size, rotation, gestures }) {
     const shell = (...args) => adb(dev.id, ['shell', ...args]);
     if (fontScale !== undefined) shell('settings', 'put', 'system', 'font_scale', String(fontScale));
     if (size !== undefined) shell('wm', 'size', size);
@@ -363,6 +363,14 @@ export const android = {
       shell('settings', 'put', 'system', 'accelerometer_rotation', '0');
       shell('settings', 'put', 'system', 'user_rotation', String(rotation));
     }
+    if (gestures !== undefined)
+      shell(
+        'cmd',
+        'overlay',
+        'enable-exclusive',
+        '--category',
+        `com.android.internal.systemui.navbar.${gestures ? 'gestural' : 'threebutton'}`,
+      );
   },
   resetDisplay(dev) {
     this.display(dev, { fontScale: 1, density: 'reset', size: 'reset', rotation: 0 });

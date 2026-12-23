@@ -86,6 +86,9 @@ export interface TripState {
   upFrom?: TripFix | null;
   /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
   railAway?: TripFix | null;
+  /** On board: the last fix this much nearer the get-off stop (TRIP.rideMovedM, more than a poor fix jumps) than the one before it here. A
+   *  rider who got off unseen goes about their day: moving alone is not the ride. */
+  moved?: TripFix;
   /** When the rider arrived. */
   arrivedAt: number | null;
   /** Armed only: where the plan starts (null: unknown) and whether the rider has been placed there or at the first boarding stop. */
@@ -130,6 +133,7 @@ export const TRIP = {
   strayM: 60,
   /** Without a known route, the get-off warning comes this close to the stop. */
   getOffUnknownM: 500,
+  rideMovedM: 500,
   /** Silent re-plan bar: another way must arrive at least this much sooner. */
   replanGainMs: 5 * 60_000,
   /** A train: within this of a later station of the ride (or of the next train's, after a change), the rider is on it. */
@@ -201,20 +205,22 @@ export function armedFrom(s: TripState): number {
 
 /** An armed trip this long past its planned arrival is over: nobody went. */
 export const ARMED_EXPIRE_MS = 60 * 60_000;
-/**
- * A started trip nobody has seen arrive (a phone in a pocket, underground) is over this long after the arrival it shows, and at the latest
- * this long after the planned one: with the rider somewhere on the way, the arrival shown can move on for ever.
- */
+/** A started trip nobody has seen arrive (a phone in a pocket, underground) is over this long after the arrival it shows. */
 const TRIP_EXPIRE_MS = 60 * 60_000;
+/** And at the latest this long after the planned one, or after the ride was last seen to move on: the arrival shown can move on for ever. */
 const TRIP_EXPIRE_MAX_MS = 3 * 60 * 60_000;
-/** On board with a fix this fresh, the ride is only late (a coach in holiday traffic): it still needs its "get off", so no hour's limit. */
-const RIDE_SEEN_MS = 10 * 60_000;
-/** Whether a started trip, showing its arrival at `shownArriveAt`, is over although nobody saw it end. */
+/** Waiting for a bus with no fix for this long: they may have boarded it unseen. */
+const UNSEEN_MS = 10 * 60_000;
+/**
+ * Whether a started trip, showing its arrival at `shownArriveAt`, is over although nobody saw it end. A rider who may still be on board
+ * (a coach in holiday traffic, its phone in a pocket) needs its "get off": only the last limit counts, and not while the ride moves.
+ */
 export function tripExpired(s: TripState, shownArriveAt: number, now: number): boolean {
   if (s.stage === 'armed' || s.stage === 'arrived') return false;
-  if (now > s.itinerary.arriveAt + TRIP_EXPIRE_MAX_MS) return true;
-  const seenRiding = (s.stage === 'ride' || s.stage === 'getOff') && !!s.last && now - s.last.at <= RIDE_SEEN_MS;
-  return !seenRiding && now > shownArriveAt + TRIP_EXPIRE_MS;
+  const moved = s.moved?.at ?? 0;
+  if (now > Math.max(s.itinerary.arriveAt, moved) + TRIP_EXPIRE_MAX_MS) return true;
+  const unseen = currentBus(s)?.kind === 'bus' && (s.stage === 'wait' || s.nearBoard) && !!s.last && now - s.last.at > UNSEEN_MS;
+  return !(s.stage === 'ride' || s.stage === 'getOff' || unseen) && now > Math.max(shownArriveAt, moved) + TRIP_EXPIRE_MS;
 }
 
 /** An armed trip whose rider is in position, at a time it can start (any time, for a plan leaving now): activate it. */
@@ -426,6 +432,8 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
     case 'ride':
     case 'getOff': {
       if (!b) return n;
+      const toEnd = (p: TripFix) => distM(p.lat, p.lon, b.to.lat, b.to.lon);
+      if (!n.moved || toEnd(f) < toEnd(n.moved) - TRIP.rideMovedM) n = { ...n, moved: f };
       // A change of train with no fix underground: a fix along the next train's ride, nearer it than this ride's get-off station.
       const nextTrain = b.kind === 'rail' ? followingTrain(n) : -1;
       if (nextTrain >= 0) {
@@ -462,7 +470,17 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
 }
 
 function ride(s: TripState, bus: OnBus): TripState {
-  return { ...s, stage: 'ride', onBus: bus, reached: bus.boarding, atGetOff: false, atPole: false, slow: null, railAway: null };
+  return {
+    ...s,
+    ...(s.last ? { moved: s.last } : {}),
+    stage: 'ride',
+    onBus: bus,
+    reached: bus.boarding,
+    atGetOff: false,
+    atPole: false,
+    slow: null,
+    railAway: null,
+  };
 }
 
 /** The train after this one when the trip changes trains next (only walks between): its leg index, or −1. */

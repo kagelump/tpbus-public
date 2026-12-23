@@ -1,0 +1,43 @@
+# With gesture navigation (the runner turns it on), a Back swipe from either side closes the open ⋯ menu, not the app.
+appId: org.hinoka.tpbus
+name: menu-back-swipe
+---
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 30000
+# From the left
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: 'Menu'
+      - extendedWaitUntil:
+          visible: 'Plan a trip'
+          timeout: 10000
+- takeScreenshot: menu-open-left
+- swipe:
+    start: 1%, 45%
+    end: 60%, 45%
+    duration: 300
+- extendedWaitUntil:
+    notVisible: 'Plan a trip'
+    timeout: 10000
+- takeScreenshot: menu-back-left
+- assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+# From the right
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: 'Menu'
+      - extendedWaitUntil:
+          visible: 'Plan a trip'
+          timeout: 10000
+- takeScreenshot: menu-open-right
+- swipe:
+    start: 99%, 60%
+    end: 40%, 60%
+    duration: 300
+- extendedWaitUntil:
+    notVisible: 'Plan a trip'
+    timeout: 10000
+- takeScreenshot: menu-back-right
+- assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'
