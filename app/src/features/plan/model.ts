@@ -13,6 +13,7 @@ import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } 
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
+import { metroSearchKey } from '../../core/metro-station';
 import { passBysBetween } from '../../core/pass-by';
 import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
@@ -697,7 +698,11 @@ export function optionSteps(
   });
   const last = it.legs[it.legs.length - 1];
   const at = taipeiClock(it.arriveAt);
-  if (last && last.kind !== 'walk' && names.destinationStation) {
+  // One line for both, unless the train stops at the complex's other station of another name (新埔: 新埔民生 on the Circular line).
+  const key = metroSearchKey(names.destination);
+  const own = last?.kind !== 'walk' ? last?.to.station : undefined;
+  const sameName = !own || [own.zh, own.en].some(n => metroSearchKey(n) === key);
+  if (last && last.kind !== 'walk' && names.destinationStation && sameName) {
     out.push({
       kind: 'place',
       name: names.destination,

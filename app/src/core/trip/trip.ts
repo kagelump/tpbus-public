@@ -59,7 +59,7 @@ export interface TripDestination {
   station?: string;
   /** Any station of its complex is it (PlanEnd). */
   anyPlatform?: boolean;
-  exits?: readonly { lat: number; lon: number }[];
+  exits?: readonly { lat: number; lon: number; of?: readonly string[] }[];
 }
 
 export interface TripState {
@@ -244,9 +244,11 @@ function nearestDoor(d: TripDestination, f: TripFix | null): { lat: number; lon:
 /** The trip ends on this train: its destination is the station the last ride goes to, with no walk after it. */
 const endsOnTrain = (s: TripState): boolean =>
   !!s.destination.exits && s.bus === s.itinerary.legs.length - 1 && currentBus(s)?.kind === 'rail';
-/** At the current ride's get-off end: its stop or station, or its exit; any exit of a station the trip ends at. */
+/** At the current ride's get-off end: its stop or station, or its exit; any exit of the building there, for a station the trip ends at. */
 const atRideEnd = (s: TripState, b: RideLeg, f: TripFix, m: number): boolean =>
-  near(f, b.to, m) || near(f, street(b.to), m) || (endsOnTrain(s) && s.destination.exits!.some(x => near(f, x, m)));
+  near(f, b.to, m) ||
+  near(f, street(b.to), m) ||
+  (endsOnTrain(s) && s.destination.exits!.some(x => (!x.of || x.of.includes(b.to.locationId)) && near(f, x, m)));
 
 /**
  * Where a rider who then stands still is off the train: at the station itself, or at an exit near where they came up from below ground

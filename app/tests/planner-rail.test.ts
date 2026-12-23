@@ -340,6 +340,22 @@ describe('a trip end at a station', () => {
     const n = (e: Parameters<typeof stationExits>[1]) => stationExits(net, e).length;
     expect(n(end('BL12'))).toBeGreaterThan(0);
     expect(n(named)).toBe(n(end('BL12')) + n(end('A1')));
+    // Each counts for the trains to its own building: while on one, the other building's exits are not the way out.
+    const of = new Set(stationExits(net, named).map(e => e.of.join()));
+    expect([...of].sort()).toEqual(['metro:A1', 'metro:BL12,metro:R10']);
+  });
+  it('新埔 by name on the Circular line: the steps say its own station there, 新埔民生', () => {
+    const real = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')));
+    const net = buildTransitNetwork(INDEX, real);
+    const s = (id: string) => real!.stationById.get(id)!;
+    const to = { lat: s('BL08').lat, lon: s('BL08').lon, station: 'BL08', anyPlatform: true };
+    const steps = (from: string) => {
+      const it0 = plan(net, { from: { lat: s(from).lat, lon: s(from).lon, station: from }, to, departAt: WED_10 }).itineraries[0]!;
+      const names = { origin: '', originYou: false, destination: '捷運新埔站', destinationStation: true };
+      return optionSteps(it0, INDEX, 'zh-Hant', names).flatMap(x => (x.kind === 'place' && x.role !== 'origin' ? [x.name] : []));
+    };
+    expect(steps('Y12')).toEqual(['新埔民生', '捷運新埔站']);
+    expect(steps('BL10')).toEqual(['捷運新埔站']);
   });
   it('a point farther than AT_STATION_M from the building and every exit still walks to the exit', () => {
     const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }));

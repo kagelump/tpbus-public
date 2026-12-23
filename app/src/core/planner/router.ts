@@ -290,10 +290,18 @@ function stationStops(net: TransitNetwork, { station: id, anyPlatform }: Omit<Pl
   return out;
 }
 
+/** A station end's street exit, and the stops (location ids) of the building it belongs to: a train to another one is not there yet. */
+export interface StationExit extends LatLon {
+  of: readonly string[];
+}
+
 /** The street exits of a station end, for a trip that ends there: those filed under it or its complex's stations that are it too. */
-export function stationExits(net: TransitNetwork, end: Omit<PlanEnd, keyof LatLon>): LatLon[] {
-  const own = stationStops(net, end).map(s => net.rail!.stations[net.rail!.stationOf[s]!]!);
-  return own.flatMap(st => st.exits.filter(x => x.station === undefined || x.station === st.id).map(pick));
+export function stationExits(net: TransitNetwork, end: Omit<PlanEnd, keyof LatLon>): StationExit[] {
+  return stationStops(net, end).flatMap(s => {
+    const st = net.rail!.stations[net.rail!.stationOf[s]!]!;
+    const of = stationStops(net, { station: st.id }).map(i => net.ids[i]!);
+    return st.exits.filter(x => x.station === undefined || x.station === st.id).map(x => ({ ...pick(x), of }));
+  });
 }
 
 /** A trip end at the station itself: nothing to walk, no time to the platform. */
