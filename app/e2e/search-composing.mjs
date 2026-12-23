@@ -5,7 +5,7 @@
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/search-composing.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
-import { baseUrl, launch, open } from './stop-journey-lib.mjs';
+import { launch, open } from './stop-journey-lib.mjs';
 
 const browser = await launch();
 const errors = [];
