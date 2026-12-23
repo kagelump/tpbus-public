@@ -362,7 +362,7 @@ export class PlanPicker {
       this.composing = 0;
       clearTimeout(this.tm);
       // A list already drawn for this text stays: TalkBack may be reading a row of it.
-      if (this.input.value === this.drawn) return this.settle();
+      if (this.input.value.trim() === this.drawn) return;
       this.tm = setTimeout(() => this.render(), 90);
     });
     this.composing = 0;
@@ -544,18 +544,12 @@ export class PlanPicker {
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);
-    // It settles empty when nothing matched and place data is not still loading.
-    const loading = !!places && (placeState === 'idle' || placeState === 'loading');
-    this.last = !q ? 'none' : this.rows.length ? 'results' : loading ? 'loading' : 'empty';
-    this.drawn = this.composing ? this.input.value : null;
-    if (!this.composing) this.settle();
-  }
-  /** What the list last drawn holds. */
-  private last: SearchEnded['last'] = 'none';
-  /** The open search follows the list, not what 拼音 letters found on the way to a character. It starts with the first typed text. */
-  private settle(): void {
-    const { last } = this;
-    if (last !== 'none') this.search = { sawEmpty: (this.search?.sawEmpty ?? false) || last === 'empty', last };
-    else if (this.search) this.search.last = 'none';
+    this.drawn = this.composing ? q : null;
+    if (q) {
+      // A search starts with the first typed text; it settles empty when nothing matched and place data is not still loading.
+      const loading = !!places && (placeState === 'idle' || placeState === 'loading');
+      const last: SearchEnded['last'] = this.rows.length ? 'results' : loading ? 'loading' : 'empty';
+      this.search = { sawEmpty: (this.search?.sawEmpty ?? false) || last === 'empty', last };
+    } else if (this.search) this.search.last = 'none';
   }
 }

@@ -125,7 +125,7 @@ describe('plan picker while an input method composes', () => {
       const input = el.querySelector<HTMLInputElement>('.pk-input')!;
       const compose = (text: string) => {
         input.value = text;
-        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+        input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: text }));
         vi.advanceTimersByTime(1000);
       };
       const commit = () => {

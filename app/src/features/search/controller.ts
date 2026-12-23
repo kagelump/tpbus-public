@@ -130,14 +130,12 @@ export class SearchController {
     });
     // The committed character: Chrome and Android WebView send no input event after compositionend, so search here.
     input.addEventListener('compositionend', () => {
+      // Plain text began its attempt as it was typed: leaving search ends that one, then the composition, and must not begin another.
+      if (this.composing > 1) this.queryEdited('text');
       this.composing = 0;
-      this.queryEdited('text');
       clearTimeout(this.tm);
       // A list already drawn for this text stays: TalkBack may be reading a row of it.
-      if (input.value === this.drawn) {
-        if (this.attempt?.last === 'empty') this.attempt.sawEmpty = true;
-        return;
-      }
+      if (input.value.trim() === this.drawn) return;
       this.tm = setTimeout(() => this.show(), SEARCH_INPUT_DEBOUNCE_MS);
     });
     // Engagement follows focus: wait for it to land (a key that re-renders under focus moves it within the keypad).
@@ -394,14 +392,14 @@ export class SearchController {
       again.closest('li')!.scrollIntoView({ block: 'nearest' });
     }
     if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
-    this.drawn = this.composing ? input.value : null;
-    // The attempt's outcome follows what the list settled on: 拼音 letters that match nothing are on the way to a character, not empty.
+    this.drawn = this.composing ? q : null;
+    // The attempt's outcome follows what the list settled on; half a character never shows here (show() waits).
     const attempt = this.attempt;
     if (attempt) {
       const shown = this.hits.length > 0 || this.placeRows.length > 0 || this.metroCount > 0;
       attempt.last = shown ? 'results' : placeState === 'loading' ? 'loading' : 'empty';
       attempt.noStops = false;
-      if (attempt.last === 'empty' && !this.composing) attempt.sawEmpty = true;
+      if (attempt.last === 'empty') attempt.sawEmpty = true;
     }
   }
   /** The place data arrived or failed: redraw an open list. */

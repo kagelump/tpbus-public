@@ -125,9 +125,10 @@ describe('SearchController', () => {
   });
 
   describe('while an input method composes', () => {
-    const compose = (input: HTMLInputElement, text: string) => {
-      input.value = text;
-      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+    /** `data`: the composed part, `after` what is in the box already. */
+    const compose = (input: HTMLInputElement, data: string, after = '') => {
+      input.value = after + data;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data }));
     };
     const commit = (input: HTMLInputElement) => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
 
@@ -149,8 +150,8 @@ describe('SearchController', () => {
       type(d.input, '敦化');
       vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
       const row = d.results.querySelector('.search-hit');
-      for (const half of ['敦化ㄋ', '敦化ㄋㄢˊ', "敦化nan'lu", "tai'bei"]) {
-        compose(d.input, half);
+      for (const [half, after] of [['ㄋ', '敦化'], ['ㄋㄢˊ', '敦化'], ["nan'lu", '敦化'], ['nan', '敦化'], ["tai'bei"]] as const) {
+        compose(d.input, half, after);
         vi.advanceTimersByTime(1000);
         ctl.placesChanged();
         expect(d.results.querySelector('.search-hit'), half).toBe(row);
@@ -171,24 +172,63 @@ describe('SearchController', () => {
       expect(ctl.isOpen).toBe(false);
     });
 
-    it('counts a search as having come up empty only by committed text', () => {
-      const seen = (end: (input: HTMLInputElement) => void) => {
-        const track = vi.fn<(e: AnalyticsEvent) => void>();
-        const { d } = setup({ analytics: { track } as unknown as SearchControllerDeps['analytics'] });
-        compose(d.input, 'zzqq');
-        vi.advanceTimersByTime(1000);
-        end(d.input);
-        vi.advanceTimersByTime(1000);
+    it('searches plain words after others with an apostrophe or accent in them, and digits after characters', () => {
+      const { ctl, d } = setup();
+      const looked = vi.spyOn(ctl, 'render');
+      for (const [data, after] of [
+        ['hospital', "children's "],
+        ['hospital', 'children’s '],
+        ['road', 'café '],
+        ['101', '台北'],
+        ['5', '紅'],
+      ] as const) {
+        looked.mockClear();
+        compose(d.input, data, after);
+        vi.advanceTimersByTime(300);
+        expect(looked, after + data).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('leaves the list when the text is committed with a space after it', () => {
+      const { d } = setup();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(300);
+      const row = d.results.querySelector('.search-hit');
+      compose(d.input, 'xinyi ');
+      commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('is one search, however it ends', () => {
+      const track = vi.fn<(e: AnalyticsEvent) => void>();
+      const { ctl, d } = setup({ analytics: { track } as unknown as SearchControllerDeps['analytics'] });
+      const sent = () => track.mock.calls.splice(0).map(([e]) => e.properties);
+      // ‹: the list closes, then the box loses the focus, which ends the composition, then it is emptied.
+      for (const wait of [0, 1000]) {
+        compose(d.input, 'xinyi');
+        vi.advanceTimersByTime(wait);
+        ctl.closeTransient();
+        commit(d.input);
         type(d.input, '');
         vi.advanceTimersByTime(1000);
-        return track.mock.calls.map(([e]) => e.properties);
-      };
-      expect(seen(commit)).toMatchObject([{ last: 'empty', saw_empty: 'yes' }]);
-      const pinyin = seen(input => {
-        compose(input, '信義');
-        commit(input);
-      });
-      expect(pinyin).toMatchObject([{ last: 'results', saw_empty: 'no' }]);
+        expect(sent()).toMatchObject([{ outcome: 'abandoned', last: wait ? 'results' : 'none' }]);
+      }
+      // A row chosen while the text is still composed.
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      d.results.querySelector<HTMLButtonElement>('.search-hit')!.click();
+      commit(d.input);
+      type(d.input, '');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      // A character: the search begins when it is chosen.
+      compose(d.input, 'ㄒ');
+      compose(d.input, '信義');
+      commit(d.input);
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      expect(sent()).toMatchObject([{ outcome: 'abandoned', last: 'results', saw_empty: 'no' }]);
     });
   });
 

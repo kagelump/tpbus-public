@@ -51,7 +51,8 @@ async function check(name, box, row) {
   await page.waitForFunction(
     sel => {
       const first = document.querySelector(sel);
-      if (first.__since) return performance.now() - first.__since > 1500 && !document.querySelector('.place-loading');
+      if (first.__since)
+        return performance.now() - first.__since > 1500 && !document.querySelector('.place-loading, .pk-list [role="status"]');
       first.__since = performance.now();
       return false;
     },
