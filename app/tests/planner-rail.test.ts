@@ -316,6 +316,31 @@ describe('a trip end at a station', () => {
     expect(ends).not.toContain('metro:BL12');
   });
 
+  it('台北車站 chosen by name is any of its platforms, by its disc only that building', () => {
+    const real = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')));
+    const net = buildTransitNetwork(INDEX, real);
+    const end = (id: string, anyPlatform = false) => {
+      const s = real!.stationById.get(id)!;
+      return { lat: s.lat, lon: s.lon, station: id, ...(anyPlatform ? { anyPlatform } : {}) };
+    };
+    const named = end('BL12', true);
+    const best = (from: ReturnType<typeof end>, to: ReturnType<typeof end>) =>
+      plan(net, { from, to, departAt: WED_10 }).itineraries[0]!.legs.map(l =>
+        l.kind === 'walk' ? 'walk' : `${stopOf(l.from)}>${stopOf(l.to)}`,
+      );
+    const stopOf = (e: { locationId: string }) => e.locationId.replace('metro:', '');
+    // Red line, blue line and Airport MRT: on and off at their own platforms, no walk between the buildings 400 m apart.
+    expect(best(end('R16'), named)).toEqual(['R16>R10']);
+    expect(best(end('BL18'), named)).toEqual(['BL18>BL12']);
+    expect(best(end('A8'), named)).toEqual(['A8>A1']);
+    expect(best(named, end('R16'))).toEqual(['R10>R16']);
+    expect(best(named, end('A12'))).toEqual(['A1>A12']);
+    expect(best(end('A8'), end('BL12'))).toEqual(['A8>A1', 'walk']);
+    // And the trip there ends at an exit of any of them.
+    const n = (e: Parameters<typeof stationExits>[1]) => stationExits(net, e).length;
+    expect(n(end('BL12'))).toBeGreaterThan(0);
+    expect(n(named)).toBe(n(end('BL12')) + n(end('A1')));
+  });
   it('a point farther than AT_STATION_M from the building and every exit still walks to the exit', () => {
     const it0 = railOnly(plan(NET, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }));
     expect(it0.legs.at(-1)?.kind).toBe('walk');
@@ -516,13 +541,13 @@ describe('the active trip to a station', () => {
   const net = buildTransitNetwork(INDEX, parseMetroNetwork(json) as MetroNetwork);
   const to = { ...at(4000, 0), station: 'R5' };
   const fix = (x: number, y: number, t: number) => ({ ...at(x, y), at: WED_10 + t * 1000, accuracy: 10 });
-  const dest = { name: 'R5 Station', ...to, exits: stationExits(net, 'R5') };
+  const dest = { name: 'R5 Station', ...to, exits: stationExits(net, { station: 'R5' }) };
   const it0 = plan(net, { from: at(0, 400), to, departAt: WED_10 }).itineraries.find(it => rails(it.legs).length === 1)!;
   const riding = () => tripFix(startTrip(dest, it0, fix(0, 305, 0)), fix(2000, 0, 300), net);
 
   it('knows the exits of its station, and only those', () => {
     expect(dest.exits.map(e => e.lat)).toEqual([at(0, -300).lat, at(0, 200).lat]);
-    expect(stationExits(net, undefined)).toEqual([]);
+    expect(stationExits(net, {})).toEqual([]);
   });
   it('is over once the rider is off the train and out of any exit, not sent back to the middle of the station', () => {
     for (const [exitY, step] of [

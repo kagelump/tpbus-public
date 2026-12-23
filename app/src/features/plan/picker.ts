@@ -36,7 +36,7 @@ export type PickRow =
   | { kind: 'you' }
   | { kind: 'map' }
   | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean }
-  /** An MRT station: `end` is the station, as from its sheet's 到這裡的路線. */
+  /** An MRT station: `end` is the station, whichever of its platforms suits the trip. */
   | { kind: 'station'; row: MetroSearchRow; end: PlanPoint };
 
 export interface PickerInput {
@@ -99,7 +99,14 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
   const stations = found.map(row => ({
     kind: 'station' as const,
     row,
-    end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon, station: row.station },
+    end: {
+      kind: 'place' as const,
+      name: metroFullName(row.name, lang),
+      lat: row.lat,
+      lon: row.lon,
+      station: row.station,
+      anyPlatform: true,
+    },
   }));
   const stops = i.stops.map(({ name, sub, end }) => ({ kind: 'end' as const, chip: 'stop' as const, name, sub, end }));
   // Where the main search puts them (core/metro-station metroSectionAt).
@@ -184,7 +191,9 @@ export function rememberRecent(storage: Pick<Storage, 'getItem' | 'setItem'> | n
   const old = readRecents(storage);
   // Picked again from a list where nothing shared its name: what told it apart before still does.
   const where = e.where ?? old.find(r => endpointKey(r) === key && r.name === e.name)?.where;
-  const next = [where ? { ...e, where } : e, ...old.filter(r => endpointKey(r) !== key)].slice(0, MAX_RECENTS);
+  // A station picked before its row said which station it is: a bare point of that name, now replaced.
+  const bare = (r: PlanPoint) => !!e.station && r.kind === 'place' && r.name === e.name && !r.station && !r.poiId;
+  const next = [where ? { ...e, where } : e, ...old.filter(r => endpointKey(r) !== key && !bare(r))].slice(0, MAX_RECENTS);
   try {
     storage.setItem(RECENTS_KEY, JSON.stringify(next));
   } catch {

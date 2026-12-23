@@ -57,6 +57,8 @@ export interface TripDestination {
   lat: number;
   lon: number;
   station?: string;
+  /** Any station of its complex is it (PlanEnd). */
+  anyPlatform?: boolean;
   exits?: readonly { lat: number; lon: number }[];
 }
 
