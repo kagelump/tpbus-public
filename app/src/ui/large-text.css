@@ -229,10 +229,9 @@ html[data-text] .walk-feet {
   width: calc(1.05em * var(--text-scale));
   height: calc(1.05em * var(--text-scale));
 }
-/* (a little less than its 0.55em: "23:59" and its mark share a line in a quarter of the sheet) */
 html[data-text] .tab .t .tier {
-  width: calc(0.4em * var(--text-scale));
-  height: calc(0.4em * var(--text-scale));
+  width: calc(0.55em * var(--text-scale));
+  height: calc(0.55em * var(--text-scale));
 }
 /* (`:where`: the icons with a px size of their own keep it) */
 html:where([data-text]) :is(#plan-sheet, #trip-sheet) .pl-ic {
