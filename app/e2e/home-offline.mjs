@@ -1,6 +1,6 @@
 // The home sheet without a signal: after a failed poll its times stay, under the stop page's own words for how old they are; back online
 // it asks at once, and a signal that comes and goes while the times are good asks for nothing more. A finger resting on the sheet after a
-// scroll holds it: new times are painted once it lifts. Real touches (CDP), the fixture's own feed (worker-fixture).
+// scroll holds it: new times are painted once it lifts. A refresh changes the cards in place, for a screen reader on one. Real touches (CDP), the fixture's own feed (worker-fixture).
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/home-offline.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -29,7 +29,7 @@ try {
   });
   const set = patch => page.evaluate(p => Object.assign(window.__workerControl, p), patch);
   const requests = () => page.evaluate(() => window.__workerControl.requests.length);
-  const OLD = /更新失敗，顯示 \d+ 秒前取得的資料/;
+  const OLD = /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料/;
   const noted = (sel, want, timeout) =>
     page.waitForFunction(
       ([sel, re, want]) => new RegExp(re).test(document.querySelector(sel).textContent) === want,
@@ -68,7 +68,21 @@ try {
   assert.ok((await requests()) - n <= 1, `a flapping signal asked ${(await requests()) - n} times`);
   console.log('3. a signal that comes and goes: no extra requests: passed');
 
-  // 4. A finger that scrolled the cards and rests there: a failed poll's note waits until it lifts.
+  // 4. Fewer times on a card, then a note above the cards: the cards are the same elements, so a screen reader keeps its place.
+  await page.evaluate(() => {
+    window.__card = document.querySelector('#home .hc');
+    window.__card.focus();
+  });
+  const chips = await page.locator('#home .hc').first().locator('.he').count();
+  assert.ok(chips > 0);
+  await set({ removeAll: await page.evaluate(() => window.__card.dataset.loc) });
+  await page.waitForFunction(() => !document.querySelector('#home .hc').querySelector('.he'), null, { timeout: 40000 });
+  const place = () => page.evaluate(() => [window.__card.isConnected, document.activeElement === window.__card]);
+  assert.deepEqual(await place(), [true, true], 'the card was replaced when its times changed');
+  await set({ removeAll: null });
+  console.log('4. a refresh keeps each card in the page: passed');
+
+  // 5. A finger that scrolled the cards and rests there: a failed poll's note waits until it lifts.
   const at = await page.evaluate(() => {
     const b = document.querySelector('#home .hc').getBoundingClientRect();
     return { x: b.left + b.width * 0.7, y: b.top + b.height / 2 };
@@ -89,7 +103,8 @@ try {
   assert.doesNotMatch(await page.locator('#home-glance').textContent(), OLD, 'the sheet was repainted under the finger');
   await touch('touchEnd');
   await noted('#home-glance', true, 3000);
-  console.log('4. a finger resting after a scroll holds the sheet; it repaints once the finger lifts: passed');
+  assert.equal((await place())[0], true, 'the card was replaced when the note came');
+  console.log('5. a finger resting after a scroll holds the sheet; it repaints once the finger lifts: passed');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

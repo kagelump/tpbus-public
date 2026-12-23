@@ -73,7 +73,7 @@ try {
   let n = await requests();
   await page.evaluate(() => document.getElementById('stoprefresh').click());
   await page.waitForFunction(() => window.__workerControl.errors.length > 0, null, { timeout: 15000 });
-  await page.waitForFunction(() => /更新失敗，顯示 \d+ 秒前取得的資料/.test(document.getElementById('banner').textContent), null, {
+  await page.waitForFunction(() => /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料/.test(document.getElementById('banner').textContent), null, {
     timeout: 15000,
   });
   assert.equal(await requests(), n + 1, 'one failed poll is one request');
@@ -145,9 +145,13 @@ try {
   n = await requests();
   assert.equal(await page.evaluate(() => window.__tpbus.refreshRoutePoll()), 'started');
   const routeNote = () => page.evaluate(() => document.querySelector('#route-sheet .rd-fallback')?.textContent ?? '');
-  await page.waitForFunction(() => /更新失敗，顯示 \d+ 秒前取得的資料/.test(document.getElementById('route-sheet').textContent), null, {
-    timeout: 15000,
-  });
+  await page.waitForFunction(
+    () => /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料/.test(document.getElementById('route-sheet').textContent),
+    null,
+    {
+      timeout: 15000,
+    },
+  );
   assert.equal(await requests(), n + 1, 'one failed route poll is one request');
   assert.match(await routeNote(), /約 \d+ 秒後自動重試/);
   assert.equal(await page.locator('#route-sheet .rd-eta').count(), routeRows, 'the route rows stay on screen after a failure');
@@ -155,7 +159,7 @@ try {
   await page.locator('#route-sheet .rd-arrival-retry').click();
   await page.waitForTimeout(500);
   assert.equal(await requests(), n, 'a Retry tap never bypasses the route failure backoff');
-  assert.match(await routeNote(), /更新失敗，顯示 \d+ 秒前取得的資料 · 約 \d+ 秒後自動重試$/);
+  assert.match(await routeNote(), /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料 · 約 \d+ 秒後自動重試$/);
   console.log(`6a. route failure keeps ${routeRows} rows: "${await routeNote()}"`);
   await setControl({ failAll: false });
   await context.setOffline(true);
@@ -181,7 +185,7 @@ try {
   await page.waitForFunction(() => window.__workerControl.dropped.length > 0, null, { timeout: 15000 });
   assert.equal(await page.locator('#stoprefresh').getAttribute('aria-busy'), 'true');
   await page.waitForFunction(() => /更新失敗/.test(document.getElementById('banner').textContent), null, { timeout: 75000 });
-  assert.match(await banner(), /更新失敗，顯示 \d+ 秒前取得的資料/);
+  assert.match(await banner(), /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料/);
   assert.equal(await page.locator('#stoprefresh').getAttribute('aria-busy'), 'false');
   assert.ok((await cards()) > 0, 'rows kept');
   console.log(`7. lost reply → "${await banner()}" after the timeout`);

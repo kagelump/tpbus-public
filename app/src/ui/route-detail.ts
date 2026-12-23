@@ -27,7 +27,7 @@ import {
 import { esc } from './cards';
 import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
 import { operatorText } from '../core/operator-name';
-import { failedFetchAgeParts, retryCountdownText } from '../core/refresh';
+import { failedFetchAgeParts, retryCountdownText, showingFetchedText } from '../core/refresh';
 import { routeSequenceScopeNote } from '../core/scope';
 import { patchHtml } from './patch-html';
 import { LIFT_RAMP, LOW_FLOOR } from '../core/next-bus';
@@ -558,9 +558,8 @@ const loopFailureNotice = (dir: RouteDirectionDetail, arrivals: RouteSheetArriva
   if (!dir.loop || !arrivals?.loopFailed) return '';
   const fetchedAt = arrivals.loopFetchedAt;
   const kept = Object.keys(arrivals.loopByOccurrence ?? {}).length > 0 && fetchedAt !== undefined && Number.isFinite(fetchedAt);
-  const s = kept ? Math.max(0, Math.round((now - fetchedAt) / 1000)) : 0;
   const text = kept
-    ? tr(lang, `繞行段到站時間更新失敗，顯示 ${s} 秒前取得的資料`, `Loop arrival update failed; showing data fetched ${s} seconds ago`)
+    ? tr(lang, '繞行段到站時間更新失敗', 'Loop arrival update failed') + showingFetchedText(fetchedAt, now, lang)
     : tr(lang, '繞行段到站時間暫時無法取得', 'Loop arrival times are unavailable right now');
   return `<p class="rd-note rd-fallback rd-loop-failed">${esc(text)}</p>`;
 };
