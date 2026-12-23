@@ -1244,9 +1244,7 @@ export function bootstrap(env: AppEnv): void {
   language.subscribe(lang => writeLang(homeStorage, lang));
   language.subscribe(() => localizeStatic());
   language.subscribe(() => reportSheet?.localize());
-  language.subscribe(() => {
-    plan?.screen.relabel(); // also the pill of a trip that runs behind another screen
-  });
+  language.subscribe(() => plan?.screen.relabel()); // also the pill of a trip that runs behind another screen
   language.subscribe(() => rideReminder?.refreshLanguage());
   language.subscribe(() => {
     if (dataLoaded) prewarmSearch(500); // the keypad's catalog is in the UI language
