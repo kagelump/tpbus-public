@@ -17,6 +17,7 @@ import {
   optionLines,
   optionMarks,
   optionRow,
+  optionShape,
   optionSteps,
   presentPlan,
   walkSpoken,
@@ -230,6 +231,20 @@ describe('presentPlan', () => {
     expect(p.options.map(o => o.row.label)).not.toContain('fastest');
     const all = presentPlan(plan, INDEX2, 'zh-Hant', true).options;
     expect(all.find(o => o.row.label === 'fastest')?.itinerary).toBe(sooner);
+    expect([p.hiddenSooner, presentPlan(plan, INDEX2, 'zh-Hant', true).hiddenSooner]).toEqual([4, 0]);
+  });
+  it('puts a bus about to leave second, under a key of its own, with no label for it and no "fastest" above it', () => {
+    const later = (min: number, it: Itinerary) => ({ ...it, arriveAt: it.arriveAt + min * 60_000 });
+    const itineraries = [later(70, trip('headway')), later(90, change()), later(140, trip('live')), later(160, trip('live'))];
+    const leaving = trip('headway');
+    const p = presentPlan({ itineraries, leaving }, INDEX2, 'zh-Hant');
+    expect(p.options.map(o => o.itinerary)).toEqual([itineraries[0], leaving, ...p.options.slice(2).map(o => o.itinerary)]);
+    expect(p.options).toHaveLength(4);
+    const keys = p.options.map(o => o.row.key);
+    expect(keys[1]).not.toBe(keys[0]);
+    expect(optionShape(keys[1]!)).not.toBe(optionShape(keys[0]!));
+    expect(p.options[1]!.row.label).toBeNull();
+    expect(p.options.map(o => o.row.label)).not.toContain('fastest');
   });
 });
 

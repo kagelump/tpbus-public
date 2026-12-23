@@ -109,6 +109,8 @@ export interface PlanView {
   /** The options shown (near-duplicates hidden unless `showAll`), and their itineraries, index for index. */
   rows: OptionRow[];
   itineraries: Itinerary[];
+  /** Minutes the soonest option left out arrives before the shown ones (`PresentedPlan.hiddenSooner`). */
+  hiddenSooner: number;
   /** Options left out as similar to a shown one. */
   hidden: number;
   showAll: boolean;
@@ -211,6 +213,7 @@ const IDLE: PlanView = {
   rows: [],
   itineraries: [],
   hidden: 0,
+  hiddenSooner: 0,
   showAll: false,
   selectedKey: null,
   selectedByUser: false,
@@ -634,6 +637,7 @@ export class PlanController {
       rows,
       itineraries: shown.options.map(o => o.itinerary),
       hidden: shown.hidden,
+      hiddenSooner: shown.hiddenSooner,
       selectedKey,
       selectedByUser: v.selectedByUser && (!gone || hold),
       optionGone: v.optionGone || (gone && !hold),

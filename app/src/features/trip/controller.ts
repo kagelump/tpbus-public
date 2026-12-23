@@ -34,7 +34,7 @@ import { WalkNow } from '../../core/trip/walk-now';
 import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { PlanDestination } from '../plan/model';
-import { tripView, type TripView } from './model';
+import { SAME_BUS_MS, tripView, type TripView } from './model';
 
 /** An armed start: where the plan starts, when it leaves (null: now). */
 export interface ArmOptions {
@@ -346,11 +346,19 @@ export class TripController {
     });
     const soonest = (list: Itinerary[]) => list.reduce<Itinerary | null>((a, it) => (!a || it.arriveAt < a.arriveAt ? it : a), null);
     const best = soonest(p.itineraries.filter(it => first(it)));
-    const keep = soonest(same);
+    const kept = soonest(same);
+    // The trip's own listed bus is still to come here, though too soon for a new plan to count on it: not on to its next, hours later.
+    const due =
+      leg.kind === 'bus' &&
+      leg.wait === 'timetable' &&
+      !!kept &&
+      first(kept)!.departAt > leg.departAt + SAME_BUS_MS &&
+      this.rows.some(r => r.routeId === leg.routeId && r.time.kind === 'listed' && Math.abs(r.time.at - leg.departAt) <= SAME_BUS_MS);
+    const keep = due ? null : kept;
     const pulling = this.rows.some(r => r.time.kind === 'arriving');
     // Another way only when clearly sooner than staying (the fresh estimate from this stop, else the trip's own) and no bus is pulling in.
     const stay = keep?.arriveAt ?? s.itinerary.arriveAt;
-    if (best && best !== keep && best.arriveAt < stay - TRIP.replanGainMs && !pulling) this.state = tripReplan(s, best);
+    if (best && best !== kept && best.arriveAt < stay - TRIP.replanGainMs && !pulling) this.state = tripReplan(s, best);
     else if (keep) this.state = tripReplan(s, keep);
     this.sync();
   }

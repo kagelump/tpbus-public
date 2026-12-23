@@ -36,7 +36,7 @@ const NET = buildTransitNetwork(INDEX);
 const T0 = Date.UTC(2026, 11, 11, 3, 0);
 const DEST = { name: 'Place', ...at(1600) };
 
-function setup(departAt: number | null = null) {
+function setup(departAt: number | null = null, net = NET) {
   let now = T0;
   let current: TripFix | null = null;
   const fixFns: ((f: TripFix) => void)[] = [];
@@ -45,7 +45,7 @@ function setup(departAt: number | null = null) {
   const ended: number[] = [];
   const c = new TripController({
     index: () => INDEX,
-    network: () => NET,
+    network: () => net,
     lang: () => 'en',
     now: () => now,
     arrivals: ids => {
@@ -64,7 +64,7 @@ function setup(departAt: number | null = null) {
     },
     ended: () => void ended.push(now),
   });
-  const p = plan(NET, { from: at(-600), to: DEST, departAt: departAt ?? T0 });
+  const p = plan(net, { from: at(-600), to: DEST, departAt: departAt ?? T0 });
   const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
   const steps = () => [];
   c.start(DEST, it, { arm: { origin: at(-600), departAt }, steps });
@@ -125,6 +125,31 @@ describe('TripController armed', () => {
     expect(t.c.trip?.stage).toBe('walk');
     t.move(-20);
     expect(t.c.trip?.stage).toBe('wait');
+  });
+  it('waits on for its rare listed bus in the last minutes, and a little after, before turning to the next', async () => {
+    // Listed at 11:20 and 13:30 (T0 is 11:00).
+    const net = {
+      ...NET,
+      patterns: NET.patterns.map(p => ({
+        ...p,
+        service: { ...p.service!, peakHeadway: null, offPeakHeadway: null },
+        departures: { dayAt: T0 - 11 * 3_600_000, leave: Float64Array.of(680, 810), outMin: Float64Array.of(0, 0), windows: [] },
+      })),
+    };
+    const t = setup(null, net);
+    const arrives = t.it.arriveAt;
+    expect(arrives).toBeLessThan(T0 + 40 * 60_000);
+    t.move(-20);
+    const after = async (min: number) => {
+      await t.tick(min * 60_000);
+      t.move(-20);
+      await t.tick(20_000);
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      return Math.round((t.c.trip!.itinerary.arriveAt - arrives) / 60_000);
+    };
+    expect(await after(17)).toBe(0); // 11:17
+    expect(await after(4)).toBe(0); // 11:21, it may just be late
+    expect(await after(11)).toBe(130); // 11:33
   });
   it('ends by itself long after its time when nobody went', async () => {
     const t = setup();

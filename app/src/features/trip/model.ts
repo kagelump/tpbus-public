@@ -213,7 +213,7 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
 }
 
 /** A row's bus is the planned one when their times are this close: a row and the plan are read up to a poll apart. */
-const SAME_BUS_MS = 2 * 60_000;
+export const SAME_BUS_MS = 2 * 60_000;
 /**
  * Whether the rider may miss a row's bus: it is the one the plan says so of (`tight`, as its option said before Start), or, walking, it
  * comes before the walk shown above it is done with CATCH_MARGIN_S to spare. Judged for every row, so an unmarked one can be caught.

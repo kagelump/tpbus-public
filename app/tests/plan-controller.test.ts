@@ -683,6 +683,7 @@ describe('planSheetHtml', () => {
     rows: [],
     itineraries: [],
     hidden: 0,
+    hiddenSooner: 0,
     showAll: false,
     selectedKey: null,
     selectedByUser: false,

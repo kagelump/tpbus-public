@@ -364,11 +364,14 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   return `${close}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
-    v.hidden && !v.showAll
-      ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個相近選項`, `${v.hidden} similar ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
-      : ''
+    v.hidden && !v.showAll ? `<button type="button" class="pl-more">${moreText(v, lang)}</button>` : ''
   }${detailHtml(v, lang, ui)}`;
 }
+
+/** The options left out as similar: how many, and how much sooner the best of them arrives when it does. */
+const moreText = ({ hidden: n, hiddenSooner: m }: PlanView, lang: Lang) =>
+  tr(lang, `另有 ${n} 個相近選項`, `${n} similar ${n === 1 ? 'option' : 'options'}`) +
+  (m ? tr(lang, `，最快早 ${m} 分到`, `, up to ${m} min sooner`) : '');
 
 /** The sheet's HTML for a planner view. */
 export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {

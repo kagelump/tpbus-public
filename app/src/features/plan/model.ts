@@ -298,7 +298,12 @@ export interface PresentedPlan {
   options: { row: OptionRow; itinerary: Itinerary }[];
   /** How many options were left out as similar to a shown one. */
   hidden: number;
+  /** Whole minutes the soonest of those arrives before every shown option the rider can count on; 0 when it does not. */
+  hiddenSooner: number;
 }
+
+/** Ends the key of the option for a bus leaving now (`Plan.leaving`): the surer one for its next departure has the same rides. */
+const LEAVING_KEY = '|leaving';
 
 /** An option's fare, when fare data exists (the fares workstream; none ships yet): null leaves the row's fare slot empty. */
 export type FareOf = (it: Itinerary) => FareQuote | null;
@@ -344,22 +349,34 @@ export function presentPlan(
       shown.push(train);
     }
   }
-  const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)));
+  const soonest = Math.min(...all.map(it => it.arriveAt));
+  const leaving = plan.leaving;
+  const labels = optionLabels(shown, soonest, leaving);
+  const options = shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it }));
+  // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
+  if (leaving) {
+    const row = optionRow(leaving, index, lang, null, fareOf(leaving));
+    options.splice(1, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
+  }
   return {
-    options: shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it })),
+    options,
     hidden: all.length - shown.length,
+    hiddenSooner: shown.length ? Math.floor((Math.min(...shown.map(it => it.arriveAt)) - soonest) / 60_000) : 0,
   };
 }
 
-/** `soonest`: when the soonest option arrives, shown or folded away as similar. */
-function optionLabels(its: readonly Itinerary[], soonest: number): (OptionLabel | null)[] {
+/**
+ * `soonest`: when the soonest option arrives, shown or folded away as similar. `leaving`: a bus the rider may miss, shown beside these:
+ * it takes no label, and no option is called best at what it is better at.
+ */
+function optionLabels(its: readonly Itinerary[], soonest: number, leaving?: Itinerary): (OptionLabel | null)[] {
   const out: (OptionLabel | null)[] = its.map(() => null);
   if (its.length < 2) return out;
   const take = (label: OptionLabel, score: (it: Itinerary) => number) => {
     const best = Math.min(...its.map(score));
     const winners = its.map((it, i) => (score(it) === best ? i : -1)).filter(i => i >= 0);
     // A label means something only when it is not everyone's.
-    if (winners.length === its.length) return;
+    if (winners.length === its.length || (leaving && score(leaving) < best)) return;
     const i = winners.find(w => out[w] === null);
     if (i !== undefined) out[i] = label;
   };
