@@ -15,7 +15,8 @@ html[data-text] .tag.sel:not(.rt-pill) {
   font-size: calc(15px * var(--grow-map));
 }
 
-/* ---- the Back arrows: text in a 44 px button. Its line is as tall as the button at any size (the system scales a px line height too). */
+/* ---- the Back arrows: text in a 44 px button. The stop's has a line as tall as the button: divided, since the system scales a px line
+   height too. */
 html[data-text] #title #stopback {
   font-size: calc(22px * var(--grow-title));
   line-height: calc(44px / var(--text-scale));
@@ -98,7 +99,7 @@ html[data-text='xl'] .bus .route.sp {
 html[data-text='xl'] .bus .route.sp b {
   font-size: calc(20px * var(--grow-time));
 }
-html[data-text='xl'] .bus .route.sp .q {
+html[data-text='xl'] .bus :is(.route.sp, .route.pf) .q {
   font-size: calc(11px * var(--grow-time));
 }
 /* "Just left" is two short lines: it leaves the destination its room. */
@@ -127,10 +128,10 @@ html[data-text='xl'] .tab i {
   font-size: calc(11px * var(--grow-title));
   line-height: calc(12px * var(--grow-title));
 }
-/* English: "Southbound" is one word on its line, in a quarter of the sheet. */
-html[data-text]:lang(en) .tab i {
+/* English: "Southbound" is one word on its line, in a third or a quarter of the sheet. */
+html[data-text]:lang(en) #tabs:has(> :nth-child(3)) .tab > i {
   font-size: calc(11px * var(--grow-map));
-  line-height: calc(12px * var(--grow-map));
+  line-height: calc(13px * var(--grow-map));
 }
 html[data-text='xl'] .tab .t {
   font-size: calc(18px * var(--grow-title));
@@ -143,7 +144,7 @@ html[data-text='xl'] .tab .r {
 }
 
 /* The time's signal mark is an <i> too: beside the time, not a two-line label under it. */
-html[data-text='xl'] .tab .t .tier {
+html[data-text] .tab .t .tier {
   display: inline-block;
   height: auto;
   padding: 0;

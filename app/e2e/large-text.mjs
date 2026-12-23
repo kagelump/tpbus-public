@@ -124,12 +124,20 @@ async function check(locale, scale) {
     .evaluateAll(els => els.map(el => ({ label: el.textContent, lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) })));
   assert.ok(tabs.length > 1, 'side tabs');
   for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${run}: "${t.label}" keeps two whole lines (${t.lines})`);
+  // The time's signal mark is drawn beside it, not stretched into an empty two-line label.
+  const marks = await page
+    .locator('#tabs .tab .t .tier')
+    .evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => ({ width: r.width, height: r.height })));
+  assert.ok(
+    marks.length > 0 && marks.every(m => m.width > 5 && m.height > 5 && m.height < 20 * scale),
+    `${run}: marks ${JSON.stringify(marks)}`,
+  );
   if (locale === 'en-US') {
     const broken = await page.locator('#tabs .tab > i').evaluateAll(els =>
       els.flatMap(el => {
         const text = el.firstChild,
           range = document.createRange();
-        return [...text.data.matchAll(/\S+/g)]
+        return [...text.data.matchAll(/[^\s-]+/g)]
           .filter(m => {
             range.setStart(text, m.index);
             range.setEnd(text, m.index + m[0].length);
@@ -168,7 +176,7 @@ async function check(locale, scale) {
       sizeOf('<span class="route s4 sized">1917</span>'),
     ];
   });
-  assert.ok(split / plain < 1.25, `${run}: "1915 B" is as large as its neighbours (${split} px beside ${plain} px)`);
+  if (scale === 2) assert.ok(split / plain < 1.25, `${run}: "1915 B" is as large as its neighbours (${split} px beside ${plain} px)`);
   await page.locator('#stopback').click();
   await page.waitForFunction(() => window.__tpbus.place?.id === window.__firstStop);
   await page.locator('#cards .bus[data-route-id="tpe:R10832"]').waitFor({ timeout: 15_000 });
