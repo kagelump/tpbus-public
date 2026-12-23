@@ -79,11 +79,36 @@ describe('SearchController', () => {
   });
 
   it('with stations but no bus result, says other cities are loading under the stations, so they stay put when it goes', () => {
-    const section = () => ({ html: '<li id="st">西門</li>', count: 1, top: false });
+    const section = () => ({ html: '<li id="st">西門</li>', count: 1, at: 'last' as const });
     const { d } = setup({ regionsLoading: () => true, metro: { section } as never });
     type(d.input, 'zzqq');
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect([...d.results.children].map(li => li.id || li.className)).toEqual(['st', 'none']);
+  });
+
+  it('draws the stations first, after the results that start with the query, or last, and counts ranks as drawn', () => {
+    const ranks: unknown[] = [];
+    let at: 'first' | 'near' | 'last' = 'near';
+    const section = () => ({ html: '<li class="m"><button class="search-hit" data-m="0">信義安和</button></li>', count: 1, at });
+    const { ctl, d } = setup({
+      metro: { section, choose: () => {} },
+      analytics: { track: (e: { properties: { rank: string } }) => void ranks.push(e.properties.rank) } as never,
+    });
+    const rowAt = (where: typeof at) => {
+      at = where;
+      type(d.input, '敦化');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      return [...d.results.querySelectorAll('.search-hit')].findIndex(b => (b as HTMLElement).dataset.m === '0');
+    };
+    const starts = (h: { label: string }) => h.label.startsWith('敦化');
+    expect(rowAt('first')).toBe(0);
+    expect(rowAt('last')).toBe(ctl.hits.length);
+    expect(rowAt('near')).toBe(ctl.hits.filter(starts).length);
+    // Every row still opens its own result.
+    const hit = d.results.querySelector<HTMLElement>('[data-i="0"]')!;
+    expect(hit.textContent).toContain(ctl.hits[0]!.label);
+    d.results.querySelector<HTMLElement>('[data-m="0"]')!.click();
+    expect(ranks).toEqual([rowAt('near') < 1 ? '1' : rowAt('near') < 3 ? '2_3' : '4_plus']);
   });
 
   it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {

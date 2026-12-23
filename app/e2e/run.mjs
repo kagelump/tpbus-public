@@ -98,6 +98,7 @@ const FLOWS = [
   ['language-switch', 'e2e/language-switch.mjs', '/'], // language switch from the menu and About, saved across reload, bilingual search, stop and route sheets
   ['focus-ring-touch', 'e2e/focus-ring-touch.mjs', '/'], // after taps (⋯ menu open and close, refocus on return, typing in search) no focus ring; Tab brings rings back
   ['plan-trip', 'e2e/plan-trip.mjs', '/'], // trip planner: picker, plan from your location, ⇅, a ride and Back, Start and ending the trip
+  ['plan-before-index', 'e2e/plan-before-index.mjs', '/'], // the planner opened before the stop index is in says it is planning, then plans by itself
   ['large-text', 'e2e/large-text.mjs', '/'], // text at 1.3 (Android's font size setting) on home, stop, route and plan, both languages: no time is cut
   ['menu-experiments', 'e2e/menu-experiments.mjs', '/'], // ⋯ menu keyboard, Experiments tabs and switches (saved), About version taps and language button
   ['map-colours', 'e2e/map-colours.mjs', '/'], // Map colours presets for the map and the stop view, applied, saved across reload

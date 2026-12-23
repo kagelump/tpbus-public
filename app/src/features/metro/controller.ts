@@ -7,6 +7,7 @@ import {
   metroMarksNear,
   metresPerPt,
   metroStationSheet,
+  metroSectionAt,
   searchMetroStations,
   wantsMetro,
   type MetroSearchRow,
@@ -49,7 +50,7 @@ export interface MetroStations {
   /** Open a station's card from search: the map goes to it. */
   openFromSearch(i: number): void;
   /** The search section for `q`, or null. */
-  section(q: string): { html: string; count: number; top: boolean } | null;
+  section(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
   /** The open card's station (null: none). */
   readonly open: string | null;
   /** Close the card (a stop or route opened, the layer hidden). */
@@ -195,7 +196,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
           (r, i) => `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button></li>`,
         )
         .join('');
-      return { html: items, count: rows.length, top: rows[0]!.score <= 1 };
+      return { html: items, count: rows.length, at: metroSectionAt(rows) };
     },
     get open() {
       return open?.complex ?? null;
