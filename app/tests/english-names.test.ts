@@ -29,6 +29,7 @@ describe('tidyEnglish', () => {
     ['Ming Jheng Elementary school ((MRT Caoya Station))', 'Ming Jheng Elementary school (MRT Caoya Station)'],
     ['(Daganlin (First))', 'Daganlin (First)'],
     ['CityCouncil', 'City Council'],
+    ['Main Station【Zhongxiao】', 'Main Station Zhongxiao'],
     ['ZihqiangTunnel', 'Zihqiang Tunnel'],
     ['TCUHZhongxinBranch', 'TCUH Zhongxin Branch'],
     ['CMPCMovieCity', 'CMPC Movie City'],
@@ -45,6 +46,8 @@ describe('tidyEnglish', () => {
     'BeiXiangHu',
     "Su'ao Station",
     '‘Syabutay',
+    "Ts'Ao Village",
+    '(A) foo (B (C))',
     'Y1 (Via TNNUA (Han Pao-Teh Memorial Museum) To Sinying)',
   ])('leaves %s as it is', name => expect(tidyEnglish(name)).toBe(name));
 });
@@ -131,6 +134,20 @@ describe('repairEnglishNames', () => {
       ]),
     ).toEqual(['Executive Yuan', 'Executive Yuan', 'BeiXiangHu Park', 'BeiXiangH u Park']);
   });
+  it('takes a spacing only from a name with every word apart, so a second run changes nothing', () => {
+    const once = names([
+      ['甲', 'AaaBbbCcc'],
+      ['甲', 'Aaa BbbCcc'],
+      ['甲', 'Aaa BbbCcc'],
+      ['甲', 'Aaa Bbb Ccc'],
+    ]);
+    expect(once).toEqual(Array(4).fill('Aaa Bbb Ccc'));
+    const typo: Row[] = [
+      ['陽明山', 'YangMingShan'],
+      ['陽明山', 'YangMin gShan'],
+    ];
+    expect(names(typo)).toEqual(['YangMingShan', 'YangMin gShan']);
+  });
   it('drops a name that is not the stop’s, and completes the known cut one', () => {
     expect(names([['中華商海', 'China Sea professionals']])).toEqual([undefined]);
     expect(
@@ -139,6 +156,7 @@ describe('repairEnglishNames', () => {
         ['林口', 'DevelopmentBankofSingapore'],
       ]),
     ).toEqual(['Linkou', 'Linkou']);
+    expect(names([['星展銀行', 'Development Bank of Singapore']])).toEqual(['Development Bank of Singapore']);
     expect(names([['體育大學行政教學大樓', 'National Taiwan Sport University Administrative ed']])).toEqual([
       'National Taiwan Sport University Administrative and Teaching Building',
     ]);

@@ -245,7 +245,7 @@ const arrivalHtml = (a: ArrivalView) =>
 const arrivalSpoken = (a: ArrivalView, lang: Lang) =>
   `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang, a.pending) : ''}`;
 const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, clock?: DeviceClockEstimate | null): string | null => {
-  if (arrivals.noTimes) return tr(lang, '此方向無到站資訊', 'No times for this direction');
+  if (arrivals.noTimes) return tr(lang, '此方向無到站資訊', 'No arrival times for this direction');
   const all = Object.values(arrivals.byOccurrence ?? {}),
     rows = all.filter(a => a.tier !== 'scheduled'); // a timetable row has no feed clock
   if (all.length && !rows.length) return null;
@@ -428,7 +428,7 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
   const loading = state.arrivalPhase === 'loading';
   const eta = arrival
     ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
-    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : tr(lang, '無到站資訊', 'No times'))}</span>`;
+    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : tr(lang, '暫無到站資訊', 'No times now'))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
     <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
     ${eta}

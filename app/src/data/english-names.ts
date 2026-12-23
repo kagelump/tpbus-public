@@ -18,7 +18,8 @@ export function tidyEnglish(raw: string): string {
     .replace(/(\p{L})‘/gu, "$1'") // not a leading mark, which is a sound in some names ("‘Syabutay")
     .replace(/&amp;/g, '&')
     .replace(/&#160;|&nbsp;/g, ' ')
-    .replace(/&quot;|[【】]/g, '')
+    .replace(/&quot;/g, '')
+    .replace(/[【】]/g, ' ')
     .replace(/ *[，、] */g, ', ')
     .normalize('NFKC') // full-width brackets, "&" and spaces
     .replace(/\?+/g, ' '); // a character the feed could not encode, always a space
@@ -42,8 +43,8 @@ export function tidyEnglish(raw: string): string {
     .replace(/\( +/g, '(')
     .replace(/ +\)/g, ')')
     .replace(/\((\([^()]*\))\)/g, '$1') // "((MRT Caoya Station))"
-    .replace(/^\((.+ \([^()]*\))\)$/, '$1') // "(Caolin (Fude Temple))"
-    .replace(/s'(?=\p{Lu}\p{Ll})/gu, "s' ") // "Childrens‘Home"
+    .replace(/^\(([^()]+\([^()]*\))\)$/, '$1') // "(Caolin (Fude Temple))"
+    .replace(/(\p{Ll}{3}s')(?=\p{Lu}\p{Ll})/gu, '$1 ') // "Childrens‘Home"
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -57,8 +58,8 @@ function pairBrackets(s: string, isCut: boolean): string {
   return open === -1 && s.endsWith(')') ? s.slice(0, -1) : s;
 }
 
-/** Names of something else: a bad translation (中華商海), and two banks the feed calls 林口 in Chinese. */
-const NOT_THE_STOP = /^(?:China Sea professionals|Bowa Bank|Development Bank of Singapore|DevelopmentBankofSingapore)$/;
+/** Names of something else, by the stop's Chinese name: a bad translation, and two banks. */
+const NOT_THE_STOP: Readonly<Record<string, RegExp>> = { 中華商海: /^China Sea/, 林口: /Bank/ };
 /** Names the feed cuts at its width that no other row spells out. */
 const WHOLE: Readonly<Record<string, string>> = {
   'National Taiwan Sport University Administrative ed': 'National Taiwan Sport University Administrative and Teaching Building',
@@ -66,7 +67,10 @@ const WHOLE: Readonly<Record<string, string>> = {
 
 /** Not a name: the feed's own field name, "xx", one letter or two ("Ne"), or a bare number where the Chinese name has none. */
 const isPlaceholder = (en: string, zh: string): boolean =>
-  NOT_THE_STOP.test(en) || /^(?:estopname|x+|\p{L})$/iu.test(en) || /^\p{Lu}\p{Ll}$/u.test(en) || (/^\d+$/.test(en) && !/\d/.test(zh));
+  !!NOT_THE_STOP[zh]?.test(en) ||
+  /^(?:estopname|x+|\p{L})$/iu.test(en) ||
+  /^\p{Lu}\p{Ll}$/u.test(en) ||
+  (/^\d+$/.test(en) && !/\d/.test(zh));
 
 const unspaced = (s: string): string => s.replace(/ /g, '');
 
@@ -118,9 +122,9 @@ export function repairEnglishNames(ix: NamedIndex, more: readonly NamedIndex[] =
     if (!en) whole = isPassBy({ name: zh }) ? undefined : best(zh);
     else if (isCut)
       whole = best(zh, w => completes(w, en)) ?? (unclosed(en) === 1 ? best(zh, w => !unclosed(w)) : undefined) ?? WHOLE[en] ?? en;
-    // Words run together, where another row of the stop has them apart: "ExecutiveYuan".
+    // Words run together, where another row of the stop has them all apart: "ExecutiveYuan". A space inside a word is not one.
     else if (/\p{Ll}\p{Lu}/u.test(en))
-      whole = best(zh, w => w.length > en.length && unspaced(w) === unspaced(en) && !/ \p{Ll} /u.test(w)) ?? en;
+      whole = best(zh, w => unspaced(w) === unspaced(en) && !/\p{Ll}\p{Lu}| (?!of |and )\p{Ll}/u.test(w)) ?? en;
     const out = whole && pairBrackets(whole, isCut && whole === en);
     repaired.set(key, out);
     return out;
