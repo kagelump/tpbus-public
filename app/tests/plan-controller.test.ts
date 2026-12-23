@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
 import { planSheetHtml, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, pickOption, type OptionRow } from '../src/features/plan/model';
@@ -188,6 +188,105 @@ describe('PlanController', () => {
     for (let i = 0; i < 20; i++) await new Promise(r => setTimeout(r, 0));
     expect(asked).toEqual(['2026-12-10', '2026-12-09']);
     expect(plans).toBe(settled); // today's departures say nothing about tomorrow's plan
+  });
+
+  it("says at night that nothing runs, with the first departure of the morning by that day's timetable", async () => {
+    const night = Date.UTC(2026, 11, 9, 18, 30); // Thursday 02:30 in Taipei
+    const asked: string[] = [];
+    const seen: string[] = [];
+    const c = controller(
+      {
+        departures: async ({ at }) => (
+          asked.push(new Date(at + 8 * 3600_000).toISOString().slice(0, 10)),
+          { tpe: new Map(), ntpc: new Map() }
+        ),
+      },
+      { now: night },
+    );
+    c.view.subscribe(v => seen.push(`${v.status} ${v.plan?.empty ?? ''} ${v.first?.clock ?? ''}`.trim()));
+    await c.start(TRIP);
+    const v = c.view.get();
+    expect(v.first).toMatchObject({ clock: '05:32', day: '', stop: 'B站', ride: { routes: ['綠1'] } });
+    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:32'))).toBe(true); // never the bare "nothing" first
+    expect(new Set(asked)).toEqual(new Set(['2026-12-10']));
+    const html = planSheetHtml(v, 'zh-Hant', UI);
+    expect(html).toContain('約 05:32');
+    expect(html).toContain('data-act="first"');
+    // The evening before, that is tomorrow.
+    const evening = controller({}, { now: night - 2.6 * 3600_000 });
+    await evening.start(TRIP);
+    expect(planSheetHtml(evening.view.get(), 'zh-Hant', UI)).toContain('明天約 05:');
+    expect(html).toContain('依時刻表約 05:32');
+    await c.start({ ...TRIP, departAt: v.first!.leaveAt });
+    expect(c.view.get().first).toBeNull();
+    const opened = c.selected()!.itinerary.legs.find(l => l.kind === 'bus')!;
+    expect([opened.routeId, opened.from.locationId]).toEqual(['tpe:R', 'tpe:B']); // the button opens the ride it named
+    expect(c.view.get().rows.length).toBeGreaterThan(0);
+  });
+
+  describe("at night, when tonight's departures come in during the search for the morning", () => {
+    const night = Date.UTC(2026, 11, 9, 14, 45); // Wednesday 22:45 in Taipei
+    const real = globalThis.setTimeout;
+    // The waits for data that is late (seconds) end at once.
+    beforeEach(() => void vi.stubGlobal('setTimeout', (f: () => void, ms = 0) => real(f, ms >= 1000 ? 1 : ms)));
+    afterEach(() => void vi.unstubAllGlobals());
+
+    /** R by its hours (until `last`); S publishes none, but the city lists its 23:10, given on the `giveAt`-th pause of a search. */
+    function setup(last: string, over: Partial<PlanControllerDeps>) {
+      const idx = index();
+      const r = idx.routes['tpe:R']!;
+      r.service = { 0: { ...ALL_DAY, last } };
+      const none = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+      idx.routes['tpe:S'] = { ...r, id: 'tpe:S', name: '綠2', service: { 0: none } };
+      idx.sequences['tpe:S:0'] = idx.sequences['tpe:R:0']!.map((v, i) => ({ ...v, routeId: 'tpe:S', stopId: `tpe:S:${i}` }));
+      idx.routeIdByPath = { 'tpe:P1': 'tpe:S' };
+      let give!: (d: CityDays) => void;
+      const tonight = new Promise<CityDays>(res => (give = res));
+      const gate = { giveIn: Infinity };
+      const c = controller(
+        {
+          index: () => idx,
+          departures: ({ at }) => (at < Date.UTC(2026, 11, 9, 20) ? tonight : Promise.resolve({ tpe: new Map(), ntpc: new Map() })),
+          pause: async () => {
+            if (--gate.giveIn === 0)
+              give({
+                tpe: new Map([[1, [{ source: 'weekly', items: [{ kind: 'departure', time: '23:10', last: false }] }]]]),
+                ntpc: new Map(),
+              });
+            await new Promise(res => real(res, 0));
+          },
+          ...over,
+        },
+        { now: night },
+      );
+      const shown = () => ({ first: c.view.get().first, best: c.view.get().rows[0]?.aria ?? '' });
+      return { c, gate, shown };
+    }
+
+    it("shows tonight's bus after the live pass", async () => {
+      const gone = [0, 1, 2].map(i => ({ routeId: 'tpe:R', stopId: `tpe:R:${i}`, status: 'last_bus_gone', etaSeconds: null }));
+      const { c, gate, shown } = setup('23:00', {
+        arrivals: async () => ({ provider: 'test', simulated: true, sourceUpdatedAt: night, arrivals: gone }) as unknown as ArrivalsResult,
+      });
+      gate.giveIn = 3;
+      await c.start(TRIP);
+      expect(gate.giveIn).toBeLessThanOrEqual(0);
+      expect(c.view.get().status).toBe('live');
+      expect(shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
+    });
+
+    it("shows tonight's bus after another plan of the same trip", async () => {
+      let timed!: (rt: null | RideTimes) => void;
+      const { c, gate, shown } = setup('20:00', { online: () => false, rideTimes: () => new Promise(res => (timed = res)) });
+      await c.start(TRIP);
+      expect(shown().first).toMatchObject({ clock: '05:32' });
+      gate.giveIn = 3;
+      const none = new Array(RIDE_BUCKETS).fill(RATIO_SCALE);
+      timed(parseRideTimes({ v: 1, bands: RIDE_BANDS.map(([a, b]) => [a, b]), global: none, p: {} })!);
+      await new Promise(res => real(res, 60));
+      expect(gate.giveIn).toBeLessThanOrEqual(0);
+      expect(shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
+    });
   });
 
   it('keeps the headway plan when the live arrivals fail, and says so', async () => {
@@ -680,6 +779,7 @@ describe('planSheetHtml', () => {
     close: false,
     plannedAt: T0,
     plan: null,
+    first: null,
     rows: [],
     itineraries: [],
     hidden: 0,

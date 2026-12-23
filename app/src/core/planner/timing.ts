@@ -28,6 +28,8 @@ export interface WaitEstimate {
   tripAt?: readonly (number | null)[];
   /** By the departures the city lists for the day (core/planner/departures.ts): the bus missed is already left out. */
   listed?: boolean;
+  /** Nothing is published about when it comes: UNKNOWN_HEADWAY_MIN, or how often its buses were seen. */
+  guess?: true;
   source: WaitSource;
 }
 
@@ -42,7 +44,7 @@ export interface WaitContext {
 
 /**
  * Answers "if I reach position `pos` of `pattern` at `readyAt` (epoch ms), when does a bus leave?" Null: no bus that can be caught
- * (out of service, or the next one is too far off to plan with).
+ * (out of service, at night with no published hours, or the next one is too far off to plan with).
  */
 export type WaitProvider = (pattern: Pattern, pos: number, readyAt: number, ctx?: WaitContext) => WaitEstimate | null;
 
@@ -76,6 +78,20 @@ const SAME_BUS_MIN = 30;
 const MAX_LISTED_WAIT_S = 3 * 3600;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
+
+/**
+ * When a bus of a route that publishes no hours is not planned on: it would leave its first stop between these. Of the 2,318 route
+ * directions around Taipei that publish theirs (city routes and coaches, December 2026), a third run in the hours from 05:00 and from
+ * 22:00, but only 13% in the one from 23:00, and 2% in the one from 04:00: an hourly guess then is nearly always a bus that does not exist.
+ */
+const NIGHT_FROM_MIN = 23 * 60;
+const NIGHT_UNTIL_MIN = 5 * 60;
+/** A bus is taken to have left its first stop at most this long ago, so a long coach route is not cut off at its far end by day. */
+const NIGHT_RIDE_MAX_MIN = 120;
+const atNight = (min: number) => {
+  const m = (min + 24 * 60) % (24 * 60);
+  return m >= NIGHT_FROM_MIN || m < NIGHT_UNTIL_MIN;
+};
 
 /** Peak hours on weekdays (local time), when routes run their peak headway. */
 const PEAKS: readonly [number, number][] = [
@@ -170,7 +186,14 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   if (!h) {
     // No published headway: how often its buses were seen at this time of day, else the hourly guess. Either way a guess (`unknown`).
     const guess = pattern.measuredHeadwayMin ?? UNKNOWN_HEADWAY_MIN;
-    return { waitS: guess * 60 * GUESS_SHARE, maxS: guess * 60, source: 'unknown' };
+    const startMin = minute - Math.min(fromStartMin, NIGHT_RIDE_MAX_MIN);
+    if (
+      (first === null || last === null) &&
+      (atNight(startMin) || atNight(startMin + guess * GUESS_SHARE)) &&
+      !timedUpstream(pattern, pos, readyAt)
+    )
+      return null;
+    return { waitS: guess * 60 * GUESS_SHARE, maxS: guess * 60, guess: true, source: 'unknown' };
   }
   return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
 };
@@ -274,6 +297,21 @@ function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyA
     case 'unknown':
       return undefined;
   }
+}
+
+/**
+ * Whether a coach whose timetable gives `pos` no time has a published one within the hourly guess at the last stop before it that has
+ * times (about half the published trips time only their first stops): a real night coach, still offered at the stops after those.
+ */
+function timedUpstream(pattern: Pattern, pos: number, readyAt: number): boolean {
+  const t = pattern.timetable;
+  if (!t) return false;
+  for (let i = pos - 1; i >= 0; i--) {
+    const at = readyAt - (pattern.at[pos]! - pattern.at[i]!) * 1000;
+    const s = scheduledAt(t.tt, t.seq[i]!, at, 0);
+    if (s.kind !== 'unknown') return s.kind === 'headway' || (s.kind === 'trip' && s.at - at <= UNKNOWN_HEADWAY_MIN * 60_000);
+  }
+  return false;
 }
 
 /** A bus pattern's service window and headways for one kind of day, parsed once (the router asks for waits many times a plan). */

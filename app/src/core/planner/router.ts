@@ -69,6 +69,8 @@ export interface PlanOptions {
   wait?: WaitProvider;
   /** Walks by the walking graph; without it, straight lines × WALK_DETOUR (core/walk.ts). */
   walks?: PlannerWalks;
+  /** Only the way that arrives soonest is wanted (core/planner/first.ts): no search for a bus about to leave or a shorter walk. */
+  soonest?: boolean;
 }
 
 /** One walk's numbers, as core/walking reports them. */
@@ -537,6 +539,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty && first.empty !== 'noRoute') return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
+  if (opts.soonest) return { itineraries: [...itineraries, ...rides] };
   const leavingNow = (beat: number) =>
     raptor(net, req, (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true }), accessM, beat, opts.walks).itineraries;
   // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`).
