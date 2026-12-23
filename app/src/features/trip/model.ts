@@ -118,7 +118,7 @@ export interface TripView {
   place: string;
   /** Empty while no arrival holds (a last train missed). */
   arrive: string;
-  /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace. */
+  /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left. */
   late?: string;
   now: TripNow;
   /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
@@ -267,7 +267,7 @@ export function tripView(
   const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
   const { missed } = ctx;
-  if (missed?.gone) {
+  if (missed?.gone && !missed.ahead) {
     const { ride } = missed;
     // Its row names the last one's time.
     const train = trainView(ride.kind === 'rail' && ride.lastTrainAt ? { ...ride, readyAt: ride.lastTrainAt } : ride, lang);
@@ -277,7 +277,7 @@ export function tripView(
       steps: [],
       now: {
         kind: 'missed',
-        title: train ? tr(lang, '末班車已過', 'Last train gone') : tr(lang, '末班已過', 'Last bus gone'),
+        title: train ? tr(lang, '末班車已過', 'Last train has left') : tr(lang, '末班公車已過', 'Last bus has left'),
         place: endName(index, ride.from, lang),
         ...(train ? { train } : { badge: { label: rideName(index, ride, lang), main: true } }),
       },
@@ -287,7 +287,7 @@ export function tripView(
     ? {
         place: s.destination.name,
         arrive: '',
-        late: lateText(missed.ride, missed.ride.from.locationId !== leg?.from.locationId && endName(index, missed.ride.from, lang), lang),
+        late: lateText(missed, endName(index, missed.ride.from, lang), lang),
         // No arrival time holds: the last row is only where to.
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }
@@ -412,12 +412,13 @@ export function tripView(
   }
 }
 
-/** "可能趕不上末班車": the last service that this pace misses; `at`: where, when it is not the next ride's. */
-function lateText(ride: RideLeg, at: string | false, lang: Lang): string {
-  const what = ride.kind === 'rail' ? tr(lang, '末班車', 'the last train') : tr(lang, '末班公車', 'the last bus');
-  return at
-    ? tr(lang, `可能趕不上 ${at} 的${what}`, `You might miss ${what} at ${at}`)
-    : tr(lang, `可能趕不上${what}`, `You might miss ${what}`);
+/** "可能趕不上末班車": the last service this pace misses; of a later ride, `from` where, and whether it has left already. */
+function lateText({ ride, gone, ahead }: Missed, from: string, lang: Lang): string {
+  const [zh, en] = ride.kind === 'rail' ? ['末班車', 'last train'] : ['末班公車', 'last bus'];
+  if (!ahead) return tr(lang, `可能趕不上${zh}`, `You might miss the ${en}`);
+  return gone
+    ? tr(lang, `${from}的${zh}已過`, `The ${en} from ${from} has left`)
+    : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);
 }
 
 /** The stop strip: up to two passed stops, where the bus is, the stops ahead and the get-off stop (5 dots at most). */

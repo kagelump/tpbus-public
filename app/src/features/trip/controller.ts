@@ -168,6 +168,7 @@ export class TripController {
     this.detector = null;
     this.stopKey = '';
     this.rows = [];
+    this.noBusAt = null;
     this.arrivals = [];
     this.s.set(null);
     this.d.feedsChanged?.();

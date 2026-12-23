@@ -20,11 +20,11 @@ const st = (id: string) => {
   return { lat, lon };
 };
 const north = (p: { lat: number; lon: number }, m: number) => ({ lat: p.lat + m / 111_195, lon: p.lon });
-const clock = (hhmm: string) => Date.parse(`2026-12-16T${hhmm}:00+08:00`);
+const clock = (time: string) => Date.parse(`2026-12-16T${time.length > 5 ? time : `${time}:00`}+08:00`);
 
 /** One bus route past two stops, 05:00 to 23:00 by the timetable, every 10 minutes. */
-const STOPS = { P: { lat: 25.2, lon: 121.7 }, Q: { lat: 25.23, lon: 121.7 } };
-const visits = Object.keys(STOPS).map((s, i) => ({
+const STOPS = { P: { lat: 25.2, lon: 121.7 }, Q: { lat: 25.23, lon: 121.7 }, R: { lat: 25.4, lon: 121.9 }, S: { lat: 25.5, lon: 121.9 } };
+const visits = ['P', 'Q'].map((s, i) => ({
   routeId: 'tpe:B',
   direction: 0,
   stopId: `tpe:B:${i}`,
@@ -32,6 +32,8 @@ const visits = Object.keys(STOPS).map((s, i) => ({
   locationId: `tpe:${s}`,
   name: s,
 }));
+/** And an hourly coach, 15:05 to 19:05, whose next trip can be further off than the planner waits. */
+const coach = ['R', 'S'].map((s, i) => ({ routeId: 'kl:C', direction: 0, stopId: `kl:C:${i}`, seq: i, locationId: `tpe:${s}`, name: s }));
 const SVC = { first: '05:00', last: '23:00', peakHeadway: '1010', offPeakHeadway: '1010', note: null };
 const INDEX = {
   version: 1,
@@ -40,9 +42,18 @@ const INDEX = {
   locations: Object.fromEntries(
     Object.entries(STOPS).map(([s, p]) => [`tpe:${s}`, { id: `tpe:${s}`, name: s, address: '', bearing: '', ...p }]),
   ),
-  routes: { 'tpe:B': { id: 'tpe:B', name: 'B', departure: '', destination: '', operator: '', service: { 0: SVC } } },
-  sequences: { 'tpe:B:0': visits },
-  visitsByLocation: Object.fromEntries(visits.map(v => [v.locationId, [v]])),
+  intercity: {
+    live: {},
+    timetable: {
+      'kl:C:0': { trips: [905, 965, 1025, 1085, 1145].map(m => ({ days: 127, at: [m, m + 20], sub: '' })), headways: [], noService: [] },
+    },
+  },
+  routes: {
+    'kl:C': { id: 'kl:C', name: 'C', departure: '', destination: '', operator: '' },
+    'tpe:B': { id: 'tpe:B', name: 'B', departure: '', destination: '', operator: '', service: { 0: SVC } },
+  },
+  sequences: { 'tpe:B:0': visits, 'kl:C:0': coach },
+  visitsByLocation: Object.fromEntries([...visits, ...coach].map(v => [v.locationId, [v]])),
   stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
 } as unknown as StaticIndex;
 const NET = buildTransitNetwork(INDEX, metro);
@@ -74,10 +85,10 @@ function start(from: PlanEnd, to: PlanEnd, hhmm: string, o: { arm?: boolean; pic
     ...(o.arm ? { arm: { origin: from, departAt: null } } : {}),
   });
   /** Until `hhmm`, polls every 20 s, with a fix at `p` each time (null: none comes). */
-  const until = async (hhmm: string, p: { lat: number; lon: number } | null) => {
+  const until = async (hhmm: string, p: { lat: number; lon: number } | null, accuracy = 10) => {
     while (now < clock(hhmm)) {
       now += 20_000;
-      if (p) onFix((fix = { ...p, at: now, accuracy: 10 }));
+      if (p) onFix((fix = { ...p, at: now, accuracy }));
       const due = timers.filter(t => t.at <= now);
       timers = timers.filter(t => t.at > now);
       for (const t of due) t.fn();
@@ -103,7 +114,7 @@ describe('the last train', () => {
     const end = v.steps.at(-1)!;
     expect(end).toMatchObject({ kind: 'place', role: 'destination', time: null, aria: 'There' });
     v = await t.until('23:41', near);
-    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last train gone', train: { line: 'A' } });
+    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last train has left', train: { line: 'A' } });
     expect([v.arrive, v.steps]).toEqual(['', []]);
     // Planned again, in the sheet; no time in the pill.
     expect(tripPillHtml(v, 'en')).not.toMatch(/\d\d:\d\d/);
@@ -138,11 +149,47 @@ describe('the last train', () => {
     expect((await t.until('23:30', far)).now.kind).toBe('armed');
     expect((await t.until('23:41', far)).now.kind).toBe('missed');
   });
+  /** A point along the ride's track. */
+  const along = (it: Itinerary, share: number) => {
+    const path = (it.legs.find(l => l.kind === 'rail') as RailLeg).path;
+    const p = path[Math.floor(path.length * share)]!;
+    return { lon: p[0]!, lat: p[1]! };
+  };
+  it('first fixes since below ground on the way of the train: on it, never "gone", waited for or walked to', async () => {
+    for (const from of [st('A1'), st('BL12')]) {
+      const t = start({ ...from, station: from.lat === st('A1').lat ? 'A1' : 'BL12' }, station('A12'), '23:16');
+      await t.until('23:20', from);
+      await t.until('23:50', null);
+      expect(t.c.view.get()!.now.kind).not.toBe('missed');
+      for (const [i, time] of ['23:50:20', '23:50:40', '23:51:20'].entries()) {
+        const v = await t.until(time, along(t.it, 0.4 + i * 0.02), 65);
+        expect([v.now.kind === 'missed', v.late]).toEqual([false, undefined]);
+      }
+    }
+  });
+  it('an armed trip with no fix, or none since before it left, or one on its way: not said', async () => {
+    const blind = start(station('A1'), station('A12'), '23:20', { arm: true });
+    expect((await blind.until('23:45', null)).now.kind).toBe('armed');
+    const silent = start(station('A1'), station('A12'), '23:20', { arm: true });
+    await silent.until('23:24', north(st('A1'), 3000));
+    expect((await silent.until('23:45', null)).now.kind).toBe('armed');
+    expect((await silent.until('23:46', along(silent.it, 0.4))).now.kind).not.toBe('missed');
+  });
+  it('a warning is dropped once the train has left and no fix says who is on it', async () => {
+    const t = start(station('A1'), station('A12'), '23:20');
+    expect((await t.until('23:29', st('BL12'))).late).toBe('You might miss the last train');
+    const v = await t.until('23:55', null);
+    expect([v.late, v.now.kind]).toEqual([undefined, 'walk']);
+    expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
   it('of the line changed to: a late start says where it may be missed, in the walk and on board', async () => {
     const pick = (i: Itinerary) => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA';
     const t = start(station('R16'), station('A12'), '23:00', { pick });
     const v = await t.until('23:20', north(st('R16'), 600));
-    expect([v.arrive, v.late]).toEqual(['', 'You might miss the last train at Taipei Main (Airport MRT)']);
+    expect([v.arrive, v.late]).toEqual(['', 'You might miss the last train from Taipei Main (Airport MRT)']);
+    // Left already: said as it is, with the way there still shown.
+    const late = await t.until('23:42', north(st('R16'), 600));
+    expect([late.now.kind, late.arrive, late.late]).toEqual(['walk', '', 'The last train from Taipei Main (Airport MRT) has left']);
   });
 });
 
@@ -159,14 +206,39 @@ it('no "first train" once it has left: the next one’s frequency, and an arriva
   expect(v.arrive).not.toBe(`~${new Date(t.it.arriveAt + 8 * 3_600_000).toISOString().slice(11, 16)}`);
 });
 
+it('a long wait on the platform stays in the arrival on board', async () => {
+  const t = start(station('A1'), station('A12'), '10:30');
+  const minutes = (v: { arrive: string }) => Number(v.arrive.slice(1, 3)) * 60 + Number(v.arrive.slice(4));
+  const planned = minutes(t.c.view.get()!);
+  const waited = minutes(await t.until('10:46', st('A1')));
+  expect(waited).toBeGreaterThan(planned + 3);
+  const path = (t.it.legs.find(l => l.kind === 'rail') as RailLeg).path;
+  const p = path[Math.floor(path.length / 3)]!;
+  const v = await t.until('10:52', { lon: p[0]!, lat: p[1]! });
+  expect(v.now.kind).toMatch(/ride|getOff/);
+  expect(minutes(v)).toBe(waited);
+});
+
 describe('the last bus', () => {
+  it('with no fix since it left: the rider may be on it', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50');
+    await t.until('22:58', STOPS.P);
+    expect((await t.until('23:10', null)).now.kind).toBe('wait');
+  });
   it('gone while the rider stays at the stop: said two minutes on, not as it pulls out', async () => {
     const t = start(STOPS.P, STOPS.Q, '22:50');
     expect(t.it.legs.some(l => l.kind === 'bus')).toBe(true);
     expect((await t.until('23:00', STOPS.P)).now.kind).toBe('wait');
     const v = await t.until('23:06', STOPS.P);
-    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus gone', badge: { label: 'B' } });
+    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus has left', badge: { label: 'B' } });
     expect(v.arrive).toBe('');
+  });
+  it('an hourly coach just missed is not the last one; the last one is', async () => {
+    const t = start(STOPS.R, STOPS.S, '15:00');
+    expect(t.it.legs.find(l => l.kind === 'bus')).toMatchObject({ routeId: 'kl:C', wait: 'timetable' });
+    for (const time of ['15:09', '15:14', '15:40']) expect((await t.until(time, STOPS.R)).now.kind, time).toBe('wait');
+    const end = start(STOPS.R, STOPS.S, '19:00');
+    expect((await end.until('19:10', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
   });
   it('before the day’s first bus: not gone', async () => {
     const t = start(STOPS.P, STOPS.Q, '04:40');
@@ -179,7 +251,7 @@ it('Plan again asks the screen for it', () => {
   const view = new TripSheetView(sheet, document.createElement('div'), { end: () => {} });
   let asked = 0;
   view.again = () => void asked++;
-  view.render({ place: 'X', arrive: '', steps: [], now: { kind: 'missed', title: 'Last bus gone', place: 'P' } }, 'en');
+  view.render({ place: 'X', arrive: '', steps: [], now: { kind: 'missed', title: 'Last bus has left', place: 'P' } }, 'en');
   sheet.querySelector<HTMLElement>('[data-act="again"]')!.click();
   expect(asked).toBe(1);
 });

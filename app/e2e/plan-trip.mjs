@@ -440,7 +440,7 @@ try {
   await clockTo('23:41');
   await go([25.0845, 121.525], 1000); // away from the station
   await page.locator('#trip-sheet .tp-missed').waitFor({ timeout: 30000 });
-  assert.match((await page.locator('#trip-sheet').textContent()) ?? '', /Last train gone.*Taipei Main \(Airport MRT\).*last 23:38/);
+  assert.match((await page.locator('#trip-sheet').textContent()) ?? '', /Last train has left.*Taipei Main \(Airport MRT\).*last 23:38/);
   assert.equal(await pill(), '⚑Airport Terminal 1 Station', 'no arrival time holds');
   await page.locator('#trip-sheet [data-act="again"]').click();
   await page.locator('#plan-sheet:not([hidden])').waitFor({ timeout: 15000 });

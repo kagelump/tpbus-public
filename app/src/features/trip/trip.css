@@ -115,9 +115,7 @@
   font-size: 15px;
   color: var(--muted, #5b6670);
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 #trip-sheet .tp-pin::before {
   content: '';

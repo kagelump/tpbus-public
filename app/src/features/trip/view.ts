@@ -208,7 +208,12 @@ export class TripSheetView {
     const ui = this.ui && { timePanel: null, maps: this.ui.maps(), now: this.ui.now() };
     const sheet = tripSheetHtml(v, lang, ui),
       pill = tripPillHtml(v, lang);
-    if (sheet !== this.sheetHtml) this.sheet.innerHTML = this.sheetHtml = sheet;
+    if (sheet !== this.sheetHtml) {
+      // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
+      const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
+      this.sheet.innerHTML = this.sheetHtml = sheet;
+      if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
+    }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
   }
   set hidden(h: boolean) {

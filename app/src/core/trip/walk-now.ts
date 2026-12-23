@@ -6,7 +6,7 @@ import { walkSeconds, type TransitNetwork } from '../planner/network';
 import { TRANSFER_BUFFER_S } from '../planner/router';
 import { headwayWait, type WaitEstimate } from '../planner/timing';
 import type { Itinerary, Leg, PlannerWalks, RailLeg, RideLeg, WalkInfo, WalkLeg } from '../planner/router';
-import { currentBus, street, type TripState } from './trip';
+import { currentBus, street, type TripFix, type TripState } from './trip';
 
 /** Within this of the plan's own start, the plan's walk is still the walk. */
 const AT_START_M = 15;
@@ -24,17 +24,39 @@ const FIX_FRESH_MS = 60_000;
 /** A train this long past its minute has left. */
 const LATE_MS = 60_000;
 
-/** The day's last service of a ride that the rider has not caught: `gone`, or not to be caught at this pace. */
+/** A bus: the stop's rows empty as it pulls out, before the rider's speed says they are on it. */
+const BUS_LATE_MS = 2 * 60_000;
+/** A rider seen this close to where they board, or to where they were before a last service left, did not take it. */
+const BEHIND_M = 300;
+/** Nor one this far from the way it goes. */
+const OFF_WAY_M = 500;
+
+/**
+ * The day's last service of a ride that the rider has not caught: it has left (`gone`), or will have at this pace. `ahead`: not of the
+ * next ride but of one changed to later.
+ */
 export interface Missed {
   ride: RideLeg;
   gone: boolean;
+  ahead: boolean;
+}
+
+interface Followed {
+  itinerary: Itinerary;
+  /** How much later than planned the rider reaches the train at `leg`. */
+  leg: number;
+  lateMs: number;
+  /** They came from its station's other building. */
+  fromOther?: boolean;
+  /** Where they were last seen before the last service of the ride at `leg` left. */
+  before?: { ride: RideLeg; lat: number; lon: number };
+  /** How much later than planned the train waited for at `leg` leaves, as last seen from its platform: it stays so on board. */
+  left?: { leg: number; ms: number };
 }
 
 export class WalkNow {
   private last: { ride: RideLeg; walks: PlannerWalks | undefined; lat: number; lon: number; leg: WalkLeg } | null = null;
-  /** Of the itinerary followed: how much later than planned the rider reaches the train at `leg`, and whether they came from its
-   *  station's other building. */
-  private trip: { itinerary: Itinerary; leg: number; lateMs: number; fromOther?: boolean } | null = null;
+  private trip: Followed | null = null;
   /** Of the trip last asked for: the first ride whose last service is missed, so that no arrival time holds. */
   missed: Missed | null = null;
 
@@ -48,20 +70,27 @@ export class WalkNow {
     const trip = this.trip;
     const ride = currentBus(s);
     const here = s.last;
-    const boarding = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
-    if (ride && boarding && noBus && now >= ride.departAt) this.missed = { ride, gone: true };
-    // Not in position yet: the last train leaves without them.
-    if (s.stage === 'armed') {
-      if (ride && lastGone(net, ride, now)) this.missed = { ride, gone: true };
-      return s;
-    }
     if (!here) return s;
-    if (s.stage !== 'walk' || !ride) return this.later(s, trip, net);
+    const boarding = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
+    // Only a fix after the last one left, and not on its way, says that the rider is not on it: underground there is none.
+    let behind = true;
+    let aboard = false;
+    if (ride && boarding) {
+      const over = (at: number) => (ride.kind === 'rail' ? lastGone(net, ride, at) : noBus && noneLeft(net, ride, at - BUS_LATE_MS));
+      if (!over(here.at)) trip.before = { ride, lat: here.lat, lon: here.lon };
+      else {
+        behind = stayedBehind(net, ride, here, trip.before?.ride === ride ? trip.before : null);
+        if (behind) this.missed = { ride, gone: true, ahead: false };
+      }
+      aboard = !this.missed && over(now) && (!behind || now - here.at > FIX_FRESH_MS);
+    }
+    if (s.stage === 'armed') return s;
+    if (s.stage !== 'walk' || !ride) return this.later(s, trip, net, now, behind, aboard);
     const before = s.itinerary.legs[s.bus - 1];
     const planned = before?.kind === 'walk' ? before : null;
     // A change inside a station keeps the plan's minutes: it says nothing new about how late the trip is, only how far is left.
     if (planned?.change && planned.from.kind !== 'origin') {
-      const moved = this.later(s, trip, net);
+      const moved = this.later(s, trip, net, now, behind, aboard);
       const legs = moved.itinerary.legs.slice();
       const to = street(ride.from);
       legs[s.bus - 1] = { ...(legs[s.bus - 1] as WalkLeg), straightM: distM(here.lat, here.lon, to.lat, to.lon) };
@@ -80,12 +109,11 @@ export class WalkNow {
     // Standing still, the walk is still all ahead: it starts now. Without a new fix nobody knows (a rider going underground has none).
     const at = Math.max(here.at, Math.min(now, here.at + FIX_FRESH_MS));
     const leg = { ...walk, departAt: at, arriveAt: at + walk.arriveAt - walk.departAt };
-    if (lastGone(net, ride, at)) this.missed = { ride, gone: true };
     if (ride.kind === 'rail') {
       trip.leg = s.bus;
       trip.lateMs = Math.max(0, leg.arriveAt - ride.readyAt);
     }
-    const moved = this.later(s, trip, net);
+    const moved = this.later(s, trip, net, now, behind, aboard);
     if (atStart && moved === s) return s;
     const legs = moved.itinerary.legs.slice();
     legs.splice(planned ? s.bus - 1 : s.bus, planned ? 1 : 0, leg);
@@ -93,36 +121,47 @@ export class WalkNow {
   }
 
   /**
-   * The trip under way with the rides from leg `leg` on later, its train reached `lateMs` after the plan's time, and no walk left
+   * The trip under way with the rides from leg `trip.leg` on later, its train reached `trip.lateMs` after the plan's time, and no walk left
    * uncounted: the rider is where they are. A wait takes up what it can: before the first train of the day, a later rider still takes that
-   * train. A rider seen on the platform after a train was due is waiting for the next one.
+   * train. A rider seen on the platform after a train was due is waiting for the next one. `aboard`: they may be on the last one.
    */
-  private later(s: TripState, { leg: from, lateMs }: { leg: number; lateMs: number }, net: TransitNetwork): TripState {
+  private later(s: TripState, trip: Followed, net: TransitNetwork, now: number, behind: boolean, aboard: boolean): TripState {
     const ride = currentBus(s);
     const noted = ride?.kind === 'rail' && ride.notCounted;
+    const waiting = s.stage === 'wait' && ride?.kind === 'rail';
     // Still there: the train due then has not taken them, a minute allowed for one that runs late.
-    const seen = s.stage === 'wait' && ride?.kind === 'rail' ? s.last!.at - LATE_MS : 0;
-    if (!lateMs && !noted && seen <= (ride?.readyAt ?? 0)) return s;
-    if (ride && seen && lastGone(net, ride, s.last!.at)) this.missed = { ride, gone: true };
+    const seen = waiting && behind && whereBoarded(ride, s.last!) ? s.last!.at - LATE_MS : 0;
+    if (!trip.lateMs && !trip.left && !noted && seen <= (ride?.readyAt ?? 0)) return s;
     /** The rides behind the rider, or under way. */
-    const taken = s.bus < 0 ? Infinity : s.stage === 'walk' || s.stage === 'wait' ? s.bus - 1 : s.bus;
-    let ms = lateMs;
+    const taken = s.bus < 0 ? Infinity : (s.stage === 'walk' || s.stage === 'wait') && !aboard ? s.bus - 1 : s.bus;
+    let ms = trip.lateMs;
     const legs = s.itinerary.legs.map((l, i): Leg => {
-      if (i < from) return l;
+      if (i < trip.leg) return l;
       if (l.kind === 'walk') return { ...l, departAt: l.departAt + ms, arriveAt: l.arriveAt + ms };
-      const change = i > from;
-      const here = l === ride ? seen : 0;
+      const change = i > trip.leg;
+      const here = l === ride && seen > l.readyAt ? seen : 0;
       let readyAt = l.readyAt + ms;
-      let wait = ms ? waitAt(net, l, readyAt, change) : undefined;
-      // On the platform already, sooner than the walk said.
-      if (wait === null && here && here < readyAt) wait = waitAt(net, l, (readyAt = Math.max(here, l.readyAt)), change);
-      if (wait === null && i > taken) this.missed ??= { ride: l, gone: false };
-      // Caught all the same: it was the last one, at the latest.
-      if (wait === null && i <= taken) ms = l.kind === 'rail' && l.lastTrainAt ? Math.max(0, l.lastTrainAt - l.departAt) : 0;
-      const planned = wait && waitAt(net, l, l.readyAt, change);
-      if (wait && planned) ms = Math.max(0, readyAt - l.readyAt + (wait.waitS - planned.waitS) * 1000);
-      ms = Math.max(ms, here - l.departAt);
-      if (here > readyAt) wait = waitAt(net, l, (readyAt = here), change) ?? wait;
+      let wait = ms || here ? waitAt(net, l, readyAt, change) : undefined;
+      if (!here && trip.left?.leg === i) ms = trip.left.ms;
+      else {
+        // On the platform already, sooner than the walk said.
+        if (wait === null && here && here < readyAt) wait = waitAt(net, l, (readyAt = here), change);
+        if (wait === null && i > taken) this.missed ??= { ride: l, gone: noneLeft(net, l, now - LATE_MS), ahead: l !== ride };
+        // Caught all the same: it was the last one, at the latest.
+        if (wait === null && i <= taken) ms = l.kind === 'rail' && l.lastTrainAt ? Math.max(0, l.lastTrainAt - l.departAt) : 0;
+        const planned = wait && waitAt(net, l, l.readyAt, change);
+        if (wait && planned) ms = Math.max(0, readyAt - l.readyAt + (wait.waitS - planned.waitS) * 1000);
+        if (here) {
+          const next = here > readyAt ? waitAt(net, l, here, change) : wait;
+          // The day's first train went without them: from then on, the usual wait.
+          const first = wait && wait.headwayS === undefined ? readyAt + wait.waitS * 1000 : Infinity;
+          if (next?.headwayS !== undefined && here >= first) ms = Math.max(ms, first + next.waitS * 1000 - l.departAt);
+          ms = Math.max(ms, here - l.departAt);
+          trip.left = { leg: i, ms };
+          readyAt = Math.max(readyAt, here);
+          wait = next ?? wait;
+        }
+      }
       const times = { readyAt, departAt: l.departAt + ms, arriveAt: l.arriveAt + ms };
       if (l.kind === 'bus') return { ...l, ...times };
       const { notCounted: _, ...rail } = l;
@@ -184,17 +223,78 @@ export class WalkNow {
   }
 }
 
-/** What a ride's timetable says when its stop is reached at `at`: the wait, or null (its last one has gone). Undefined: unknown. */
-function waitAt(net: TransitNetwork, ride: RideLeg, at: number, change: boolean): WaitEstimate | null | undefined {
-  const on = net.indexOf.get(ride.from.locationId);
-  const p = net.patterns?.find(q => q.routeId === ride.routeId && q.direction === ride.direction && q.stops.includes(on ?? -1));
-  if (!p) return undefined;
-  const ready = (t: number) => t + (change && ride.kind === 'bus' ? TRANSFER_BUFFER_S * 1000 : 0);
-  const ask = (t: number) => headwayWait(p, p.stops.indexOf(on!), ready(t), { rides: change ? 1 : 0 });
-  // Null at the plan's own time too: a live bus outside its timetable, which says nothing.
-  return ask(at) ?? (at > ride.readyAt && ask(ride.readyAt) ? null : undefined);
+/** A ride's pattern and where on it the rider boards and gets off. */
+function patternFor(net: TransitNetwork, ride: RideLeg) {
+  const on = net.indexOf.get(ride.from.locationId) ?? -1,
+    off = net.indexOf.get(ride.to.locationId) ?? -1;
+  const p = net.patterns?.find(q => q.routeId === ride.routeId && q.direction === ride.direction && q.stops.includes(on));
+  if (!p) return null;
+  const pos = p.stops.indexOf(on);
+  return { p, pos, end: p.stops.indexOf(off, pos + 1) };
 }
 
-/** Whether a ride's last train had left by `at`, a minute allowed for one that runs late. */
+/** The wait for a ride whose stop is reached at `at`, however long, or null: no service left before the night's end. */
+function askLater(net: TransitNetwork, ride: RideLeg, at: number, change: boolean): WaitEstimate | null | undefined {
+  const f = patternFor(net, ride);
+  if (!f) return undefined;
+  const bufferMs = change && ride.kind === 'bus' ? TRANSFER_BUFFER_S * 1000 : 0;
+  const ask = (t: number) => headwayWait(f.p, f.pos, t + bufferMs, { rides: change ? 1 : 0 });
+  const now = ask(at);
+  if (now) return now;
+  // The planner's wait is null as well where the next one is only far off (an hourly coach): look on, to 03:30.
+  const minute = Math.floor(at / 60_000 + 8 * 60) % 1440;
+  const until = at + ((NIGHT_ENDS_MIN - minute + 1440) % 1440) * 60_000;
+  for (let t = at + LOOK_ON_MS; t < until; t += LOOK_ON_MS) {
+    const w = ask(t);
+    if (w) return { ...w, waitS: w.waitS + (t - at) / 1000 };
+  }
+  return null;
+}
+const LOOK_ON_MS = 30 * 60_000;
+const NIGHT_ENDS_MIN = 3.5 * 60;
+
+const noneLeft = (net: TransitNetwork, ride: RideLeg, at: number): boolean => askLater(net, ride, at, false) === null;
+
+/** As `askLater`, but unknown (undefined) where the timetable had none at the plan's own time either: a live bus outside it. */
+function waitAt(net: TransitNetwork, ride: RideLeg, at: number, change: boolean): WaitEstimate | null | undefined {
+  const w = askLater(net, ride, at, change);
+  return w !== null ? w : at > ride.readyAt && askLater(net, ride, ride.readyAt, change) ? null : undefined;
+}
+
+/** Whether a train ride's last train had left by `at`, a minute allowed for one that runs late. */
 const lastGone = (net: TransitNetwork, ride: RideLeg, at: number): boolean =>
   ride.kind === 'rail' && waitAt(net, ride, at - LATE_MS, false) === null;
+
+/** Whether a fix is about where the rider boards. */
+const whereBoarded = (ride: RideLeg, f: TripFix): boolean =>
+  [ride.from, street(ride.from)].some(p => distM(f.lat, f.lon, p.lat, p.lon) <= BEHIND_M);
+
+/** Whether a fix after the last service left shows a rider it left behind: about where they board or were `before`, or off its way. */
+function stayedBehind(net: TransitNetwork, ride: RideLeg, here: TripFix, before: { lat: number; lon: number } | null): boolean {
+  const m = (p: { lat: number; lon: number }) => distM(here.lat, here.lon, p.lat, p.lon);
+  if (whereBoarded(ride, here) || (before && m(before) <= BEHIND_M)) return true;
+  const f = ride.kind === 'bus' ? patternFor(net, ride) : null;
+  const way: (readonly [number, number])[] =
+    ride.kind === 'rail'
+      ? ride.path
+      : f
+        ? [...f.p.stops.subarray(f.pos, f.end + 1)].filter(x => x >= 0).map(x => [net.lon[x]!, net.lat[x]!] as const)
+        : [];
+  return way.length > 1 && offWayM(here, way) > OFF_WAY_M + (here.accuracy ?? 0);
+}
+
+/** Metres from a point to a line of [lon, lat] points. */
+function offWayM(p: { lat: number; lon: number }, way: readonly (readonly [number, number])[]): number {
+  const kx = 111_195 * Math.cos((p.lat * Math.PI) / 180);
+  const xy = way.map(([lon, lat]) => [(lon - p.lon) * kx, (lat - p.lat) * 111_195] as const);
+  let best = Infinity;
+  for (let i = 1; i < xy.length; i++) {
+    const [ax, ay] = xy[i - 1]!,
+      [bx, by] = xy[i]!;
+    const dx = bx - ax,
+      dy = by - ay;
+    const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}

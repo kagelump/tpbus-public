@@ -680,9 +680,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   min-width: 0;
 }
 :is(#plan-sheet, #trip-sheet) .pl-stop {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 :is(#plan-sheet, #trip-sheet) .pl-rline {
   display: flex;
