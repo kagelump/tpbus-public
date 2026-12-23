@@ -80,9 +80,12 @@ export class StopTiles {
     // A touch's events all go to the element it began on, and no further once a repaint has taken that out of the page: so its end is
     // listened for there. An end that never came is forgotten at the next touch.
     const lifted = (e: Event) => {
-      const { changedTouches, targetTouches } = e as TouchEvent;
+      const { changedTouches, targetTouches, touches } = e as TouchEvent;
       for (const t of changedTouches) this.fingers.delete(t.identifier);
-      if (!targetTouches.length) for (const type of ENDS) e.currentTarget!.removeEventListener(type, lifted);
+      if (!touches.length) this.down = false; // its pointerup may have gone to a card no longer in the page
+      // Not for an end that bubbled up from a finger on an element inside this one: the finger here is still down.
+      if (e.target === e.currentTarget && !targetTouches.length)
+        for (const type of ENDS) e.currentTarget!.removeEventListener(type, lifted);
       touched();
     };
     cards.addEventListener(

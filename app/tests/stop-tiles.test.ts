@@ -195,12 +195,41 @@ describe('StopTiles (features/stop/tiles)', () => {
     expect(show('A|a', next, rows)).toEqual(['2', '1']);
     at(22_000 + HOLD_MS);
     expect(show('A|a', next, rows)).toEqual(['1', '2']);
+    // Two fingers, one on a card and one on its text: the text's lifts first, and the card's end is still heard.
+    const outer = cards.appendChild(document.createElement('div')),
+      inner = outer.appendChild(document.createElement('span'));
+    const end = (el: Element, id: number, left: number[]) =>
+      el.dispatchEvent(
+        Object.assign(new Event('touchend', { bubbles: true }), {
+          changedTouches: [{ identifier: id }],
+          touches: left.map(identifier => ({ identifier })),
+          targetTouches: [],
+        }),
+      );
+    send(outer, 'touchstart', [1], [1]);
+    send(inner, 'touchstart', [2], [1, 2]);
+    end(inner, 2, [1]);
+    at(22_500);
+    const back = result();
+    expect(show('A|a', back, [row('1', 4), row('2', 3)])).toEqual(['1', '2']);
+    end(outer, 1, []);
+    at(22_500 + HOLD_MS);
+    expect(show('A|a', back, [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
+    // A press whose pointerup went to a card repainted away: the touch's end lets go of it.
+    press();
+    send(inner, 'touchstart', [3], [3]);
+    outer.remove();
+    end(inner, 3, []);
+    at(22_900);
+    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+    at(22_800 + HOLD_MS);
+    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
     // An end that never came holds only until the next touch.
     const other = cards.appendChild(document.createElement('div'));
     send(other, 'touchstart', [9], [9]);
     send(other, 'touchstart', [10], [10]);
     send(other, 'touchend', [10], []);
-    at(23_000);
+    at(24_000);
     expect(show('A|a', result(), [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
     tiles.reset();
   });
