@@ -16,8 +16,8 @@ export class PlaceData {
   private readonly places: Places;
   /** The house numbers loading now, by source. */
   private refining = new Map<number, Promise<void>>();
-  /** When house numbers last failed to load: their rows say so, and are not asked for again by each keystroke. */
-  private failedAt = -Infinity;
+  /** When each source's house numbers last failed to load: they are not asked for again by each keystroke. */
+  private failedAt = new Map<number, number>();
   private retried = false;
   /** How each recent query was ranked (by limit and query: the search screen's and the trip picker's), so refine loads the house
    *  numbers of the streets that search showed. */
@@ -44,7 +44,10 @@ export class PlaceData {
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
     const rows = placeRows(this.places, searchPlaces(this.places.index, q, rank), lang, from);
-    return this.failed ? rows.map(r => (r.pending ? { ...r, failed: true } : r)) : rows;
+    if (!rows.some(r => r.pending)) return rows;
+    // still pending with nothing left to wait for: they could not be loaded
+    const failed = this.missing(q, rank).every(src => this.failed(src));
+    return failed ? rows.map(r => (r.pending ? { ...r, failed } : r)) : rows;
   }
 
   /** `rows` for the search list. */
@@ -56,31 +59,35 @@ export class PlaceData {
     return a ? (lang === 'en' && a.nameEn) || a.name : '';
   }
 
-  private get failed(): boolean {
-    return this.now() - this.failedAt < PLACES_RETRY_MS;
+  private failed(src: number): boolean {
+    return this.now() - (this.failedAt.get(src) ?? -Infinity) < PLACES_RETRY_MS;
+  }
+  /** The sources `q` still needs house numbers from. */
+  private missing(q: string, rank?: AddressRank & { limit: number }): number[] {
+    const { index } = this.places;
+    return addressSources(index, q, rank?.limit, rank).filter(src => !index.addresses.packs.has(src));
   }
   /** The rider asked to try again. */
   retry(): void {
-    this.failedAt = -Infinity;
+    this.failedAt.clear();
     this.retried = true;
   }
 
   /** Load the house numbers an address query needs (`limit`: the search's); resolves true when any loaded or failed (search again for the
    *  rows as they are now). */
   async refine(q: string, limit: number): Promise<boolean> {
-    if (this.failed) return false;
-    const { index } = this.places;
-    const book = index.addresses;
-    let changed = false;
     const rank = this.rankOf.get(`${limit} ${q}`);
-    for (const src of addressSources(index, q, rank?.limit, rank)) {
-      if (book.packs.has(src)) continue;
+    let changed = false;
+    for (const src of this.missing(q, rank)) {
+      if (this.failed(src)) continue;
       // an earlier query may be loading it: this one waits for the same load, or its row would never hear of it
       let load = this.refining.get(src);
       if (!load) this.refining.set(src, (load = this.loadNumbers(src).finally(() => this.refining.delete(src))));
       await load;
       changed = true;
     }
+    // Those that failed, failed together: on a slow network the first would otherwise be due again when the last fails, without end.
+    if (changed) for (const src of this.missing(q, rank)) if (this.failedAt.has(src)) this.failedAt.set(src, this.now());
     return changed;
   }
 
@@ -95,7 +102,7 @@ export class PlaceData {
       console.warn('[tpbus] house numbers failed to load', s.layer, s.region, err);
       this.onFailed(err);
       await shown;
-      this.failedAt = this.now();
+      this.failedAt.set(src, this.now());
     }
   }
 }

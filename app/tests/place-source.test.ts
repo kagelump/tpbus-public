@@ -7,10 +7,11 @@ import { PlaceSource, PLACES_RETRY_MS, RETRY_SHOWN_MS } from '../src/app/place-s
 import { buildPlaces, packPlaces, unpackPlaces, type WirePlaces } from '../src/core/places/transfer';
 
 const file = (name: string) => new Uint8Array(readFileSync(join(__dirname, 'fixtures/places', name)));
-const wire = async (): Promise<WirePlaces> =>
+const LIE = { layer: 'osm', region: 'LIE', tar: file('osm.LIE.addresses.tar') } as const;
+const wire = async (addresses: Parameters<typeof buildPlaces>[0]['addresses'] = [LIE]): Promise<WirePlaces> =>
   packPlaces(
     await buildPlaces({
-      addresses: [{ layer: 'osm', region: 'LIE', tar: file('osm.LIE.addresses.tar') }],
+      addresses,
       pois: [file('osm.LIE.pois.tar')],
       admin: () => file('osm.admin.tar'),
     }),
@@ -30,7 +31,7 @@ beforeEach(() => {
         workers++;
       }
       postMessage() {
-        void gate.then(wire).then(w => this.onmessage?.({ data: { wire: w } }));
+        void gate.then(() => wire()).then(w => this.onmessage?.({ data: { wire: w } }));
       }
       terminate() {}
     },
@@ -168,5 +169,57 @@ describe('house numbers', () => {
     fetched.mockImplementation(async () => gzipFile());
     expect(await data.refine(address, 8)).toBe(true);
     expect(search().some(r => r.pending)).toBe(false);
+  });
+
+  it('still loads another county\u2019s after one county\u2019s failed', async () => {
+    const TPE = { layer: 'gov', region: 'TPE', tar: file('synthetic-gov.addresses.tar') } as const;
+    const data = new PlaceData(
+      await wire([LIE, TPE]),
+      'http://x/places/',
+      () => {},
+      () => 0,
+    );
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).includes('LIE')) throw new TypeError('offline');
+      return new Response(TPE.tar as BodyInit);
+    });
+    data.search(address, 'zh-Hant', null, 8);
+    await data.refine(address, 8);
+    const other = '重慶南路一段122號';
+    const before = data.search(other, 'zh-Hant', null, 8)[0]!;
+    expect(before.pending).toBe(true);
+    expect(before.failed).toBeUndefined();
+    expect(await data.refine(other, 8)).toBe(true);
+    expect(data.search(other, 'zh-Hant', null, 8).some(r => r.pending)).toBe(false);
+    expect(data.search(address, 'zh-Hant', null, 8)[0]!.failed).toBe(true);
+  });
+
+  it('stops after one round when several counties fail slowly', async () => {
+    let now = 0;
+    const amb = (layer: 'osm' | 'gov', region: string) => ({ layer, region, tar: file(`ambiguous.${layer}.${region}.addresses.tar`) });
+    const data = new PlaceData(
+      await wire([amb('osm', 'CHA'), amb('osm', 'NWT'), amb('gov', 'NWT')]),
+      'http://x/places/',
+      () => {},
+      () => now,
+    );
+    const fetched = vi.fn(async (): Promise<Response> => {
+      now += PLACES_RETRY_MS; // each takes as long to fail as the wait before the next try
+      throw new TypeError('timed out');
+    });
+    vi.stubGlobal('fetch', fetched);
+    const q = '中正路100號';
+    data.search(q, 'zh-Hant', null, 8);
+    expect(await data.refine(q, 8)).toBe(true);
+    const asked = fetched.mock.calls.length;
+    expect(asked).toBeGreaterThan(1);
+    expect(
+      data
+        .search(q, 'zh-Hant', null, 8)
+        .filter(r => r.pending)
+        .every(r => r.failed),
+    ).toBe(true);
+    expect(await data.refine(q, 8)).toBe(false);
+    expect(fetched).toHaveBeenCalledTimes(asked);
   });
 });

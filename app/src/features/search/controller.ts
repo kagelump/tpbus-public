@@ -114,6 +114,8 @@ export class SearchController {
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
   private composing = false;
+  /** The query 再試一次 was tapped for. */
+  private retriedFor = '';
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
     const { input, results } = d;
@@ -190,6 +192,8 @@ export class SearchController {
     results.addEventListener('mousedown', e => isRetry(e) && e.preventDefault());
     results.addEventListener('click', e => {
       if (isRetry(e)) {
+        if (results.contains(document.activeElement)) focusControl(input, false); // pressed from a keyboard
+        this.retriedFor = input.value.trim();
         d.places?.retry();
         return this.render();
       }
@@ -350,8 +354,11 @@ export class SearchController {
     const metro = this.d.metro?.section(q) ?? null;
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
+    /** Why places, or an address's house numbers, are missing from the list. */
+    const problem =
+      placeState === 'failed' || this.placeRows.slice(0, MAX_PLACE_ROWS).some(r => r.failed) ? placeNote(lang, placeState!) : '';
     /** The places are not in: with no other match, that is what the list says, not "no match". */
-    const unread = placeState === 'loading' || placeState === 'failed';
+    const unread = placeState === 'loading' || (placeState === 'failed' && !none.loading);
     const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;
     const at = (this.metroAt = metro?.at === 'first' ? 0 : metro?.at === 'near' ? near : this.hits.length);
     const among = !!metro && at < this.hits.length;
@@ -369,9 +376,16 @@ export class SearchController {
       status,
       unread && !this.hits.length && !this.metroCount
         ? placeNote(lang, placeState!)
-        : searchResultsStatus(this.hits, lang, Math.min(this.placeRows.length, MAX_PLACE_ROWS), this.metroCount, none),
+        : searchResultsStatus(this.hits, lang, Math.min(this.placeRows.length, MAX_PLACE_ROWS), this.metroCount, none) +
+            (problem && tr(lang, '。', '. ') + problem),
     );
-    if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit') ?? input, true);
+    // The loading line is shorter than the failed one: a list scrolled to its end would show only part of it.
+    const again = results.querySelector('.place-retry');
+    if (again && q === this.retriedFor) {
+      this.retriedFor = '';
+      again.closest('li')!.scrollIntoView({ block: 'nearest' });
+    }
+    if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
     // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).
     const attempt = this.attempt;
     if (attempt) {
@@ -412,7 +426,9 @@ export class SearchController {
 }
 
 /** Only touch a live region when its text really changes, so rerenders do not repeat it. */
-const isRetry = (e: Event) => !!(e.target as HTMLElement).closest('.place-retry');
 function setText(el: HTMLElement, text: string) {
   if (el.textContent !== text) el.textContent = text;
 }
+
+/** On a failed line's 再試一次. */
+const isRetry = (e: Event) => !!(e.target as HTMLElement).closest('.place-retry');

@@ -324,8 +324,8 @@ export class PlanPicker {
       const t = e.target as HTMLElement;
       if (t.closest('.place-retry')) {
         d.places?.retry();
-        this.render(); // and again when the load ends
-        return this.input.focus({ preventScroll: true });
+        if (this.list.contains(document.activeElement)) this.input.focus({ preventScroll: true }); // pressed from a keyboard
+        return this.render(); // and again when the load ends
       }
       if (t.closest('.pk-back, .mp-cancel')) return this.mapOpen ? this.closeMap() : (this.endSearch(null), d.cancel());
       if (t.closest('.mp-set') && this.mapAt) {

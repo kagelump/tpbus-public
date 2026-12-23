@@ -351,6 +351,58 @@ describe('SearchController', () => {
     expect(document.activeElement).toBe(d.input);
   });
 
+  it('keeps a keyboard retry in the search box, and says a failure beside the other results', () => {
+    let state: 'failed' | 'loading' = 'failed';
+    const { ctl, d } = setup({
+      places: {
+        wants: () => true,
+        state: () => state,
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => void (state = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義敦化');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.hits.length).toBeGreaterThan(0);
+    expect(d.status.textContent).toMatch(/。無法載入地點和地址$/);
+    const button = d.results.querySelector<HTMLElement>('.place-retry')!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(document.activeElement).toBe(d.input); // not the first result
+    state = 'failed';
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    ctl.render();
+    expect(shown).toHaveBeenCalledTimes(1);
+    ctl.render(); // a later redraw leaves the list where the rider scrolled it
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
+  });
+
+  it('still says other cities are loading when places failed', () => {
+    const { d } = setup({
+      regionsLoading: () => true,
+      places: {
+        wants: () => true,
+        state: () => 'failed',
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => {},
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義路五段7號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toContain('其他縣市');
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
+  });
+
   it('redraws an open list when the house numbers arrive, and never reopens one closed since (a stop was chosen)', async () => {
     let loaded = (_: boolean) => {};
     const row = (pending: boolean): PlaceRow => ({

@@ -13,7 +13,10 @@ const km = (m: number, lang: Lang) =>
 export function placeRowLabel(r: PlaceRow, lang: Lang): string {
   const kind = r.kind === 'poi' ? tr(lang, '地點', 'Place') : tr(lang, '地址', 'Address');
   const parts = [kind, r.name, r.sub, r.distM === null ? '' : km(r.distM, lang)].filter(Boolean).join(tr(lang, '，', ', '));
-  if (r.pending) return r.failed ? parts : parts + tr(lang, '，正在載入門牌', ', loading house numbers');
+  if (r.pending)
+    return (
+      parts + (r.failed ? tr(lang, '，無法載入門牌', ', can’t load house numbers') : tr(lang, '，正在載入門牌', ', loading house numbers'))
+    );
   return (
     parts +
     (r.inArea
@@ -51,7 +54,7 @@ export function placeRowsHtml(rows: readonly PlaceRow[], lang: Lang): string {
     .join('');
   const credits = placeCredits(rows);
   const credit = credits.length ? `<li class="scope-label place-credit">${esc(credits.join(' · '))}</li>` : '';
-  const failed = rows.some(r => r.failed) ? `<li class="none">${placeFailedHtml(lang, 'ready')}</li>` : '';
+  const failed = rows.slice(0, MAX_PLACE_ROWS).some(r => r.failed) ? `<li class="none">${placeFailedHtml(lang, 'ready')}</li>` : '';
   return items + failed + credit;
 }
 
