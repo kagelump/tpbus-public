@@ -48,7 +48,10 @@
         {
           "placeId": "tpe:place-1001",
           "locationId": "tpe:loc-2001",
-          "coordinate": [121.5172, 25.0477],
+          "coordinate": [
+            121.5172,
+            25.0477
+          ],
           "label": "臺北車站",
           "role": "focused",
           "selected": true,
@@ -63,7 +66,10 @@
         {
           "placeId": "tpe:place-1002",
           "locationId": "tpe:loc-2003",
-          "coordinate": [121.518, 25.0479],
+          "coordinate": [
+            121.518,
+            25.0479
+          ],
           "label": "中山堂",
           "role": "relevant",
           "routeOccurrence": {
@@ -77,7 +83,10 @@
         {
           "placeId": "tpe:place-1003",
           "locationId": "tpe:loc-2004",
-          "coordinate": [121.5185, 25.0481],
+          "coordinate": [
+            121.5185,
+            25.0481
+          ],
           "label": "西門",
           "role": "context",
           "routeOccurrence": {
@@ -93,8 +102,14 @@
           "id": "next-bus",
           "kind": "nextBus",
           "points": [
-            [121.5176, 25.0478],
-            [121.5172, 25.0477]
+            [
+              121.5176,
+              25.0478
+            ],
+            [
+              121.5172,
+              25.0477
+            ]
           ]
         }
       ],
@@ -102,7 +117,10 @@
         {
           "id": "route-stop:0",
           "kind": "routeStop",
-          "anchor": [121.5172, 25.0477],
+          "anchor": [
+            121.5172,
+            25.0477
+          ],
           "text": "臺北車站",
           "emphasis": "selected",
           "priority": 8,
@@ -118,7 +136,10 @@
         {
           "id": "terminus:0",
           "kind": "terminus",
-          "anchor": [121.518, 25.0479],
+          "anchor": [
+            121.518,
+            25.0479
+          ],
           "text": "終點 中山堂",
           "emphasis": "normal",
           "priority": 6,
@@ -134,10 +155,19 @@
             "id": "tpe:R307:1~0"
           },
           "points": [
-            [121.5171, 25.0478],
-            [121.518, 25.0478]
+            [
+              121.5171,
+              25.0478
+            ],
+            [
+              121.518,
+              25.0478
+            ]
           ],
-          "cumulativeMetres": [0, 90]
+          "cumulativeMetres": [
+            0,
+            90
+          ]
         },
         {
           "ref": {
@@ -145,10 +175,19 @@
             "id": "tpe:R10443:0~shape"
           },
           "points": [
-            [121.5171, 25.0478],
-            [121.518, 25.0479]
+            [
+              121.5171,
+              25.0478
+            ],
+            [
+              121.518,
+              25.0479
+            ]
           ],
-          "cumulativeMetres": [0, 91],
+          "cumulativeMetres": [
+            0,
+            91
+          ],
           "shape": {
             "key": "tpe:R10443:0",
             "token": "f75bcb7d"
@@ -189,7 +228,10 @@
               "breakBefore": true
             }
           ],
-          "offsetMetres": [1.5, -0.5]
+          "offsetMetres": [
+            1.5,
+            -0.5
+          ]
         },
         {
           "id": "tpe:bus-307",
@@ -221,7 +263,10 @@
           "validUntilEpochMs": 1800000060000,
           "correction": "snap",
           "pointPosition": {
-            "coordinate": [121.5175, 25.0481],
+            "coordinate": [
+              121.5175,
+              25.0481
+            ],
             "headingDeg": 85
           }
         }
@@ -231,7 +276,10 @@
       "heads": [
         {
           "id": "sig:tpe:1234:N",
-          "coordinate": [121.5176, 25.0479],
+          "coordinate": [
+            121.5176,
+            25.0479
+          ],
           "bearingDeg": 180,
           "phases": [
             {
@@ -272,7 +320,10 @@
     "location": {
       "source": "estimatedJourney",
       "visibility": "visible",
-      "coordinate": [121.5172, 25.0478],
+      "coordinate": [
+        121.5172,
+        25.0478
+      ],
       "accuracyMetres": 12
     },
     "interaction": {
@@ -303,7 +354,10 @@
         "id": "watch:stop",
         "target": {
           "kind": "point",
-          "coordinate": [121.5172, 25.0477]
+          "coordinate": [
+            121.5172,
+            25.0477
+          ]
         },
         "marginPt": 0
       }

@@ -11,19 +11,33 @@
       "kind": "fit",
       "targets": [
         {
-          "points": [[121.5172, 25.0477]],
+          "points": [
+            [
+              121.5172,
+              25.0477
+            ]
+          ],
           "priority": "required"
         },
         {
           "points": [
-            [121.518, 25.0479],
-            [121.5185, 25.0481]
+            [
+              121.518,
+              25.0479
+            ],
+            [
+              121.5185,
+              25.0481
+            ]
           ],
           "priority": "preferred"
         }
       ],
       "constraints": {
-        "mutableAxes": ["center", "zoom"],
+        "mutableAxes": [
+          "center",
+          "zoom"
+        ],
         "preferredZoom": 17,
         "zoomRange": {
           "min": 14,

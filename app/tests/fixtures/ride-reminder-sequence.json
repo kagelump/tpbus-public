@@ -3,12 +3,29 @@
   "route": {
     "id": "tpe:ride-sim-fixture",
     "name": "Test route",
-    "stops": ["Boarding", "Middle", "Original stop", "New destination"],
+    "stops": [
+      "Boarding",
+      "Middle",
+      "Original stop",
+      "New destination"
+    ],
     "positions": [
-      [121.532, 25.037],
-      [121.534, 25.037],
-      [121.536, 25.037],
-      [121.538, 25.037]
+      [
+        121.532,
+        25.037
+      ],
+      [
+        121.534,
+        25.037
+      ],
+      [
+        121.536,
+        25.037
+      ],
+      [
+        121.538,
+        25.037
+      ]
     ]
   },
   "destinationOccurrence": 2,

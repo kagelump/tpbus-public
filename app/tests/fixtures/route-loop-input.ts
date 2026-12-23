@@ -24,3 +24,4 @@ export function routeLoopInput(o: { selected?: number } = {}) {
     loop: { direction: 1 as const, sequence: ['L1', 'L2', 'C2', 'X'].map((id, i) => visit(id, i, 1)), count: 2 },
   };
 }
+

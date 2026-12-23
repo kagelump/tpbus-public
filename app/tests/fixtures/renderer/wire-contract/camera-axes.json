@@ -10,7 +10,10 @@
     "target": {
       "kind": "axes",
       "axes": {
-        "center": [121.5171, 25.0478],
+        "center": [
+          121.5171,
+          25.0478
+        ],
         "zoom": 16.5,
         "bearingDeg": 30,
         "tilt": "tilted"

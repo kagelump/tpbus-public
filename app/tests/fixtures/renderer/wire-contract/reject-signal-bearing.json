@@ -10,7 +10,10 @@
         "heads": [
           {
             "id": "sig:tpe:1234:N",
-            "coordinate": [121.5176, 25.0479],
+            "coordinate": [
+              121.5176,
+              25.0479
+            ],
             "phases": [
               {
                 "state": "green",

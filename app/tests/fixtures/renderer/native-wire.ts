@@ -76,3 +76,4 @@ export function createWireMockBridge(opts: { maxCachedPaths?: number; protocolVe
 
   return { bridge, core };
 }
+

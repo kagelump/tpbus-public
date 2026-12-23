@@ -1,19 +1,75 @@
 {
   "app_session": {
-    "start": ["cold", "warm"],
-    "duration": ["under_10s", "10s_1m", "1_5m", "5_15m", "15m_plus", "unknown"],
-    "launch": ["under_1s", "1_2s", "2_4s", "4s_plus", "none", "unknown"],
-    "used_search": ["yes", "no"],
-    "used_stop": ["yes", "no"],
-    "used_route": ["yes", "no"],
-    "used_plan": ["yes", "no"],
-    "used_timetable": ["yes", "no"],
-    "used_bikes": ["yes", "no"],
-    "used_metro": ["yes", "no"],
-    "used_reminder": ["yes", "no"],
-    "searches": ["0", "1", "2_4", "5_plus"],
-    "stalls": ["0", "1", "2_4", "5_plus"],
-    "worst_stall": ["200_500ms", "500ms_1s", "1s_plus", "none"],
+    "start": [
+      "cold",
+      "warm"
+    ],
+    "duration": [
+      "under_10s",
+      "10s_1m",
+      "1_5m",
+      "5_15m",
+      "15m_plus",
+      "unknown"
+    ],
+    "launch": [
+      "under_1s",
+      "1_2s",
+      "2_4s",
+      "4s_plus",
+      "none",
+      "unknown"
+    ],
+    "used_search": [
+      "yes",
+      "no"
+    ],
+    "used_stop": [
+      "yes",
+      "no"
+    ],
+    "used_route": [
+      "yes",
+      "no"
+    ],
+    "used_plan": [
+      "yes",
+      "no"
+    ],
+    "used_timetable": [
+      "yes",
+      "no"
+    ],
+    "used_bikes": [
+      "yes",
+      "no"
+    ],
+    "used_metro": [
+      "yes",
+      "no"
+    ],
+    "used_reminder": [
+      "yes",
+      "no"
+    ],
+    "searches": [
+      "0",
+      "1",
+      "2_4",
+      "5_plus"
+    ],
+    "stalls": [
+      "0",
+      "1",
+      "2_4",
+      "5_plus"
+    ],
+    "worst_stall": [
+      "200_500ms",
+      "500ms_1s",
+      "1s_plus",
+      "none"
+    ],
     "stall_work": [
       "worker_message",
       "catalog_build",
@@ -36,8 +92,20 @@
       "worker_reply",
       "none"
     ],
-    "stall_screen": ["map", "search", "stop", "route", "plan", "unknown", "none"],
-    "stall_phase": ["startup", "running", "none"],
+    "stall_screen": [
+      "map",
+      "search",
+      "stop",
+      "route",
+      "plan",
+      "unknown",
+      "none"
+    ],
+    "stall_phase": [
+      "startup",
+      "running",
+      "none"
+    ],
     "stall_before": [
       "worker_message",
       "catalog_build",
@@ -60,31 +128,131 @@
       "worker_reply",
       "none"
     ],
-    "stall_renderer": ["not_started", "initializing", "first_frame_pending", "ready", "recovering", "failed", "unknown", "none"],
-    "stall_bridge": ["none", "under_250ms", "250ms_1s", "1s_plus", "unknown"],
-    "stall_fresh": ["yes", "no", "unknown", "none"],
-    "tap_issues": ["0", "1_plus"],
-    "location": ["ok", "off", "denied", "unsupported", "unknown"],
-    "lang": ["zh", "en"],
-    "low_power": ["yes", "no"],
-    "favorites": ["0", "1_5", "6_plus"],
-    "ended": ["hidden", "left", "restored"],
-    "form_factor": ["phone", "large", "tablet", "unknown"],
-    "reduced_motion": ["yes", "no"],
-    "clock_off": ["yes", "no", "unknown"]
+    "stall_renderer": [
+      "not_started",
+      "initializing",
+      "first_frame_pending",
+      "ready",
+      "recovering",
+      "failed",
+      "unknown",
+      "none"
+    ],
+    "stall_bridge": [
+      "none",
+      "under_250ms",
+      "250ms_1s",
+      "1s_plus",
+      "unknown"
+    ],
+    "stall_fresh": [
+      "yes",
+      "no",
+      "unknown",
+      "none"
+    ],
+    "tap_issues": [
+      "0",
+      "1_plus"
+    ],
+    "location": [
+      "ok",
+      "off",
+      "denied",
+      "unsupported",
+      "unknown"
+    ],
+    "lang": [
+      "zh",
+      "en"
+    ],
+    "low_power": [
+      "yes",
+      "no"
+    ],
+    "favorites": [
+      "0",
+      "1_5",
+      "6_plus"
+    ],
+    "ended": [
+      "hidden",
+      "left",
+      "restored"
+    ],
+    "form_factor": [
+      "phone",
+      "large",
+      "tablet",
+      "unknown"
+    ],
+    "reduced_motion": [
+      "yes",
+      "no"
+    ],
+    "clock_off": [
+      "yes",
+      "no",
+      "unknown"
+    ]
   },
   "plan_ended": {
-    "outcome": ["started", "left", "other"],
-    "result": ["options", "no_stops_near_start", "no_stops_near_end", "no_route", "blocked", "not_planned"],
-    "problem": ["no_origin", "no_destination", "no_location", "location_denied", "same", "none"],
-    "options": ["0", "1", "2_4", "5_plus"],
-    "changed_option": ["yes", "no"],
-    "live": ["yes", "no"],
-    "metro": ["yes", "no"]
+    "outcome": [
+      "started",
+      "left",
+      "other"
+    ],
+    "result": [
+      "options",
+      "no_stops_near_start",
+      "no_stops_near_end",
+      "no_route",
+      "blocked",
+      "not_planned"
+    ],
+    "problem": [
+      "no_origin",
+      "no_destination",
+      "no_location",
+      "location_denied",
+      "same",
+      "none"
+    ],
+    "options": [
+      "0",
+      "1",
+      "2_4",
+      "5_plus"
+    ],
+    "changed_option": [
+      "yes",
+      "no"
+    ],
+    "live": [
+      "yes",
+      "no"
+    ],
+    "metro": [
+      "yes",
+      "no"
+    ]
   },
   "reminder_ride": {
-    "mode": ["road", "stop_sequence", "proximity", "unknown"],
-    "outcome": ["triggered", "expired", "missed", "failed", "replaced", "cancelled", "other"],
+    "mode": [
+      "road",
+      "stop_sequence",
+      "proximity",
+      "unknown"
+    ],
+    "outcome": [
+      "triggered",
+      "expired",
+      "missed",
+      "failed",
+      "replaced",
+      "cancelled",
+      "other"
+    ],
     "cause": [
       "none",
       "permission",
@@ -100,16 +268,74 @@
       "platform",
       "other"
     ],
-    "alert": ["next", "qualified", "unknown", "none"],
-    "stops_left": ["0", "1", "2", "3_plus", "unknown", "none"],
-    "distance": ["0_100m", "100_250m", "250_500m", "500m_1km", "1km_plus", "unknown", "none"],
-    "lead": ["0_30s", "30_60s", "60_120s", "120s_plus", "unknown", "none"],
-    "fixes": ["0", "1_20", "20_100", "100_plus", "unknown"],
-    "stale": ["none", "under_10pct", "10pct_plus", "unknown"],
-    "inaccurate": ["none", "under_10pct", "10pct_plus", "unknown"],
-    "off_route": ["none", "under_10pct", "10pct_plus", "unknown"],
-    "ambiguous": ["none", "under_10pct", "10pct_plus", "unknown"],
-    "longest_gap": ["under_10s", "10_25s", "25s_plus", "unknown"]
+    "alert": [
+      "next",
+      "qualified",
+      "unknown",
+      "none"
+    ],
+    "stops_left": [
+      "0",
+      "1",
+      "2",
+      "3_plus",
+      "unknown",
+      "none"
+    ],
+    "distance": [
+      "0_100m",
+      "100_250m",
+      "250_500m",
+      "500m_1km",
+      "1km_plus",
+      "unknown",
+      "none"
+    ],
+    "lead": [
+      "0_30s",
+      "30_60s",
+      "60_120s",
+      "120s_plus",
+      "unknown",
+      "none"
+    ],
+    "fixes": [
+      "0",
+      "1_20",
+      "20_100",
+      "100_plus",
+      "unknown"
+    ],
+    "stale": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "inaccurate": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "off_route": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "ambiguous": [
+      "none",
+      "under_10pct",
+      "10pct_plus",
+      "unknown"
+    ],
+    "longest_gap": [
+      "under_10s",
+      "10_25s",
+      "25s_plus",
+      "unknown"
+    ]
   },
   "reminder_start_failed": {
     "cause": [
@@ -128,21 +354,84 @@
     ]
   },
   "search_ended": {
-    "mode": ["text", "route_keypad", "plan_place"],
-    "outcome": ["chose", "abandoned", "unavailable", "other"],
-    "chosen": ["stop", "route", "place", "metro", "none"],
-    "rank": ["1", "2_3", "4_plus", "none"],
-    "last": ["results", "empty", "loading", "none"],
-    "saw_empty": ["yes", "no"]
+    "mode": [
+      "text",
+      "route_keypad",
+      "plan_place"
+    ],
+    "outcome": [
+      "chose",
+      "abandoned",
+      "unavailable",
+      "other"
+    ],
+    "chosen": [
+      "stop",
+      "route",
+      "place",
+      "metro",
+      "none"
+    ],
+    "rank": [
+      "1",
+      "2_3",
+      "4_plus",
+      "none"
+    ],
+    "last": [
+      "results",
+      "empty",
+      "loading",
+      "none"
+    ],
+    "saw_empty": [
+      "yes",
+      "no"
+    ]
   },
   "trip_ended": {
-    "outcome": ["arrived", "ended", "other"],
-    "start": ["now", "armed"],
-    "furthest": ["armed", "walk", "wait", "ride", "get_off", "final_walk", "arrived"],
-    "boarded": ["yes", "no"],
-    "replans": ["0", "1", "2_plus"],
-    "rides": ["0", "1", "2_plus"],
-    "rail": ["yes", "no"],
-    "duration": ["under_5m", "5_15m", "15_30m", "30_60m", "60m_plus"]
+    "outcome": [
+      "arrived",
+      "ended",
+      "other"
+    ],
+    "start": [
+      "now",
+      "armed"
+    ],
+    "furthest": [
+      "armed",
+      "walk",
+      "wait",
+      "ride",
+      "get_off",
+      "final_walk",
+      "arrived"
+    ],
+    "boarded": [
+      "yes",
+      "no"
+    ],
+    "replans": [
+      "0",
+      "1",
+      "2_plus"
+    ],
+    "rides": [
+      "0",
+      "1",
+      "2_plus"
+    ],
+    "rail": [
+      "yes",
+      "no"
+    ],
+    "duration": [
+      "under_5m",
+      "5_15m",
+      "15_30m",
+      "30_60m",
+      "60m_plus"
+    ]
   }
 }
