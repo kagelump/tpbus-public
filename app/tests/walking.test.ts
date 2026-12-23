@@ -314,3 +314,56 @@ describe('slices', () => {
     expect(a.to.length).toBeGreaterThan(0);
   });
 });
+
+describe('a way that ends at the point', () => {
+  // A path through a building ends at its south door, 12 m short of the pavement outside; the only mapped way between the two is a
+  // long loop. (Taipei City Hall MRT exit 2: 60 m to the bus station, 590 m by the building's path alone.)
+  const M = 1 / 111_195; // a metre of latitude
+  const door = ({ road = false, gapM = 12 } = {}): WalkPackInput => ({
+    nodes: [
+      [LAT, LON], // 0 the door
+      [LAT + 200 * M, LON], // 1 the far door
+      [LAT + 200 * M, LON + 0.003], // 2
+      [LAT - gapM * M, LON + 0.003], // 3 the pavement, east
+      [LAT - gapM * M, LON - 0.001], // 4 the pavement, west
+      [LAT - (gapM / 2) * M, LON - 0.0005], // 5 the west end of a major road between the two (`road`)
+      [LAT - (gapM / 2) * M, LON + 0.003], // 6
+    ],
+    edges: [
+      { u: 0, v: 1, flags: WalkKind.Footway },
+      { u: 1, v: 2, flags: WalkKind.Footway },
+      { u: 2, v: 6, flags: WalkKind.Footway },
+      { u: 6, v: 3, flags: WalkKind.CrossingMarked },
+      { u: 3, v: 4, flags: WalkKind.Footway },
+      ...(road ? [{ u: 5, v: 6, flags: WalkKind.MajorRoad }] : []),
+    ],
+  });
+  const at = { lat: LAT - 1 * M, lon: LON }; // at the door
+  const stop = { lat: LAT - 13 * M, lon: LON - 0.0006 }; // on the pavement, about 60 m away
+
+  it('steps out to the pavement beside it, both ways and in reach()', () => {
+    const w = routedWalks(graphOf(door()));
+    for (const x of [w.walk(at, stop)!, w.walk(stop, at)!]) {
+      expect(x.source).toBe('routed');
+      expect(x.m).toBeLessThan(90);
+    }
+    const p = w.path(at, stop)!;
+    expect(p.line[0]).toEqual([at.lon, at.lat]);
+    expect(p.line.at(-1)).toEqual([stop.lon, stop.lat]);
+    const t = w.targets([stop.lat], [stop.lon]);
+    for (const toPoint of [false, true]) expect(w.reach(at, t, 1200, { toPoint })[0]!.walk.m).toBeCloseTo(w.walk(at, stop)!.m, 0);
+  });
+  it('never across a major road, nor to a way much farther off', () => {
+    const beside = (g: WalkGraph) => g.besideDeadEnd(at.lat, at.lon, g.snap(at.lat, at.lon)!);
+    expect(beside(graphOf(door()))).not.toBeNull();
+    expect(beside(graphOf(door({ gapM: 30 })))).toBeNull();
+    // The road's own line is the next way; the pavement beyond it is not an end of this walk.
+    const g = graphOf(door({ road: true }));
+    expect(g.pack.edgeFlags[beside(g)!.edge]).toBe(WalkKind.MajorRoad);
+    expect(routedWalks(g).walk(at, stop)!.m).toBeGreaterThan(400);
+  });
+  it('only at a dead end: beside a way that goes on, the nearest way alone counts', () => {
+    const g = graphOf(ladder());
+    expect(g.besideDeadEnd(south.lat, south.lon, g.snap(south.lat, south.lon)!)).toBeNull();
+  });
+});

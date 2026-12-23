@@ -12,6 +12,10 @@ import { F_BUSY, F_ONEWAY, WalkKind, metres, type WalkPack } from './pack';
 export const WALK_M_PER_S = WALK_M_PER_MIN / 60;
 /** Farthest a point may be from a walkable way and still snap to it. */
 export const SNAP_MAX_M = 150;
+/** A way ending this close to a point is a dead end there, and the next way may be this far from the point (besideDeadEnd)... */
+const DEAD_END_M = 25;
+/** ...if it is at most this much farther than the nearest. */
+const BESIDE_M = 15;
 /** Base uncertainty of any routed time, as a share of it (pace differs between people). */
 export const PACE_SPREAD = 0.15;
 
@@ -220,8 +224,26 @@ export class WalkGraph {
     return out;
   }
 
-  /** The nearest walkable way to a point, within maxM metres, or null. Ways on islands (minComponentNodes) are skipped. */
-  snap(lat: number, lon: number, maxM = SNAP_MAX_M): Snap | null {
+  /**
+   * Another way to set off from a point whose nearest way (`first`) is mapped as a dead end right there, or null. A path into a building
+   * ends at its door, a few steps from the pavement it opens onto, with nothing in the map to join them: by that path alone, a rider at
+   * the door walks through the building and round the block to a stop across the pavement. So the next nearest way counts too: within
+   * DEAD_END_M and hardly farther than the first.
+   */
+  besideDeadEnd(lat: number, lon: number, first: Snap): Snap | null {
+    const p = this.pack,
+      u = p.edgeU[first.edge]!,
+      v = p.edgeV[first.edge]!;
+    const deadEnd = (x: number) => this.adjAt[x + 1]! - this.adjAt[x]! === 1 && this.nodeMetresTo(x, lat, lon) <= DEAD_END_M;
+    if (!deadEnd(u) && !deadEnd(v)) return null;
+    // A way joined to the first is no other way out. A major road always counts, so that nothing beyond one is ever the next way.
+    const joined = (e: number) => [p.edgeU[e]!, p.edgeV[e]!].some(x => x === u || x === v);
+    const skip = (e: number) => e === first.edge || (joined(e) && (p.edgeFlags[e]! & 15) !== WalkKind.MajorRoad);
+    return this.snap(lat, lon, Math.min(DEAD_END_M, first.offM + BESIDE_M), skip);
+  }
+
+  /** The nearest walkable way to a point, within maxM metres, or null. Ways on islands (minComponentNodes) and `skip`ped ones are left out. */
+  snap(lat: number, lon: number, maxM = SNAP_MAX_M, skip?: (edge: number) => boolean): Snap | null {
     const kx = Math.cos((lat * Math.PI) / 180) * 111_195,
       ky = 111_195;
     const r = Math.ceil(maxM / (CELL_DEG * 111_195 * Math.cos((lat * Math.PI) / 180)));
@@ -237,7 +259,7 @@ export class WalkGraph {
           const e = this.cellEdges[k]!;
           if (seen.has(e)) continue;
           seen.add(e);
-          if (this.component[this.pack.edgeU[e]!] === -1) continue;
+          if (this.component[this.pack.edgeU[e]!] === -1 || skip?.(e)) continue;
           const d2 = this.edgeDist2(e, lat, lon, kx, ky);
           if (d2 < bestD2) {
             bestD2 = d2;

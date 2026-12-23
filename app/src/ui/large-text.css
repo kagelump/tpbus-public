@@ -1,0 +1,179 @@
+/* The system's large text sizes (loaded by ui/text-size, never at normal size). "large" is 1.1 to 1.4, "xl" is above. Android multiplies
+   every font alike, so at 2.0 a heading that was large already takes the sheet. Here, as in Android's own apps, small text grows in full
+   and large text less: `--grow-*` is what a font keeps of the growth, so `calc(21px * var(--grow-title))` is drawn at 21 px x 1.35. */
+html[data-text] {
+  --grow-title: min(1, 1.35 / var(--text-scale));
+  --grow-time: min(1, 1.6 / var(--text-scale));
+  --grow-map: min(1, 1.1 / var(--text-scale));
+}
+
+/* ---- the map's side labels: they must fit beside each other in what is left of the map */
+html[data-text] .tag {
+  font-size: calc(13px * var(--grow-map));
+}
+html[data-text] .tag.sel:not(.rt-pill) {
+  font-size: calc(15px * var(--grow-map));
+}
+
+/* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
+html[data-text] :is(#plan-sheet, #trip-sheet) .pl-start {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  padding-block: 6px;
+}
+html[data-text] #trip-sheet .tp-row {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+html[data-text] #trip-sheet .tp-badge {
+  max-width: 100%;
+}
+html[data-text] #trip-sheet .tp-row .tp-time {
+  margin-left: auto;
+}
+
+/* A trip's status takes the line, and "Start now" goes below it. */
+html[data-text] #trip-sheet .tp-armed {
+  flex-wrap: wrap;
+}
+html[data-text] #trip-sheet .tp-status {
+  flex-basis: 100%;
+}
+
+/* ---- a stop */
+html[data-text='xl'] #sheet:not(.is-peek) #title {
+  font-size: calc(21px * var(--grow-title));
+}
+html[data-text='xl'] #sheet.is-peek #title {
+  font-size: calc(18px * var(--grow-title));
+}
+html[data-text='xl'] #direction {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] #banner {
+  font-size: calc(12px * var(--grow-title));
+}
+html[data-text='xl'] #refreshage {
+  font-size: calc(10px * var(--grow-title));
+}
+/* One card a row, as tall as its text: the route, where it goes and the time are all whole. */
+html[data-text='xl'] #sheet:not(.is-peek) .buses {
+  grid-template-columns: minmax(0, 1fr);
+}
+html[data-text='xl'] #sheet:not(.is-peek) .bus {
+  height: auto;
+  min-height: 47px;
+  padding-block: 5px;
+}
+html[data-text='xl'] #sheet:not(.is-peek) .dense .dest {
+  display: block;
+}
+html[data-text='xl'] .bus .route {
+  font-size: calc(17px * var(--grow-time));
+}
+html[data-text='xl'] .bus .time {
+  font-size: calc(24px * var(--grow-time));
+}
+/* "Just left" is two short lines: it leaves the destination its room. */
+html[data-text='xl'] .bus.departed .time {
+  font-size: calc(15px * var(--grow-title));
+}
+html[data-text='xl'] .bus.departed .time .next {
+  font-size: calc(11px * var(--grow-title));
+}
+html[data-text='xl'] .bus .time.dueNow {
+  font-size: calc(19px * var(--grow-time));
+}
+html[data-text='xl'] .bus.status .time {
+  font-size: calc(13px * var(--grow-time));
+}
+html[data-text='xl'] #sheet.is-peek .bus :is(.route, .time) {
+  font-size: calc(17px * var(--grow-title));
+}
+html[data-text='xl'] .tab i {
+  font-size: calc(11px * var(--grow-title));
+  line-height: calc(12px * var(--grow-title));
+}
+html[data-text='xl'] .tab .t {
+  font-size: calc(18px * var(--grow-title));
+}
+html[data-text='xl'] .tab .t small {
+  font-size: calc(10px * var(--grow-title));
+}
+html[data-text='xl'] .tab .r {
+  font-size: calc(11px * var(--grow-title));
+}
+
+/* The time's signal mark is an <i> too: beside the time, not a two-line label under it. */
+html[data-text='xl'] .tab .t .tier {
+  display: inline-block;
+  height: auto;
+  padding: 0;
+}
+
+/* ---- a route: the list keeps the sheet; the note about the data is whole when the sheet is up. A short window (split screen) keeps its
+   own small sizes. */
+@media (min-height: 421px) {
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-head h2 {
+    font-size: calc(18px * var(--grow-map));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-badge {
+    font-size: calc(18px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route.is-peek #route-sheet :is(.rd-head h2, .rd-badge) {
+    font-size: calc(14px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet :is(.rd-sub, .rd-stops-head) {
+    font-size: calc(12px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route.is-peek #route-sheet .rd-sub {
+    font-size: calc(10px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-stops-head {
+    white-space: nowrap;
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-stops-head > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-name {
+    font-size: calc(15px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-tag {
+    font-size: calc(9px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-truth .rd-note {
+    font-size: calc(10px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-full) #route-sheet .rd-truth .rd-truth-combined {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* ---- a plan: an option is whole above the Start button */
+html[data-text='xl'] #plan-sheet :is(.pl-end, .pl-start, .pl-dur) {
+  font-size: calc(16px * var(--grow-title));
+}
+html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] #plan-sheet .pl-rchip {
+  line-height: calc(22px * var(--grow-title));
+}
+html[data-text='xl'] #plan-sheet .pl-rwhen {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] #plan-sheet .pl-rwhen b {
+  font-size: calc(15px * var(--grow-title));
+}
+
+/* ---- a trip under way */
+html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
+  font-size: calc(30px * var(--grow-title));
+}
+html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time b {
+  font-size: calc(38px * var(--grow-title));
+}

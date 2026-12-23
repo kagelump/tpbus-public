@@ -64,7 +64,9 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
         w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `約 ${w.min} 分`, `~${w.min} min`),
       )}${tierMark('scheduled')}${w.tight ? tightWord(lang, size) : ''}</span>`;
     case 'at':
-      return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}${w.listed ? tierMark('scheduled') : ''}</span>`;
+      return `<span class="pl-rwhen ${w.tight ? 'is-tight' : 'is-est'} is-at">${w.tight ? ICON.run : ''}${esc(
+        tr(lang, `約 ${w.clock}`, `~${w.clock}`),
+      )}${w.listed ? tierMark('scheduled') : ''}${w.tight ? tightWord(lang, size) : ''}</span>`;
   }
 }
 
