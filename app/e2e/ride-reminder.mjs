@@ -119,7 +119,26 @@ try {
   assert.equal(await bar.isVisible(), false);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog');
   await inline.locator('[data-ride-action="settings"]').click();
-  // Once allowed, one tap turns the alert on: the bell fills and keeps focus, and the journey bar shows the ride.
+  // Back in the app the alert turns itself on, and the line under the stop says so. A tap that still follows "tap the bell again" is
+  // answered and leaves it on; the next one turns it off.
+  await page.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }
+    delete document.hidden; // the page's own again: a reload's hidden event must not read as a return
+  });
+  const filled = sheet.locator('.rr-bell[data-occurrence="2"][aria-pressed="true"]');
+  await inline.getByText('The alert is on.', { exact: true }).waitFor();
+  await filled.waitFor();
+  assert.equal(await inline.getByText('tap the bell again', { exact: false }).count(), 0, 'the refusal is gone');
+  await bell(2).click();
+  await inline.getByText('The alert is already on. To turn it off, tap the bell again.', { exact: true }).waitFor();
+  assert.equal(await filled.count(), 1, 'the tap the refusal asked for leaves the alert on');
+  await bell(2).click();
+  await sheet.locator('.rr-bell[data-occurrence="2"][aria-pressed="false"]').waitFor();
+  await bar.locator('[data-journey="undo"]').waitFor();
+  // One tap turns the alert on: the bell fills and keeps focus, and the journey bar shows the ride.
   await bell(2).click();
   await sheet.locator('.rr-bell[data-occurrence="2"][aria-pressed="true"]').waitFor();
   assert.equal(await focusKey(), 'rr:bell:2', 'focus stays on the bell after a one-tap start');

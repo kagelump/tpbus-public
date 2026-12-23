@@ -66,26 +66,27 @@ function notificationLine(lang: Lang, platform: string | undefined): string {
   if (platform === 'ios')
     return tr(
       lang,
-      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟「允許通知」，並在「鎖定畫面」、「通知中心」、「橫幅」中至少開啟一項，再點一次鈴鐺。',
-      'The alert isn’t on: This app can’t show notifications. In Settings, turn on Allow Notifications and at least one of Lock Screen, Notification Center or Banners. Then tap the bell again.',
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟「允許通知」，並在「鎖定畫面」、「通知中心」、「橫幅」中至少開啟一項。回來後若仍未開啟，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on Allow Notifications and at least one of Lock Screen, Notification Center or Banners. If the alert is still off when you come back, tap the bell again.',
     );
   if (platform === 'android')
     return tr(
       lang,
-      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟通知，以及「到站通知」和「乘車追蹤」這兩個通知類別，再點一次鈴鐺。',
-      'The alert isn’t on: This app can’t show notifications. In Settings, turn on notifications and the Stop alerts and Ride tracking categories. Then tap the bell again.',
+      '未開啟到站通知：本 App 無法顯示通知。請到設定開啟通知，以及「到站通知」和「乘車追蹤」這兩個通知類別。回來後若仍未開啟，再點一次鈴鐺。',
+      'The alert isn’t on: This app can’t show notifications. In Settings, turn on notifications and the Stop alerts and Ride tracking categories. If the alert is still off when you come back, tap the bell again.',
     );
   return tr(
     lang,
-    '未開啟到站通知：本 App 無法顯示通知。請到設定允許通知，再點一次鈴鐺。',
-    'The alert isn’t on: This app can’t show notifications. Allow notifications in Settings. Then tap the bell again.',
+    '未開啟到站通知：本 App 無法顯示通知。請到設定允許通知。回來後若仍未開啟，再點一次鈴鐺。',
+    'The alert isn’t on: This app can’t show notifications. Allow notifications in Settings. If the alert is still off when you come back, tap the bell again.',
   );
 }
 
 /**
  * One line per reason, in the rider's words. `gps`: the reply offers a GPS alert (its button takes it), so the GPS-only lines say so;
  * without one they only say why. `platform` (Capacitor's: ios, android, web) names the switches the notification line points to.
- * A refusal the rider fixes in Settings leads with what failed ("The alert isn't on"), so a refused tap never reads as a tip.
+ * A refusal the rider fixes in Settings leads with what failed ("The alert isn't on"), so a refused tap never reads as a tip. It ends on
+ * the tap only if the alert is still off: after Open Settings the app turns it on itself, after another way into Settings it does not.
  */
 /** The headline a Settings refusal leads with (bold; its steps follow in normal weight: features/journey/bell-reply). */
 export const SETTINGS_HEAD = { zh: '未開啟到站通知：', en: 'The alert isn’t on: ' };
@@ -129,20 +130,20 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = fa
     case 'permission-location':
       return tr(
         lang,
-        '未開啟到站通知：本 App 無法使用您的位置。請到設定允許使用位置，再點一次鈴鐺。',
-        'The alert isn’t on: This app can’t use your location. Allow location in Settings. Then tap the bell again.',
+        '未開啟到站通知：本 App 無法使用您的位置。請到設定允許使用位置。回來後若仍未開啟，再點一次鈴鐺。',
+        'The alert isn’t on: This app can’t use your location. Allow location in Settings. If the alert is still off when you come back, tap the bell again.',
       );
     case 'permission-precise':
       return tr(
         lang,
-        '未開啟到站通知：需要精確位置。請到設定開啟「精確位置」，再點一次鈴鐺。',
-        'The alert isn’t on: It needs your precise location. Turn on Precise Location in Settings. Then tap the bell again.',
+        '未開啟到站通知：需要精確位置。請到設定開啟「精確位置」。回來後若仍未開啟，再點一次鈴鐺。',
+        'The alert isn’t on: It needs your precise location. Turn on Precise Location in Settings. If the alert is still off when you come back, tap the bell again.',
       );
     case 'location-disabled':
       return tr(
         lang,
-        '未開啟到站通知：裝置的定位服務已關閉。請到設定開啟「定位服務」，再點一次鈴鐺。',
-        'The alert isn’t on: Location services are off on this device. Turn them on in Settings. Then tap the bell again.',
+        '未開啟到站通知：裝置的定位服務已關閉。請到設定開啟「定位服務」。回來後若仍未開啟，再點一次鈴鐺。',
+        'The alert isn’t on: Location services are off on this device. Turn them on in Settings. If the alert is still off when you come back, tap the bell again.',
       );
     case 'permission-notification':
       return notificationLine(lang, platform);
@@ -179,6 +180,14 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = fa
     default:
       return tr(lang, '目前無法開始或維持到站通知。', 'The app could not start or keep the alert running.');
   }
+}
+
+/** Back from Open Settings, where the app turns the alert on by itself: what it is doing, then that it is on. */
+export function backText(lang: Lang, turning: boolean, tapped: boolean): string {
+  if (turning) return tr(lang, '正在開啟到站通知…', 'Turning the alert on…');
+  return tapped
+    ? tr(lang, '到站通知已開啟。要關閉的話，再點一次鈴鐺。', 'The alert is already on. To turn it off, tap the bell again.')
+    : tr(lang, '到站通知已開啟。', 'The alert is on.');
 }
 
 /** The stop-order evidence failed only for want of a connection: Retry can help. */

@@ -200,7 +200,7 @@ export class JourneyRuntime {
         if (!target) return this.dispatch({ type: 'planFailed', key: effect.key, occurrence: effect.occurrence });
         try {
           const plan = await this.prepare(target, effect.occurrence, effect.fresh);
-          return this.dispatch({ type: 'planned', key: effect.key, occurrence: effect.occurrence, plan });
+          return await Promise.all(this.dispatch({ type: 'planned', key: effect.key, occurrence: effect.occurrence, plan }));
         } catch {
           return this.dispatch({ type: 'planFailed', key: effect.key, occurrence: effect.occurrence });
         }

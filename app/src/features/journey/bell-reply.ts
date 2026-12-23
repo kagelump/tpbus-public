@@ -2,10 +2,11 @@
 // (Use a GPS alert, Open Settings, Retry, or Notify me here after a service choice). Loaded by features/journey/reminder-ui once a bell
 // shows, so it and its words stay out of the launch bundle. Pure markup: reminder-ui places it and handles the buttons.
 import './bell-reply.css';
-import { bellReply, bellReplyRetries, bellReplyText, SETTINGS_HEAD, SETTINGS_REPLIES } from '../../core/bell-reply';
+import { backText, bellReply, bellReplyRetries, bellReplyText, SETTINGS_HEAD, SETTINGS_REPLIES } from '../../core/bell-reply';
 import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
-import type { JourneyProblem } from '../../core/journey-controller';
+import { stopKey, type JourneyProblem } from '../../core/journey-controller';
 import type { RideServiceResult } from '../../core/ride-reminder';
+import type { JourneyRuntime, RouteTarget } from '../../services/journey';
 import { esc } from '../../ui/cards';
 import { serviceSelectionMarkup } from '../../ui/ride-service-select';
 
@@ -86,4 +87,101 @@ export function flash(inline: HTMLElement) {
   why.classList.remove('rr-said');
   void why.offsetWidth;
   why.classList.add('rr-said');
+}
+
+/** How long after the alert came on by itself a tap on its bell is still the refusal's "tap the bell again". */
+const FOLLOWED_MS = 10_000;
+
+/**
+ * One refusal whose Open Settings the rider tapped, until the next bell tap. Back in the app the bell is tapped again for them, so a
+ * permission they just turned on starts the alert they asked for without a second trip to the stop (a refusal still standing shows its
+ * reply again). The refusal's words go at once, for a line that says the alert is being turned on, then that it is on: they ask for a
+ * tap, and that tap would turn the alert off. features/journey/reminder-ui draws `markup` in place of the refusal and passes the taps on.
+ */
+export class SettingsReturn {
+  private away: 'not yet' | 'yes' | 'been' = 'not yet';
+  private turning = false;
+  /** Until when a tap on the bell of the alert just turned on is answered, not taken for "off"; 0 once one was. */
+  private until = 0;
+  private tapped = false;
+
+  constructor(
+    private readonly problem: JourneyProblem,
+    private readonly journey: JourneyRuntime,
+    private readonly page: {
+      view: () => (RouteTarget & { scope: HTMLElement }) | undefined;
+      language: () => Lang;
+      paint: () => void;
+      announce?: (text: string) => void;
+    },
+  ) {}
+
+  /** The app went to the background. A visible event before that (iOS may send one as Settings opens) is not the return. */
+  hidden() {
+    if (this.away === 'not yet') this.away = 'yes';
+  }
+
+  /** The app is in front again: re-read the session, and the first time tap the bell, only for the reply still showing. */
+  async visible() {
+    const { problem, journey } = this;
+    // The same problem object: a repaint keeps it, a new tap or another stop's reply replaces it.
+    const showing = () => journey.state.get().problem === problem;
+    const back = this.away === 'yes' && showing();
+    if (this.away === 'yes') this.away = 'been';
+    if (!back) return journey.session.reconcile();
+    this.turning = true;
+    const focused = (document.activeElement as HTMLElement | null)?.dataset.focusKey === 'rr:settings';
+    this.page.paint();
+    // Open Settings had the focus and is gone: the bell takes it.
+    if (focused) this.row()?.querySelector<HTMLElement>('.rr-bell')?.focus({ preventScroll: true });
+    await journey.session.reconcile();
+    if (showing() && !this.on()) await journey.bell(problem.occurrence);
+    this.turning = false;
+    if (this.on()) {
+      this.until = Date.now() + FOLLOWED_MS;
+      this.say();
+    } else this.page.paint();
+  }
+
+  /** The line for a stop, or undefined when this has nothing to say there. `on`: its alert is on. */
+  markup(key: string, on: boolean, lang: Lang): string | undefined {
+    const { problem, turning, until, tapped } = this;
+    if (problem.key !== key || !(turning || (on && (until || tapped)))) return;
+    return `<span class="rr-problem rr-back">${reasonLine(problem.occurrence, backText(lang, !on, tapped))}</span>`;
+  }
+
+  /** A tap on a bell. True when it is answered here: the alert is on, and a second tap turns it off. */
+  tap(occurrence: number): boolean {
+    if (occurrence !== this.problem.occurrence || !(this.turning || (Date.now() < this.until && this.on()))) return false;
+    if (this.turning) return true;
+    this.until = 0;
+    this.tapped = true;
+    this.say();
+    return true;
+  }
+
+  /** Whether the alert is on for this stop, on the route in view. */
+  private on() {
+    const view = this.page.view(),
+      { key, occurrence } = this.problem;
+    return (
+      !!view &&
+      stopKey({ routeId: view.detail.routeId, direction: view.direction, lang: this.page.language() }, occurrence) === key &&
+      this.journey.destination(view.detail, view.direction) === occurrence
+    );
+  }
+
+  private row() {
+    return this.page.view()?.scope.querySelector<HTMLElement>(`.rd-li[data-occurrence="${this.problem.occurrence}"]`);
+  }
+
+  /** Draw the line, flash it and say it. */
+  private say() {
+    this.page.paint();
+    const line = this.row()?.querySelector<HTMLElement>('.rr-back');
+    if (!line) return;
+    flash(line);
+    this.page.announce?.('');
+    setTimeout(() => this.page.announce?.(line.textContent ?? ''), 50);
+  }
 }

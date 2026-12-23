@@ -273,8 +273,10 @@ describe('a refusal fixed in Settings', () => {
   it('leads with what failed and names the switches each platform refuses on', () => {
     for (const reply of ['permission-location', 'permission-precise', 'location-disabled', 'permission-notification'] as BellReply[])
       for (const platform of ['ios', 'android', 'web']) {
-        expect(bellReplyText(reply, 'en', false, platform)).toMatch(/^The alert isn’t on: [A-Z].*Then tap the bell again\.$/);
-        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*再點一次鈴鐺。$/);
+        expect(bellReplyText(reply, 'en', false, platform)).toMatch(
+          /^The alert isn’t on: [A-Z].*If the alert is still off when you come back, tap the bell again\.$/,
+        );
+        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*。回來後若仍未開啟，再點一次鈴鐺。$/);
       }
     // iOS refuses with notifications allowed when every alert style is off; Android when one of the ride's channels is off.
     expect(bellReplyText('permission-notification', 'en', false, 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
@@ -342,5 +344,92 @@ describe('a refusal fixed in Settings', () => {
     journeyState.set({ ...journeyState.get(), problem: null });
     await visibility(false);
     expect(bell).toHaveBeenCalledTimes(1);
+  });
+
+  describe('back from Open Settings', () => {
+    /** The refusal, Open Settings, and back in the app: the session's re-read and the start are the test's to finish. */
+    async function returned() {
+      const problem: JourneyProblem = { key, occurrence: 2, reason: 'permission-notification' };
+      const announce = vi.fn();
+      const { ui, runtime, journeyState, row } = mount({ problem }, true, 2, { scrollList: move => move(), announce });
+      let on = false;
+      let reread = () => {};
+      let started = (_: JourneyProblem | null) => {};
+      const bell = vi.fn(
+        () =>
+          new Promise<void>(resolve => {
+            started = refusal => {
+              on = !refusal;
+              journeyState.set({ ...journeyState.get(), problem: refusal });
+              resolve();
+            };
+          }),
+      );
+      Object.assign(runtime, { bell, openSettings() {}, destination: () => (on ? 2 : undefined) });
+      const reconcile = vi.fn(() => Promise.resolve());
+      Object.assign(runtime.session, { connect: () => Promise.resolve(true), reconcile, pageHidden() {} });
+      await ui.connect();
+      await settle('#rr-why-2');
+      reconcile.mockImplementation(() => new Promise<void>(resolve => (reread = resolve)));
+      const settings = row(2).querySelector<HTMLElement>('[data-ride-action="settings"]')!;
+      settings.focus();
+      settings.click();
+      for (const hidden of [true, false]) {
+        Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+        document.dispatchEvent(new Event('visibilitychange'));
+      }
+      const button = () => row(2).querySelector<HTMLElement>('.rr-bell')!;
+      const start = async (refusal: JourneyProblem | null) => {
+        reread();
+        await vi.waitFor(() => expect(bell).toHaveBeenCalled());
+        started(refusal);
+        await new Promise(r => setTimeout(r, 60));
+      };
+      return { row, bell, button, announce, start, line: () => row(2).querySelector('.rr-why')?.textContent };
+    }
+
+    it('drops the refusal at once, and a tap while the alert is being turned on does nothing', async () => {
+      const { row, bell, button, line } = await returned();
+      expect(bell).not.toHaveBeenCalled(); // the session is still being read
+      expect(line()).toBe('Turning the alert on…');
+      expect(row(2).querySelector('[data-ride-action="settings"]')).toBeNull();
+      expect(button().getAttribute('aria-busy')).toBe('true');
+      expect(button().classList.contains('rr-off')).toBe(false);
+      expect(document.activeElement).toBe(button());
+      button().click();
+      expect(bell).not.toHaveBeenCalled();
+    });
+
+    it('says the alert is on; the tap the refusal asked for is answered, and the next one turns it off', async () => {
+      const { bell, button, announce, start, line } = await returned();
+      await start(null);
+      expect(line()).toBe('The alert is on.');
+      expect(announce).toHaveBeenLastCalledWith('The alert is on.');
+      expect(button().getAttribute('aria-pressed')).toBe('true');
+      button().click();
+      expect(bell).toHaveBeenCalledTimes(1);
+      expect(line()).toBe('The alert is already on. To turn it off, tap the bell again.');
+      button().click();
+      expect(bell).toHaveBeenCalledTimes(2);
+    });
+
+    it('takes a later tap as off', async () => {
+      const { bell, button, start } = await returned();
+      await start(null);
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 10_001);
+      button().click();
+      now.mockRestore();
+      expect(bell).toHaveBeenCalledTimes(2);
+    });
+
+    it('shows the refusal again when the permission is still off', async () => {
+      const { row, bell, button, start, line } = await returned();
+      await start({ key, occurrence: 2, reason: 'permission-notification' });
+      expect(line()).toMatch(/^The alert isn’t on: /);
+      expect(row(2).querySelector('[data-ride-action="settings"]')).not.toBeNull();
+      expect(button().classList.contains('rr-off')).toBe(true);
+      button().click();
+      expect(bell).toHaveBeenCalledTimes(2);
+    });
   });
 });
