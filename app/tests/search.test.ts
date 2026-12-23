@@ -511,6 +511,8 @@ describe('the words for a train station', () => {
     for (const q of ['keelung station', 'Keelung Sta.', 'keelung train station', 'keelung railway station'])
       expect(find(q, ...en), q).toEqual(['基隆火車站']);
     expect(find('shulin station', ...en)).toEqual(['樹林火車站']);
+    // Nor do they go away while the word is being typed.
+    for (const end of ['sta', 'stat', 'stati', 'statio']) expect(find(`keelung train ${end}`, ...en), end).toEqual(['基隆火車站']);
   });
   it('a stop named in the words typed comes first', () => {
     expect(find('台中車站', ['台中火車站'], ['台中車站'])[0]).toBe('台中車站');
@@ -522,6 +524,14 @@ describe('the words for a train station', () => {
     expect(find('板橋車站', ['板橋客運站'], ['板橋車站(文化路)'])).toEqual(['板橋車站(文化路)', '板橋客運站']);
     // A query that names no train station finds it only by its name.
     expect(find('宜蘭高中', ['宜蘭轉運站'])).toEqual([]);
+  });
+  it('a train station asked for by name is not a stop only called Station, which comes after the bus station', () => {
+    const hsinchu: [string, string][] = [
+      ['新竹站', 'Hsinchu Station'],
+      ['新竹轉運站', 'Hsinchu Bus Station'],
+    ];
+    expect(find('hsinchu train station', ...hsinchu)).toEqual(['新竹轉運站', '新竹站']);
+    expect(find('hsinchu station', ...hsinchu)).toEqual(['新竹站', '新竹轉運站']);
   });
   it('the word alone stays as typed', () => {
     expect(find('火車站', ['南港車站'], ['樹林火車站'])).toEqual(['樹林火車站']);

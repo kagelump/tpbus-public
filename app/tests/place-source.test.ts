@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { otherStation } from '../src/app/place-data';
+import { findStation, otherStation } from '../src/app/place-data';
 import { PlaceSource, PLACES_RETRY_MS } from '../src/app/place-source';
+import type { PlaceHit } from '../src/core/places/place-search';
 import { buildPlaces, packPlaces, unpackPlaces, type WirePlaces } from '../src/core/places/transfer';
 
 const file = (name: string) => new Uint8Array(readFileSync(join(__dirname, 'fixtures/places', name)));
@@ -102,11 +103,38 @@ describe('place source', () => {
   });
 });
 
-it('the other word for a train station, only when the query names one', () => {
-  expect(otherStation('台北火車站')).toBe('台北車站');
-  expect(otherStation('桃園車站')).toBe('桃園火車站');
-  expect(otherStation('taipei train station')).toBe('taipei station');
-  expect(otherStation('Banqiao Railway Station')).toBe('Banqiao Station');
-  for (const q of ['火車站', '車站', 'train station', 'taipei main station', '市政府站', '停車場', '板橋公車站'])
-    expect(otherStation(q), q).toBe('');
+describe('a train station asked for by either word', () => {
+  it('gives the other words, only when the query names one', () => {
+    expect(otherStation('台北火車站')).toEqual(['台北車站']);
+    expect(otherStation('桃園車站')).toEqual(['桃園火車站']);
+    expect(otherStation('taipei train station')).toEqual(['taipei Station', 'taipei Railway Station']);
+    expect(otherStation('banqiao rail sta.')).toEqual(['banqiao Station', 'banqiao Railway Station', 'banqiao Train Station']);
+    expect(otherStation('wudu station')).toEqual(['wudu Railway Station', 'wudu Train Station']);
+    for (const q of ['火車站', '車站', 'train station', 'station', '市政府站', '停車場', '板橋公車站', 'costa'])
+      expect(otherStation(q), q).toEqual([]);
+  });
+
+  it('puts places wholly named by either word first, then those of the words typed', () => {
+    const hit = (id: string, match: number) => ({ kind: 'poi', id, match }) as unknown as PlaceHit;
+    const by: Record<string, PlaceHit[]> = {
+      台北車站: [hit('station', 0), hit('mall', 2)],
+      台北火車站: [hit('station-2', 0), hit('locker', 1), hit('mall', 2)],
+    };
+    const find = (q: string) => by[q] ?? [];
+    expect(findStation('台北車站', 8, find).map(h => (h as { id: string }).id)).toEqual(['station', 'station-2', 'mall', 'locker']);
+    expect(findStation('台北車站', 2, find)).toHaveLength(2);
+    expect(findStation('市政府', 8, () => [hit('x', 1)])).toHaveLength(1);
+  });
+
+  it('is how the place data is searched', async () => {
+    const { PlaceData } = await chunk();
+    const data = new PlaceData(await wire(), 'places/', () => {});
+    const pois = (data as unknown as { places: { index: { pois: { name: { text: string } } } } }).places.index.pois.name;
+    expect(pois.text.length).toBeGreaterThan(0);
+    const seen: string[] = [];
+    const spy = vi.spyOn(await import('../src/core/places/place-search'), 'searchPlaces').mockImplementation((_, q) => (seen.push(q), []));
+    data.search('台北車站', 'zh-Hant', null, 8);
+    spy.mockRestore();
+    expect(seen).toEqual(['台北車站', '台北火車站']);
+  });
 });

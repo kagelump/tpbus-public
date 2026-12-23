@@ -106,6 +106,12 @@ describe('MRT stations in search', () => {
     expect(searchMetroStations(net, marks, '板橋車站', 'zh-Hant').map(r => [r.name, r.score])).toEqual([['板橋', 2]]);
     expect(en('banqiao train station')).toEqual([['Banqiao', 2]]);
     expect(en('taipei train station')).toEqual([['Taipei Main', 0]]);
+    expect(en('taipei main railway station')).toEqual([['Taipei Main', 0]]);
+    for (const end of ['sta', 'stat', 'stati', 'statio', 'sta.']) expect(en(`taipei train ${end}`), end).toEqual([['Taipei Main', 0]]);
+    // The train station 鶯歌火車站 is a street away from MRT 鶯歌車站: its own stops come first.
+    expect(names('鶯歌車站')).toEqual(['鶯歌車站']);
+    expect(searchMetroStations(net, marks, '鶯歌車站', 'zh-Hant')[0]!.score).toBe(0);
+    expect(searchMetroStations(net, marks, '鶯歌火車站', 'zh-Hant').map(r => [r.name, r.score])).toEqual([['鶯歌車站', 2]]);
     // Not a station of another kind in that city, nor any for the word alone.
     expect(en('taoyuan train station')).toEqual([]);
     expect(names('火車站')).toEqual([]);

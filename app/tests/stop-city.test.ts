@@ -48,6 +48,14 @@ describe('streetEn', () => {
     expect(streetEn('瑞芳區金光路保民堂牌樓前')).toBe('瑞芳區金光路');
     expect(streetEn('民族街12巷3弄65對面')).toBe('民族街12巷3弄');
     expect(streetEn('介壽路三段')).toBe('介壽路三段');
+    expect(streetEn('Zhonghua Rd. Sec. 1')).toBe('Zhonghua Rd. Sec. 1');
+  });
+  it('makes no street of a word that only has 路, 街 or 大道 in it', () => {
+    expect(streetEn('三重區車路頭街111號')).toBe('三重區車路頭街111號');
+    expect(streetEn('大道路91號對面')).toBe('大道路91號');
+    expect(streetEn('市民大道一段209號旁')).toBe('市民大道一段209號');
+    expect(streetEn('坪頂路59116號路燈旁')).toBe('坪頂路');
+    for (const lamp of ['淡水路燈', '永興村路燈', '路燈定位編號546021旁']) expect(streetEn(lamp), lamp).toBe('');
   });
   it('leaves out an address that names its city, or the side of a terminal', () => {
     expect(streetEn('新北市板橋區文化路')).toBe('');

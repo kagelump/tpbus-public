@@ -62,8 +62,8 @@ const EXIT = /出口|\bexit\b/i;
 const EXIT_M = 300;
 /** A query that names an exit: 「出口」, "exit 2", "M4". */
 const NAMES_EXIT = /出口|exit|\bm\d{1,2}\b/i;
-/** Facilities worth less than a landmark of the same name: lockers, ATMs, parking. */
-const FACILITY = /置物櫃|寄物|locker|\batm\b|提款機|停車場|parking/i;
+/** Facilities worth less than a landmark of the same name: lockers, parcel lockers (i郵箱), ATMs, parking. */
+const FACILITY = /置物櫃|寄物|locker|\batm\b|提款機|停車場|parking|郵箱/i;
 
 /**
  * The place rows to show: one of each name, spacing aside, within a short walk (「Taipei101置物櫃」, 「Taipei 101置物櫃」); lockers, ATMs
