@@ -1231,10 +1231,10 @@ body.riding.ride-search #q-back {
 }
 .group.none {
   background: #ffffff75;
-  color: #6c7d73;
+  color: #617368;
 }
 .group.none strong {
-  color: #64766a;
+  color: #5c6f63;
 }
 .group span {
   overflow-wrap: anywhere;
