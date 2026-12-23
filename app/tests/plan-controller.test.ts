@@ -859,7 +859,7 @@ describe('planSheetHtml', () => {
     });
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [row(when)] };
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('<span class="pl-label is-tight">可能趕不上</span>');
-    expect(planSheetHtml(v, 'en', UI)).toContain('>might miss it</span>');
+    expect(planSheetHtml(v, 'en', UI)).toContain('>Might miss it</span>');
     expect(planSheetHtml(v, 'zh-Hant', UI)).not.toContain('最快');
     const sure = planSheetHtml({ ...v, rows: [row({ kind: 'sched', min: 9, clock: '13:07' })] }, 'zh-Hant', UI);
     expect(sure).toContain('<span class="pl-label">最快</span>');

@@ -247,6 +247,16 @@ describe('presentPlan', () => {
   });
 });
 
+describe('optionRow', () => {
+  it('gives no label, shown or spoken, to a listed bus the rider may miss', () => {
+    const it = trip('timetable');
+    const tight = { ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) };
+    const spoken = (x: Itinerary) => optionRow(x, INDEX, 'zh-Hant', 'fastest');
+    expect([spoken(it).labelText, spoken(it).aria.startsWith('最快')]).toEqual(['最快', true]);
+    expect([spoken(tight).label, spoken(tight).labelText, spoken(tight).aria.startsWith('約')]).toEqual([null, '', true]);
+  });
+});
+
 describe('optionLines', () => {
   it('draws a bus leg along its road shape between its stops, and walks as straight lines', () => {
     // Shape points: A, a bend, B, C (1e-5 degree deltas); stops at vertices 0, 2, 3.

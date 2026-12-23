@@ -24,7 +24,7 @@ import {
   farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
-import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, tightText, walkMarkHtml, whenHtml } from './ride-view';
+import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
 export interface PlanSheetUi {
@@ -48,7 +48,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
   const when = r.seq.find(i => i.kind === 'ride')?.ride.when;
   const label =
     when?.kind === 'sched' && when.tight
-      ? `<span class="pl-label is-tight">${esc(tightText(lang))}</span>`
+      ? `<span class="pl-label is-tight">${tr(lang, '可能趕不上', 'Might miss it')}</span>`
       : r.labelText
         ? `<span class="pl-label">${esc(r.labelText)}</span>`
         : '';
