@@ -12,6 +12,7 @@ import {
   type MetroLine,
   type MetroNetwork,
   type MetroPattern,
+  type MetroStation,
 } from './metro';
 import { metroShortName, type MetroMark } from './metro-style';
 
@@ -279,17 +280,18 @@ export interface MetroSearchRow {
   lines: readonly MetroLine[];
   lon: number;
   lat: number;
-  /** 0 exact, 1 the name starts with the query, 2 contains it, 3 a station code. */
+  /** 0 exact, 1 the name starts with the query, 2 it holds every typed word, 3 a station code, 4 it contains the query inside a word. */
   score: number;
 }
 
-/** Folds what people type for a station name: 臺 → 台, no spaces, no 捷運 prefix or 站 / Station ending, lower case. */
+/** Folds what people type for a station name: 臺 → 台, no spaces, no 捷運 / MRT prefix or 站 / Station / Sta. ending, lower case. */
 export function metroSearchKey(s: string): string {
   return s
     .normalize('NFKC')
     .toLowerCase()
     .replace(/臺/g, '台')
-    .replace(/^捷運/, '')
+    .replace(/^\s*(?:捷運|mrt\b)/, '')
+    .replace(/\bsta\.?\s*$/, '')
     .replace(/\s+/g, '')
     .replace(/(?<!車)站$/, '')
     .replace(/station$/, '')
@@ -303,15 +305,57 @@ export function wantsMetro(q: string): boolean {
   return /\p{Script=Han}/u.test(k) || (k.match(/[a-z]/g) ?? []).length >= 2 || /^[a-z]{1,2}\d{1,2}a?$/.test(k);
 }
 
+/** Words that say "a station", not which. */
+const STATION_WORDS = new Set(['mrt', 'station', 'sta']);
+const words = (s: string) =>
+  (
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).filter(w => !STATION_WORDS.has(w));
+
+/** A station's names to search for the key `k`: its own, each side of a slash (台北101/世貿 is also 世貿), and the airport terminals'
+ *  (機場第一航廈, "Airport Terminal 1") as people say them, 桃園機場 / Taoyuan Airport. Typing only the city is not asking for the airport. */
+function searchNames(s: MetroStation, k: string): { zh: string[]; en: string[] } {
+  const parts = (name: string) => [...new Set([name, ...name.split('/')])];
+  const zh = parts(s.nameZh),
+    en = parts(s.nameEn);
+  if (s.nameZh.startsWith('機場第') && !'桃園'.startsWith(k) && !'taoyuan'.startsWith(k)) {
+    zh.push(`桃園${s.nameZh}`, `桃園國際${s.nameZh}`);
+    en.push(`Taoyuan ${s.nameEn}`, `Taoyuan International ${s.nameEn}`);
+  }
+  return { zh, en };
+}
+
+/** Where the station rows go among the stops and routes: first when a station's name is or starts with the query, after the ones whose
+ *  own name does when it holds every typed word ("city hall": Taipei City Hall), else last. */
+export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near' | 'last' {
+  const s = rows[0]?.score ?? 9;
+  return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
+}
+
 /** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). */
 export function searchMetroStations(net: MetroNetwork, marks: readonly MetroMark[], q: string, lang: Lang, limit = 3): MetroSearchRow[] {
   const k = metroSearchKey(q);
   if (!k) return [];
+  const typed = words(q);
+  const holdsAll = (name: string) => {
+    const ws = words(name);
+    return typed.length > 0 && typed.every(t => ws.some(w => w.startsWith(t)));
+  };
   const best = new Map<string, number>();
   for (const s of net.stations) {
-    const keys = [metroSearchKey(s.nameZh), metroSearchKey(s.nameEn)].filter(Boolean);
+    const { zh, en } = searchNames(s, k);
     let score = Infinity;
-    for (const n of keys) score = Math.min(score, n === k ? 0 : n.startsWith(k) ? 1 : k.length >= 2 && n.includes(k) ? 2 : Infinity);
+    // Chinese has no spaces: any part of a name counts as words of it.
+    const match = (name: string, inside: number) => {
+      const n = metroSearchKey(name);
+      if (n) score = Math.min(score, n === k ? 0 : n.startsWith(k) ? 1 : k.length >= 2 && n.includes(k) ? inside : Infinity);
+    };
+    for (const n of zh) match(n, 2);
+    for (const n of en) match(n, 4);
+    if (score > 2 && k.length >= 2 && en.some(holdsAll)) score = 2;
     if (s.id.toLowerCase() === k) score = Math.min(score, 3);
     if (score === Infinity) continue;
     best.set(s.complex, Math.min(best.get(s.complex) ?? Infinity, score));

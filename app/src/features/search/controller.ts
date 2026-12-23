@@ -3,7 +3,7 @@
 // Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
 // navigation stack.
 import type { Analytics, AnalyticsEvent } from '../../analytics';
-import { search, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
+import { search, startsWithQuery, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
@@ -25,11 +25,14 @@ export interface SearchPlacesDeps {
 /** MRT stations inside the search box (features/metro, its own chunk): a section of station rows, and choosing one. */
 export interface SearchMetroDeps {
   /** The stations section for `q` (rows `data-m`), or null for none (not a station-shaped query, or the stations still loading: the
-   *  owner calls `placesChanged` when they arrive). `top`: a station's name is or starts with the query, so the section goes first. */
-  section(q: string): { html: string; count: number; top: boolean } | null;
+   *  owner calls `placesChanged` when they arrive). `at`: where the section goes among the bus results: first (a station's name is or
+   *  starts with the query), after the ones whose name does (a station's name holds every typed word), or last. */
+  section(q: string): { html: string; count: number; at: MetroSectionAt } | null;
   /** The `i`th row of the last section was chosen. */
   choose(i: number): void;
 }
+
+export type MetroSectionAt = 'first' | 'near' | 'last';
 
 /** Typing settles for this long before the results are rebuilt. */
 export const SEARCH_INPUT_DEBOUNCE_MS = 90;
@@ -101,8 +104,8 @@ export class SearchController {
   placeRows: PlaceRow[] = [];
   /** Station rows the list shows now. */
   private metroCount = 0;
-  /** Whether the station section is drawn above the bus results. */
-  private metroTop = false;
+  /** How many bus results are drawn above the station section. */
+  private metroAt = 0;
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
   private composing = false;
@@ -182,7 +185,7 @@ export class SearchController {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
       if (btn.dataset.m !== undefined) {
-        this.endAttempt('chose', 'metro', rankBucket((this.metroTop ? 0 : this.hits.length) + +btn.dataset.m));
+        this.endAttempt('chose', 'metro', rankBucket(this.metroAt + +btn.dataset.m));
         d.metro?.choose(+btn.dataset.m);
         return;
       }
@@ -229,11 +232,11 @@ export class SearchController {
   private choose(hit: SearchHit) {
     // Choosing a visible hit completes the search attempt before navigation closes the overlay.
     const index = this.hits.indexOf(hit);
-    // Ranks count rows as drawn: a station section above the buses comes first.
+    // Ranks count rows as drawn: the station section may be above this one.
     this.endAttempt(
       'chose',
       hit.kind === 'route' ? 'route' : 'stop',
-      index < 0 ? 'none' : rankBucket(index + (this.metroTop ? this.metroCount : 0)),
+      index < 0 ? 'none' : rankBucket(index + (index < this.metroAt ? 0 : this.metroCount)),
     );
     this.d.choose(hit);
   }
@@ -332,24 +335,22 @@ export class SearchController {
       }
     }
     const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
-    // MRT stations: their own section, first when a station's name is (or starts with) the query, else after the buses.
+    // MRT stations: their own section, among or after the buses (`at`).
     const metro = this.d.metro?.section(q) ?? null;
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
-    this.metroTop = !!metro?.top;
+    const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;
+    const at = (this.metroAt = metro?.at === 'first' ? 0 : metro?.at === 'near' ? near : this.hits.length);
+    const among = !!metro && at < this.hits.length;
     // No bus result: show the places and stations alone (or the places' loading line) rather than "no match";
     // under places or stations, still that other cities are loading.
     const busHtml =
       !this.hits.length && (placeState === 'loading' || (!none.loading && (this.placeRows.length || this.metroCount)))
         ? ''
-        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none);
+        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none, among ? { html: metro.html, at } : undefined);
     const metroHtml = metro?.html ?? '';
     // With no bus result, `busHtml` is one line: under the matches there are, so they do not move when it goes.
-    results.innerHTML = !this.hits.length
-      ? metroHtml + placeHtml + busHtml
-      : metro?.top
-        ? metroHtml + busHtml + placeHtml
-        : busHtml + metroHtml + placeHtml;
+    results.innerHTML = !this.hits.length ? metroHtml + placeHtml + busHtml : among ? busHtml + placeHtml : busHtml + metroHtml + placeHtml;
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
