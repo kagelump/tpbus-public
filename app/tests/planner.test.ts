@@ -195,6 +195,30 @@ describe('which routes and options', () => {
       ['tpe:V', undefined],
     ]);
   });
+  it('leaves out other routes that do not run that day, whose last bus has gone, or that the live feed says have stopped', () => {
+    const idx = index(
+      { A: [0, 0], B: [3000, 0] },
+      Object.fromEntries(['R', 'Weekday', 'Weekend', 'Early', 'Stopped'].map(r => [r, { stops: ['A', 'B'] }])),
+    );
+    const every = { peakHeadway: '1010', offPeakHeadway: '1010', holidayPeakHeadway: null, holidayOffPeakHeadway: null, note: null };
+    const daily = { first: '06:00', last: '22:00', holidayFirst: '06:00', holidayLast: '22:00', ...every };
+    const none = { first: null, last: null, holidayFirst: null, holidayLast: null, ...every };
+    idx.routes['tpe:R']!.service = { 0: { ...daily, peakHeadway: '0505', offPeakHeadway: '0505' } };
+    idx.routes['tpe:Weekday']!.service = { 0: { ...none, first: '06:00', last: '22:00' } };
+    idx.routes['tpe:Weekend']!.service = { 0: { ...none, holidayFirst: '06:00', holidayLast: '22:00' } };
+    idx.routes['tpe:Early']!.service = { 0: { ...daily, last: '09:00', holidayLast: '09:00' } };
+    idx.routes['tpe:Stopped']!.service = { 0: daily };
+    const net = buildTransitNetwork(idx);
+    const others = (departAt: number, wait?: WaitProvider) => {
+      const p = plan(net, { from: at(0, 0), to: at(3000, 0), departAt }, { wait });
+      const b = p.itineraries.flatMap(it => buses(it.legs)).find(l => l.routeId === 'tpe:R')!;
+      return (b.alsoRoutes ?? []).map(r => r.slice(4)).sort();
+    };
+    expect(others(WED_10)).toEqual(['Stopped', 'Weekday']);
+    expect(others(WED_10 + 3 * 86_400_000)).toEqual(['Stopped', 'Weekend']); // Saturday
+    const row = { routeId: 'tpe:Stopped', stopId: idx.sequences['tpe:Stopped:0']![0]!.stopId, status: 'not_in_service', etaSeconds: null };
+    expect(others(WED_10, liveWait([{ ...row, sourceUpdatedAt: WED_10 } as LiveArrival], WED_10))).toEqual(['Weekday']);
+  });
 });
 
 describe('walks by the walking graph', () => {
