@@ -86,11 +86,89 @@ async function check(locale, scale) {
     return card.bottom <= innerHeight;
   });
   await whole('home', 'peek');
+  const hint = await page.evaluate(() => {
+    const q = document.getElementById('q'),
+      pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${getComputedStyle(q, '::placeholder').fontSize} ${getComputedStyle(q).fontFamily}`;
+    return { text: pen.measureText(q.placeholder).width, room: q.clientWidth };
+  });
+  if (locale === 'en-US') assert.ok(hint.text <= hint.room, `${run}: the search hint is whole (${JSON.stringify(hint)})`);
+  const short = await page
+    .locator('#home .hc >> nth=0 >> .he .r')
+    .evaluateAll(els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
+  assert.deepEqual(short, [], `${run}: the first card's route names are whole`);
   const handle = page.locator('#home-handle');
   await handle.click();
   await whole('home', 'mid');
   await handle.click();
   await whole('home', 'full');
+
+  /** A Back arrow's line sits in the middle of its button: out of it, the button looks empty. */
+  const arrowCentred = async id => {
+    const off = await page.locator(`#${id}`).evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const line = range.getBoundingClientRect(),
+        box = el.getBoundingClientRect();
+      return (line.top + line.bottom - box.top - box.bottom) / 2;
+    });
+    assert.ok(Math.abs(off) < 2, `${run}: the arrow of #${id} is in the middle of its button (${off} px off)`);
+  };
+
+  // ---- search: the keypad's words fit their keys, and an MRT line's disc holds its letters
+  /** The texts of `selector` that run out of their own box, or (`words`) break inside a word. */
+  const outOfBox = (selector, words = false) =>
+    page.locator(selector).evaluateAll(
+      (els, words) =>
+        els
+          .filter(el => el.checkVisibility() && el.textContent.trim())
+          .filter(el => {
+            const box = el.getBoundingClientRect(),
+              range = document.createRange();
+            range.selectNodeContents(el);
+            const r = range.getBoundingClientRect();
+            if (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1) return true;
+            const text = el.firstChild;
+            if (!words || text.nodeType !== Node.TEXT_NODE) return false;
+            return [...text.data.matchAll(/[A-Za-z]+/g)].some(m => {
+              range.setStart(text, m.index);
+              range.setEnd(text, m.index + m[0].length);
+              return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1;
+            });
+          })
+          .map(el => el.textContent),
+      words,
+    );
+  await page.locator('#q').tap();
+  await page.locator('#routekeys.is-up .rk-trunk').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(600); // the home sheet has faded out of the picture
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad.png`, outDir).pathname });
+  // (A digit's line is taller than its key at 2.0, but not the digit.)
+  assert.deepEqual(await outOfBox('#routekeys .rk-key:not(.rk-digit)', true), [], `${run}: the keypad's words fit their keys`);
+  for (const panel of ['trunks', 'more']) {
+    await page
+      .locator(panel === 'trunks' ? '#routekeys .rk-trunk' : '#routekeys .rk-pad .rk-fn')
+      .first()
+      .tap();
+    await page.locator('#routekeys .rk-grid .rk-key').first().waitFor({ timeout: 15_000 });
+    await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad-${panel}.png`, outDir).pathname });
+    assert.deepEqual(await outOfBox('#routekeys .rk-key', true), [], `${run}: the words of "${panel}" fit their keys`);
+    await page.locator('#routekeys .rk-back').tap();
+    await page.locator('#routekeys .rk-trunk').waitFor();
+  }
+  // Digits bring other names to the keys beside them ("212 直", "Express").
+  await page.locator('#q').fill('212');
+  await page.waitForFunction(() => document.querySelector('#routekeys .rk-slot:not(.is-empty)')?.textContent.trim());
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad-digits.png`, outDir).pathname });
+  assert.deepEqual(await outOfBox('#routekeys .rk-key:not(.rk-digit)', true), [], `${run}: the keys after two digits`);
+  await page.locator('#q').fill(locale === 'en-US' ? 'zhongxiao' : '忠孝');
+  await page.locator('#results .ms-disc').first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400); // the results have faded in
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-search.png`, outDir).pathname });
+  assert.deepEqual(await outOfBox('#results .ms-disc'), [], `${run}: a line's letters are inside its disc`);
+  await page.locator('#q-back').tap();
+  await page.waitForFunction(() => !/search-(full|text|leaving)|keys-up/.test(document.body.className));
 
   // ---- a stop
   await page.evaluate(() => {
@@ -105,13 +183,68 @@ async function check(locale, scale) {
     .evaluateAll(els => els.map(el => ({ label: el.textContent, lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) })));
   assert.ok(tabs.length > 1, 'side tabs');
   for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${run}: "${t.label}" keeps two whole lines (${t.lines})`);
+  // The time's signal mark is drawn beside it, not stretched into an empty two-line label.
+  const marks = await page
+    .locator('#tabs .tab .t .tier')
+    .evaluateAll(els => els.map(el => el.getBoundingClientRect()).map(r => ({ width: r.width, height: r.height })));
+  assert.ok(
+    marks.length > 0 && marks.every(m => m.width > 5 && m.height > 5 && m.height < 20 * scale),
+    `${run}: marks ${JSON.stringify(marks)}`,
+  );
+  if (locale === 'en-US') {
+    const broken = await page.locator('#tabs .tab > i').evaluateAll(els =>
+      els.flatMap(el => {
+        const text = el.firstChild,
+          range = document.createRange();
+        return [...text.data.matchAll(/[^\s-]+/g)]
+          .filter(m => {
+            range.setStart(text, m.index);
+            range.setEnd(text, m.index + m[0].length);
+            return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1;
+          })
+          .map(m => m[0]);
+      }),
+    );
+    assert.deepEqual(broken, [], `${run}: no word of a side tab is broken over two lines`);
+  }
   await settle(-1);
   await whole('stop', 'full');
+
+  // ---- another stop from it: ‹ is in the title row. A number with a letter keeps its proportion to the others.
+  await page.evaluate(() => {
+    const app = window.__tpbus;
+    window.__firstStop = app.place.id;
+    app.selectPlace(app.places.find(p => p.name === '捷運忠孝敦化站').id);
+  });
+  await page.locator('#stopback').waitFor({ timeout: 15_000 });
+  await page.locator('#cards .bus .time').first().waitFor({ timeout: 15_000 });
+  await whole('stop', 'back');
+  await arrowCentred('stopback');
+  const [split, plain] = await page.evaluate(() => {
+    const card = document.querySelector('#cards .bus');
+    const sizeOf = html => {
+      const el = document.createElement('span');
+      el.innerHTML = html;
+      card.append(el);
+      const size = parseFloat(getComputedStyle(el.querySelector('.sized')).fontSize);
+      el.remove();
+      return size;
+    };
+    return [
+      sizeOf('<span class="route sp"><b class="sized">1915</b><span class="q">B</span></span>'),
+      sizeOf('<span class="route s4 sized">1917</span>'),
+    ];
+  });
+  if (scale === 2) assert.ok(split / plain < 1.25, `${run}: "1915 B" is as large as its neighbours (${split} px beside ${plain} px)`);
+  await page.locator('#stopback').click();
+  await page.waitForFunction(() => window.__tpbus.place?.id === window.__firstStop);
+  await page.locator('#cards .bus[data-route-id="tpe:R10832"]').waitFor({ timeout: 15_000 });
 
   // ---- a route from it
   await page.locator('#cards .bus[data-route-id="tpe:R10832"]').click();
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
+  await arrowCentred('routeback');
   assert.ok((await inView('.rd-eta', '.rd-stops')) >= 2, `${run}: a route shows its next times`);
   const headings = await page.evaluate(() =>
     ['.rd-head h2', '.rd-sub', '.rd-stops-head', '.rd-truth .rd-note'].map(s =>
