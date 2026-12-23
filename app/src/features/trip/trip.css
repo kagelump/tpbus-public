@@ -192,6 +192,40 @@
 #trip-sheet .tp-time.is-muted b {
   font-weight: 500;
 }
+/* A frequency: smaller than a time, with the plan's ↻, so it never reads as a countdown. */
+#trip-sheet .tp-time.is-every,
+#trip-sheet .tp-row.is-first .tp-time.is-every {
+  color: var(--muted, #5b6670);
+}
+#trip-sheet .tp-row .tp-time.is-every b {
+  font-size: 18px;
+}
+#trip-sheet .tp-time .pl-ic {
+  width: 18px;
+  height: 18px;
+  align-self: center;
+  fill: currentColor;
+}
+/* The planned bus may leave before the rider gets there: said under its time. */
+#trip-sheet .tp-row:has(.tp-tight) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+#trip-sheet .tp-tight {
+  display: inline-flex;
+  flex-basis: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  color: #8a4b00;
+  font-size: 14px;
+  font-weight: 600;
+}
+#trip-sheet .tp-tight .pl-ic {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
 #trip-sheet .tp-live {
   width: 12px;
   height: 12px;

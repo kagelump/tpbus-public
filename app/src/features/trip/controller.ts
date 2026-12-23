@@ -10,7 +10,7 @@ import { store, type ReadStore } from '../../core/store';
 import type { Lang } from '../../core/i18n';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import type { TransitNetwork } from '../../core/planner/network';
-import { plan, type Itinerary, type PlannerWalks, type RideLeg } from '../../core/planner/router';
+import { plan, stationEnd, stationExits, type Itinerary, type PlannerWalks, type RideLeg } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, tripCandidates, type BusRow } from '../../core/trip/buses';
@@ -30,6 +30,7 @@ import {
   type TripFix,
   type TripState,
 } from '../../core/trip/trip';
+import { WalkNow } from '../../core/trip/walk-now';
 import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { PlanDestination } from '../plan/model';
@@ -92,6 +93,7 @@ export class TripController {
   private steps: TripSteps | null = null;
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
+  private readonly walkNow = new WalkNow();
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -108,10 +110,20 @@ export class TripController {
    * Start a trip on `itinerary`: active now, or armed (`arm`: a plan from somewhere else or for later). `steps`: the plan's timeline,
    * shown under "now" until the first ride.
    */
-  start(destination: PlanDestination, itinerary: Itinerary, opts: { arm?: ArmOptions; steps?: TripSteps } = {}): void {
+  start(
+    destination: PlanDestination & { station?: string },
+    itinerary: Itinerary,
+    opts: { arm?: ArmOptions; steps?: TripSteps } = {},
+  ): void {
     this.end();
     const run = ++this.run;
-    const dest = { name: destination.name, lat: destination.lat, lon: destination.lon };
+    const { station } = stationEnd(destination);
+    const dest = {
+      name: destination.name,
+      lat: destination.lat,
+      lon: destination.lon,
+      ...(station ? { station, exits: stationExits(this.d.network(), station) } : {}),
+    };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
@@ -255,12 +267,14 @@ export class TripController {
     const lang = this.d.lang();
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
+    // Walking: the walk from here, in "now" and in the timeline alike.
+    const shown = s && this.walkNow.of(s, this.d.walks?.());
     this.s.set(
-      s
-        ? tripView(s, this.rows, this.d.index(), lang, {
+      shown
+        ? tripView(shown, this.rows, this.d.index(), lang, {
             now: this.d.now(),
             location: locationOf(this.d.here?.()),
-            steps: before && this.steps ? this.steps(s.itinerary, lang, s.itinerary !== this.planned) : [],
+            steps: before && this.steps ? this.steps(shown.itinerary, lang, shown.itinerary !== this.planned) : [],
           })
         : null,
     );

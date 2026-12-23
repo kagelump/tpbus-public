@@ -45,7 +45,7 @@ export type RideWhen =
   | { kind: 'every'; min: number }
   | { kind: 'first' }
   | { kind: 'unknown' }
-  | { kind: 'at'; clock: string; listed?: true }
+  | { kind: 'at'; clock: string; listed?: true; tight?: true }
   /** By the timetable (along a city route, plus the ride there), so about, and never a live countdown. */
   | { kind: 'sched'; min: number; clock: string; tight?: true }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
@@ -252,7 +252,8 @@ export function rideSpoken(r: Ride, lang: Lang): string {
                     : tr(lang, `，依時刻表約 ${w.min} 分後到站`, `, in about ${w.min} min by the timetable`)) +
                   (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
                 : w.listed
-                  ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`)
+                  ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`) +
+                    (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
                   : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
 }
