@@ -144,6 +144,57 @@ async function scrollCutShortByHandedOnTimes(scrollsMeanwhile) {
   }
 }
 
+/**
+ * A quick Back: closing a scrolled stop makes the browser send its cards a scroll event, and the stop Back opens can have its first answer
+ * within the time a touch holds the order (features/stop/tiles HOLD_MS). Nobody touched the cards, so they come back in the order they
+ * had, not first in route number order, which moved the saved card and lost the scroll.
+ */
+async function quickBackKeepsTheOrder() {
+  const { context, page } = await open(browser, errors, { width: 390, height: 530 });
+  try {
+    await openStop(page, STOP_BUSY);
+    await waitCards(page, 8);
+    await page.evaluate(() => window.__tpbus.ctl.settle(-1));
+    await waitSettled(page, -1);
+    await page.waitForTimeout(400); // past any hold of the first order
+    const before = await page.evaluate(() => {
+      const cards = document.getElementById('cards');
+      cards.scrollTop = cards.scrollHeight;
+      const box = cards.getBoundingClientRect();
+      const buses = [...document.querySelectorAll('#card-content .bus:not(.ph)')];
+      const card = buses.find(b => b.getBoundingClientRect().top >= box.top);
+      const { left, top, width } = card.getBoundingClientRect();
+      return { scroll: cards.scrollTop, order: buses.map(b => b.dataset.focusKey), x: left + width / 2, y: top + 20 };
+    });
+    assert.ok(before.scroll > 0, 'the busy stop must overflow at full');
+    // A real press, not click(): the touch on the way out must hold nothing either.
+    await page.mouse.click(before.x, before.y);
+    await page.waitForFunction(() => window.__tpbus.screen === 'route');
+    // Every order the cards are painted in from here on, not only the last.
+    await page.evaluate(() => {
+      window.__orders = [];
+      new MutationObserver(() => {
+        const keys = [...document.querySelectorAll('#card-content .bus:not(.ph)')].map(b => b.dataset.focusKey);
+        if (keys.length) window.__orders.push(keys.join());
+      }).observe(document.getElementById('card-content'), { childList: true, subtree: true });
+      window.__tpbus.back();
+      document.getElementById('cards').dispatchEvent(new Event('scroll')); // the browser's own, as late as it can come
+    });
+    await page.waitForFunction(() => window.__tpbus.screen === 'stop');
+    await waitCards(page, 8);
+    await waitSettled(page, -1);
+    await page.waitForTimeout(500); // a held sort would have painted by now
+    const after = await page.evaluate(() => ({
+      scroll: document.getElementById('cards').scrollTop,
+      orders: [...new Set(window.__orders)],
+    }));
+    assert.deepEqual(after.orders, [before.order.join()], 'the cards came back in another order');
+    assert.ok(near(after.scroll, before.scroll, 2), `card scroll after a quick Back: ${after.scroll}/${before.scroll}`);
+  } finally {
+    await context.close();
+  }
+}
+
 async function backFocusWithoutCard() {
   const { context, page } = await open(browser, errors);
   try {
@@ -231,6 +282,8 @@ try {
   await scrollCutShortByHandedOnTimes(false);
   await scrollCutShortByHandedOnTimes(true);
   console.log('a scroll cut short by the times a stop opens on comes back with its first poll, not over a newer scroll: passed');
+  await quickBackKeepsTheOrder();
+  console.log('a quick Back to a scrolled stop keeps its cards in order and its scroll: passed');
   await backFocusWithoutCard();
   console.log('Back to a stop with no card key focuses the selected side: passed');
   await routePeekRestoreAtExpand();
