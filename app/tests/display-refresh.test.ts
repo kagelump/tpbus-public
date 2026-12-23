@@ -26,11 +26,11 @@ describe('visible display refresh', () => {
       stop: () => paints.push(refreshStatusText(state.stopRefresh, Date.now(), null) ?? ''),
     });
 
-    expect(refreshStatusText(state.stopRefresh, Date.now(), null)).toBe('更新暫停，約 20 秒後自動重試');
+    expect(refreshStatusText(state.stopRefresh, Date.now(), null)).toBe('剛剛試過，約 20 秒後自動重試');
     vi.advanceTimersByTime(10_000);
-    expect(paints).toEqual(['更新暫停，約 10 秒後自動重試']);
+    expect(paints).toEqual(['剛剛試過，約 10 秒後自動重試']);
     vi.advanceTimersByTime(10_000);
-    expect(paints[1]).toBe('更新暫停，將自動重試');
+    expect(paints[1]).toBe('剛剛試過，將自動重試');
     stop();
   });
 

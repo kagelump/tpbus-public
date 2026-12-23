@@ -149,7 +149,7 @@ export class RouteArrivalsController {
         const poll = active();
         if (!poll || s.phase !== 'loading' || !poll.phase) return;
         poll.retryAt = null;
-        const phase = poll.arrivals ? undefined : 'loading';
+        const phase = poll.arrivals ? 'retrying' : 'loading';
         if (poll.phase !== phase) {
           poll.phase = phase;
           this.repaint();
@@ -165,16 +165,11 @@ export class RouteArrivalsController {
     this.poll?.poller.setPaused(routeEtaNeed({ routeOpen: true, online }) === 'paused');
     if (online) this.poll?.poller.retryNow();
   }
-  /** The sheet's retry button: the poller owns the next attempt, so respect its deadline and any shared feed backoff. */
+  /** The sheet's retry button: asks now; the poller's state callback paints it. Pressed again within a moment, the note simply stays. */
   retry() {
     const frame = this.d.frame();
     const poll = frame && this.current(frame);
-    if (!poll || !this.d.online()) return;
-    if (poll.poller.refresh() === 'backoff') {
-      poll.phase = 'retry-scheduled';
-      poll.retryAt = poll.poller.retryAt;
-      this.repaint();
-    }
+    if (poll && this.d.online()) poll.poller.refresh();
   }
   /**
    * A native .rd-stops scroll (including momentum) owns the list DOM: rebuilding #route-sheet mid-flick loses the flick and can reset the

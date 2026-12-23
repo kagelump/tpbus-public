@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EtaGate, BackoffError, REUSE_MS } from '../src/data/eta-gate';
-import { Poller, type PollErrorMeta } from '../src/data/poller';
+import { Poller, PRESS_MS, type PollErrorMeta } from '../src/data/poller';
 import type { ArrivalsResult } from '../src/core/types';
 
 const flush = async () => {
@@ -381,8 +381,49 @@ describe('lifecycle simulation: real pollers over the shared gate', () => {
   });
 });
 
+describe('a press on Retry or ↻', () => {
+  it('asks at once during a long backoff; ten quick presses start one request, and the waits grow from the first step again', async () => {
+    const net = network(),
+      gate = new EtaGate(net.download),
+      errors: PollErrorMeta[] = [];
+    const poller = new Poller(
+      viaGate(gate),
+      () => {},
+      (_e, m) => errors.push(m),
+    );
+    const press = () => poller.refresh(true, () => gate.clearBackoff());
+    const failLast = async () => {
+      net.calls.at(-1)!.reject(new TypeError('Failed to fetch'));
+      await flush();
+    };
+    poller.start();
+    await failLast();
+    for (const wait of [20_000, 40_000, 80_000]) {
+      expect(errors.at(-1)!.retryInMs).toBe(wait);
+      await vi.advanceTimersByTimeAsync(wait);
+      await failLast();
+    }
+    expect(net.calls).toHaveLength(4);
+    expect(poller.refresh()).toBe('backoff'); // not a press: the wait stands
+    expect(press()).toBe('started');
+    expect(net.calls).toHaveLength(5);
+    expect(press()).toBe('busy');
+    await failLast();
+    expect(errors.at(-1)!.retryInMs).toBe(20_000);
+    for (let i = 0; i < 9; i++) expect(press()).toBe('backoff');
+    expect(net.calls).toHaveLength(5);
+    await vi.advanceTimersByTimeAsync(PRESS_MS);
+    expect(press()).toBe('started');
+    expect(net.calls).toHaveLength(6);
+    net.calls.at(-1)!.resolve({ clock: 1 });
+    await flush();
+    expect(poller.retryAt).toBeNull();
+    poller.stop();
+  });
+});
+
 describe('reconnect fast path', () => {
-  it('clearBackoff lets the next caller download at once and keeps the failure count, so a still-dead feed backs off longer', async () => {
+  it('clearBackoff lets the next caller download at once and starts the count again, so a still-dead feed waits 20 s, 40 s and up', async () => {
     const net = network(),
       gate = new EtaGate(net.download);
     for (let i = 0; i < 3; i++) {
@@ -397,12 +438,59 @@ describe('reconnect fast path', () => {
     expect(net.calls).toHaveLength(3);
     gate.clearBackoff();
     expect(gate.retryAt).toBeNull();
-    expect(gate.failures).toBe(3);
+    expect(gate.failures).toBe(0);
     const again = gate.get();
     expect(net.calls).toHaveLength(4);
     net.calls[3]!.reject(new TypeError('Failed to fetch'));
     await again.catch(() => {});
-    expect(gate.retryAt! - Date.now()).toBe(160_000); // count kept: 10 s * 2^4
+    expect(gate.retryAt! - Date.now()).toBe(20_000); // from the first step
+    vi.advanceTimersByTime(20_000);
+    const third = gate.get();
+    net.calls[4]!.reject(new TypeError('Failed to fetch'));
+    await third.catch(() => {});
+    expect(gate.retryAt! - Date.now()).toBe(40_000);
+  });
+  it('clearBackoff keeps a wait the server asked for, and only that much of it', async () => {
+    const net = network(),
+      gate = new EtaGate(net.download);
+    const fail = async (retryAfterMs?: number) => {
+      const p = gate.get();
+      net.calls.at(-1)!.reject(Object.assign(new Error('429'), { retryAfterMs }));
+      await p.catch(() => {});
+    };
+    await fail(120_000);
+    gate.clearBackoff();
+    await expect(gate.get()).rejects.toMatchObject({ retryAfterMs: 120_000 });
+    vi.advanceTimersByTime(120_000);
+    await fail(5_000); // shorter than our own 20 s
+    gate.clearBackoff();
+    await expect(gate.get()).rejects.toMatchObject({ retryAfterMs: 5_000 });
+    vi.advanceTimersByTime(5_000);
+    await fail();
+    gate.clearBackoff();
+    void gate.get();
+    expect(net.calls).toHaveLength(4);
+  });
+  it('online while a request hangs: when that one fails, the waits still start from the first step', async () => {
+    const net = network(),
+      errors: PollErrorMeta[] = [];
+    const poller = new Poller(
+      () => net.download().then(f => arrivals(f, 0)),
+      () => {},
+      (_e, m) => errors.push(m),
+    );
+    poller.start();
+    for (const wait of [20_000, 40_000, 80_000]) {
+      net.calls.at(-1)!.reject(new TypeError('Failed to fetch'));
+      await flush();
+      expect(errors.at(-1)!.retryInMs).toBe(wait);
+      await vi.advanceTimersByTimeAsync(wait);
+    }
+    expect(poller.retryNow()).toBe('busy');
+    net.calls.at(-1)!.reject(new TypeError('Failed to fetch'));
+    await flush();
+    expect(errors.at(-1)!.retryInMs).toBe(20_000);
+    poller.stop();
   });
   it('lifecycle: three offline failures, then online: exactly one request per city at once, and the screen updates', async () => {
     const tpe = network(),

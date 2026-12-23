@@ -214,6 +214,11 @@ export class IntercityService {
     await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
   }
 
+  /** The rider pressed Retry, or the device is back online: ask every direction at the next answer. A feed's own hold (FEED_LIMITS) stands. */
+  retry(): void {
+    for (const s of this.paths.values()) s.retryAt = 0;
+  }
+
   /** The live state of one pattern from the held rows. */
   private live(index: StaticIndex, key: string): IntercityLive {
     const paths = index.intercity?.live[key] ?? [];

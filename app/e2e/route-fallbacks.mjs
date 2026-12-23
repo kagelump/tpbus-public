@@ -152,7 +152,7 @@ try {
   await rows.first().click();
   assert.equal(await rows.first().getAttribute('aria-expanded'), 'true');
   // The failure note says arrival times could not be updated (nothing was fetched yet) and counts down to the poller's
-  // automatic retry; the Retry button inside the backoff does not fetch early, it only leaves the countdown (retry-scheduled).
+  // automatic retry; the Retry button asks at once.
   const fallback = sheet.locator('.rd-fallback');
   const countdown = fallback.locator('.rd-retry-countdown');
   const countdownSeconds = async () =>
@@ -164,11 +164,8 @@ try {
   // The repaint can wait out the list's scroll-idle window after the row tap (PR 91, 350 ms): step past it on the paused clock.
   await page.clock.runFor(400);
   await sheet.getByRole('button', { name: 'Retry' }).waitFor({ state: 'detached' });
-  assert.equal(await fallback.getByRole('status').textContent(), 'Could not update arrival times');
-  assert.ok((await countdownSeconds()) <= firstWait);
-  assert.equal(await page.evaluate(() => window.arrivalAttempts), 1);
+  assert.equal(await page.evaluate(() => window.arrivalAttempts), 2);
   assert.equal(await rows.first().getAttribute('aria-expanded'), 'true');
-  await page.clock.fastForward((firstWait + 1) * 1000);
   await page.clock.resume();
   // The expanded first row shows its time in the expansion ("Next …") and hides the row's own .rd-eta (why the old flow timed out).
   await sheet.locator('.rd-eta').first().waitFor({ state: 'attached' });

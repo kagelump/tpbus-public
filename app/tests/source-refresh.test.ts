@@ -24,7 +24,7 @@ describe('source clock and visible refresh states (issue #7)', () => {
     expect(refreshStatusText({ phase: 'unchanged' }, now, '10:58:25')).toBe('來源時間未更新 · 資料時間 10:58:25');
     expect(refreshStatusText({ phase: 'unchanged' }, now, null)).toContain('來源未提供更新時間');
     expect(refreshStatusText({ phase: 'error', retryAt: now + 20_000 }, now, null)).toBe('更新失敗，約 20 秒後自動重試');
-    expect(refreshStatusText({ phase: 'backoff', retryAt: now + 20_000 }, now, null)).toBe('更新暫停，約 20 秒後自動重試');
+    expect(refreshStatusText({ phase: 'backoff', retryAt: now + 20_000 }, now, null)).toBe('剛剛試過，約 20 秒後自動重試');
     expect(refreshStatusText({ phase: 'inactive' }, now, null)).toContain('無法更新');
   });
 });

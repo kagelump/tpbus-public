@@ -334,7 +334,7 @@ export class StopScreenController {
     void d.cameraDirector.request(sceneAnchor('selection', d.stopTarget(d.stopSession.place!, id)));
   }
 
-  /** ↻: a manual refresh of the open stop's arrivals (never overlapping a request or bypassing a backoff). */
+  /** ↻: a manual refresh of the open stop's arrivals (never overlapping a request). */
   refreshStop(): void {
     const d = this.d;
     if (!d.stopSession.place || !d.stopSession.arrivals.manualRefresh()) return;

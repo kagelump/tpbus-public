@@ -6,7 +6,8 @@
 //     the network. Normal polling is >= 20 s apart, so only navigation and refresh taps are absorbed.
 //   - Shared backoff: after a failure no new download starts until the backoff deadline (10 s * 2^n, max 5 min, or the
 //     caller-visible hint if the transport reported one). Callers get an immediate BackoffError carrying the deadline.
-//     Navigating between screens therefore cannot restart a failing feed's retry cycle.
+//     Navigating between screens therefore cannot restart a failing feed's retry cycle. Only `clearBackoff` ends it early: the device is
+//     back online, or the rider pressed Retry. A wait the server itself asked for is never cut short.
 // A failed fetch never poisons the cache: the last good feed is kept only for the reuse window; stale-but-labelled
 // display of the previous result is the UI's job, not the gate's.
 export const REUSE_MS = 12_000,
@@ -44,6 +45,8 @@ export class EtaGate<T> {
   private last: { feed: T; at: number } | null = null;
   private fails = 0;
   private backoffUntil = 0;
+  /** The part of the backoff the server asked for (a retry hint), which `clearBackoff` keeps. */
+  private askedUntil = 0;
   private lastError: unknown = null;
   /** Downloads actually started; exposed for tests and diagnostics. */
   started = 0;
@@ -68,12 +71,13 @@ export class EtaGate<T> {
   }
 
   /**
-   * The device just came back online: the next caller may download at once instead of waiting out a backoff that was
-   * earned while offline. The failure count is kept, so a feed that is still down keeps growing its backoff after the next failure.
-   * An in-flight download is left alone (callers keep sharing it).
+   * The device just came back online, or the rider pressed Retry: the next caller may download at once instead of waiting out a backoff
+   * earned on a bad signal, unless the server itself asked for the wait. The failure count starts again, so if that download fails too
+   * the waits grow from the first step (20 s) rather than going straight back to minutes. An in-flight download is left alone (callers keep sharing it).
    */
   clearBackoff(): void {
-    this.backoffUntil = 0;
+    this.fails = 0;
+    this.backoffUntil = this.askedUntil;
   }
 
   /** For a partial result while a refresh is in flight. The original clock and receipt time stay intact. */
@@ -104,6 +108,7 @@ export class EtaGate<T> {
           const rawHint = (e as { retryAfterMs?: unknown })?.retryAfterMs;
           const hint = typeof rawHint === 'number' && Number.isFinite(rawHint) ? Math.max(0, rawHint) : 0;
           const wait = Math.max(Math.min(this.max, this.base * 2 ** this.fails), hint);
+          this.askedUntil = this.now() + hint;
           this.backoffUntil = this.now() + wait;
           throw new BackoffError(this.backoffUntil, this.now(), e);
         },
