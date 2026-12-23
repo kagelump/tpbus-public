@@ -229,9 +229,9 @@ Not covered here, and where it is covered instead:
   item shows, only while it does not (`common/menu.yaml`; a tap on an open menu would close it).
 - **Gestures and typing on the slow Android emulator** (#86): a swipe that did not raise the route sheet (`common/start-reminder.yaml`
   now swipes from the sheet's handle and tries again until the journey bar shows), and a query retyped key by key that came out
-  mangled (`common/retype.yaml` now empties the box with its ✕ first). Text typed before the box has the focus is lost, up to 2.4 s after
-  the tap in the runs looked at ("ongshan" for "Longshan"): `common/search.yaml` waits for the focus, then checks the box holds the whole
-  query.
+  mangled (`common/retype.yaml` now empties the box with its ✕ first). Text typed before the box has the focus is lost, and the
+  focus came up to 2.4 s after typing began in the runs looked at ("ongshan" for "Longshan"): `common/search.yaml` waits for the focus,
+  then checks the box holds the whole query. The planner's field (`trip-map`, `trip-back`) is still typed in without that wait.
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).
