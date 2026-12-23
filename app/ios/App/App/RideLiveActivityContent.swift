@@ -42,6 +42,8 @@ struct RideLiveActivityContent: Codable, Hashable {
     var busFraction: Double? = nil
     /// One stop left, but so far off that the alert still waits (`alertComesLater` in src/core/journey.ts).
     var alertLater: Bool? = nil
+    /// No stop count, but the alert works (`countless` in src/core/journey.ts): a fresh fix on a ride without a road shape.
+    var countless: Bool? = nil
 
     func hasExpired(at date: Date) -> Bool { validUntil.map { $0 <= date } ?? false }
 
@@ -90,7 +92,7 @@ struct RideLiveActivityContent: Codable, Hashable {
         destination: String, phase: RideLiveActivityPhase, nextStop: String?,
         remainingStops: Int?, estimatedSeconds: Double?, highConfidence: Bool,
         fix: Date?, expires: Date, now: Date, locationOnly: Bool? = nil, passed: Bool = false, busFraction: Double? = nil,
-        remainingDistance: Double? = nil
+        remainingDistance: Double? = nil, countless: Bool = false
     ) -> (state: Self, staleDate: Date) {
         let stale = min(fix?.addingTimeInterval(15) ?? expires, expires)
         if phase == .tracking || phase == .approaching, highConfidence || locationOnly == true, let fix,
@@ -108,6 +110,10 @@ struct RideLiveActivityContent: Codable, Hashable {
                      alertLater: later ? true : nil),
                 stale
             )
+        }
+        if countless, phase == .uncertain, let fix, fix <= now.addingTimeInterval(1), now < stale {
+            return (Self(destination: destination, phase: phase, nextStop: nil, remainingStops: nil, estimatedMinutes: nil,
+                         validUntil: stale, countless: true), stale)
         }
         return (
             Self(destination: destination, phase: phase == .acquiring ? .acquiring : .uncertain,
@@ -181,6 +187,7 @@ struct RideLiveActivityCopy {
             return [remaining(stops), minutes, alertNote].compactMap { $0 }.joined(separator: " · ")
         }
         if state.phase == .acquiring { return text("正在確認位置", "Finding your position") }
+        if state.countless == true { return text("提醒已開啟，暫無站數", "Alert on · No stop count") }
         return text("位置尚不確定", "Position uncertain")
     }
 }

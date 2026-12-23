@@ -10,7 +10,7 @@
 // In the app the only start is the bell, which names its route: one candidate, committed by the rider at once. Step 5.4's scenario adds
 // a plan (`candidates`, from core/journey-candidates) and a commitment before the bell; a session started on one of the plan's routes
 // carries it on, the others retired. The candidate service's ranking comes later (separate work).
-import { reminderActive } from './journey';
+import { ALERT_ON_MS, countless, reminderActive } from './journey';
 import type { VehicleKey } from './prediction/types';
 import { reminderOutcome, type ReminderPlan, type ReminderProblem } from './plan-reminder';
 import {
@@ -515,6 +515,9 @@ export function journeyDeadline(s: JourneyState, now: number, f: EstimateFreshne
   const evidence = match ? [match, ...s.evidence] : s.evidence;
   const until = cardUntil(s);
   let next = until === null ? null : Math.max(until, now);
+  // The words of a ride with no stop count hold only while its fix is fresh (`journeyView`).
+  const status = s.reminder?.status;
+  if (status && countless(status, now)) next = Math.min(next ?? Infinity, status.lastFixAtMs! + ALERT_ON_MS + 1);
   // Any piece of evidence crossing one of its limits may change the estimate: recompute then.
   for (const e of evidence) {
     const limits =

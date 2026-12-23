@@ -101,6 +101,43 @@ async function check(locale) {
   await settle(1);
   await whole('route', 'peek');
 
+  // ---- the journey bar's longest words: whole, and clear of the End button
+  const under = await page.evaluate(async () => {
+    const { journeyBarMarkup } = await import('/src/ui/journey-bar.ts');
+    const { journeyView } = await import('/src/core/journey.ts');
+    const now = Date.now();
+    const base = {
+      destinationName: 'BanQiao Night Market(Nanya S. Rd.)',
+      sessionId: 'large-text',
+      routeName: '藍15區間',
+      destinationOccurrence: 1,
+      confidence: 'high',
+      lastFixAtMs: now,
+      expiresAtMs: now + 3_600_000,
+    };
+    const bar = document.createElement('div');
+    bar.id = 'journey-bar';
+    document.getElementById('journey-bar')?.removeAttribute('id');
+    document.body.append(bar);
+    const out = [];
+    for (const [name, status] of Object.entries({
+      countless: { state: 'uncertain', reason: 'off-route', mode: 'stop-sequence' },
+      off: { state: 'uncertain', reason: 'off-route' },
+      later: { state: 'tracking', remainingStops: 1, nextOccurrence: 1, remainingDistanceM: 12_000, estimatedSeconds: 840 },
+    }))
+      for (const lang of ['en', 'zh-Hant']) {
+        bar.innerHTML = journeyBarMarkup(journeyView({ ...base, ...status }, null, now, lang), lang);
+        const end = bar.querySelector('.jb-end').getBoundingClientRect();
+        const words = document.createRange();
+        words.selectNodeContents(bar.querySelector(name === 'later' ? '.jb-eta' : '.jb-state'));
+        const box = words.getBoundingClientRect();
+        if (!box.width || box.right > end.left - 2 || box.bottom > bar.getBoundingClientRect().bottom) out.push(`${name} ${lang}`);
+      }
+    bar.remove();
+    return out;
+  });
+  assert.deepEqual(under, [], `${locale}: the journey bar's words stay clear of End`);
+
   // ---- a plan, and its steps
   await page.evaluate(() => {
     const i = window.__tpbus.index;
@@ -121,7 +158,7 @@ async function check(locale) {
   await whole('plan', 'half');
   await settle(-1);
   await whole('plan', 'full');
-  const under = await page.locator('#plan-sheet .pl-ride').evaluateAll(els =>
+  const crowded = await page.locator('#plan-sheet .pl-ride').evaluateAll(els =>
     els
       .filter(el => {
         const chip = el.querySelector('.pl-rchip')?.getBoundingClientRect(),
@@ -130,7 +167,7 @@ async function check(locale) {
       })
       .map(el => el.textContent),
   );
-  assert.deepEqual(under, [], `${locale}: no routes run under the stop count`);
+  assert.deepEqual(crowded, [], `${locale}: no routes run under the stop count`);
 
   // ---- the same plan with route names as long as New Taipei's longest: shortened, with the time and "Start" whole
   await page.evaluate(() => {

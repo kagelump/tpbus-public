@@ -186,6 +186,13 @@ describe('the reminder as the journey', () => {
     expect(refused.dismissed).toBe('s1');
   });
 
+  it('repaints a ride with no stop count once its fix is too old to say the alert is on', () => {
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    const s = run(idleJourney(T), [reminder({ state: 'uncertain', reason: 'off-route', mode: 'stop-sequence', lastFixAtMs: T })]).state;
+    expect(journeyDeadline(s, T, f)).toBe(T + 15_001);
+    expect(journeyDeadline(s, T + 15_001, f)).toBeNull();
+  });
+
   it('closes "Get off next" and "Destination passed" FINAL_CARD_MS after the ride ended, but not "Tracking stopped"', () => {
     const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
     const tick = (s: JourneyState, now: number) => reduceJourney(s, { type: 'tick' }, now).state;

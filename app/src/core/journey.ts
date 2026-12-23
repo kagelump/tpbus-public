@@ -125,6 +125,15 @@ function minutes(status: RideStatus): number | undefined {
 const alertComesLater = (left: number, { remainingDistanceM: m, estimatedSeconds: s }: RideStatus) =>
   left === 1 && m !== undefined && m > 2000 && !(s !== undefined && s <= 180);
 
+/** How long a fix lets the bar say the alert is on without a stop count. */
+export const ALERT_ON_MS = 15_000;
+/**
+ * No stop count, but the alert works: without a road shape the straight lines between stops say nothing of the route, and the alert does not
+ * need them, so a fresh fix will do. The iPhone's and Android's cards have the same rule.
+ */
+export const countless = (s: RideStatus, now: number) =>
+  s.mode === 'stop-sequence' && s.state === 'uncertain' && s.reason === 'off-route' && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
+
 const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
 const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
@@ -154,7 +163,7 @@ export function journeyView(
     big: false,
     line,
     // Says every word the bar shows (WCAG 2.5.3): the stop, the route the small row shows, the state.
-    label: `${status.destinationName}. ${tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`)}. ${headline}.`,
+    label: `${status.destinationName}. ${tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`)}. ${headline.replace(' · ', ', ')}.`,
     ...extra,
   });
   switch (status.state) {
@@ -180,8 +189,7 @@ export function journeyView(
   if (status.state === 'uncertain' && status.reason === 'off-route')
     return view(
       'off-route',
-      // Without a road shape the straight lines between stops say nothing of the route, and the alert does not need them: a fresh fix will do.
-      status.mode === 'stop-sequence' && now - (status.lastFixAtMs ?? 0) <= 15_000
+      countless(status, now)
         ? tr(lang, '提醒已開啟，暫無站數', 'Alert on · No stop count')
         : status.mode === 'stop-sequence'
           ? tr(lang, '位置尚不確定', 'Position uncertain')

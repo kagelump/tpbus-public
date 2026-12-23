@@ -718,6 +718,7 @@ class RideReminderService : Service() {
             fixMs = if (status.has("lastFixAtMs")) status.optLong("lastFixAtMs") else null, expiresMs = ride.expires, nowMs = now,
             locationOnly = ride.route.optString("mode") == "proximity", passed = last != null, busFraction = fraction,
             boarding = boarding(ride, last, destination, now), rideStops = rideStops(ride, destination, now), remainingDistance = remainingDistance,
+            countless = status.optString("mode") == "stop-sequence" && status.optString("reason") == "off-route",
         ).withoutExpiredProgress(now)
     }
 

@@ -160,6 +160,7 @@ describe('journeyView', () => {
     // Tracked by stop order the alert still works there: say so, but promise nothing without a fresh fix.
     const order = { state: 'uncertain', reason: 'off-route', mode: 'stop-sequence' } as const;
     expect(journeyView(tracking(order), snapshot, NOW, 'en')!.headline).toBe('Alert on · No stop count');
+    expect(journeyView(tracking(order), snapshot, NOW, 'en')!.label).toContain('. Alert on, No stop count.');
     expect(journeyView(tracking({ ...order, lastFixAtMs: NOW - 16_000 }), snapshot, NOW, 'zh-Hant')!.headline).toBe('位置尚不確定');
     const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
     expect(location.phase).toBe('location');

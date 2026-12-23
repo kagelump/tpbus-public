@@ -79,6 +79,23 @@ struct RideLiveActivityContentTests {
         let decoded = try JSONDecoder().decode(RideLiveActivityContent.self, from: data)
         precondition(decoded == tracking.state)
 
+        // A ride without a road shape has no stop count, but its alert works while fixes come.
+        func countless(_ fix: Date, _ on: Bool = true) -> (state: RideLiveActivityContent, staleDate: Date) {
+            RideLiveActivityContent.make(
+                destination: "Destination", phase: .uncertain, nextStop: nil, remainingStops: nil, estimatedSeconds: nil,
+                highConfidence: false, fix: fix, expires: expiry, now: now, countless: on
+            )
+        }
+        func words(_ state: RideLiveActivityContent, _ zh: Bool = false, at date: Date? = nil) -> String {
+            RideLiveActivityCopy(state: state, isStale: false, chinese: zh, now: date ?? now).detail
+        }
+        let on = countless(now)
+        precondition(words(on.state) == "Alert on · No stop count" && words(on.state, true) == "提醒已開啟，暫無站數")
+        precondition(on.staleDate == now.addingTimeInterval(15))
+        precondition(words(on.state, at: on.staleDate) == "Waiting for a location update")
+        precondition(words(countless(now.addingTimeInterval(-16)).state) == "Position uncertain")
+        precondition(words(countless(now, false).state) == "Position uncertain")
+
         // The journey line: the bus between stops from road distances, the same rule as src/core/journey.ts.
         let distances: [Double?] = [0, 600, 1000, 1500]
         precondition(RideLiveActivityContent.busFraction(lastPassed: 1, next: 2, destination: 3, remainingDistance: 700, distances: distances) == 0.5)

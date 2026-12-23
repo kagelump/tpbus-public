@@ -15,9 +15,11 @@
 #define LONG_LEG_LEAD 2000
 #define LONG_LEG_LEAD_SECONDS 180
 /* While it waits, GPS can be lost until past the destination. Each good fix sets a time by which the alert goes out without another one:
-   when the bus could be that near, at its speed or this one (60 km/h) if that is more, and never sooner than SILENT_MIN_MS. */
-#define SILENT_SPEED (60 / 3.6)
+   when the bus could be that near, at its speed or this one (100 km/h, a freeway's) if that is more, and never sooner than SILENT_MIN_MS.
+   It starts once the bus has driven this far past the last stop: a rider still waiting there is not on the leg. */
+#define SILENT_SPEED (100 / 3.6)
 #define SILENT_MIN_MS 20000
+#define SILENT_FROM 60
 /* Forward movement counts once it adds up to 5 m at walking pace or faster within this window, so a bus crawling in traffic at
    3-4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up. */
 #define ADVANCE_WINDOW_MS 4000
@@ -227,17 +229,21 @@ static RideMatchResult result(int state, int reason) {
 
 static double lead(double speed) { return fmax(LONG_LEG_LEAD, speed * LONG_LEG_LEAD_SECONDS); }
 
-/* A fix that places the bus on the last leg, `left` metres from the destination, with the alert still to come. A leg it need not wait on arms nothing. */
-static void wait_on(RideMatcher *m, RideMatchResult out, double timestamp, double left, double speed) {
-    double beyond = left - lead(speed);
-    if (beyond <= 0 && !m->alert_by) return;
-    m->alert_by = timestamp + fmax(SILENT_MIN_MS, beyond / fmax(speed, SILENT_SPEED) * 1000);
+/* The alert goes out at `at` unless a good fix moves it, saying what `out` knows. */
+static void arm(RideMatcher *m, RideMatchResult out, double at) {
+    m->alert_by = at;
     out.state = RIDE_APPROACHING;
     out.reason = RIDE_VALID;
     out.alert = RIDE_QUALIFIED;
     out.high_confidence = false;
     out.estimated_seconds = -1;
     m->waiting = out;
+}
+
+/* A fix that places the bus on the last leg, `left` metres from the destination, with the alert still to come. A leg it need not wait on arms nothing. */
+static void wait_on(RideMatcher *m, RideMatchResult out, double timestamp, double left, double speed) {
+    double beyond = left - lead(speed);
+    if (beyond > 0 || m->alert_by > 0) arm(m, out, timestamp + fmax(SILENT_MIN_MS, beyond / fmax(speed, SILENT_SPEED) * 1000));
 }
 
 double ride_matcher_alert_by(const RideMatcher *m) { return m->alert_by; }
@@ -494,6 +500,7 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
         waiting.last_passed = leg;
         waiting.next = leg + 1;
         waiting.remaining = m->destination - leg;
+        waiting.distance = left; /* a straight line: at least this far */
         wait_on(m, waiting, timestamp, left, m->ground_speed);
         return out;
     }
@@ -513,9 +520,20 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
 RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double accuracy,
                                  double timestamp, double now, double speed, double bearing) {
     RideMatchResult out = take(m, lon, lat, accuracy, timestamp, now, speed, bearing);
-    if (out.alert || out.state == RIDE_MISSED) m->alert_by = 0;
+    if (out.state == RIDE_MISSED) m->alert_by = 0;
+    if (!m->alert_by) return out;
+    if (out.alert) {
+        /* The runtime may still drop this alert for a poor fix after it. No good one may follow, so the time stands a little later. */
+        arm(m, out, timestamp + SILENT_MIN_MS);
+        return out;
+    }
+    if (!m->stop_sequence && out.reason == RIDE_OFF_ROUTE && accuracy <= 24) {
+        /* Off the route, but well placed: the road to the destination is at least the straight line. */
+        double beyond = from_stop(m, m->destination, (lon - m->lon) * m->lon_scale, (lat - m->lat) * 111320) - LONG_LEG_LEAD;
+        if (beyond > 0) m->alert_by = fmax(m->alert_by, timestamp + beyond / SILENT_SPEED * 1000);
+    }
     /* A good fix has just moved the time on, so this one is not good and none has been for long. */
-    else if (out.reason != RIDE_STALE && m->alert_by > 0 && timestamp >= m->alert_by) return m->waiting;
+    if (out.reason != RIDE_STALE && timestamp >= m->alert_by) return m->waiting;
     return out;
 }
 
@@ -572,9 +590,10 @@ static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy
     int before = stop_before(m);
     bool last_leg = h->progress >= m->stops[before] + margin(m, before), near = remaining <= lead(h->speed);
     /* An imprecise fix can move the time on while the destination is far, but near it cannot give the alert, so the time then stands. */
-    if (last_leg && remaining >= MIN_ALERT_DISTANCE && (h->reliable || (m->alert_by > 0 && !near)))
+    bool riding = m->alert_by > 0 || (moving && h->progress >= m->stops[before] + SILENT_FROM);
+    if (h->reliable && !last_leg) m->alert_by = 0;
+    else if (last_leg && riding && remaining >= MIN_ALERT_DISTANCE && (h->reliable || (m->alert_by > 0 && !near)))
         wait_on(m, out, timestamp, remaining, h->speed);
-    else if (h->reliable) m->alert_by = 0;
     double arrival = dest == m->stop_count - 1 ? m->stops[dest] - 3 : m->stops[dest] + margin(m, dest);
     if (h->reliable && moving && h->progress >= arrival) {
         out.state = RIDE_MISSED;

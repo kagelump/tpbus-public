@@ -298,26 +298,26 @@ describe.skipIf(!hasCc)('GPS lost while the alert waits on a long last leg', () 
   it.each([false, true])('alerts without a fix once the bus could be near, not before (stop order: %s)', sequence => {
     const ride = upTo(10_000, 25, { sequence });
     const last = ride.fixes.at(-1)![0];
-    // 11,800 m left, alert due at 4,500 m: 292 s at 25 m/s.
-    expect(silent(ride, [last, last + 270, last + 310])).toEqual([undefined, undefined, 'qualified']);
+    // 11,800 m left, alert due at 4,500 m: 263 s at 100 km/h.
+    expect(silent(ride, [last, last + 250, last + 280])).toEqual([undefined, undefined, 'qualified']);
   });
-  it('takes a slow bus for one that may speed up to 60 km/h', () => {
+  it('takes a slow bus for one that may speed up to 100 km/h', () => {
     const ride = upTo(5_000, 5);
     const last = ride.fixes.at(-1)![0];
-    expect(silent(ride, [last + 870, last + 900])).toEqual([undefined, 'qualified']); // 14,800 m at 16.7 m/s: 888 s
+    expect(silent(ride, [last + 520, last + 545])).toEqual([undefined, 'qualified']); // 14,800 m at 27.8 m/s: 533 s
   });
   it('alerts by itself on fixes that are no good, and stays quiet while good ones come', () => {
     const ride = upTo(18_000, 5); // slower than the time was reckoned with
     expect(firstAlert(ride)).toBeUndefined();
     const bad = upTo(10_000, 25);
     const last = bad.fixes.at(-1)![0];
-    bad.fixes.push(...Array.from({ length: 80 }, (_, i): Row => [last + 5 + i * 5, 10_000, 900, i % 2 ? 7 : 300]));
+    bad.fixes.push(...Array.from({ length: 80 }, (_, i): Row => [last + 5 + i * 5, 10_000, 900, i % 2 ? 30 : 300]));
     const said = runC(bad);
     expect(said).toEqual(runTs(bad));
     const at = said.findIndex(s => s.alert);
     expect(said[at]).toMatchObject({ state: 'approaching', alert: 'qualified' });
-    expect(bad.fixes[at]![0] - last).toBeGreaterThan(280);
-    expect(bad.fixes[at]![0] - last).toBeLessThan(305);
+    expect(bad.fixes[at]![0] - last).toBeGreaterThan(250);
+    expect(bad.fixes[at]![0] - last).toBeLessThan(275);
   });
   it('does not alert from far out on imprecise fixes that still place the bus', () => {
     const ride = upTo(8_000, 5, { fixes: drive(300, 18_000, 5, 2).map(([t, x, y]): Row => [t, x, y, x > 3_000 ? 30 : 7]) });
@@ -327,6 +327,29 @@ describe.skipIf(!hasCc)('GPS lost while the alert waits on a long last leg', () 
     expect(runC(near)).toEqual(runTs(near));
     expect(firstAlert(near)).toMatchObject({ kind: 'qualified' });
     expect(firstAlert(near)!.left).toBeGreaterThan(2_800);
+  });
+  it.each([false, true])('is not armed for a rider still waiting at the last stop, who loses GPS there (stop order: %s)', sequence => {
+    // 30 m past the pole, a few metres of drift either way.
+    const waiting = Array.from({ length: 200 }, (_, i): Row => [i * 2, 830 + ((i * 7) % 11) - 5, ((i * 5) % 9) - 4, 9]);
+    expect(silent({ name: 'waiting', line: PLAIN, destination: 3, boarding: 2, fixes: waiting, sequence }, [9_000])).toEqual([undefined]);
+  });
+  it('keeps the time when the runtime drops the alert for a poor fix after it', () => {
+    const ride = upTo(21_000, 25);
+    const at = runC(ride).findIndex(s => s.alert);
+    ride.fixes = ride.fixes.slice(0, at + 1);
+    const [t, x] = ride.fixes[at]!;
+    ride.fixes.push([t + 2, x + 50, 0, 90]);
+    expect(runC(ride).at(-1)!.alert).toBeUndefined();
+    expect(silent(ride, [t + 10, t + 21])).toEqual([undefined, 'qualified']);
+  });
+  it('waits on while good fixes off the route place the bus far from the stop, and still alerts', () => {
+    const ride = upTo(10_000, 25);
+    const last = ride.fixes.at(-1)![0];
+    // A detour 900 m aside, standing for 400 s: 11,800 m in a straight line, 9,800 m of it before the alert, 353 s.
+    ride.fixes.push(...Array.from({ length: 80 }, (_, i): Row => [last + 5 + i * 5, 10_000, 900]));
+    expect(runC(ride)).toEqual(runTs(ride));
+    expect(firstAlert(ride)).toBeUndefined();
+    expect(silent(ride, [last + 400 + 330, last + 400 + 375])).toEqual([undefined, 'qualified']);
   });
   it('is not armed before the last leg, nor on a short one', () => {
     expect(silent(upTo(700, 10), [9_000])).toEqual([undefined]);

@@ -4386,8 +4386,11 @@ body.jb-bottom #home {
   color: #602f12;
 }
 #journey-bar .jb-state {
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 14px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 #journey-bar .jb-state.jb-alert {
   font-size: 18px;
@@ -4439,7 +4442,7 @@ body.jb-bottom #home {
   font-size: 12px;
   font-weight: 700;
   color: #6b5a4b;
-  white-space: nowrap;
+  text-align: right;
 }
 #journey-bar .jl {
   width: 100%;

@@ -18,6 +18,8 @@ private final class RideSession {
     /// The alert that goes out without another good fix (`armSilentAlert`): when, and when the system's own copy of it is due.
     var silentTimer: Timer?
     var systemAlertAt: Double?
+    /// That copy is from the process before this one: it stands until tracking knows better (`armSilentAlert`).
+    var systemAlertCarried = false
     /// The last fix's time, for the longest gap in `rideStats` (not kept across a relaunch: that first gap is not counted).
     var lastFixTime: Double?
     /// The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds).
@@ -163,9 +165,12 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                 if previous.active {
                     let fate = RideResume.decide(submission: status["notificationSubmission"] as? String, expiresAtMs: previous.expiry,
                                                  savedAtMs: values["savedAtMs"] as? Double, now: rideNow())
-                    // Not resuming: the copy of the alert the ended process left with the system goes too (`armSilentAlert`).
-                    if fate != .resume { notifications.removePendingNotificationRequests(withIdentifiers: [previous.notificationId]) }
+                    // The copy of the alert the ended process left with the system (`armSilentAlert`): it has gone out, or it stands on
+                    // until this one tracks again.
+                    if status["notificationSubmission"] as? String == "none" { previous.systemAlertAt = values["systemAlertAtMs"] as? Double }
+                    previous.systemAlertCarried = previous.systemAlertAt != nil
                     switch fate {
+                    case _ where systemAlerted(previous): break // that copy was the ride's one alert
                     case .resume:
                         // Nothing is written until it resumes: the saved time still says when it was last tracked.
                         previous.status["state"] = "acquiring"
@@ -188,7 +193,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         guard let file else { return false }
         do {
             // `savedAtMs`: when the ride was last tracked, for deciding whether it can resume after the process ends (RideResume).
-            let data = try JSONSerialization.data(withJSONObject: ["config": session.config, "status": session.status, "savedAtMs": rideNow()])
+            var values: [String: Any] = ["config": session.config, "status": session.status, "savedAtMs": rideNow()]
+            if let at = session.systemAlertAt { values["systemAlertAtMs"] = at }
+            let data = try JSONSerialization.data(withJSONObject: values)
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             lastWrite = rideNow()
             return true
@@ -284,7 +291,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             expires: Date(timeIntervalSince1970: session.expiry / 1000), now: Date(),
             locationOnly: session.status["mode"] as? String == "proximity" ? true : nil,
             passed: served.lastPassed != nil, busFraction: (fraction * 10).rounded() / 10,
-            remainingDistance: session.status["remainingDistanceM"] as? Double
+            remainingDistance: session.status["remainingDistanceM"] as? Double,
+            countless: session.status["mode"] as? String == "stop-sequence" && session.status["reason"] as? String == "off-route"
         )
         if starting { liveActivity.start(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
         else { liveActivity.update(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
@@ -336,10 +344,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         }
         session.matcher = matcher
         session.startedAt = rideNow()
-        // The copy of the alert the ended process left with the system: tracking is back.
-        notifications.removePendingNotificationRequests(withIdentifiers: [session.notificationId])
+        guard !systemAlerted(session) else { return }
         guard persist(session) else { terminal(session, "failed", "start-failed"); return }
         track(session)
+        armSilentAlert(session)
         showLiveActivity(session, starting: true)
         plugin?.publish(session.status)
     }
@@ -592,18 +600,30 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         session.silentTimer?.invalidate()
         session.silentTimer = nil
         let by = session.matcher.map { ride_matcher_alert_by($0) } ?? 0
-        guard by > 0 else { disarmSilentAlert(session); return }
-        session.silentTimer = Timer.scheduledTimer(withTimeInterval: max(0, by - rideNow()) / 1000 + 0.25, repeats: false) { [weak self] _ in
-            self?.alertInSilence(session)
+        // Tracking has only begun again: the copy left by the process before stands until it is sure the bus is not on the last leg.
+        if by <= 0, session.systemAlertCarried, !beforeLastLeg(session), let at = session.systemAlertAt {
+            silentTimer(session, at: at)
+            return
         }
+        session.systemAlertCarried = false
+        guard by > 0 else {
+            if session.systemAlertAt != nil {
+                disarmSilentAlert(session)
+                _ = persist(session)
+            }
+            return
+        }
+        silentTimer(session, at: by)
         let due = by + Self.systemAlertDelayMs
         // Moved in steps, not at every fix; never left to come earlier than the timer.
         if let at = session.systemAlertAt, at >= due - Self.systemAlertDelayMs / 2, at <= due + Self.systemAlertDelayMs { return }
         session.systemAlertAt = due
+        _ = persist(session) // a process that ends must leave word of the copy it left
         let revision = session.revision
         notificationSettings { settings in
             guard self.ride === session, session.active, session.revision == revision, session.systemAlertAt == due,
-                  session.submission == "none", self.notificationsAllowed(settings), due > rideNow() else { return }
+                  session.submission == "none", due > rideNow() else { return }
+            guard self.notificationsAllowed(settings) else { session.systemAlertAt = nil; return } // there is no such copy
             let text = RideReminderPolicy.alertText(.qualified, proximity: false, chinese: session.zh,
                                                     destination: session.status["destinationName"] as? String ?? "")
             self.notifications.add(UNNotificationRequest(
@@ -612,11 +632,27 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         }
     }
 
+    private func beforeLastLeg(_ session: RideSession) -> Bool {
+        guard session.status["confidence"] as? String == "high" else { return false }
+        let served = RideReminderPolicy.served(
+            lastPassed: RideLiveActivityContent.stopNumber(session.status["lastPassedOccurrence"]),
+            next: RideLiveActivityContent.stopNumber(session.status["nextOccurrence"]),
+            remaining: RideLiveActivityContent.stopNumber(session.status["remainingStops"]),
+            destination: RideLiveActivityContent.stopNumber(session.status["destinationOccurrence"]), passBy: session.passBy)
+        return served.remaining.map { $0 > 1 } ?? false
+    }
+
+    private func silentTimer(_ session: RideSession, at: Double) {
+        session.silentTimer = Timer.scheduledTimer(withTimeInterval: max(0, at - rideNow()) / 1000 + 0.25, repeats: false) { [weak self] _ in
+            self?.alertInSilence(session)
+        }
+    }
+
     private func disarmSilentAlert(_ session: RideSession) {
         session.silentTimer?.invalidate()
         session.silentTimer = nil
-        guard session.systemAlertAt != nil else { return }
         session.systemAlertAt = nil
+        session.systemAlertCarried = false
         notifications.removePendingNotificationRequests(withIdentifiers: [session.notificationId])
     }
 
@@ -671,7 +707,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             guard self.ride === session, session.active, session.revision == revision else { return }
             session.checkingAlert = false
             guard let latest = session.alertFix,
-                  let kind = RideReminderPolicy.alertKind(alert: Int(latest.result.alert), fixAtMs: latest.time, now: rideNow()) else { return }
+                  let kind = RideReminderPolicy.alertKind(alert: Int(latest.result.alert), fixAtMs: latest.time, now: rideNow()) else {
+                self.armSilentAlert(session)
+                return
+            }
             let next = kind == .next
             guard self.notificationsAllowed(settings) else { self.terminal(session, "failed", "permission-notification"); return }
             self.disarmSilentAlert(session)
