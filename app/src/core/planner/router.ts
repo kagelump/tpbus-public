@@ -196,9 +196,9 @@ export interface RailLeg {
   path: [number, number][];
   /**
    * The first ride of a trip from a station chosen by name, when it leaves from its second building: the walk there from the lines of
-   * the other one (`R`, `BL`), which the trip does not count, as the name does not say where the rider is.
+   * the other one (`R`, `BL`; `from`: where that is), which the trip does not count, as the name does not say where the rider is.
    */
-  notCounted?: { s: number; lines: string[] };
+  notCounted?: { s: number; lines: string[]; from: LatLon; change: NonNullable<WalkLeg['change']> };
 }
 
 export type Leg = WalkLeg | BusLeg | RailLeg;
@@ -885,16 +885,22 @@ function runsPast(net: TransitNetwork, line: string, end: number, other: number)
 function notCounted(net: TransitNetwork, from: PlanEnd, stop: number): Pick<RailLeg, 'notCounted'> {
   const rail = net.rail!;
   const st = rail.stations[rail.stationOf[stop]!]!;
-  if (!from.anyPlatform || !isSecondBuilding(st.id)) return {};
-  let s = 0;
-  const lines: string[] = [];
+  const named = stationOf(net, from);
+  // A second building named itself (新埔民生, A1) says where the rider is.
+  if (!named.anyPlatform || isSecondBuilding(named.station!) || !isSecondBuilding(st.id)) return {};
+  let far: RailLeg['notCounted'];
   for (let e = rail.changeAt[stop]!; e < rail.changeAt[stop + 1]!; e++) {
     const other = rail.stations[rail.stationOf[rail.changeTo[e]!]!]!;
     if (distM(st.lat, st.lon, other.lat, other.lon) <= SAME_STATION_M) continue;
-    s = Math.max(s, rail.changeS[e]!);
-    lines.unshift(other.id.replace(/\d.*/, ''));
+    const change = { estimated: rail.changeEst[e] === 1, throughGates: rail.changeGates[e] === 1 };
+    far = {
+      s: Math.max(far?.s ?? 0, rail.changeS[e]!),
+      lines: [other.id.replace(/\d.*/, ''), ...(far?.lines ?? [])],
+      from: pick(other),
+      change,
+    };
   }
-  return s ? { notCounted: { s, lines } } : {};
+  return far ? { notCounted: far } : {};
 }
 
 function rebuild(
