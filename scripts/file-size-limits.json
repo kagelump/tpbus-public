@@ -3,6 +3,6 @@
   "limits": {
     "app/src/app/bootstrap.ts": 4864,
     "app/src/style.css": 5652,
-    "app/ios/App/App/Renderer/NativeRendererController.swift": 3059
+    "app/ios/App/App/Renderer/NativeRendererController.swift": 3058
   }
 }

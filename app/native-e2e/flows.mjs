@@ -259,6 +259,16 @@ export const FLOWS = [
     at: XINYI_DUNHUA,
   },
   {
+    name: 'trip-names',
+    file: 'trip-names.yaml',
+    covers:
+      "the names of a planned trip's stops, whole on the map: five trips in two languages, a drag, the sheet up and back (pictures, looked at by a person)",
+    platforms: ['ios'],
+    unsupported: { android: 'the web map draws there: npm run e2e plan-trip' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'trip-back',
     file: 'trip-back.yaml',
     covers: "Android's own Back during a started trip: the trip goes on behind the map, its pill leads back to it, and ✕ ends it",
