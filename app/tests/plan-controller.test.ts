@@ -275,6 +275,55 @@ describe('PlanController', () => {
       expect(shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
     });
 
+    /** S stops for the night by the live feed; R runs again in the morning. */
+    const stopped = async () =>
+      ({
+        provider: 'test',
+        simulated: true,
+        sourceUpdatedAt: night,
+        arrivals: [0, 1, 2].map(i => ({ routeId: 'tpe:S', stopId: `tpe:S:${i}`, status: 'not_in_service', etaSeconds: null })),
+      }) as unknown as ArrivalsResult;
+
+    it('names no bus that the live times say has stopped for tonight, nor plans the later trip on it', async () => {
+      const idx = index();
+      const r = idx.routes['tpe:R']!;
+      r.service = { 0: { ...ALL_DAY, last: '20:00' } };
+      idx.routes['tpe:S'] = { ...r, id: 'tpe:S', name: '綠2', service: { 0: { ...ALL_DAY, first: '23:50', last: '23:59' } } };
+      idx.sequences['tpe:S:0'] = idx.sequences['tpe:R:0']!.map((v, i) => ({ ...v, routeId: 'tpe:S', stopId: `tpe:S:${i}` }));
+      let arrive!: (a: ArrivalsResult) => void;
+      const c = controller({ index: () => idx, arrivals: () => new Promise(res => (arrive = res)) }, { now: night });
+      const run = c.start(TRIP);
+      while (c.view.get().status !== 'ready') await new Promise(res => real(res, 5));
+      expect(c.view.get().first?.ride.routes).toEqual(['綠2']);
+      const leaveAt = c.view.get().first!.leaveAt;
+      arrive(await stopped());
+      await run;
+      expect(c.view.get().first).toMatchObject({ clock: '05:32' });
+      expect(c.view.get().first!.ride.routes).not.toContain('綠2');
+      await c.start({ ...TRIP, departAt: leaveAt });
+      expect(
+        c.view
+          .get()
+          .rows.map(x => x.aria)
+          .join(),
+      ).not.toContain('綠2');
+    });
+
+    it('names one when only the live times take the long way of tonight away', async () => {
+      const late: CityDays = {
+        tpe: new Map([[1, [{ source: 'weekly', items: [{ kind: 'departure', time: '01:00', last: false }] }]]]),
+        ntpc: new Map(),
+      };
+      const days: PlanControllerDeps['departures'] = async ({ at }) =>
+        at < Date.UTC(2026, 11, 9, 20) ? late : { tpe: new Map(), ntpc: new Map() };
+      const without = setup('20:00', { departures: days, online: () => false });
+      await without.c.start(TRIP);
+      expect(without.shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
+      const { c, shown } = setup('20:00', { departures: days, arrivals: stopped });
+      await c.start(TRIP);
+      expect(shown().first).toMatchObject({ clock: '05:32' });
+    });
+
     it("shows tonight's bus after another plan of the same trip", async () => {
       let timed!: (rt: null | RideTimes) => void;
       const { c, gate, shown } = setup('20:00', { online: () => false, rideTimes: () => new Promise(res => (timed = res)) });

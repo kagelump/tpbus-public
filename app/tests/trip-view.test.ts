@@ -266,6 +266,20 @@ describe('armed trip (trip detail)', () => {
       expect(html).not.toContain('25 min');
     }
   });
+  it('the timeline drops its live countdown when "now" has no time: once the live times stop, nobody knows', () => {
+    const when = { kind: 'live' as const, min: 19, tight: false };
+    const steps = STEPS.map(s => {
+      if (s.kind !== 'ride') return s;
+      const ride = { ...s.ride, when };
+      return { ...s, ride, aria: rideSpoken(ride, 'en') };
+    }) as PlanStep[];
+    for (const s of [base, { ...base, stage: 'walk' as const }])
+      for (const rows of [[], [ROWS[3]!]]) {
+        const html = tripSheetHtml(tripView(s, rows, INDEX, 'en', { now: T, steps }), 'en', UI);
+        expect(html).toContain('tp-steps');
+        expect(html).not.toMatch(/19 min|\(live\)|pl-dot/);
+      }
+  });
   it('the timeline stays while walking and waiting, and goes once riding', () => {
     expect(tripView(base, ROWS, INDEX, 'en', { steps: STEPS }).steps).toBe(STEPS);
     expect(tripView({ ...base, stage: 'ride' }, [], INDEX, 'en', { steps: STEPS }).steps).toEqual([]);
