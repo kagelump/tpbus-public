@@ -1,6 +1,6 @@
 import { DEFAULT_LANG, routeNameText, type Lang } from './i18n';
 import { Frame } from './geometry/frame';
-import { decodePattern, hashIds, type EncodedPattern } from './geometry/roadshapes';
+import { decodePattern, fitsStops, type EncodedPattern } from './geometry/roadshapes';
 import { RouteShape } from './geometry/route-shape';
 import type { RouteDetail } from './route-detail';
 import { rideRouteLabel } from './short-name';
@@ -247,10 +247,9 @@ export function buildRideRoadSnapshot(
   const pairs = stops.length - 1;
   if (
     !pattern ||
-    pattern.h !== hashIds(stops.map(stop => stop.locationId!)) ||
+    !fitsStops(pattern, stops) ||
     pattern.q?.[0] !== pairs ||
     pattern.q[1] !== pairs ||
-    pattern.s.length !== stops.length ||
     pattern.p.length < 4 ||
     pattern.p.length % 2 !== 0 ||
     !pattern.p.every(Number.isSafeInteger) ||

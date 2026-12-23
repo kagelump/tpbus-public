@@ -8,7 +8,7 @@ export function mergeLearned(base: RoadBundle, overlay: RoadBundle | null): Road
   const patterns = { ...base.patterns };
   for (const [k, e] of Object.entries(overlay.patterns)) {
     const b = patterns[k];
-    if (b && b.h === e.h && b.s.length === e.s.length) patterns[k] = e;
+    if (b && b.h === e.h && b.s.length === e.s.length) patterns[k] = { ...e, u: b.u }; // the learner writes only `h`
   }
   return { ...base, patterns };
 }

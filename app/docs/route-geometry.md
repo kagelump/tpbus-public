@@ -76,3 +76,5 @@ Visual replay: `python -m obs.route_geometry_view --pattern tpe:R810:1 --around 
 - The `g` provenance is not read by the app. Final *displayed* bus positions in the overlay view need the app predictor (`eval-view.ts`); the view shows the geometry layer only.
 - The existing `learnShape()` baseline was not re-run; its documented one-day result trails OSM.
 - Asset: overlay is ~1.9 MB (base ~1 MB). Gzipped: ~0.47 MB.
+
+**Which stops a shape is for.** A pattern is used only while the live stop list is the one it was built for, checked by a hash of the stop ids (`h`). A shared stop's id carries the city whose feed lists it, and that changes over time (`ntpc:L430` becomes `tpe:L430`), so patterns also have `u`, the hash without the city; either may match (`fitsStops` in `src/core/geometry/roadshapes.ts`). `build-route-shapes.mjs` writes both. `scripts/stamp-shape-stops.mjs` adds `u` to a bundle built before it.
