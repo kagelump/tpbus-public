@@ -151,7 +151,8 @@ try {
   await page.locator('#favbtn').click();
   await page.waitForFunction(() => window.__tpbus.homeState.detent === -1 && window.__tpbus.homeState.tab === 'starred');
   assert.match(await page.locator('#home-panel').innerText(), /已不在目前資料中|no longer/i);
-  assert.match(await page.locator('#home-panel').innerText(), /tpe:L99999999/);
+  assert.doesNotMatch(await page.locator('#home-panel').innerText(), /L99999999/); // a raw id means nothing to a rider
+  assert.equal(await page.locator('#home-panel [data-unstar="tpe:L99999999"]').count(), 1); // still removable
   assert.equal(await page.evaluate(() => window.__tpbus.homeId), 'tpe:L99999999');
   assert.deepEqual((await store()).order, ['tpe:L99999999']);
   assert.equal(await page.locator('#sheet').isHidden(), true);
