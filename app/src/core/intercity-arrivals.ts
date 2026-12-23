@@ -170,6 +170,8 @@ export function intercityArrivals(
       out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', headway: { min: s.min, max: s.max }, fallback });
     else {
       const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
+      const tt = idx.intercity?.timetable[key]; // a city that publishes none has empty ones
+      if (!idx.intercity?.live[key]?.length && !tt?.trips.length && !tt?.headways.length) fallback = 'nothing';
       out.push({ ...base, status, etaSeconds: null, tier: 'scheduled', fallback });
     }
   }

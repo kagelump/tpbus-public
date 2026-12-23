@@ -10,6 +10,7 @@ import {
   withIntercity,
   withScheduled,
   type IntercityBundle,
+  type IntercityLivePath,
   type IntercityTimetable,
 } from '../src/core/intercity';
 import { aaaBundle, bbbBundle, cityIndex as twoCities, klBundle } from './fixtures/sched-regions';
@@ -332,6 +333,21 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
       ],
     };
     expect(at(live)).toMatchObject({ tier: 'mid', etaSeconds: 400 - KL_ETA_LEAD_S });
+  });
+
+  it('tells a direction that nothing covers from one whose live feed has no row and no timetable', () => {
+    const key = Object.keys(idx.intercity!.timetable)[0]!;
+    const none = { [key]: { trips: [], headways: [], noService: [] } }; // as the region files say it
+    const only = (live: Record<string, IntercityLivePath[]>, timetable = {}) => ({
+      ...idx,
+      intercity: { ...idx.intercity!, live, timetable },
+    });
+    const status = (i: StaticIndex, state: IntercityLive) => intercityArrivals(i, ['tpe:L1'], () => state, now)[0];
+    expect(status(only({}), { state: 'none' })).toMatchObject({ status: 'no_data', fallback: 'nothing' });
+    expect(status(only({ [key]: [] }, none), { state: 'none' })).toMatchObject({ status: 'no_data', fallback: 'nothing' });
+    const fed = only({ [key]: idx.intercity!.live[key]! });
+    expect(status(fed, { state: 'ok', rows: [] })).toMatchObject({ status: 'no_data', fallback: 'none' });
+    expect(status(fed, { state: 'failed' })).toMatchObject({ status: 'no_data', fallback: 'failed' });
   });
 
   it("a dev build's switch forces one source", () => {

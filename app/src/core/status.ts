@@ -221,7 +221,7 @@ function baseLabel(
     skipped: tr(lang, '交管不停靠', 'Skipped (traffic control)'),
     last_bus_gone: tr(lang, '末班已過', 'Last bus gone'),
     not_in_service: notInServiceText(a, lang),
-    no_data: tr(lang, '無資料', 'No data'),
+    no_data: a.fallback === 'nothing' ? tr(lang, '無到站資訊', 'No times') : tr(lang, '無資料', 'No data'),
   };
   return {
     kind: 'status',

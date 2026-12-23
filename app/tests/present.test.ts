@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { presentLocation } from '../src/core/present';
+import { etaLabel } from '../src/core/status';
 import { renderCardsHtml } from '../src/ui/cards';
 import type { DepartedEntry, DepartureLog } from '../src/core/departures';
 import { labelNotInName } from './label-in-name';
@@ -92,6 +93,12 @@ describe('presentation model (issue #8)', () => {
     );
     expect(p.statusGroups[0]!.rows).toHaveLength(3);
     expect(renderCardsHtml(p)).toContain('<em>無資料</em> 7、藍24</span>');
+  });
+  it('says there are no times, not no data, where a direction has neither a live feed nor a timetable', () => {
+    const p = run(res([a({ status: 'no_data', etaSeconds: null, tier: 'scheduled', fallback: 'nothing' })], null));
+    expect(p.statuses.map(x => x.label.text)).toEqual(['無到站資訊']);
+    expect(etaLabel(p.statuses[0]!.arrival, null, t0, 'en').text).toBe('No times');
+    expect(p.notices).toEqual([]);
   });
   it('stale feed: no ETAs shown, per-route 資料過舊 cards and a stale banner', () => {
     const p = run(
