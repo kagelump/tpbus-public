@@ -360,16 +360,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           true,
         );
   }
-  const close = v.close
-    ? `<div class="pl-state is-close" role="status" aria-label="${esc(
-        tr(
-          lang,
-          `很近，走路約 ${v.close.minutes} 分就到（直線約 ${v.close.metres} 公尺）`,
-          `It's close: about ${v.close.minutes} min on foot (about ${v.close.metres} m in a straight line)`,
-        ),
-      )}"><span aria-hidden="true">${walkMarkHtml(v.close.minutes, lang, 'row')}</span></div>`
-    : '';
-  return `${close}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  return `<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll

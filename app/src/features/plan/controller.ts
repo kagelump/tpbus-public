@@ -101,8 +101,8 @@ export interface PlanView {
   problem: PlanProblem | null;
   notice: PlanNotice | null;
   liveNote: LiveNote;
-  /** The ends are within VERY_CLOSE_M: the walk's minutes and straight-line metres. */
-  close: { minutes: number; metres: number } | null;
+  /** The ends are within VERY_CLOSE_M: the walk is always an option, with only what beats it. */
+  close: boolean;
   /** When the plan was made (epoch ms). */
   plannedAt: number;
   plan: Plan | null;
@@ -205,7 +205,7 @@ const IDLE: PlanView = {
   problem: null,
   notice: null,
   liveNote: null,
-  close: null,
+  close: false,
   plannedAt: 0,
   plan: null,
   rows: [],
@@ -543,7 +543,7 @@ export class PlanController {
     const apart = distM(from.lat, from.lon, to.lat, to.lon);
     const sameKey = trip.from.kind !== 'you' && trip.to.kind !== 'you' && endpointKey(trip.from) === endpointKey(trip.to);
     if (apart < SAME_PLACE_M || sameKey) return this.s.set({ ...resolved, status: 'blocked', problem: 'same' });
-    const close = apart < VERY_CLOSE_M ? { minutes: Math.max(1, Math.round(walkSeconds(apart) / 60)), metres: roundClose(apart) } : null;
+    const close = apart < VERY_CLOSE_M;
 
     // The stop catalog is still loading (the planner opened in the first moments of a launch): "planning" until it is in.
     if (!d.index()) {
@@ -609,10 +609,11 @@ export class PlanController {
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
-    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf);
+    const onFoot = v.close ? p.itineraries.find(it => it.legs.every(l => l.kind === 'walk')) : undefined;
+    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
     // Very close: the walk, and only what beats it.
-    if (v.close) {
-      const walk = shown.options.find(o => o.itinerary.legs.every(l => l.kind === 'walk'));
+    if (onFoot) {
+      const walk = shown.options.find(o => o.itinerary === onFoot);
       if (walk) shown = { ...shown, options: shown.options.filter(o => o === walk || o.itinerary.arriveAt < walk.itinerary.arriveAt) };
     }
     const rows = shown.options.map(o => o.row);
@@ -748,7 +749,6 @@ export class PlanController {
 }
 
 const isEnd = (x: ResolvedEnd | Here): x is ResolvedEnd => 'name' in x;
-const roundClose = (m: number) => Math.max(10, Math.round(m / 10) * 10);
 
 function lastFixName(at: number, lang: Lang): string {
   const t = taipeiClock(at);
