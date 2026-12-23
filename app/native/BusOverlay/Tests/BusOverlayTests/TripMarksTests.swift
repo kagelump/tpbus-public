@@ -38,6 +38,16 @@ final class TripMarksTests: XCTestCase {
     for h in try decode(trip) where h.isPlanMark { XCTAssertNil(HighlightSplit.source(h)) }
   }
 
+  func testAWalkIsTheLegInTheSlotNoRideUses() throws {
+    let legs = try decode(##"""
+    [{"id":"w","kind":"planLeg","points":[],"colorIndex":4},
+     {"id":"b","kind":"planLeg","points":[],"colorIndex":3},
+     {"id":"t","kind":"planLeg","points":[],"colorIndex":4,"colour":"#e3002c"},
+     {"id":"l","kind":"lane","points":[],"colorIndex":4}]
+    """##)
+    XCTAssertEqual(legs.map(\.isPlanWalk), [true, false, false, false])
+  }
+
   func testTripOpen() throws {
     let all = try decode(trip)
     XCTAssertFalse(context([]).tripOpen)

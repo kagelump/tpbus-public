@@ -1,11 +1,12 @@
 // features/metro/wiring: the station card's hooks into the app (in the metro chunk, off the launch bundle): the map card's ✕ and buttons,
 // the map's station taps, and switching both with the layer (taps and search find stations only while it shows in full).
+import { FOV_DEG } from '../../core/fit';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
 import type { MapCard } from '../../ui/map-card';
 import type { MetroStations, MetroStationsDeps } from './controller';
 
 /** What the station card needs from the app (app/metro-map hands it over). */
-export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'cardPx'> {
+export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'room' | 'settled'> {
   /** The bottom card over the map, created on demand. */
   card(): MapCard;
   /** A station's card opened (usage). */
@@ -21,11 +22,38 @@ export interface MetroStationWiring {
   choose(i: number): void;
 }
 
+/** Still for this long is settled; after this long it is taken as it is (ms). */
+const STILL_MS = 120,
+  STILL_MAX_MS = 600;
+
+/** Runs a callback once `read` has kept its value for STILL_MS, looked at each frame. */
+export function whenStill(read: () => unknown): (then: () => void) => void {
+  return then => {
+    const start = performance.now();
+    let since = start,
+      last = read();
+    const look = () => {
+      const now = performance.now(),
+        v = read();
+      if (v !== last) [last, since] = [v, now];
+      if (now - since >= STILL_MS || now - start >= STILL_MAX_MS) then();
+      else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  };
+}
+
+/** MapLibre Native's vertical field of view. */
+const NATIVE_FOV_DEG = 36.87;
+const cardEl = () => document.getElementById('mapcard');
+
 export function wireStations(
   make: (deps: MetroStationsDeps) => MetroStations,
   st: MetroStationDeps,
   app: {
     lang: MetroStationsDeps['lang'];
+    /** The native map draws (its field of view is MapLibre Native's). */
+    native: boolean;
     select(sel: MetroSelection | null): void;
     setTaps?(hitsAt: ((c: readonly [number, number]) => readonly HitTarget[]) | null, onTap: ((markId: string) => void) | null): void;
   },
@@ -52,7 +80,9 @@ export function wireStations(
       },
     },
     select: app.select,
-    cardPx: () => document.getElementById('mapcard')?.offsetHeight ?? 0,
+    // The card's place in the layout, not on screen: it slides in.
+    room: () => ({ height: innerHeight, cardTop: cardEl()?.offsetTop ?? innerHeight, fovDeg: app.native ? NATIVE_FOV_DEG : FOV_DEG }),
+    settled: whenStill(() => cardEl()?.offsetTop),
   });
   let live = false;
   let lang = app.lang();

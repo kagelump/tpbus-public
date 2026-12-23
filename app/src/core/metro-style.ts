@@ -86,6 +86,9 @@ export interface MetroMark {
 /** A station's display name: without the 站 / "Station" ending the Airport MRT's names carry (三重站 → 三重; 台北車站 keeps its 車站). */
 export const metroShortName = (s: string) => s.replace(/(?<!車)站$/, '').replace(/\s+Station$/i, '');
 
+/** A mark's name on the map in `lang`. */
+export const metroMarkName = (m: Pick<MetroMark, 'name' | 'nameEn'>, lang: Lang) => (lang === 'en' && m.nameEn ? m.nameEn : m.name);
+
 const metres = (a: readonly [number, number], b: readonly [number, number]) => {
   const k = Math.PI / 180;
   return Math.hypot((b[0] - a[0]) * k * Math.cos(((a[1] + b[1]) / 2) * k), (b[1] - a[1]) * k) * 6_371_000;
@@ -283,7 +286,7 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
         id: m.stations.join(','),
         rank: m.rank,
         ring: m.ring,
-        ...(m.named ? { name: lang === 'en' && m.nameEn ? m.nameEn : m.name } : {}),
+        ...(m.named ? { name: metroMarkName(m, lang) } : {}),
       },
       geometry: { type: 'Point', coordinates: [m.lon, m.lat] },
     });
@@ -398,7 +401,7 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
     ...lineLayers(METRO_DIM_PREFIX, 0.3),
     ...discLayers(METRO_DIM_PREFIX, 0.45),
     nameLayer(`${METRO_DIM_PREFIX}name-xfer`, 11.5, 0, true, 0.55),
-    // The open station (its sheet): a ring round its disc, and its exits, numbered; the rider's nearest filled (design §2).
+    // The open station (its sheet): a ring round its disc, its name, and its exits, numbered; the rider's nearest filled (design §2).
     {
       id: `${METRO_SEL_PREFIX}ring`,
       type: 'circle',
@@ -431,6 +434,26 @@ export function buildMetroStyle(net: MetroNetwork, lang: Lang, fonts: MetroFonts
         'circle-stroke-width': 1.5,
         'circle-pitch-alignment': 'map',
       },
+    },
+    // The open station's name, always: on another side of the ring when an exit or a name has the first, and over what is there when all
+    // four are taken. The free map's names leave it out meanwhile (the renderers' filters), so it is never drawn twice.
+    {
+      id: `${METRO_SEL_PREFIX}name`,
+      type: 'symbol',
+      source: METRO_SEL_SOURCE,
+      filter: ['all', kind('ring'), ['has', 'name']],
+      layout: {
+        'text-field': ['get', 'name'],
+        'text-font': fonts.bold,
+        'text-size': 14, // a little over the free map's names at every zoom
+        'text-max-width': 8,
+        'text-variable-anchor': ['left', 'right', 'top', 'bottom'],
+        'text-radial-offset': zoomed(NAME_OFFSET),
+        'text-justify': 'auto',
+        'text-allow-overlap': true,
+        'text-padding': 2,
+      },
+      paint: { 'text-color': INK, 'text-halo-color': '#ffffff', 'text-halo-width': 1.8 },
     },
     {
       id: `${METRO_SEL_PREFIX}exit-label`,

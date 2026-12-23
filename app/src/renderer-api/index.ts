@@ -594,12 +594,15 @@ export interface MetroLayerState {
 }
 
 /**
- * The open station on the map (§21): a ring at `at` and a numbered dot per exit (`near`: the rider's nearest, filled). The renderer
- * writes them into the style's `metro-sel` source as points (`k`: `ring` or `exit`, `label`, `near`); the style's `metro-sel-…` layers
- * draw them. Nothing else is decided by the renderer.
+ * The open station on the map (§21): a ring at `at` with the station's `name`, and a numbered dot per exit (`near`: the rider's nearest,
+ * filled). The renderer writes them into the style's `metro-sel` source as points (`k`: `ring` or `exit`, `name`, `label`, `near`); the
+ * style's `metro-sel-…` layers draw them. While `name` shows, the free map's own names leave that name out. Nothing else is decided by
+ * the renderer.
  */
 export interface MetroSelection {
   at: LonLat;
+  /** The name beside the ring, always drawn (omitted: none). An iOS build from before it ignores it. */
+  name?: string;
   exits: readonly { at: LonLat; label: string; near?: boolean }[];
 }
 

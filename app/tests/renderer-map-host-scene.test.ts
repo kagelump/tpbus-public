@@ -91,6 +91,14 @@ const lane = (lon: number) => [
 describe.each(HOST_KINDS)('RendererMapHost (%s)', kind => {
   const makeHost = () => rendererHost(kind, start, () => new NativeRendererClient(bridge(), { loadBaseStyleJson: async () => undefined }));
   describe('updateScene', () => {
+    it('starts the map in the language written before it, as the app writes it (app/bootstrap)', async () => {
+      const host = makeHost();
+      host.updateScene({ lang: 'en' });
+      await host.init('map', [], start);
+      const { currentScene } = (host as unknown as { presenter: { currentScene: { basemap: { language: string } } } }).presenter;
+      expect(currentScene.basemap.language).toBe('en');
+      await host.dispose();
+    });
     it('applies the lane focus before the lanes, and sends the lane highlights once, in the new focus colour', async () => {
       const host = makeHost();
       await host.init('map', [], start);

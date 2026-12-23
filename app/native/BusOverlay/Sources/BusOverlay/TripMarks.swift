@@ -27,6 +27,9 @@ public struct TripMark: Equatable {
 
 extension WireSemanticHighlight {
   public var isPlanMark: Bool { kind == "planStop" || kind == "planStart" || kind == "planDestination" }
+
+  /** A walk of the trip: the palette slot no ride uses (PLAN_WALK_COLOR in renderer-api/index.ts). */
+  public var isPlanWalk: Bool { kind == "planLeg" && colorIndex == 4 && lineHex == nil }
 }
 
 extension WireTransitContext {

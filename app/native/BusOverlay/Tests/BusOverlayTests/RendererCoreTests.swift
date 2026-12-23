@@ -418,11 +418,14 @@ final class RendererCoreTests: XCTestCase {
     let tx = try JSONDecoder().decode(
       WireSceneTransaction.self,
       from: Data(
-        #"{"generation":1,"revision":3,"replace":{"metro":{"visible":true,"selected":{"at":[121.52,25.05],"exits":[{"at":[121.521,25.051],"label":"2","near":true},{"at":[121.519,25.049],"label":"M3"}]}}}}"#
+        #"{"generation":1,"revision":3,"replace":{"metro":{"visible":true,"selected":{"at":[121.52,25.05],"name":"中山","exits":[{"at":[121.521,25.051],"label":"2","near":true},{"at":[121.519,25.049],"label":"M3"}]}}}}"#
           .utf8)
     )
     let sel = try XCTUnwrap(tx.replace.metro?.selected)
     XCTAssertEqual(sel.at, [121.52, 25.05])
+    XCTAssertEqual(sel.name, "中山")
+    let unnamed = try JSONDecoder().decode(WireMetroSelection.self, from: Data(#"{"at":[121.52,25.05],"exits":[]}"#.utf8))
+    XCTAssertNil(unnamed.name) // a page from before the name
     XCTAssertEqual(sel.exits.map(\.label), ["2", "M3"])
     XCTAssertEqual(sel.exits.map(\.near), [true, nil])
     XCTAssertTrue(WireMetroLayerState(visible: true, dim: true).shows(layer: "metro-sel-ring"))

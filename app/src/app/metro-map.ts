@@ -71,6 +71,7 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
         m.startMetroStations(d.fetch, st, {
           lang: d.lang,
           setTaps: d.map.setMetroTaps?.bind(d.map),
+          native: d.map.kind === 'native',
           select: sel => {
             selected = sel ?? undefined;
             void allowed().then(ok => d.map.setMetro(metroLayerState(ok && d.showMetro(), d.focus(), selected)));

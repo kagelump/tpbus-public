@@ -37,11 +37,16 @@ const ABOVE_STOP_DOTS = [
   `${METRO_DIM_PREFIX}name-xfer`,
   `${METRO_SEL_PREFIX}ring`,
   `${METRO_SEL_PREFIX}exit`,
+  `${METRO_SEL_PREFIX}name`,
   `${METRO_SEL_PREFIX}exit-label`,
 ];
+/** The free map's station names: they leave out the open station's, which has its own layer (`metro-sel-name`). */
+const FREE_NAMES = [`${METRO_PREFIX}name`, `${METRO_PREFIX}name-end`, `${METRO_PREFIX}name-xfer`];
 const STOP_NAMES = 'stop-label';
 /** The interchange and terminus names start here (core/metro-style.ts). */
 const NAME_MIN_ZOOM = 11.5;
+/** The open station's name's size (core/metro-style.ts `metro-sel-name`). */
+const SEL_NAME_SIZE = 14;
 /** The open station's exits show from here (core/metro-style.ts `metro-sel-exit`). */
 const EXIT_MIN_ZOOM = 15.5;
 
@@ -51,8 +56,9 @@ type AnyLayer = { id: string; type?: string; source?: unknown; 'source-layer'?: 
 export class MetroLayer {
   /** The style wanted (null: none, the layer switched off in Settings). */
   private style: MetroStyle | null = null;
-  /** The style whose layers are on the map now, with the ids it added and the base layers' own filters before ours were ANDed on. */
-  private onMap: { style: MetroStyle; ids: string[]; baseFilters: Map<string, unknown> } | null = null;
+  /** The style whose layers are on the map now, with the ids it added, the base layers' own filters before ours were ANDed on, and the name
+   *  the free map's names leave out ('': none). */
+  private onMap: { style: MetroStyle; ids: string[]; baseFilters: Map<string, unknown>; leftOut: string } | null = null;
   private state: MetroLayerState | undefined;
 
   constructor(private readonly map: MapLibreMap) {}
@@ -70,13 +76,19 @@ export class MetroLayer {
     if (state?.selected !== sel) this.writeSelection();
   }
 
-  /** The open station's ring and exits into the selection source (empty: none). */
+  /** The open station's ring, name and exits into the selection source (empty: none), and its name out of the free map's. */
   private writeSelection() {
     const m = this.map;
     if (!this.onMap || !styleWritable(m)) return;
     const src = m.getSource(METRO_SEL_SOURCE) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
     const sel = this.state?.visible ? this.state.selected : undefined;
     src?.setData?.(sel ? metroSelectionFeatures(sel) : (EMPTY_METRO_SEL.data as unknown as GeoJSON.FeatureCollection));
+    const name = sel?.name ?? '';
+    if (name === this.onMap.leftOut) return;
+    this.onMap.leftOut = name;
+    for (const l of this.onMap.style.layers as { id: string; filter?: unknown }[])
+      if (FREE_NAMES.includes(l.id) && m.getLayer(l.id))
+        m.setFilter(l.id, (name ? andFilter(l.filter, ['!=', ['get', 'name'], name]) : l.filter) as FilterSpecification);
   }
 
   /** MapLibre rebuilt the style from its snapshot: what was on the map came back with it; a change asked for meanwhile is made now. */
@@ -134,7 +146,7 @@ export class MetroLayer {
       if (Array.isArray(layout['text-font'])) layout['text-font'] = withLocalCjk(layout['text-font'] as string[]);
       m.addLayer({ ...l, layout } as LayerSpecification, STOP_NAMES);
     }
-    this.onMap = { style: s, ids, baseFilters };
+    this.onMap = { style: s, ids, baseFilters, leftOut: '' };
   }
 
   private uninstall() {
@@ -172,7 +184,15 @@ export class MetroLayer {
       r = size * this.onMap.style.nameOffset.reduce((em, [from, v]) => (from <= z ? v : em), 0.6), // the disc and the gap to the name
       { width, height } = m.getCanvas().getBoundingClientRect(),
       out: Rect[] = [];
-    // The open station: its ring, and from their zoom its exits (core/metro-style.ts `metro-sel-…`), which a stop name must not cover.
+    /** The disc and the name's first choice, to its right. 3 px: the halo and the text padding. */
+    const named = (at: readonly [number, number], name: string, px: number, gap: number) => {
+      const q = m.project([at[0], at[1]]);
+      if (q.x < -200 || q.y < -50 || q.x > width + 50 || q.y > height + 50) return;
+      let em = 0;
+      for (const ch of name) em += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
+      out.push({ x0: q.x - gap, y0: q.y - px * 0.75 - 3, x1: q.x + gap + Math.min(em, 8) * px + 3, y1: q.y + px * 0.75 + 3 });
+    };
+    // The open station: its ring and name, and from their zoom its exits (core/metro-style.ts `metro-sel-…`), which a stop name must not cover.
     const sel = this.state.selected;
     if (sel) {
       const box = (at: readonly [number, number], half: number) => {
@@ -180,17 +200,13 @@ export class MetroLayer {
         out.push({ x0: q.x - half, y0: q.y - half, x1: q.x + half, y1: q.y + half });
       };
       box(sel.at, z < 15 ? 14 : z < 17 ? 16 : 17);
+      if (sel.name) named(sel.at, sel.name, SEL_NAME_SIZE, (r / size) * SEL_NAME_SIZE);
       if (z >= EXIT_MIN_ZOOM) for (const e of sel.exits) box(e.at, z < 17 ? 11 : 12);
     }
     for (const f of this.onMap.style.source.data.features) {
       const p = f.properties;
-      if (!p?.name || !(p.rank <= maxRank) || f.geometry.type !== 'Point') continue;
-      const q = m.project(f.geometry.coordinates as [number, number]);
-      if (q.x < -200 || q.y < -50 || q.x > width + 50 || q.y > height + 50) continue;
-      let em = 0;
-      for (const ch of String(p.name)) em += ch.codePointAt(0)! >= 0x2e80 ? 1 : 0.6;
-      // The disc and the name's first choice, to its right.
-      out.push({ x0: q.x - r, y0: q.y - size * 0.75 - 3, x1: q.x + r + Math.min(em, 8) * size + 3, y1: q.y + size * 0.75 + 3 }); // 3 px: the halo and the text padding
+      if (!p?.name || p.name === sel?.name || !(p.rank <= maxRank) || f.geometry.type !== 'Point') continue;
+      named(f.geometry.coordinates as [number, number], String(p.name), size, r);
     }
     return out;
   }

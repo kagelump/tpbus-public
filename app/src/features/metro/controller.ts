@@ -23,11 +23,14 @@ export interface MetroStationsDeps {
   card: { showMetro(html: string): void; close(): void; isOpen(): boolean; readonly kind: string | null };
   /** The open station's ring and exits for the map (null: none). */
   select(sel: MetroSelection | null): void;
-  /** The map's camera now (its zoom and bearing). */
-  camera(): { zoom: number; bearing: number };
-  /** The open card's height (points): the station is centred in the map above it. */
-  cardPx(): number;
-  /** Moves the map to the station, centred in the map above the card (the card is up when this is called). */
+  /** The map's camera now, and the band its centre is the middle of (`framing`: what the chrome covers at the top and bottom). */
+  camera(): { center: readonly [number, number]; zoom: number; bearing: number; pitch: number; framing: { top: number; bottom: number } };
+  /** The screen's height and the open card's top edge on it (points): the station shows between the top chrome and the card. `fovDeg`:
+   *  the map's vertical field of view. */
+  room(): { height: number; cardTop: number; fovDeg: number };
+  /** Calls `then` once the card has stopped moving with the sheet under it. */
+  settled(then: () => void): void;
+  /** Moves the map (the card is up when this is called). */
   reveal(center: [number, number], zoom: number): void;
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
@@ -55,19 +58,37 @@ export interface MetroStations {
   closed(): void;
   /** A click in the open card (other than ✕): its plan-a-trip-here button. */
   click(target: HTMLElement): void;
-  /** The UI language changed: redraw the open card. */
+  /** The UI language changed: redraw the open card, and its name on the map. */
   relabel(): void;
 }
 
-/** The map centre that shows `at` `pt` points above the centre of the screen at `zoom`, the map turned `bearingDeg`. */
-function above(at: { lon: number; lat: number }, zoom: number, pt: number, bearingDeg: number): [number, number] {
-  const m = pt * metresPerPt(zoom, at.lat),
-    b = (bearingDeg * Math.PI) / 180,
-    k = Math.PI / 180;
+type Tilt = { pitch: number; bearing: number };
+
+/** The map centre that shows `at` `pt` points above the centre of the screen at `zoom` (`eye`: the camera's distance). */
+function above(at: { lon: number; lat: number }, zoom: number, pt: number, cam: Tilt, eye: number): [number, number] {
+  const k = Math.PI / 180,
+    p = cam.pitch * k,
+    b = cam.bearing * k,
+    // Along the ground: tilted, the same distance on screen is a longer way, the more so the higher up.
+    m = (pt / Math.max(0.2, Math.cos(p) - (pt * Math.sin(p)) / eye)) * metresPerPt(zoom, at.lat);
   // The centre lies straight down the screen from the station: the bearing's opposite.
   const east = -m * Math.sin(b),
     north = -m * Math.cos(b);
   return [at.lon + east / (111_320 * Math.cos(at.lat * k)), at.lat + north / 110_574];
+}
+
+/** The room the open station takes round its centre (points): its ring, and its name under it. */
+const STATION_ROOM_PT = 44;
+
+/** How far above the map's centre `at` is on screen (points; negative: below it): `above`, the other way round. */
+function heightAbove(at: { lon: number; lat: number }, c: Tilt & { center: readonly [number, number]; zoom: number }, eye: number) {
+  const k = Math.PI / 180,
+    p = c.pitch * k,
+    b = c.bearing * k,
+    east = (at.lon - c.center[0]) * 111_320 * Math.cos(at.lat * k),
+    north = (at.lat - c.center[1]) * 110_574,
+    g = (north * Math.cos(b) + east * Math.sin(b)) / metresPerPt(c.zoom, at.lat);
+  return (g * Math.cos(p)) / Math.max(0.2, 1 + (g * Math.sin(p)) / eye);
 }
 
 /** Below this zoom only a tap on a station's disc itself opens it (§21). */
@@ -100,19 +121,32 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     d.card.showMetro(metroCardHtml(sheet, lang, !!d.planTo));
     return sheet;
   };
+  const select = () => open && d.select(metroSelection(net, open.mark, open.complex, d.fix(), d.lang()));
   const show = (complex: string, mark: MetroMark, frame: boolean) => {
     open = { complex, mark, name: '' };
     const sheet = render();
     if (!sheet) return;
-    d.select(metroSelection(net, mark, complex, d.fix()));
+    select();
     d.opened?.({ lat: mark.lat, lon: mark.lon });
     d.announce(metroAnnounce(sheet, d.lang()));
     clearInterval(timer);
     timer = setInterval(render, CARD_REFRESH_MS);
-    const { zoom: z, bearing } = d.camera();
-    if (frame || z < STATION_ZOOM - 1) {
-      const zoom = Math.max(z, STATION_ZOOM);
-      d.reveal(above(mark, zoom, d.cardPx() / 2, bearing), zoom);
+    // Once the card is where it stays: the home sheet under it takes the station's stops, and its new height moves the card.
+    d.settled(() => open?.mark === mark && clear(mark, frame));
+  };
+  /** Moves the map so that the station shows between the top chrome and the card: always from search or from far out; close in, a tap
+   *  leaves the map where it is unless one of them covers the station. */
+  const clear = (mark: MetroMark, frame: boolean) => {
+    const cam = d.camera(),
+      { height, cardTop, fovDeg } = d.room(),
+      eye = height / 2 / Math.tan((fovDeg * Math.PI) / 360),
+      { top, bottom } = cam.framing,
+      centre = (top + height - bottom) / 2,
+      y = centre - heightAbove(mark, cam, eye),
+      far = frame || cam.zoom < STATION_ZOOM - 1;
+    if (far || y > cardTop - STATION_ROOM_PT || y < top + STATION_ROOM_PT) {
+      const zoom = far ? Math.max(cam.zoom, STATION_ZOOM) : cam.zoom;
+      d.reveal(above(mark, zoom, centre - (top + cardTop) / 2, cam, eye), zoom);
     }
   };
   /** The card went away (✕, another card, a stop opened): the ring and exits go with it. */
@@ -174,6 +208,8 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       close();
       d.planTo(to);
     },
-    relabel: () => void render(),
+    relabel: () => {
+      if (render()) select(); // its name on the map too
+    },
   };
 }

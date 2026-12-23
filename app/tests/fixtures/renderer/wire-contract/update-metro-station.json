@@ -1,0 +1,38 @@
+{
+  "protocolVersion": 2,
+  "kind": "update",
+  "generation": 3,
+  "transaction": {
+    "generation": 3,
+    "revision": 10,
+    "replace": {
+      "metro": {
+        "visible": true,
+        "selected": {
+          "at": [
+            121.5203,
+            25.0527
+          ],
+          "name": "中山",
+          "exits": [
+            {
+              "at": [
+                121.5206,
+                25.053
+              ],
+              "label": "2",
+              "near": true
+            },
+            {
+              "at": [
+                121.5199,
+                25.0523
+              ],
+              "label": "4"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

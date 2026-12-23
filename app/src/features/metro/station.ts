@@ -14,7 +14,7 @@ import {
   type MetroSearchRow,
   type MetroStationSheet,
 } from '../../core/metro-station';
-import type { MetroMark } from '../../core/metro-style';
+import { metroMarkName, type MetroMark } from '../../core/metro-style';
 import type { MetroSelection } from '../../renderer-api';
 import { buttonNameHtml } from '../../ui/button-name';
 import { esc } from '../../ui/cards';
@@ -108,12 +108,13 @@ export function exitLabel(raw: string): string {
   return s === '0' ? '' : s;
 }
 
-/** The ring and exits the map draws for the open station (the scene's `metro.selected`). `from`: the rider, for the nearest exit. */
+/** The ring, name and exits the map draws for the open station (the scene's `metro.selected`). `from`: the rider, for the nearest exit. */
 export function metroSelection(
   net: MetroNetwork,
   mark: MetroMark,
   complex: string,
   from: { lat: number; lon: number } | null,
+  lang: Lang,
 ): MetroSelection {
   const ids = new Set((net.complexes.get(complex) ?? []).map(s => s.id));
   const exits = net.exits.filter(e => ids.has(e.station));
@@ -137,6 +138,7 @@ export function metroSelection(
   }
   return {
     at: [mark.lon, mark.lat],
+    name: metroMarkName(mark, lang),
     exits: unique.map((e, i) => ({ at: [e.lon, e.lat] as const, label: exitLabel(e.exit), ...(i === near ? { near: true } : {}) })),
   };
 }

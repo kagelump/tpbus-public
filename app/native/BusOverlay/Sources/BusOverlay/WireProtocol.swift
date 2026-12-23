@@ -651,16 +651,22 @@ public struct WireMetroLayerState: Codable, Equatable {
     if id.hasPrefix("metro-sel-") { return true } // empty unless a station is open
     return id.hasPrefix("metro-dim-") == (dim == true)
   }
+
+  /** The free map's name layers and the station rank each draws (core/metro-style.ts): interchanges, termini, the rest. */
+  public static let freeNameRanks = ["metro-name-xfer": 0, "metro-name-end": 1, "metro-name": 2]
 }
 
 /** The open MRT station (§21): the ring's point (`at`, [lon, lat]) and its exits. The renderer writes them as points into the style's
  *  `metro-sel` source (attributes `k` ring/exit, `label`, `near`); the page's style layers draw them. */
 public struct WireMetroSelection: Codable, Equatable {
   public let at: [Double]
+  /** The station's name, drawn beside the ring; absent: a page from before it. */
+  public var name: String? = nil
   public let exits: [WireMetroExit]
 
-  public init(at: [Double], exits: [WireMetroExit]) {
+  public init(at: [Double], name: String? = nil, exits: [WireMetroExit]) {
     self.at = at
+    self.name = name
     self.exits = exits
   }
 }

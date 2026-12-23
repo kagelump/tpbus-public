@@ -97,6 +97,7 @@ describe('MRT map layer style (contract §21)', () => {
       'metro-dim-name-xfer',
       'metro-sel-ring',
       'metro-sel-exit',
+      'metro-sel-name',
       'metro-sel-exit-label',
     ]);
     for (const l of ms.layers) {
@@ -107,6 +108,15 @@ describe('MRT map layer style (contract §21)', () => {
     }
     // no images and no global state: nothing the native map would need code for
     expect(JSON.stringify(ms.layers)).not.toMatch(/icon-image|global-state/);
+  });
+
+  it('draws the names by the ranks the iOS renderer filters by (WireMetroLayerState.freeNameRanks)', () => {
+    const swift = readFileSync(new URL('../native/BusOverlay/Sources/BusOverlay/WireProtocol.swift', import.meta.url), 'utf8');
+    const ranks = JSON.parse(`{${/freeNameRanks = \[(.*?)\]/.exec(swift)![1]}}`) as Record<string, number>;
+    const names = ids.filter(id => /^metro-name/.test(id));
+    expect(Object.keys(ranks).sort()).toEqual([...names].sort());
+    for (const id of names)
+      expect(ms.layers.find(l => l.id === id)!.filter).toEqual(['all', ['has', 'name'], ['==', ['get', 'rank'], ranks[id]]]);
   });
 
   it('picks one set by the scene part', () => {

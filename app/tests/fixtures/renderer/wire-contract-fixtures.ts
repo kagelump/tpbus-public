@@ -532,6 +532,21 @@ export async function buildWireFixtures(): Promise<WireFixture[]> {
   });
   take('update-chrome', 'viewport, basemap, device location, interaction, profile and cleared watches together');
 
+  update({
+    metro: {
+      visible: true,
+      selected: {
+        at: [121.5203, 25.0527],
+        name: '中山',
+        exits: [
+          { at: [121.5206, 25.053], label: '2', near: true },
+          { at: [121.5199, 25.0523], label: '4' },
+        ],
+      },
+    },
+  });
+  take('update-metro-station', 'the MRT layer in full with a station open: its ring, name and exits');
+
   client.requestCamera(fitCommand);
   take('camera-fit', 'camera: fit required and preferred targets with constraints and insets, animated');
   client.requestCamera(axesCommand);

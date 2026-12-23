@@ -7,7 +7,7 @@
 //   `metro-dim-…`   a stop or route is open: the same network, faint, and only the interchange names
 //   `metro-over-…`  a faint copy of the free map's lines just above the 3D buildings, so a line reads as passing under a block, not
 //                   broken by it; the rest stays under the blocks, as the app's lanes do
-//   `metro-sel-…`   the open station's ring and exits (source `metro-sel`, filled by the renderer from the scene's `metro.selected`)
+//   `metro-sel-…`   the open station's ring, name and exits (source `metro-sel`, filled by the renderer from the scene's `metro.selected`)
 //   `metro-base-…`  the base map's own subway drawing inside Greater Taipei (its lines, station and entrance icons): copies of the base
 //                   layers, shown only while ours is not. The base layers themselves never draw it there, so the two never double up and
 //                   the base map's subway comes back whenever ours is hidden (a ride, a plan, the Settings switch).
@@ -19,7 +19,7 @@ export const METRO_DIM_PREFIX = 'metro-dim-';
 export const METRO_BASE_PREFIX = 'metro-base-';
 /** The faint lines over the 3D buildings: they go just above the last 3D building layer (`metroOverBeforeId`), not with the rest. */
 export const METRO_OVER_PREFIX = 'metro-over-';
-/** The open station's ring and exits (the scene's `metro.selected`): their own source, which the renderer fills, and layers. */
+/** The open station's ring, name and exits (the scene's `metro.selected`): their own source, which the renderer fills, and layers. */
 export const METRO_SEL_SOURCE = 'metro-sel';
 export const METRO_SEL_PREFIX = 'metro-sel-';
 /** The selection source as a style starts it: empty. */

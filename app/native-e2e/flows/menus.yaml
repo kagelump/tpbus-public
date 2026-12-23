@@ -50,6 +50,7 @@ name: menus
 - extendedWaitUntil:
     visible: '設定'
     timeout: 10000
+- takeScreenshot: settings-zh # for a person: the flow reads the text, not whether its characters are drawn
 - tapOn: '返回'
 - extendedWaitUntil:
     notVisible: '設定'
