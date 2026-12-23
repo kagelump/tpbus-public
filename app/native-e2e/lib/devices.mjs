@@ -116,7 +116,7 @@ export const ios = {
     quiet('xcrun', ['simctl', 'uninstall', dev.id, APP_ID]);
     sh('xcrun', ['simctl', 'install', dev.id, app]);
   },
-  /** `location`: granted (always, as the reminder asks) or denied. Left unset, the app's first request shows the OS prompt. */
+  /** `location`: granted (always, as the reminder asks) or denied. Otherwise the app's first request shows the OS prompt. */
   permissions(dev, { location }) {
     if (location === 'granted') sh('xcrun', ['simctl', 'privacy', dev.id, 'grant', 'location-always', APP_ID]);
     else if (location === 'denied') sh('xcrun', ['simctl', 'privacy', dev.id, 'revoke', 'location', APP_ID]);

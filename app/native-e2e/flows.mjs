@@ -316,9 +316,8 @@ export const FLOWS = [
     name: 'location-approximate',
     file: 'location-approximate.yaml',
     covers: 'only an approximate location allowed: ◎ shows the area and says Precise Location is off, with Open Settings, not a timeout',
-    platforms: ['android'],
-    unsupported: { ios: 'simctl cannot turn Precise Location off' },
-    permissions: { location: 'approximate' },
+    platforms: ['ios', 'android'],
+    permissions: { location: 'approximate' }, // iOS: not set, and the flow answers the system's prompt
     at: XINYI_DUNHUA,
   },
   {

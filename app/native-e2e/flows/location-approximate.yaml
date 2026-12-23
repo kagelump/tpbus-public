@@ -1,16 +1,29 @@
-# Only an approximate location allowed (Android's "Approximate"): fixes are about 2 km wide, so ◎ must not wait for a good one and call it
-# a timeout. It shows the area and says what is off, with the way to Settings. The runner grants the permission (coarse only), so the app
-# is launched here without Maestro's `permissions`, which would grant the precise one too.
+# Only an approximate location allowed (Android's "Approximate", iPhone's Precise Location off): fixes are a kilometre or more wide, so ◎
+# must not wait for a good one and call it a timeout. It shows the area and says what is off, with the way to Settings.
+# On Android the runner grants the permission (coarse only). simctl has no such setting, so on iOS ◎ asks, and the flow turns "Precise"
+# off in the system's own prompt. The app is launched without permissions here: Maestro would grant the precise one.
 appId: org.hinoka.tpbus
 name: location-approximate
 ---
 - launchApp:
     permissions: {}
 - extendedWaitUntil:
-    visible: 'Show nearby stops'
+    visible: '.*[Ss]how nearby stops'
     timeout: 90000
 - runFlow: common/map-drawn.yaml
-- tapOn: 'Show nearby stops'
+- tapOn: '.*[Ss]how nearby stops'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Precise: On'
+          timeout: 15000
+      - tapOn: 'Precise: On'
+      - extendedWaitUntil:
+          visible: 'Precise: Off'
+          timeout: 5000
+      - tapOn: 'Allow While Using App'
 - extendedWaitUntil:
     visible: 'Precise Location is off\. Turn it on in Settings\.'
     timeout: 20000
