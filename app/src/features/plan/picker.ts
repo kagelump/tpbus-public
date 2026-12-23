@@ -36,7 +36,7 @@ export type PickRow =
   | { kind: 'you' }
   | { kind: 'map' }
   | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean }
-  /** An MRT station: `end` is its point. */
+  /** An MRT station: `end` is the station, as from its sheet's 到這裡的路線. */
   | { kind: 'station'; row: MetroSearchRow; end: PlanPoint };
 
 export interface PickerInput {
@@ -99,7 +99,7 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
   const stations = found.map(row => ({
     kind: 'station' as const,
     row,
-    end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon },
+    end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon, station: row.station },
   }));
   const stops = i.stops.map(({ name, sub, end }) => ({ kind: 'end' as const, chip: 'stop' as const, name, sub, end }));
   // Where the main search puts them (core/metro-station metroSectionAt).

@@ -276,6 +276,8 @@ export function metroRowSpoken(r: MetroLineRow, lang: Lang): string {
 /** One station result: a complex, shown once. */
 export interface MetroSearchRow {
   complex: string;
+  /** Its TDX StationID (an interchange: one of them, as from its sheet): what a trip that starts or ends there is planned with. */
+  station: string;
   name: string;
   /** The lines through it, in the network's order. */
   lines: readonly MetroLine[];
@@ -340,6 +342,17 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
   return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
 }
 
+/** The mark a complex is chosen as when none of its discs was tapped: its biggest (台北車站: the BL/R one, not the Airport MRT's 400 m
+ *  off), else its first station's. */
+export function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: string): MetroMark | null {
+  let best: MetroMark | null = null;
+  for (const s of net.complexes.get(complex) ?? []) {
+    const m = marks.find(x => x.stations.includes(s.id));
+    if (m && m.stations.length > (best?.stations.length ?? 0)) best = m;
+  }
+  return best;
+}
+
 /** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). Of names that
  *  hold the query equally well, the nearest to `from` come first (醫院: the hospitals near you). Names that start with it keep one order
  *  wherever the rider is, the shortest first: 台北 is most often on its way to 台北車站. */
@@ -374,16 +387,15 @@ export function searchMetroStations(
     if (score === Infinity) continue;
     best.set(s.complex, Math.min(best.get(s.complex) ?? Infinity, score));
   }
-  const markOf = new Map<string, MetroMark>();
-  for (const m of marks) for (const id of m.stations) if (!markOf.has(id)) markOf.set(id, m);
   const out: MetroSearchRow[] = [];
   for (const [complex, score] of best) {
     const members = net.complexes.get(complex) ?? [];
     if (!members.length) continue;
     const lines = net.lines.filter(l => members.some(s => s.lines.includes(l.id)));
-    const m = markOf.get(members[0]!.id);
+    const m = complexMark(net, marks, complex);
     out.push({
       complex,
+      station: m?.stations[0] ?? members[0]!.id,
       name: metroShortName(metroStationName(members[0]!, lang)),
       lines,
       lon: m?.lon ?? members[0]!.lon,

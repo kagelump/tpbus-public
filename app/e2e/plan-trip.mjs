@@ -345,9 +345,11 @@ try {
   };
   const start = [25.0726, 121.5201];
   await ctx.setGeolocation({ latitude: start[0], longitude: start[1], accuracy: 10 });
-  await page.evaluate(() =>
-    window.__tpbus.openPlan({ kind: 'place', name: 'Shilin Station', lat: 25.09349, lon: 121.52623, station: 'R16' }),
-  );
+  // Chosen as a rider does, in the planner's own search: the row must say which station it is.
+  await page.evaluate(() => window.__tpbus.openPlan(null));
+  await page.locator('#plan-sheet .pl-end[data-end="to"]').click();
+  await page.locator('#plan-picker .pk-input').fill('shilin');
+  await page.locator('#plan-picker .pk-row.metro-hit', { hasText: 'Shilin' }).first().click();
   // The emulated GPS can answer the plan's own request with where it was before; the sheet then says you have moved.
   const moved = page.locator('#plan-sheet .pl-notice [data-act="replan"]');
   if (
@@ -394,6 +396,12 @@ try {
   assert.equal(stages.at(-1), 'arrived', `the trip ends at the exit (${stages})`);
   assert.ok(!stages.includes('finalWalk'), 'no walk back to the middle of the station');
   assert.match((await page.locator('#trip-sheet').textContent()) ?? '', /You’re here.*Shilin Station/);
+
+  // ---- The same station from the recent ends, as the start this time: still the station.
+  await page.evaluate(() => window.__tpbus.openPlan(null));
+  await page.locator('#plan-sheet .pl-end[data-end="from"]').click();
+  await page.locator('#plan-picker .pk-row', { hasText: 'Shilin Station' }).first().click();
+  await page.waitForFunction(() => window.__tpbus.planView?.trip.from?.station === 'R16', null, { timeout: 15000 });
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');

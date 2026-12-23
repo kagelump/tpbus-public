@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { distM } from '../src/core/geo';
 import { parseMetroNetwork } from '../src/core/metro';
 import { metroMarks } from '../src/core/metro-style';
 import {
@@ -96,6 +97,17 @@ describe('MRT stations in search', () => {
     expect(names('中山').slice(0, 2)).toEqual(['中山', expect.stringMatching(/^中山國/)]);
     expect(names('ximen')[0]).toBe('西門');
     expect(searchMetroStations(net, marks, 'R11', 'zh-Hant')[0]).toMatchObject({ name: '中山', score: 3 });
+  });
+  it('a row is the station its sheet is: a real one, at its point, and 台北車站 is the BL/R building, not the Airport MRT’s', () => {
+    for (const [complex, members] of net.complexes) {
+      const row = searchMetroStations(net, marks, metroStationSheet(net, complex, at('10:00'), 'zh-Hant')!.name, 'zh-Hant', null, 99).find(
+        r => r.complex === complex,
+      );
+      const s = members.find(m => m.id === row?.station);
+      expect(s, complex).toBeDefined();
+      expect(distM(s!.lat, s!.lon, row!.lat, row!.lon), complex).toBeLessThan(150);
+    }
+    expect(searchMetroStations(net, marks, '台北車站', 'zh-Hant')[0]!.station).toBe('BL12');
   });
   it('"MRT" and "Sta." say a station, not which', () => {
     expect(metroSearchKey('MRT Shilin Sta.')).toBe('shilin');

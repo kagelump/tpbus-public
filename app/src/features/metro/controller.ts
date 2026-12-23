@@ -10,6 +10,7 @@ import {
   metroSectionAt,
   searchMetroStations,
   wantsMetro,
+  complexMark,
   type MetroSearchRow,
 } from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
@@ -101,11 +102,6 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
   /** A mark's id in hit targets: its first station's (each station is in one mark), so a tap rings the disc tapped, not its complex's
    *  biggest (the Airport MRT's 台北車站 is 400 m from the BL/R one). */
   const markById = new Map(marks.map(m => [m.stations[0]!, m]));
-  /** A complex's biggest mark (its interchange disc), for the ring and the camera. */
-  const markOf = (complex: string): MetroMark | null => {
-    const ids = new Set((net.complexes.get(complex) ?? []).map(s => s.id));
-    return [...marks].filter(m => m.stations.some(id => ids.has(id))).sort((a, b) => b.stations.length - a.stations.length)[0] ?? null;
-  };
   let open: { complex: string; mark: MetroMark; name: string } | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let rows: MetroSearchRow[] = [];
@@ -183,7 +179,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     },
     openFromSearch: i => {
       const r = rows[i];
-      const m = r && markOf(r.complex);
+      const m = r && complexMark(net, marks, r.complex);
       if (r && m) show(r.complex, m, true);
     },
     section: q => {

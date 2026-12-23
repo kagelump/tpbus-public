@@ -102,7 +102,15 @@ describe('the trip end picker', () => {
     expect(pickerRowsHtml([], { ...typing, places: [], stops: [], placeState: 'ready' }, 'zh-Hant')).toContain('找不到「台北」');
   });
   const RED = { id: 'R', nameZh: '淡水信義線', nameEn: 'Tamsui-Xinyi Line', colour: '#e3002c', operator: 'TRTC' };
-  const STATION: MetroSearchRow = { complex: 'R03', name: '台北101/世貿', lines: [RED], lat: 25.0331, lon: 121.5628, score: 1 };
+  const STATION: MetroSearchRow = {
+    complex: 'R03',
+    station: 'R03',
+    name: '台北101/世貿',
+    lines: [RED],
+    lat: 25.0331,
+    lon: 121.5628,
+    score: 1,
+  };
   const place = (key: string, name: string, lat = 25.034): PlaceRow => ({ ...ROW, key, name, lat, poiId: key });
   it('shows a station as one row, the main search’s, first, with its stops below it and their road on the second line', () => {
     const stop: PlanPoint = { kind: 'stop', name: '捷運台北101/世貿站(信義)', lat: 25.033, lon: 121.563, locationId: 'p1' };
@@ -111,8 +119,13 @@ describe('the trip end picker', () => {
     const rows = pickerRows(typing, 'zh-Hant');
     expect(rows.map(r => r.kind)).toEqual(['station', 'end', 'end']);
     const [st, sp] = rows;
-    // The pick plans to the station's point.
-    expect(st).toMatchObject({ end: { kind: 'place', name: '捷運台北101/世貿站', lat: 25.0331, lon: 121.5628 } });
+    // The pick plans to the station itself, and so does the recent end it leaves.
+    const end = { kind: 'place', name: '捷運台北101/世貿站', lat: 25.0331, lon: 121.5628, station: 'R03' };
+    expect(st).toMatchObject({ end });
+    const kept = new Map<string, string>();
+    const storage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) };
+    if (st?.kind === 'station') rememberRecent(storage, st.end);
+    expect(pickerRows({ ...base, recents: readRecents(storage) }, 'zh-Hant').at(-1)).toMatchObject({ chip: 'recent', end });
     expect(sp).toMatchObject({ chip: 'stop', name: '捷運台北101/世貿站', sub: '信義', end: stop });
     const html = pickerRowsHtml(rows, typing, 'zh-Hant');
     expect(html).toContain('<em aria-hidden="true">捷運</em>');
