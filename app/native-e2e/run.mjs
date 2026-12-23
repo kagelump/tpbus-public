@@ -327,6 +327,10 @@ async function runFlow(platform, driver, dev, flow, attempt) {
   let log;
   try {
     const r = await attemptFlow(platform, driver, dev, flow, dir, l => (log = l));
+    if (!r.ok) {
+      const crashes = (await driver.crashes?.(dev, t0, dir)) ?? [];
+      if (crashes.length) r.reason = `${r.reason} (${crashes.join('; ')})`;
+    }
     return { ...r, dir, ms: Date.now() - t0 };
   } catch (e) {
     try {

@@ -229,8 +229,8 @@ Not covered here, and where it is covered instead:
   logged as failed (on the CI simulator, the tile host timing out for a minute or more).
 - **A tap soon after launch that does not take** on the slow CI devices (the search box on iOS, the ⋯ menu on both; #84): the flows
   tap again until the next screen shows: the search box until search is engaged (`common/search.yaml`), the ⋯ button until the
-  item shows, only while it does not (`common/menu.yaml`; a tap on an open menu would close it), and ◎ until the
-  system's prompt or the card shows (`location-approximate.yaml`).
+  item shows, only while it does not (`common/menu.yaml`; a tap on an open menu would close it), ◎ until the
+  system's prompt or the card shows (`location-approximate.yaml`), and the alert's ✕ until the bar is gone (`reminder-dismiss.yaml`: a press held up on the iPhone simulator was no click to the page).
 - **Gestures and typing on the slow Android emulator** (#86): a swipe that did not raise the route sheet (`common/start-reminder.yaml`
   now swipes from the sheet's handle and tries again until the journey bar shows), and a query retyped key by key that came out
   mangled (`common/retype.yaml` now empties the box with its ✕ first). Text typed before the box has the focus is lost, and the
@@ -239,6 +239,10 @@ Not covered here, and where it is covered instead:
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).
+- **The iPhone's home screen where the app should be, between two Maestro files of a flow** (`webview-reset`, `reminder`): the
+  test library XCTest loads into every process crashed the simulator's SpringBoard as one Maestro session ended (one crash report,
+  `XCTAutomationSupport`), and the app log once stops at the same point. A failed iPhone attempt therefore keeps the simulator's crash
+  reports (`*.ips`) beside its log, names them in its reason, and says when the app was not running.
 
 ## Adding a flow
 

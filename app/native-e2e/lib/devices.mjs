@@ -1,9 +1,22 @@
 // Device control for the native regression gate: build, find or boot a device, install clean, set permissions, capture logs. Maestro
 // drives the UI; everything that needs the OS (install, permissions, logs, screenshots) goes through simctl or adb here.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { crashLine } from './app-log.mjs';
 
 export const APP_ID = 'org.hinoka.tpbus';
 /** CocoaPods (run by Xcode build phases) fails without a UTF-8 locale. */
@@ -179,6 +192,29 @@ export const ios = {
   /** `timeout` (ms): give up (throw) on a screenshot that takes longer. */
   screenshot(dev, file, { timeout } = {}) {
     sh('xcrun', ['simctl', 'io', dev.id, 'screenshot', file], { stdio: 'ignore', timeout });
+  },
+  /**
+   * What went down in this simulator since `since`, for a failed attempt: each crash report the Mac wrote for it, copied to `dir`, and
+   * whether the app still runs. A report can come most of a minute after its crash, so this waits that long for the first one.
+   */
+  async crashes(dev, since, dir) {
+    const reports = join(homedir(), 'Library/Logs/DiagnosticReports');
+    const found = new Map();
+    const look = () => {
+      for (const f of existsSync(reports) ? readdirSync(reports) : []) {
+        const file = join(reports, f);
+        if (!f.endsWith('.ips') || found.has(f) || statSync(file).mtimeMs < since) continue;
+        const text = readFileSync(file, 'utf8');
+        if (!text.includes(dev.id)) continue; // another simulator's, or the Mac's own
+        copyFileSync(file, join(dir, f));
+        found.set(f, crashLine(text));
+      }
+      return found.size > 0;
+    };
+    await waitFor('a crash report', look, 60_000).catch(() => {});
+    const list = quiet('xcrun', ['simctl', 'spawn', dev.id, 'launchctl', 'list']); // "pid status label", the pid a dash once it ended
+    const running = list.status !== 0 || new RegExp(`^\\d+\\s.*UIKitApplication:${APP_ID}\\[`, 'm').test(list.stdout);
+    return [...found.values(), ...(!running ? ['the app was not running'] : [])];
   },
   cleanup() {}, // the gate's own simulator stays booted for the next run
   reverse() {}, // the Simulator shares the Mac's loopback: 127.0.0.1 is the replay server
