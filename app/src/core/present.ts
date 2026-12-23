@@ -12,7 +12,7 @@ import type { Arrival, ArrivalsResult, City, Id, StaticIndex } from './types';
 import { busNearbyLabel, etaLabel, freshness, heldEstimateOverdue, tierOf, type EtaLabel } from './status';
 import { type Lang, routeNameText, tr, DEFAULT_LANG } from './i18n';
 import { activeDeparture, type DepartedEntry, type DepartureLog } from './departures';
-import { failedFetchAgeText } from './refresh';
+import { failedCityTexts, failedFetchAgeText } from './refresh';
 import { feedClocksOf, judgeFeedClock } from './eta-clock';
 import { isCityRow } from './intercity';
 import type { DeviceClockEstimate } from './device-clock';
@@ -164,19 +164,9 @@ export function presentLocation(input: {
     // 資料過舊 honestly) or, with none, read 時間未知. Either way the failure is named; it is never blamed on the device clock.
     const failed = new Set(r.failedSources ?? []);
     const cityOf = (a: Arrival): City => (a.routeId.startsWith('ntpc:') ? 'ntpc' : 'tpe');
-    for (const city of ['tpe', 'ntpc'] as const) {
-      // An empty side is its one city's (Taipei's when none is known): a failed download there is named too.
-      const onSide = rows.length ? rows.some(x => isCityRow(x.arrival) && cityOf(x.arrival) === city) : (input.city ?? 'tpe') === city;
-      if (!failed.has(city) || !onSide) continue;
-      const kept = city === 'tpe' ? r.sourceUpdatedAt !== null : r.ntpcSourceUpdatedAt !== undefined && r.ntpcSourceUpdatedAt !== null;
-      const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
-      notices.push({
-        kind: 'err',
-        text: kept
-          ? tr(lang, `${zh}到站資料更新失敗，顯示較早的資料`, `${en} arrival update failed; showing earlier data`)
-          : tr(lang, `${zh}到站資料暫時無法取得`, `${en} arrival times are unavailable right now`),
-      });
-    }
+    // An empty side is its one city's (Taipei's when none is known): a failed download there is named too.
+    const onSide = rows.map(x => x.arrival);
+    for (const text of failedCityTexts(r, onSide, lang, input.city ?? 'tpe')) notices.push({ kind: 'err', text });
     // An intercity direction whose live feed failed, froze or is out of reach shows the timetable: the notice says so.
     // One notice per site whose rows fell back: each city's bus site for its city buses (`kee:` Keelung, on Keelung eBus, `tnn:` Tainan,
     // `tao:` Taoyuan, `hsz:` Hsinchu City, `hsq:` Hsinchu County, `yun:` Yunlin, `txg:` Taichung, and the counties TaiwanBus carries), else Keelung eBus for the Taipei–Keelung coaches.

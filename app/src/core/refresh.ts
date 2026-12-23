@@ -2,6 +2,8 @@
 // A refresh result is not a freshness claim: an unchanged or unknown source clock stays exactly what it
 // is while the app keeps showing the previous rows.
 import { type Lang, tr, DEFAULT_LANG } from './i18n';
+import { isCityRow } from './intercity';
+import type { Arrival, ArrivalsResult, City } from './types';
 /** `partial`: the update succeeded for one city and failed for the other; it is never reported as 已更新. */
 export type RefreshPhase = 'loading' | 'ok' | 'reused' | 'unchanged' | 'partial' | 'error' | 'backoff' | 'inactive';
 
@@ -91,8 +93,16 @@ export function refreshStatusText(state: RefreshState | null, now: number, clock
   }
 }
 
-/** Whole seconds since a fetch (never negative), as the failure copy words it. */
-const secondsAgo = (fetchedAt: number, now: number) => Math.max(0, Math.round((now - fetchedAt) / 1000));
+/** How long ago the rows on screen were fetched (never negative), as the failure copy words it: seconds, then whole minutes. */
+export function showingFetchedText(fetchedAt: number, now: number, lang: Lang): string {
+  const s = Math.max(0, Math.round((now - fetchedAt) / 1000)),
+    m = Math.floor(s / 60);
+  return tr(
+    lang,
+    `，顯示 ${m ? `${m} 分鐘` : `${s} 秒`}前取得的資料`,
+    `; showing data fetched ${m ? `${m} min` : `${s} second${s === 1 ? '' : 's'}`} ago`,
+  );
+}
 
 /**
  * A failed update while earlier rows stay on screen (stop and route sheets). `fetchedAt` is when those rows were downloaded,
@@ -102,8 +112,7 @@ export const failedFetchAgeText = (fetchedAt: number, now: number, lang: Lang = 
   failedFetchAgeParts(fetchedAt, now, lang).join('');
 /** The same sentence in two parts: the fixed failure (a live region's whole text) and the age, which changes on every tick. */
 export function failedFetchAgeParts(fetchedAt: number, now: number, lang: Lang = DEFAULT_LANG): [string, string] {
-  const s = secondsAgo(fetchedAt, now);
-  return [tr(lang, '更新失敗', 'Update failed'), tr(lang, `，顯示 ${s} 秒前取得的資料`, `; showing data fetched ${s} seconds ago`)];
+  return [tr(lang, '更新失敗', 'Update failed'), showingFetchedText(fetchedAt, now, lang)];
 }
 
 /** The automatic retry after a failure, counting down to the poller's backoff deadline (route sheet, next to the failure note). */
@@ -134,4 +143,22 @@ export function refreshInlineText(state: RefreshState | null, lang: Lang = DEFAU
     default:
       return null;
   }
+}
+
+/** What to say of each city whose own download failed (ArrivalsResult.failedSources) and that has rows in `arrivals`; `empty`: the city
+ *  of a list without rows. The home sheet says it too. */
+export function failedCityTexts(r: ArrivalsResult, arrivals: readonly Arrival[], lang: Lang, empty?: City): string[] {
+  return (['tpe', 'ntpc'] as const)
+    .filter(
+      city =>
+        r.failedSources?.includes(city) &&
+        (arrivals.length ? arrivals.some(a => isCityRow(a) && a.routeId.startsWith('ntpc:') === (city === 'ntpc')) : empty === city),
+    )
+    .map(city => {
+      const kept = (city === 'tpe' ? r.sourceUpdatedAt : r.ntpcSourceUpdatedAt) != null;
+      const [zh, en] = city === 'tpe' ? ['臺北市', 'Taipei'] : ['新北市', 'New Taipei'];
+      return kept
+        ? tr(lang, `${zh}到站資料更新失敗，顯示較早的資料`, `${en} arrival update failed; showing earlier data`)
+        : tr(lang, `${zh}到站資料暫時無法取得`, `${en} arrival times are unavailable right now`);
+    });
 }

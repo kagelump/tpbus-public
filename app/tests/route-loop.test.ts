@@ -203,7 +203,7 @@ describe('loop rows when only the loop request fails', () => {
     const kept = withRouteLoopArrivals(main(t0 + 600_000), req, 'failed', withRouteLoopArrivals(main(t0), req, loopReply(t0), null));
     const html = sheet(kept, t0 + 600_000);
     expect(loopRow(html)).not.toContain('分');
-    expect(html).toContain('繞行段到站時間更新失敗，顯示 600 秒前取得的資料');
+    expect(html).toContain('繞行段到站時間更新失敗，顯示 10 分鐘前取得的資料');
   });
 
   it('with no earlier loop rows the loop is marked unavailable, never silently blank', () => {

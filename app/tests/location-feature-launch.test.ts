@@ -62,6 +62,13 @@ describe('LaunchView', () => {
     expect(t.centred).toEqual([]);
     expect(t.v.pending).toBe(false);
   });
+  it('knows whether anyone has used the app, also once it has centred by itself', () => {
+    const t = setup();
+    t.v.fix({ ...here, accuracy: 20 });
+    expect([t.v.pending, t.v.used]).toEqual([false, false]);
+    t.v.stop();
+    expect(t.v.used).toBe(true);
+  });
   it('stop() ends it', () => {
     const t = setup();
     t.v.stop();

@@ -20,6 +20,7 @@ import { tellApart } from '../search/rows-apart';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
+import { composingIn, type Composing } from '../../ui/focus';
 import { numbersLoading, placeEndpoint, placeFailedHtml, placeNote, type PlaceRow, type PlaceState } from '../search/places';
 import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
 import type { AnalyticsEvent } from '../../analytics';
@@ -256,7 +257,9 @@ export class PlanPicker {
   private input!: HTMLInputElement;
   private list!: HTMLElement;
   private tm: ReturnType<typeof setTimeout> | undefined;
-  private composing = false;
+  private composing: Composing = 0;
+  /** The text the list was last drawn for while an input method composed it. */
+  private drawn: string | null = null;
   /** One search in the box, from its first typed text to a choice or leaving (`search_ended`, mode `plan_place`). */
   private search: { sawEmpty: boolean; last: SearchEnded['last'] } | null = null;
   /** Each search in the box, as it ends (features/plan/telemetry). */
@@ -350,16 +353,19 @@ export class PlanPicker {
     this.input = this.el.querySelector<HTMLInputElement>('.pk-input')!;
     this.list = this.el.querySelector<HTMLElement>('.pk-list')!;
     this.input.addEventListener('input', e => {
-      this.composing = e instanceof InputEvent && e.isComposing;
+      this.composing = composingIn(e);
       clearTimeout(this.tm);
-      this.tm = setTimeout(() => !this.composing && this.render(), 90);
+      this.tm = setTimeout(() => this.render(), this.composing ? 300 : 90);
     });
     // No input event follows compositionend in Chrome / Android WebView: the committed text searches here.
     this.input.addEventListener('compositionend', () => {
-      this.composing = false;
+      this.composing = 0;
       clearTimeout(this.tm);
+      // A list already drawn for this text stays: TalkBack may be reading a row of it.
+      if (this.input.value.trim() === this.drawn) return;
       this.tm = setTimeout(() => this.render(), 90);
     });
+    this.composing = 0;
     this.el.hidden = false;
     this.render();
     this.trackKeyboard(true);
@@ -507,9 +513,9 @@ export class PlanPicker {
     return [];
   }
 
-  /** Redraw the list (the place data arrived). */
+  /** Redraw the list (typed text, or the place data arrived), but not for half a character: the chosen one searches. */
   render(): void {
-    if (this.el.hidden) return;
+    if (this.el.hidden || this.composing > 1) return;
     const q = this.input.value.trim();
     const lang = this.d.lang();
     const places = this.d.places;
@@ -538,6 +544,7 @@ export class PlanPicker {
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);
+    this.drawn = this.composing ? q : null;
     if (q) {
       // A search starts with the first typed text; it settles empty when nothing matched and place data is not still loading.
       const loading = !!places && (placeState === 'idle' || placeState === 'loading');
