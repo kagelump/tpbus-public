@@ -291,6 +291,39 @@ describe('planning with a bus that rarely runs', () => {
     guessed.patterns.forEach(p => (p.measuredHeadwayMin = p.routeId === 'ntpc:862' ? 30 : 255));
     expect(firstBus(guessed).routeId).toBe('ntpc:862');
   });
+  it('boards where the rider walks least for the same bus, whatever second they leave', () => {
+    // The listed times of the first two stops differ by a rounding error.
+    const line: Def['stops'] = [
+      ['火車站', 0],
+      ['市場', 512],
+      ['灣潭', 9000],
+    ];
+    const net = network(
+      { F815: { stops: line, loop: true, service: [window('06:20', '15:50')], branches: { 1: 'F815' } } },
+      { 1: leaves('13:00') },
+    );
+    for (let s = 0; s < 120; s++)
+      for (const x of [0, 520]) {
+        const p = plan(net, { from: at(x), to: at(9000), departAt: taipei('12:45') + s * 1000 + s * 7 });
+        const bus = p.itineraries[0]!.legs.find(l => l.kind === 'bus') as BusLeg;
+        expect([s, x, bus.boarding]).toEqual([s, x, x ? 1 : 0]);
+      }
+  });
+  it('keeps a rare bus about to leave as the last chance, marked tight, and only when nothing surer goes', () => {
+    const { F137, 862: regular } = defs;
+    const soon = { ...req, departAt: taipei('09:55') };
+    const lone = network({ F137: F137! }, { 2: leaves('09:40', '15:10') });
+    // Due at the station a minute or two after the rider gets there, and the next is five hours off.
+    const reach = lone.patterns[0]!.at[1]! / 60;
+    const departAt = taipei('09:40') + (reach - 2) * 60_000;
+    const bus = plan(lone, { ...soon, departAt }).itineraries[0]!.legs.find(l => l.kind === 'bus') as BusLeg;
+    expect(bus).toMatchObject({ routeId: 'ntpc:F137', wait: 'timetable', tight: true });
+    // Gone by its estimate: no way.
+    expect(plan(lone, { ...soon, departAt: departAt + 3 * 60_000 }).itineraries).toEqual([]);
+    const both = network({ F137: F137!, 862: regular! }, { 1: leaves('10:00', '10:30'), 2: leaves('09:40', '15:10') });
+    const all = plan(both, { ...soon, departAt }).itineraries.flatMap(it => it.legs.filter(l => l.kind === 'bus')) as BusLeg[];
+    expect(all.map(l => l.routeId)).toEqual(['ntpc:862']);
+  });
   it('still offers the rare one when it is the only way', () => {
     const { F137 } = defs;
     const bus = firstBus(network({ F137: F137! }, { 2: lists[2] }));
