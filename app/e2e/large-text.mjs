@@ -113,6 +113,12 @@ async function check(locale, scale) {
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
   assert.ok((await inView('.rd-eta', '.rd-stops')) >= 2, `${run}: a route shows its next times`);
+  const headings = await page.evaluate(() =>
+    ['.rd-head h2', '.rd-sub', '.rd-stops-head', '.rd-truth .rd-note'].map(s =>
+      parseFloat(getComputedStyle(document.querySelector(`#route-sheet ${s}`)).fontSize),
+    ),
+  );
+  assert.equal(Math.max(...headings), headings[0], `${run}: nothing around the list is larger than where the route goes (${headings})`);
   await settle(-1);
   await whole('route', 'full');
   await settle(1);

@@ -9,8 +9,12 @@ function mark(): void {
   root.style.setProperty('--text-scale', `${scale}`);
   const first = !root.dataset.text;
   root.dataset.text = scale < 1.4 ? 'large' : 'xl';
-  // The sheets were measured without these styles: lay out again once they are in.
-  if (first) void import('./large-text.css').then(() => dispatchEvent(new Event('resize')));
+  // The sheets were measured without these styles: lay out again once they are in. Not loaded: the next resize tries again.
+  if (first)
+    void import('./large-text.css').then(
+      () => dispatchEvent(new Event('resize')),
+      () => delete root.dataset.text,
+    );
 }
 
 /** Now, and whenever the window or the text changes size (MainActivity sends `resize` for the text). */

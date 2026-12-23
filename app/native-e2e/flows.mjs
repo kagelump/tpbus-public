@@ -169,7 +169,10 @@ function arrivalInView() {
   const scale = getComputedStyle(document.documentElement).getPropertyValue('--text-scale');
   if (Math.abs(scale - 2) > 0.05) return `the page measures the text at ${scale || 'its normal size'}`;
   const box = document.querySelector('#cards').getBoundingClientRect();
-  const whole = [...document.querySelectorAll('#cards .bus')].some(el => el.getBoundingClientRect().bottom <= box.bottom + 1);
+  const whole = [...document.querySelectorAll('#cards .bus')].some(el => {
+    const card = el.getBoundingClientRect();
+    return card.height > 0 && card.top >= box.top - 1 && card.bottom <= box.bottom + 1;
+  });
   return whole ? '' : 'no arrival is whole on the sheet';
 }
 /** The planner has no bus to time at night (the emulator runs on the real clock). */

@@ -11,6 +11,9 @@ html[data-text] {
 html[data-text] .tag {
   font-size: calc(13px * var(--grow-map));
 }
+html[data-text] .tag.sel {
+  font-size: calc(15px * var(--grow-map));
+}
 
 /* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
 html[data-text] :is(#plan-sheet, #trip-sheet) .pl-start {
@@ -71,6 +74,13 @@ html[data-text='xl'] .bus .route {
 html[data-text='xl'] .bus .time {
   font-size: calc(24px * var(--grow-time));
 }
+/* "Just left" is two short lines: it leaves the destination its room. */
+html[data-text='xl'] .bus.departed .time {
+  font-size: calc(15px * var(--grow-title));
+}
+html[data-text='xl'] .bus.departed .time .next {
+  font-size: calc(11px * var(--grow-title));
+}
 html[data-text='xl'] .bus .time.dueNow {
   font-size: calc(19px * var(--grow-time));
 }
@@ -101,39 +111,46 @@ html[data-text='xl'] .tab .t .tier {
   padding: 0;
 }
 
-/* ---- a route: the list keeps the sheet; the note about the data is whole when the sheet is up */
-html[data-text='xl'] #sheet:not(.is-peek) #route-sheet .rd-head h2 {
-  font-size: calc(18px * var(--grow-map));
-}
-html[data-text='xl'] #sheet:not(.is-peek) #route-sheet .rd-badge {
-  font-size: calc(18px * var(--grow-title));
-}
-html[data-text='xl'] #sheet.is-peek #route-sheet .rd-head h2,
-html[data-text='xl'] #sheet.is-peek #route-sheet .rd-badge {
-  font-size: calc(14px * var(--grow-title));
-}
-html[data-text='xl'] #route-sheet .rd-sub,
-html[data-text='xl'] #route-sheet .rd-stops-head {
-  font-size: calc(12px * var(--grow-title));
-}
-html[data-text='xl'] #route-sheet .rd-stops-head {
-  white-space: nowrap;
-}
-html[data-text='xl'] #route-sheet .rd-stops-head > * {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-html[data-text='xl'] #route-sheet .rd-name {
-  font-size: calc(15px * var(--grow-title));
-}
-html[data-text='xl'] #route-sheet .rd-truth .rd-note {
-  font-size: calc(10px * var(--grow-title));
-}
-html[data-text='xl'] #sheet:not(.is-full) #route-sheet .rd-truth .rd-truth-combined {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* ---- a route: the list keeps the sheet; the note about the data is whole when the sheet is up. A short window (split screen) keeps its
+   own small sizes. */
+@media (min-height: 421px) {
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-head h2 {
+    font-size: calc(18px * var(--grow-map));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-badge {
+    font-size: calc(18px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route.is-peek #route-sheet :is(.rd-head h2, .rd-badge) {
+    font-size: calc(14px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet :is(.rd-sub, .rd-stops-head) {
+    font-size: calc(12px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route.is-peek #route-sheet .rd-sub {
+    font-size: calc(10px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-stops-head {
+    white-space: nowrap;
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-stops-head > * {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-name {
+    font-size: calc(15px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-tag {
+    font-size: calc(9px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-truth .rd-note {
+    font-size: calc(10px * var(--grow-title));
+  }
+  html[data-text='xl'] #sheet.is-route:not(.is-full) #route-sheet .rd-truth .rd-truth-combined {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 /* ---- a plan: an option is whole above the Start button */
