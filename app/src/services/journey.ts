@@ -153,7 +153,9 @@ export class JourneyRuntime {
     if (state.dismissed !== before.dismissed) {
       this.keepDismissed(state.dismissed);
       const closed = state.reminder;
-      if (closed && closed.sessionId === state.dismissed && !reminderActive(closed.status))
+      // By itself only the alert's: a notification that no alert came is the rider's to close.
+      const clear = closed?.status.state === 'alerted' || (e.type === 'dismiss' && closed && !reminderActive(closed.status));
+      if (closed && clear && closed.sessionId === state.dismissed)
         void this.d.bridge.clearEnded?.({ sessionId: closed.sessionId }).catch(() => {}); // an older binary has no such call
     }
     this.store.set(state);
@@ -351,8 +353,8 @@ export class JourneyRuntime {
   /** One of the rider's location fixes, for finding which bus they are on. */
   riderSample(fix: RiderFix) {
     this.session.riderSample(fix);
-    const { reminder, dismissed, leftAt } = this.store.get();
-    if (reminder?.status.state !== 'alerted' || !reminder.snapshot || reminder.sessionId === dismissed || leftAt !== undefined) return;
+    const { reminder, dismissed, leftUntil } = this.store.get();
+    if (reminder?.status.state !== 'alerted' || !reminder.snapshot || reminder.sessionId === dismissed || leftUntil !== undefined) return;
     void this.sampleAfterAlert(reminder, fix);
   }
 
@@ -364,8 +366,8 @@ export class JourneyRuntime {
       watch.catch(() => (this.leaving = undefined)); // the next fix tries again
     }
     const watch = await this.leaving!.watch.catch(() => undefined);
-    if (watch?.fix(fix, this.d.clock.now()) && this.store.get().reminder?.sessionId === reminder.sessionId)
-      void this.dispatch({ type: 'left' });
+    if (!watch?.fix(fix, this.d.clock.now()) || this.store.get().reminder?.sessionId !== reminder.sessionId) return;
+    void this.dispatch({ type: 'left', riding: watch.riding });
   }
 
   /** The city whose live bus feed the plate needs polled now: while the rider rides and no bus is named yet; otherwise null. */

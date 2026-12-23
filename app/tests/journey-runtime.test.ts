@@ -129,12 +129,24 @@ describe('JourneyRuntime', () => {
       clock.advance(5000);
     };
     for (let i = 0; i < 3; i++) await sample(route.coordinates[0]![1] + 0.2);
-    expect(journey.state.get()).toMatchObject({ stage: 'arrived', leftAt: expect.any(Number) });
+    expect(journey.state.get()).toMatchObject({ stage: 'arrived', leftUntil: expect.any(Number) });
     expect(sim.cleared).toEqual([]);
     clock.advance(5000);
     expect(journey.state.get()).toMatchObject({ stage: 'idle', dismissed: id });
     expect(sim.cleared).toEqual([id]);
     expect(clock.pending()).toBe(0);
+  });
+
+  it('leaves the notification of a ride that ended without its alert up, until the rider closes the card', () => {
+    const { sim, journey } = setup();
+    const status = { sessionId: 's1', state: 'failed', destinationOccurrence: 1, destinationRevision: 0, lastFixAtMs: 1, expiresAtMs: 2 };
+    void journey.dispatch({ type: 'reminder', status: { ...status, lastFixAtMs: -9e9 } as never });
+    expect(journey.state.get().dismissed).toBe('s1');
+    expect(sim.cleared).toEqual([]);
+    const fresh = setup();
+    fresh.journey.dispatch({ type: 'reminder', status: { ...status, lastFixAtMs: undefined, expiresAtMs: 9e15 } as never });
+    fresh.journey.dismiss();
+    expect(fresh.sim.cleared).toEqual(['s1']);
   });
 
   it('ticks when the estimate goes stale and when Undo closes, and not while idle', async () => {

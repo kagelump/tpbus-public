@@ -88,8 +88,6 @@ private fun trackColor(kind: RideTrack.Kind) = when (kind) {
     // The empty bar shown without fresh progress.
     RideTrack.Kind.GAP -> 0xFFE6DCD2.toInt()
 }
-/** "Get off next" and "Destination passed" go by themselves after this long, as the page's card does (FINAL_CARD_MS). */
-private const val FINAL_NOTICE_MS = 15 * 60 * 1000L
 private const val MAX_DURATION = 3 * 60 * 60 * 1000L
 
 private fun json(source: JSONObject) = JSObject(source.toString())
@@ -272,8 +270,7 @@ private object RideRuntime {
             .setSubText(ride.route.optString("routeName")).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
-            .apply { if (missed) setTimeoutAfter(FINAL_NOTICE_MS) }.build()
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE).build()
         runCatching { notificationManager(app).notify(ride.id, ALERT_ID, n) }
     }
 
@@ -908,7 +905,8 @@ class RideReminderService : Service() {
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE).setTimeoutAfter(FINAL_NOTICE_MS).build()
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .setTimeoutAfter(RideReminderPolicy.alertNoticeMs(ride.status.optDouble("alertDistanceM"), ride.status.optDouble("alertSeconds"))).build()
         ride.status.put("alert", RideReminderPolicy.alertKind(next))
         val sent = runCatching { notificationManager(this).notify(ride.id, ALERT_ID, n) }.isSuccess
         ride.trace?.write(JSONObject().put("k", "alert").put("at", nowMs()).put("kind", RideReminderPolicy.alertKind(next))

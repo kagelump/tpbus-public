@@ -66,8 +66,9 @@ describe('RideLeftWatch', () => {
     expect(run(ROAD, still([5000, 3000]), { from: 480 })).toBe(490);
   });
   it('sees a rider who opens the app past the stop once the bus is long due, but not one held up on the road there', () => {
-    expect(run(ROAD, still([780, 0]), { from: 120 })).toBe(305 + 10);
-    expect(run(ROAD, still([780, 0]), { from: 120, over: { alertSeconds: 240 } })).toBe(485 + 10);
+    expect(run(ROAD, still([780, 0]), { from: 120 })).toBeNull(); // near: only the time limit closes the card
+    expect(run(ROAD, still([900, 900]), { from: 120, over: { alertDistanceM: 2000 } })).toBe(305 + 10);
+    expect(run(ROAD, still([900, 900]), { from: 120, over: { alertDistanceM: 2000, alertSeconds: 240 } })).toBe(485 + 10);
     expect(run(ROAD, still([200, 40], 300), { from: 120 })).toBeNull();
   });
   it('never on a poor fix, a single jump, or a fix without an accuracy', () => {
@@ -90,7 +91,30 @@ describe('RideLeftWatch', () => {
   });
   it('allows for the road being longer than the straight lines of a stop order', () => {
     expect(run(ROAD, still([-300, 200]), { mode: 'stop-sequence', from: 600, over: { alertDistanceM: undefined } })).toBeNull();
-    expect(run(ROAD, still([-900, 0]), { mode: 'stop-sequence', over: { alertDistanceM: undefined } })).toBe(10);
+    expect(run(ROAD, still([-1100, 0]), { mode: 'stop-sequence', over: { alertDistanceM: undefined } })).toBe(10);
+  });
+  it('sees a U-turn past the stop on one long straight stretch, and allows for one where the road is unknown', () => {
+    const uTurn: Xy[] = [
+      [0, 0],
+      [880, 0],
+      [880, 15],
+      [500, 15],
+    ];
+    const ride: Xy[] = [...line(20, 880, 40), ...line(870, 750, 40).map(([x]): Xy => [x, 15])];
+    expect(run(uTurn, ride, { over: { alertDistanceM: 1240 } })).toBeNull();
+    expect(run([uTurn[0]!, uTurn[3]!], ride, { mode: 'stop-sequence', over: { alertDistanceM: undefined } })).toBeNull();
+  });
+  it('tells a rider carried past the stop from one who walks away', () => {
+    for (const [step, riding] of [
+      [40, true],
+      [7, false],
+    ] as const) {
+      const watch = new RideLeftWatch(status(), route(ROAD), T);
+      const gone = line(500, 1400, step).some(([x], i) =>
+        watch.fix({ lon: frame.lon(x), lat: 25, at: T + i * 5000, accuracy: 10 }, T + i * 5000),
+      );
+      expect([gone, watch.riding]).toEqual([true, riding]);
+    }
   });
   it('works for a location alert, which has one point', () => {
     const place = { ...route(ROAD, 'proximity'), coordinates: [[frame.lon(500), 25]] as const } as unknown as RideRouteSnapshot;

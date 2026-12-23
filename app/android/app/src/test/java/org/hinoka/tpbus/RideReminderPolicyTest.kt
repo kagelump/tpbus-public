@@ -154,6 +154,14 @@ class RideReminderPolicyTest {
         assertEquals("qualified", p.alertKind(false))
     }
 
+    @Test fun alertNoticeOutlastsALongWayToTheStop() {
+        assertEquals(15 * 60_000L, p.alertNoticeMs(Double.NaN, Double.NaN))
+        assertEquals(15 * 60_000L, p.alertNoticeMs(1500.0, 170.0))
+        assertEquals(36 * 60_000L, p.alertNoticeMs(6000.0, Double.NaN))
+        assertEquals(2_200_000L, p.alertNoticeMs(5000.0, 1100.0))
+        assertEquals(60 * 60_000L, p.alertNoticeMs(15_000.0, 1.0))
+    }
+
     @Test fun alertTextInBothLanguages() {
         assertEquals(
             Text("Get off at the next stop!", "Taipei 101 — Get ready to alight and press the stop button."),
