@@ -4,13 +4,11 @@
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { SemanticHighlight } from '../../renderer-api';
 import { withLocalCjk } from '../../data/base-style';
+import { NAME_MAX_EM, NAME_PAD, NAME_SIZE, PIN_EDGE, PIN_R, PIN_SIZE } from './plan-name-sides';
 
 /** The source of the marks. */
 export const PLAN_MARKS = 'plan-marks';
 const LAYERS = ['plan-start', 'plan-stop', 'plan-ring-space', 'plan-stop-label', 'plan-destination'];
-/** The pin's head radius and white edge in px (as the planner's pin for choosing a point on the map: 22 px across). */
-const PIN_R = 11,
-  PIN_EDGE = 2;
 /** The room a ring takes among the labels, in px across. */
 const RING_SPACE = 18;
 
@@ -69,15 +67,14 @@ export function addPlanMarks(m: MapLibreMap): string[] {
     id: 'plan-stop-label',
     type: 'symbol',
     source: PLAN_MARKS,
-    filter: of('planStop'),
+    filter: ['all', of('planStop'), ['has', 'sides']],
     layout: {
       'text-field': ['get', 'label'],
       'text-font': withLocalCjk(['Noto Sans Bold']),
-      'text-size': 13,
-      'text-max-width': 9,
-      'text-padding': 3,
-      'text-radial-offset': 0.9,
-      'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
+      'text-size': NAME_SIZE,
+      'text-max-width': NAME_MAX_EM,
+      'text-padding': NAME_PAD,
+      'text-variable-anchor-offset': ['get', 'sides'] as any,
       'text-justify': 'auto',
       'symbol-sort-key': ['get', 'order'],
     },
@@ -96,8 +93,7 @@ export function addPlanMarks(m: MapLibreMap): string[] {
 /** The red pin, its tip at the image's bottom edge: the planner's To sign (plan.css `.is-dest`, a square with one sharp corner, turned). */
 function pinImage(): ImageData {
   const scale = 3,
-    w = (PIN_R + PIN_EDGE) * 2,
-    h = Math.ceil(PIN_EDGE + PIN_R * (1 + Math.SQRT2)),
+    { w, h } = PIN_SIZE,
     cv = document.createElement('canvas');
   cv.width = w * scale;
   cv.height = h * scale;

@@ -47,6 +47,7 @@ import { PLAN_WALK_COLOR, tripOpen, type SemanticHighlight } from '../../rendere
 import { SourceWriter } from './source-writer';
 import { routeStopsAt } from './gl-map-driver';
 import { addPlanMarks, PLAN_MARKS, planMarkFeatures } from './plan-marks-layer';
+import { PlanNames } from './plan-name-sides';
 import type { SceneChannels } from '../../presentation/scene-channels';
 import { LANE_FADE_M } from '../../presentation/context-channels';
 import { routeDraw, routeNamedLids, routePills } from './route-draw';
@@ -124,6 +125,7 @@ export class GlScene {
   readonly metro: MetroLayer;
   readonly stops: StopLayer;
   readonly labels: LabelLayer;
+  private planNames: PlanNames;
   readonly routeFocus: RouteFocus;
   /** Every write to our overlay sources goes through this: it drops writes that change nothing and hides an empty source's layers. */
   readonly sources: SourceWriter;
@@ -554,6 +556,7 @@ export class GlScene {
     this.bikes = new BikeLayer(m, 'stop-halo', withLocalCjk(['Noto Sans Bold'])); // above the lights, below the stop dots and labels: a stop wins where both sit
     this.metro = new MetroLayer(m);
     this.sources.track(PLAN_MARKS, addPlanMarks(m)); // over the stops and lines
+    this.planNames = new PlanNames(m, marks => this.sources.write(PLAN_MARKS, marks));
     tlog('map: stop layer ready', t0);
     this.labels = new LabelLayer(m, this.Marker);
     if (!perfFlag('nochevoverlay')) this.chevOverlay = new ChevronOverlay(m);
@@ -768,7 +771,7 @@ export class GlScene {
       color = (h: SemanticHighlight) =>
         h.colour && /^#[0-9a-fA-F]{6}$/.test(h.colour) ? h.colour : pal[(((h.colorIndex ?? 0) % pal.length) + pal.length) % pal.length]!;
     this.stops.setHidden(tripOpen(legs)); // the trip's own stops only
-    this.sources.write(PLAN_MARKS, planMarkFeatures(legs, color));
+    this.planNames.set(planMarkFeatures(legs, color));
     this.sources.write('plan-legs', {
       type: 'FeatureCollection',
       features: legs
@@ -1162,6 +1165,7 @@ export class GlScene {
   /** `accuracyM`: drawn as a pale ring of that radius (from 10 m up). `stale`: an old or saved fix, drawn as a grey dot until a fresh one. */
   setYou(lonLat: [number, number] | null, opts: { accuracyM?: number | null; stale?: boolean } = {}) {
     this.labels.setAvoid(lonLat); // pills keep clear of the dot
+    this.planNames.you = lonLat;
     this.youPos = lonLat;
     // The stop labels keep clear of it too: placed again when it comes, goes, or has moved more than its radius since (not for GPS jitter).
     const was = this.youLabelled,
@@ -1263,6 +1267,7 @@ export class GlScene {
       rects = vp.inputExclusionRects.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.width, y1: r.y + r.height }));
     if (this.viewportRoom && sameData(this.viewportRoom, { band, rects })) return; // the labels' room is unchanged: no new placement
     this.viewportRoom = { band, rects };
+    this.planNames.schedule();
     this.bikes.labelTop = band.y0;
     // The stop labels and the route view's pills keep a margin round the controls (a pill flush against a FAB's edge read as part of it),
     // and the labels keep clear of the "you" dot (a marker over the map, which the viewport, measuring the page's chrome, leaves out): the
