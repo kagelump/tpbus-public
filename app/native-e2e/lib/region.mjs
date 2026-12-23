@@ -22,8 +22,9 @@ export function testRegion() {
   const at = [TAICHUNG[0] + TAP_OFFSET[1] / M_PER_DEG, TAICHUNG[1] + TAP_OFFSET[0] / kx];
   const metres = (lat, lon) => Math.hypot((lat - at[0]) * M_PER_DEG, (lon - at[1]) * kx);
   const locations = {};
+  let count = 0;
   const add = (name, nameEn, lat, lon) => {
-    const id = `txg:L${Object.keys(locations).length + 1}`;
+    const id = `txg:L${++count}`;
     locations[id] = { id, name, nameEn, address: '', lat: +lat.toFixed(6), lon: +lon.toFixed(6), bearing: 'N' };
     return id;
   };
