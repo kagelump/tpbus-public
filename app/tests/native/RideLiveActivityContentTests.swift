@@ -64,7 +64,15 @@ struct RideLiveActivityContentTests {
             fix: now, expires: expiry, now: now, locationOnly: true
         )
         let locationCopy = RideLiveActivityCopy(state: location.state, isStale: false, chinese: false, now: now)
-        precondition(locationCopy.detail == "GPS location alert")
+        precondition(locationCopy.detail == "GPS alert is on")
+        // On only while there is a position.
+        for (phase, words) in [(RideLiveActivityPhase.acquiring, "Finding your position"), (.uncertain, "Position uncertain")] {
+            let state = RideLiveActivityContent.make(
+                destination: "Destination", phase: phase, nextStop: nil, remainingStops: nil, estimatedSeconds: nil, highConfidence: false,
+                fix: now, expires: expiry, now: now, locationOnly: true
+            ).state
+            precondition(RideLiveActivityCopy(state: state, isStale: false, chinese: false, now: now).detail == words)
+        }
         precondition(location.state.remainingStops == nil && location.state.nextStop == nil && location.state.estimatedMinutes == nil)
         precondition(location.staleDate == now.addingTimeInterval(15))
 

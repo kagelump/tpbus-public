@@ -171,8 +171,7 @@ struct RideLiveActivityCopy {
 
     var detail: String {
         if state.phase == .alerted {
-            if state.locationOnly == true { return text("已接近提醒地點", "Near the saved location") }
-            if state.qualified == true { return text("可能快到了，請留意站名", "Nearly there? Check the stop name") }
+            if state.qualified == true || state.locationOnly == true { return text("可能快到了，請留意站名", "Nearly there? Check the stop name") }
             return text("下一站下車", "Get off next")
         }
         if state.phase == .ended {
@@ -180,7 +179,7 @@ struct RideLiveActivityCopy {
             return text("已停止追蹤，請自行留意站名", "Tracking stopped. Check the stop names")
         }
         if isStale { return text("位置尚未更新", "Waiting for a location update") }
-        if state.locationOnly == true { return text("GPS 地點提醒", "GPS location alert") }
+        if state.locationOnly == true, state.phase == .tracking || state.phase == .approaching { return text("GPS 提醒已開啟", "GPS alert is on") }
         if let stops {
             let minutes = state.estimatedMinutes.map { text("約 \($0) 分鐘", "About \($0) min") }
             return [remaining(stops), minutes, alertNote].compactMap { $0 }.joined(separator: " · ")

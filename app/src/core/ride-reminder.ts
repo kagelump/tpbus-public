@@ -28,6 +28,8 @@ export interface RideRouteSnapshot {
   /** Omitted for the original road matcher. Requires native stop-sequence support. */
   mode?: 'stop-sequence' | 'proximity';
   proximityOccurrence?: number;
+  /** Location only: how far out, in metres, the alert may go (20 to 400; older apps ignore it and use at most 130). */
+  alertWithinM?: number;
   prefixBounded?: true;
   routeId: string;
   direction: Direction;
@@ -390,23 +392,27 @@ export function buildProximityRideSnapshot(
   const point = target.location!;
   const frame = new Frame(point.lat, point.lon);
   const distance = (p: { lat: number; lon: number }) => Math.hypot(frame.x(p.lon), frame.y(p.lat));
+  /** How near the straight lines through these points come. */
+  const passing = (path: readonly RideCoordinate[] = []) => {
+    let nearest = Infinity;
+    path.forEach(([lon, lat], i) => {
+      const [lastLon, lastLat] = path[i && i - 1]!;
+      const x = frame.x(lastLon),
+        y = frame.y(lastLat);
+      const dx = frame.x(lon) - x,
+        dy = frame.y(lat) - y;
+      const square = dx * dx + dy * dy;
+      const t = square > 0 ? Math.min(1, Math.max(0, -(x * dx + y * dy) / square)) : 0;
+      nearest = Math.min(nearest, Math.hypot(x + t * dx, y + t * dy));
+    });
+    return nearest;
+  };
+  /** The road as far as an earlier stop; none when the road does not have it. */
+  const roadTo = (stop: number) => road?.coordinates.slice(0, (road.stops[stop]?.vertex ?? -1) + 1);
   // GPS alone cannot distinguish a second occurrence or a different platform at the same place.
   if (stops.some((stop, i) => i !== occurrence && stop.location && distance(stop.location) < 25)) return { reason: 'ambiguous-proximity' };
   if (stops.slice(0, occurrence - 1).some(stop => stop.location && distance(stop.location) < 130)) return { reason: 'early-pass' };
-  const prior = road?.stops[occurrence - 2]?.vertex;
-  if (road && prior !== undefined) {
-    for (let i = 1; i <= prior; i++) {
-      const [lon, lat] = road.coordinates[i - 1]!;
-      const [nextLon, nextLat] = road.coordinates[i]!;
-      const x = frame.x(lon),
-        y = frame.y(lat);
-      const dx = frame.x(nextLon) - x,
-        dy = frame.y(nextLat) - y;
-      const square = dx * dx + dy * dy;
-      const t = square > 0 ? Math.min(1, Math.max(0, -(x * dx + y * dy) / square)) : 0;
-      if (Math.hypot(x + t * dx, y + t * dy) < 130) return { reason: 'early-pass' };
-    }
-  }
+  if (passing(roadTo(occurrence - 2)) < 130) return { reason: 'early-pass' };
   const previous = stops[occurrence - 1]?.location;
   const approach =
     !needsRideServiceOrder(detail) &&
@@ -416,10 +422,16 @@ export function buildProximityRideSnapshot(
     distance(previous) < 1_500
       ? previous
       : undefined;
+  // How near the bus comes before it leaves the stop before: an alert farther out than that could be for the wrong stop.
+  // The native matcher allows 130 m again once it has seen the bus leave that stop, which it can only where the stop is sent along.
+  const before = stops.slice(0, occurrence).flatMap(({ location: l }) => (l ? [[l.lon, l.lat] as const] : []));
+  // A stop before without a known place could be anywhere on the way: 130 m at most.
+  const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
       mode: 'proximity',
+      alertWithinM: Math.round(Math.min(400, Math.max(approach ? 20 : 60, nearest - 30))),
       proximityOccurrence: occurrence,
       routeId: detail.routeId,
       direction,

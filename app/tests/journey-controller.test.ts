@@ -191,6 +191,8 @@ describe('the reminder as the journey', () => {
     const s = run(idleJourney(T), [reminder({ state: 'uncertain', reason: 'off-route', mode: 'stop-sequence', lastFixAtMs: T })]).state;
     expect(journeyDeadline(s, T, f)).toBe(T + 15_001);
     expect(journeyDeadline(s, T + 15_001, f)).toBeNull();
+    const gps = run(idleJourney(T), [reminder({ state: 'tracking', mode: 'proximity', confidence: 'low', lastFixAtMs: T })]).state;
+    expect(journeyDeadline(gps, T, f)).toBe(T + 15_001);
   });
 
   it('closes "Get off next" and "Destination passed" FINAL_CARD_MS after the ride ended, but not "Tracking stopped"', () => {

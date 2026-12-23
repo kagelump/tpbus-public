@@ -133,6 +133,9 @@ export const ALERT_ON_MS = 15_000;
  */
 export const countless = (s: RideStatus, now: number) =>
   s.mode === 'stop-sequence' && s.state === 'uncertain' && s.reason === 'off-route' && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
+/** A GPS alert with a position to go by. */
+export const gpsOn = (s: RideStatus, now: number): boolean =>
+  s.mode === 'proximity' && (s.state === 'tracking' || s.state === 'approaching') && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
 
 const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
 const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
@@ -170,11 +173,9 @@ export function journeyView(
     case 'alerted': {
       if (gone) return view('left', tr(lang, '已離開這一站', 'You’ve left this stop'), noLine);
       const headline =
-        status.mode === 'proximity'
-          ? tr(lang, '已接近提醒地點', 'Near the saved location')
-          : status.alert === 'qualified'
-            ? tr(lang, '可能快到了，請留意站名', 'Nearly there? Check the stop name')
-            : tr(lang, '下一站下車', 'Get off next');
+        status.mode === 'proximity' || status.alert === 'qualified'
+          ? tr(lang, '可能快到了，請留意站名', 'Nearly there? Check the stop name')
+          : tr(lang, '下一站下車', 'Get off next');
       return view('alerted', headline, status.mode === 'proximity' ? noLine : { passed: true, ahead: 1, hidden: 0, bus: 0, alert: true });
     }
     case 'missed':
@@ -184,8 +185,10 @@ export function journeyView(
     case 'failed':
       return view('failed', tr(lang, '已停止追蹤', 'Tracking stopped'), noLine);
   }
-  if (status.mode === 'proximity') return view('location', tr(lang, 'GPS 地點提醒', 'GPS location alert'), noLine);
-  if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), destinationOnly);
+  // A place alone has no stops to draw, and its alert is on only while there is a position.
+  const waiting = status.mode === 'proximity' ? noLine : destinationOnly;
+  if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), waiting);
+  if (gpsOn(status, now)) return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert is on'), noLine);
   if (status.state === 'uncertain' && status.reason === 'off-route')
     return view(
       'off-route',
@@ -196,7 +199,7 @@ export function journeyView(
           : tr(lang, '目前不在這條路線上', 'Not on this route right now'),
       destinationOnly,
     );
-  if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), destinationOnly);
+  if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), waiting);
 
   // The tracker counts the snapshot's rows, points the bus only drives past among them; the bar counts and names stops only.
   const stops = snapshot?.stops,

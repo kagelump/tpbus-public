@@ -173,8 +173,8 @@ class RideReminderPolicyTest {
             p.alertText(next = false, proximity = false, zh = false, destination = "Taipei 101"),
         )
         assertEquals(Text("目的地可能快到了，請留意站名", "台北101 — 如果下一站就是這裡，請按下車鈴。"), p.alertText(next = false, proximity = false, zh = true, destination = "台北101"))
-        assertEquals("接近提醒地點", p.alertText(next = false, proximity = true, zh = true, destination = "家").title)
-        assertEquals("You’re near the saved location", p.alertText(next = true, proximity = true, zh = false, destination = "Home").title)
+        assertEquals("目的地可能快到了，請留意站名", p.alertText(next = false, proximity = true, zh = true, destination = "家").title)
+        assertEquals("Your stop may be approaching. Check the stop name.", p.alertText(next = true, proximity = true, zh = false, destination = "Home").title)
     }
 
     @Test fun endingAnnouncesOnlyFailuresAndMissesInTheBackground() {

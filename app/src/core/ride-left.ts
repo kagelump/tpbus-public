@@ -51,6 +51,7 @@ export class RideLeftWatch {
     this.lateAt = endedAt + Math.max(LATE_MS, 2000 * (status.alertSeconds ?? 0));
     this.reachM = status.alertDistanceM ?? 0;
     if (route.mode) this.leftM = LEFT_UNSHAPED_M;
+    if (route.mode === 'proximity') this.reachM = Math.max(130, route.alertWithinM ?? 0);
     if (route.mode === 'proximity' || !this.stop) return;
     let from = to - 1;
     while (from > 0 && isPassBy(stops[from]!)) from--;

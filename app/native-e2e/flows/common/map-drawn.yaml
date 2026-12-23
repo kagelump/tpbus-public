@@ -1,7 +1,10 @@
 # Before a map-* screenshot: wait until the map is drawn (basemap tiles in), then until the screen stops changing. The runner judges
 # the drawing from screenshots (run.mjs, "map wait"); without the runner (Maestro run by hand) only the second wait applies.
+# Then it asks once more: a map that opens on one place and moves to the rider's can look drawn, then go blank while the new place's tiles
+# load. The second ask answers at once when the map is still drawn.
 appId: org.hinoka.tpbus
 ---
 - runScript: map-drawn.js
 - waitForAnimationToEnd:
     timeout: 15000
+- runScript: map-drawn.js

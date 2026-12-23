@@ -122,4 +122,17 @@ describe('RideLeftWatch', () => {
     const at = (x: number, s: number) => watch.fix({ lon: frame.lon(x), lat: 25, at: T + s * 1000, accuracy: 10 }, T + s * 1000);
     expect([at(400, 0), at(490, 5), at(1120, 10), at(1160, 15), at(1200, 20)]).toEqual([false, false, false, false, true]);
   });
+  it('allows a GPS alert that came far out the way it still had to go', () => {
+    const place = {
+      ...route(ROAD, 'proximity'),
+      coordinates: [[frame.lon(500), 25]] as const,
+      alertWithinM: 400,
+    } as unknown as RideRouteSnapshot;
+    const far = (r: RideRouteSnapshot) => {
+      const watch = new RideLeftWatch(status({ alertDistanceM: undefined }), r, T);
+      return [1140, 1150, 1160].map((x, i) => watch.fix({ lon: frame.lon(x), lat: 25, at: T + i * 5000, accuracy: 10 }, T + i * 5000));
+    };
+    expect(far(place)).toEqual([false, false, false]);
+    expect(far({ ...place, alertWithinM: undefined } as RideRouteSnapshot)).toEqual([false, false, true]);
+  });
 });
