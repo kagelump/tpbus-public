@@ -60,6 +60,13 @@ final class TripNameSidesTests: XCTestCase {
     XCTAssertEqual(side(mark(200, 250, "City Hall"), around(you: below)), "bottom")
   }
 
+  func testNotBesideAnotherStopWhoseNameItWouldSeemToBe() {
+    let marks = [mark(256, 243, "Songjiang Nanjing"), mark(350, 248, "Songshan")]
+    let sides = TripNameSides.place(marks, around(pins: [Point(x: 349, y: 246)], rings: marks.map(\.at)))
+    XCTAssertNotNil(sides[0])
+    XCTAssertEqual(sides[1]?.anchor.hasPrefix("top"), true)
+  }
+
   func testKeepsClearOfASheetAtTheSide() {
     var wide = around()
     wide.screen = Rect(x0: 0, y0: 0, x1: 844, y1: 390)

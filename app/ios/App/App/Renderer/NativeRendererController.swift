@@ -49,7 +49,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private(set) var sourceWrites = SourceWrites()
   /** Each context source's last inputs: a source is rewritten only when they change. Reset by a full sync. */
   private var sourceInputs = SourceInputs()
-  private lazy var tripNames = TripNames(mapView: mapView, riderSource: Src.riderDot) { [weak self] shapes in
+  private lazy var tripNames = TripNames(mapView: mapView) { [weak self] shapes in
     if let self, let style = self.mapView.style { self.writeSource(style, TripMarkLayers.source, shapes) }
   }
 
@@ -2505,6 +2505,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private func syncRiderLayer() {
     guard let style = mapView.style else { return }
     let empty = MLNShapeCollectionFeature(shapes: [])
+    tripNames.you = nil
     let hide = { for id in [Src.riderDot, Src.riderAccuracy, Src.riderCone] { self.writeSource(style, id, shape: empty) } }
     guard scene.location.visibility == "visible" else { return hide() }
 
@@ -2537,6 +2538,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     dot.coordinate = c
     dot.attributes = ["stale": scene.location.source == "device" && deviceDot.isStale ? 1 : 0]
     writeSource(style, Src.riderDot, shape: dot)
+    tripNames.you = c
 
     if accM >= 8 && accM <= 250 {
       var ring: [CLLocationCoordinate2D] = []

@@ -10,8 +10,8 @@ final class TripNames {
   private static let rest: TimeInterval = 0.12
 
   private weak var mapView: MLNMapView?
-  /** The source holding the rider's own dot, a single point, or empty. */
-  private let riderSource: String
+  /** The rider's own dot, or nil where none is drawn. */
+  var you: CLLocationCoordinate2D?
   private let write: ([MLNShape]) -> Void
   private var marks: [TripMark] = []
   private var viewport: WireViewport?
@@ -27,9 +27,8 @@ final class TripNames {
   /** The sides last chosen; nil inside: none is free, so the name is left out. */
   private var sides: [Key: TripNameSides.Side?] = [:]
 
-  init(mapView: MLNMapView, riderSource: String, write: @escaping ([MLNShape]) -> Void) {
+  init(mapView: MLNMapView, write: @escaping ([MLNShape]) -> Void) {
     self.mapView = mapView
-    self.riderSource = riderSource
     self.write = write
   }
 
@@ -62,7 +61,7 @@ final class TripNames {
   }
 
   private func place() {
-    guard let mapView, let style = mapView.style, let viewport else { return }
+    guard let mapView, let viewport else { return }
     let size = mapView.bounds.size
     let screen = TripNameSides.Rect(x0: 0, y0: 0, x1: size.width, y1: size.height)
     let rects = viewport.inputExclusionRects.map { TripNameSides.Rect(x0: $0.x, y0: $0.y, x1: $0.x + $0.width, y1: $0.y + $0.height) }
@@ -76,12 +75,11 @@ final class TripNames {
       self.marks.filter { kinds.contains($0.kind) }.map { point(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)) }
     }
     let named = marks.filter { $0.kind == "planStop" && !$0.label.isEmpty }
-    let rider = (style.source(withIdentifier: riderSource) as? MLNShapeSource)?.shape as? MLNPointFeature
     let chosen = TripNameSides.place(
       named.map { .init(at: point(CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)), name: $0.label) },
       .init(
         screen: screen, sheet: TripNameSides.sheet(among: rects, screen: screen), top: viewport.framingInsets.top,
-        pins: points(["planDestination"]), rings: points(["planStop", "planStart"]), you: rider.map { point($0.coordinate) }
+        pins: points(["planDestination"]), rings: points(["planStop", "planStart"]), you: you.map(point)
       )
     )
     let next = Dictionary(zip(named.map(Key.init), chosen), uniquingKeysWith: { a, b in a ?? b })
