@@ -42,6 +42,7 @@ import {
   type HomeView,
 } from '../../ui/home-sheet';
 import { firstVisible, focusControl, restoreFocus, snapshotFocus } from '../../ui/focus';
+import { failedFetchAgeParts } from '../../core/refresh';
 import { patchHtml } from '../../ui/patch-html';
 
 /** A watch's loop, by the shape the sheet uses (services/arrivals `ArrivalsWatch`). */
@@ -511,7 +512,7 @@ export class HomePanel {
           this.paint();
         },
         onError: () => {
-          if (!this.failed) this.deps.announce(tr(this.deps.lang(), '更新失敗', 'Update failed')); // once, not at every retry
+          if (!this.failed) this.deps.announce(failedFetchAgeParts(0, 0, this.deps.lang())[0]); // once, not at every retry
           this.failed = true;
           this.paint();
         },
@@ -519,12 +520,11 @@ export class HomePanel {
     );
     this.poller.start();
   }
-  /** Hidden or put away: no live times. Coming back starts again and finds out again whether the polls fail. */
+  /** Hidden or put away: no live times. `failed` stays with the times it is about, which are no newer when the sheet comes back. */
   private stopPolling() {
     this.poller?.stop();
     this.poller = null;
     this.pollIds = '';
-    this.failed = false;
   }
   /** Back online: ask at once if the last poll failed. Times that are still good keep their schedule, so a signal that comes and goes
    *  adds no requests. */

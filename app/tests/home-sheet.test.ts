@@ -496,7 +496,12 @@ describe('zero-state sheet tabs', () => {
   });
 
   it('after a failed poll, says on every tab with times how old they are, in the stop page’s words', () => {
-    const old = { failed: true, now: 90_000, result: { arrivals: [], sourceUpdatedAt: 0, fetchedAt: 0 } as unknown as ArrivalsResult };
+    const old = {
+      failed: true,
+      now: 90_000,
+      covered: new Set([side().locationId]),
+      result: { arrivals: [], sourceUpdatedAt: 0, fetchedAt: 0 } as unknown as ArrivalsResult,
+    };
     const near = model({ carousel: [side()], nearby: [side()], starred: [side({ starred: true })] });
     const recents = [{ kind: 'stop' as const, side: side() }];
     const words = 'Update failed; showing data fetched 90 seconds ago';
@@ -505,6 +510,11 @@ describe('zero-state sheet tabs', () => {
     for (const tab of ['nearby', 'starred', 'recent'] as const) expect(renderHomePanel(at({ tab }))).toContain(words);
     expect(renderHomeGlance(at({ failed: false }))).not.toContain('Update failed');
     expect(renderHomeGlance(at({ result: null }))).not.toContain('Update failed'); // the cards say it themselves
+    // Nothing listed has times from before (panned elsewhere, only a missing star, only routes): no line about them.
+    expect(renderHomeGlance(at({ covered: new Set(['L9']) }))).not.toContain('Update failed');
+    expect(renderHomePanel(at({ tab: 'starred', model: model({ missingStarred: ['tpe:GONE'] }) }))).not.toContain('Update failed');
+    const route = { kind: 'route' as const, routeId: 'R1', name: '307', toward: 'X', direction: 0 as const };
+    expect(renderHomePanel(at({ tab: 'recent', recents: [route] }))).not.toContain('Update failed');
   });
 
   it('explains how to star when there are no stars', () => {

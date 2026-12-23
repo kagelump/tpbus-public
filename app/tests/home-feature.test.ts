@@ -551,11 +551,11 @@ describe('HomePanel live times', () => {
     expect([handlers.length, noted()]).toEqual([2, true]);
     handlers[1]!.onResult(answer);
     expect(noted()).toBe(false);
-    // Left and come back to: it finds out again.
+    // Left and come back to: the same old times, still under the note.
     handlers[1]!.onError(new Error('offline'));
     panel.hide();
     panel.show(1);
-    expect(noted()).toBe(false);
+    expect(noted()).toBe(true);
     panel.hide();
   });
 

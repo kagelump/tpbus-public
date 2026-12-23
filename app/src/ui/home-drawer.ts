@@ -165,8 +165,9 @@ export class HomeDrawer {
         if (e.touches.length !== 1) return;
         const t = e.target as HTMLElement;
         begin(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp, t);
-        // A touch ends on the element it began on: one a repaint has removed since no longer reaches the sheet.
-        t.ontouchend = t.ontouchcancel = () => this.el.contains(t) || finish(0);
+        // A touch ends on the element it began on, also when a repaint has removed that since (its touchend no longer reaches the sheet).
+        t.ontouchend = () => finish(drag?.v ?? 0);
+        t.ontouchcancel = () => finish(0);
       },
       { passive: true },
     );
@@ -178,8 +179,6 @@ export class HomeDrawer {
       },
       { passive: false },
     );
-    this.el.addEventListener('touchend', () => finish(drag?.v ?? 0));
-    this.el.addEventListener('touchcancel', () => finish(0));
     this.el.addEventListener('pointerdown', e => {
       if (e.pointerType !== 'touch' && e.button === 0) begin(e.clientX, e.clientY, e.timeStamp, e.target);
     });

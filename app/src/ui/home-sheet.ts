@@ -336,9 +336,9 @@ export function staleDataNote(stale: { builtAt: number } | null | undefined, lan
   return quietLine(tr(lang, `無法更新站牌資料，目前使用 ${day} 的資料`, `Couldn't update stop data; using data from ${day}`));
 }
 
-/** The times on screen are from before a failed poll: how old they are, in the stop page's words (core/present). */
-const oldTimesNote = ({ failed, result, now, lang }: HomeView): string =>
-  failed && result ? quietLine(failedFetchAgeText(result.fetchedAt, now, lang)) : '';
+/** Some of the times on `sides` are from before a failed poll: how old they are, in the stop page's words (core/present). */
+const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: readonly HomeSide[]): string =>
+  failed && result && sides.some(s => covered?.has(s.locationId)) ? quietLine(failedFetchAgeText(result.fetchedAt, now, lang)) : '';
 
 /** Peek and mid: the note, the carousel (with its position dots), then the nearby sides the carousel does not show. */
 export function renderHomeGlance(v: HomeView): string {
@@ -362,7 +362,7 @@ export function renderHomeGlance(v: HomeView): string {
     : model.carousel.some(s => s.distanceM !== null)
       ? straightNote(lang)
       : '';
-  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v, 'glance')}${oldTimesNote(v)}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
+  return `${nativeUpdateNote(v.nativeUpdate, lang)}${staleDataNote(v.staleData, lang)}${stopsFailedNote(v, 'glance')}${oldTimesNote(v, model.nearby.concat(model.carousel))}${homeNote(model, v.location, lang, v.locate)}${carousel}<div class="home-peek-end"></div>${starHint}${more}`;
 }
 
 const TAB_LABEL: Record<HomeTab, [string, string]> = {
@@ -397,16 +397,19 @@ export function renderHomePanel(v: HomeView): string {
           'No starred stops yet. Open a stop and tap the ☆ in its header to star it.',
         ),
       );
-    return `${oldTimesNote(v)}<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
+    return `${oldTimesNote(v, model.starred)}<ul class="hr-list">${model.starred.map(s => homeRow(s, v, true)).join('')}${missing}</ul>${model.origin ? straightNote(lang) : ''}`;
   }
   if (v.tab === 'recent') {
     if (!v.recents.length) return mascotNote(tr(lang, '你開啟過的站牌和路線會出現在這裡。', 'Stops and routes you open appear here.'));
     const rows = v.recents.map(r => (r.kind === 'stop' ? homeRow(r.side, v) : routeRow(r, lang))).join('');
-    return `${v.recents.some(r => r.kind === 'stop') ? oldTimesNote(v) : ''}<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
+    return `${oldTimesNote(
+      v,
+      v.recents.flatMap(r => (r.kind === 'stop' ? r.side : [])),
+    )}<ul class="hr-list">${rows}</ul><div class="home-clear"><button type="button" class="hn-btn" data-home-action="clear-recents" data-focus-key="home:action:clear-recents">${tr(lang, '清除最近紀錄', 'Clear recents')}</button></div>`;
   }
   const note = stopsFailedNote(v, 'panel') + homeNote(model, v.location, lang, v.locate);
   if (!model.nearby.length) return `${note}${model.origin ? emptyNearby(v) : noOriginHint(model, v.location, lang)}`;
-  return `${oldTimesNote(v)}${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
+  return `${oldTimesNote(v, model.nearby)}${note}<ul class="hr-list">${model.nearby.map(s => homeRow(s, v)).join('')}</ul>${straightNote(lang)}`;
 }
 
 /** Every boarding side the sheet shows live times for: carousel, nearby, starred and recent stops. */

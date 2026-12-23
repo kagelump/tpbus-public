@@ -4970,13 +4970,6 @@ body.jb-bottom #home {
   font-size: 11px;
   text-align: center;
 }
-/* The stop data could not be updated: a quiet line above the note, in the sheet's own words. */
-.home-stale {
-  font-size: 12px;
-  color: var(--sub);
-  margin: 4px 2px 6px;
-  line-height: 1.4;
-}
 .home-clear {
   display: flex;
   justify-content: center;
