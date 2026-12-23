@@ -97,6 +97,11 @@ async function check(locale, scale) {
     .locator('#home .hc >> nth=0 >> .he .r')
     .evaluateAll(els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
   assert.deepEqual(short, [], `${run}: the first card's route names are whole`);
+  const feet = await page
+    .locator('#home .hc .walk')
+    .first()
+    .evaluate(el => el.querySelector('.walk-feet').getBoundingClientRect().height / parseFloat(getComputedStyle(el).fontSize));
+  assert.ok(feet > 0.95, `${run}: a walk's feet are as tall as its minutes (${feet.toFixed(2)} em)`);
   const handle = page.locator('#home-handle');
   await handle.click();
   await whole('home', 'mid');
@@ -245,6 +250,17 @@ async function check(locale, scale) {
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
   await arrowCentred('routeback');
+  // The selected stop's next-bus line (empty on fixture data): its slot holds the text, above the tags.
+  const slot = await page.evaluate(en => {
+    const el = document.querySelector('#route-sheet .rd-next-bus'),
+      was = el.innerHTML;
+    el.innerHTML = `<span class="rd-nb">${en ? 'Bus 3 stops away, about 850 m from you' : '公車還有 3 站'}</span>`;
+    const text = el.firstChild.getBoundingClientRect().height,
+      room = el.getBoundingClientRect().height;
+    el.innerHTML = was;
+    return { text, room };
+  }, locale === 'en-US');
+  assert.ok(slot.text > 0 && slot.text <= slot.room + 1, `${run}: the next-bus line fits its slot (${JSON.stringify(slot)})`);
   assert.ok((await inView('.rd-eta', '.rd-stops')) >= 2, `${run}: a route shows its next times`);
   const headings = await page.evaluate(() =>
     ['.rd-head h2', '.rd-sub', '.rd-stops-head', '.rd-truth .rd-note'].map(s =>

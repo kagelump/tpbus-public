@@ -25,7 +25,7 @@ import {
 const browser = await launch();
 const errors = [];
 try {
-  const { context, page } = await open(browser, errors, { width: 390, height: 560 }); // short enough that the busy stop overflows at full
+  const { context, page } = await open(browser, errors, { width: 390, height: 530 }); // short enough that the busy stop overflows at full
   try {
     // A busy stop with several boarding sides, so its side tabs stay and its card list overflows even at full: the saved card scroll is
     // a real, nonzero offset. (A one-side stop has no tab bar, and its cards fit at full.)

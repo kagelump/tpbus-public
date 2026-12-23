@@ -115,6 +115,9 @@ try {
     await page.waitForFunction(id => window.__tpbus.selLoc === id, other, { timeout: 5000 });
     await page.waitForFunction(h => document.getElementById('card-content').innerHTML !== h, before.html, { timeout: 5000 });
     assert.equal(await page.locator(`#tabs button[data-id="${other}"]`).getAttribute('aria-pressed'), 'true', 'clicked tab is pressed');
+    // Every time carries its source's mark (docs/product-north-star.md), a side tab's too: drawn, not an empty box.
+    const marks = await page.locator('#tabs .tab .t .tier svg').evaluateAll(els => els.map(el => el.getBoundingClientRect().width));
+    assert.ok(marks.length > 0 && marks.every(w => w > 7), `the side tabs draw their signal marks (${marks})`);
     assert.equal(await page.locator(`#tabs button[data-id="${before.selLoc}"]`).getAttribute('aria-pressed'), 'false', 'old tab released');
     console.log('tab2 cards', await page.locator('#card-content .bus:not(.ph)').count());
     await shot('5-tab2');
