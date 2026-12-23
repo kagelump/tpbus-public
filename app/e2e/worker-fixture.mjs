@@ -3,6 +3,7 @@
 // sees them, so the real pollers, rendering and timers run unchanged and the fixture feed files are never edited.
 // window.__workerControl:
 //   remove / removeAll   drop one logical row / every row of a boarding side from the next successful replies
+//   turnRound            the times of each successful reply in the opposite order, the last bus first
 //   failNext             replace the next arrivals reply with an error carrying a 15 s retry hint (one shot)
 //   failAll              replace every arrivals reply with an error without a hint, like a dead connection (until cleared)
 //   dropNext             never deliver the next arrivals reply (a lost worker reply; one shot)
@@ -18,6 +19,7 @@ export function installWorkerFixture() {
   const control = (window.__workerControl = {
     remove: null,
     removeAll: null,
+    turnRound: false,
     failNext: false,
     failAll: false,
     dropNext: false,
@@ -59,6 +61,13 @@ export function installWorkerFixture() {
         if (op === 'arrivals') {
           control.responses.push({ at: performance.now(), fail: !data.ok, delayed: control.delay });
           if (data.ok) {
+            if (control.turnRound) {
+              const last = Math.max(0, ...data.ok.arrivals.map(a => a.etaSeconds ?? 0)) + 120;
+              data.ok = {
+                ...data.ok,
+                arrivals: data.ok.arrivals.map(a => (a.etaSeconds === null ? a : { ...a, etaSeconds: last - a.etaSeconds })),
+              };
+            }
             if (control.remove) {
               const match = control.remove;
               const before = data.ok.arrivals.length;
