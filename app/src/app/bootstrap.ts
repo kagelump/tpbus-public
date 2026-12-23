@@ -2223,6 +2223,7 @@ export function bootstrap(env: AppEnv): void {
           // More than it shows: a station's exits and same-named places fold under its row.
           rows: q => placeSource.search(q, uiLang(), userFix(), 16),
           refine: q => placeSource.refine(q, 16),
+          retry: () => placeSource.retry(),
           district: (lat, lon) => placeSource.district(lat, lon, uiLang()),
         },
         storage: homeStorage,

@@ -91,7 +91,9 @@ export interface SearchScreenDeps {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
     search(q: string, lang: Lang, from: { lat: number; lon: number } | null): PlaceRow[];
+    html(rows: readonly PlaceRow[], lang: Lang): string;
     refine(q: string): Promise<boolean>;
+    retry(): void;
   };
   /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
   choosePlace?(row: PlaceRow): void;
@@ -186,7 +188,9 @@ export class SearchScreenController {
           const rows = d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
           return this.cities.onePerPlace?.(rows) ?? rows;
         },
+        html: rows => d.places!.html(rows, d.uiLang()),
         refine: q => d.places!.refine(q),
+        retry: () => d.places!.retry(),
         choose: row => this.choosePlace(row),
       },
       metro: d.metro && {

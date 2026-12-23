@@ -2,12 +2,13 @@
 // typing, the input debounce, rendering hits, keyboard navigation and the loading state. Navigation stays with the caller: entering
 // Search as a destination, choosing a hit and Escape past the closed list are callbacks, so this module never reads or writes the
 // navigation stack.
+import './places.css';
 import type { Analytics, AnalyticsEvent } from '../../analytics';
 import { search, startsWithQuery, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey } from '../../ui/focus';
-import { MAX_PLACE_ROWS, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
+import { MAX_PLACE_ROWS, placeNote, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
 
 /** Place search inside the search box (features/search/places): which queries it answers, its rows, and choosing one. */
 export interface SearchPlacesDeps {
@@ -17,8 +18,12 @@ export interface SearchPlacesDeps {
   /** Start loading the place data (the first place search). */
   ensure(): void;
   rows(q: string): PlaceRow[];
-  /** Load house numbers the query is waiting for; true when any loaded. */
+  /** The rows, drawn. */
+  html(rows: readonly PlaceRow[]): string;
+  /** Load house numbers the query is waiting for; true when any loaded or failed. */
   refine(q: string): Promise<boolean>;
+  /** Load again what failed to. */
+  retry(): void;
   choose(row: PlaceRow): void;
 }
 
@@ -181,7 +186,13 @@ export class SearchController {
     });
     // Scrolling the results is incidental state, not a new destination: the caller keeps the current search frame current.
     results.addEventListener('scroll', () => d.onScroll(), { passive: true });
+    // 再試一次 leaves focus (and the keyboard) in the box: the button goes with the redraw.
+    results.addEventListener('mousedown', e => isRetry(e) && e.preventDefault());
     results.addEventListener('click', e => {
+      if (isRetry(e)) {
+        d.places?.retry();
+        return this.render();
+      }
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
       if (!btn) return;
       if (btn.dataset.m !== undefined) {
@@ -329,23 +340,25 @@ export class SearchController {
       if (st === 'ready') {
         this.placeRows = places.rows(q);
         if (this.placeRows.some(r => r.pending))
-          void places.refine(q).then(loaded => {
-            if (loaded && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
+          void places.refine(q).then(changed => {
+            if (changed && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
           });
       }
     }
-    const placeHtml = placeState ? placeSectionHtml(this.placeRows, placeState, lang) : '';
+    const placeHtml = places && placeState ? placeSectionHtml(placeState, places.html(this.placeRows), lang) : '';
     // MRT stations: their own section, among or after the buses (`at`).
     const metro = this.d.metro?.section(q) ?? null;
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
+    /** The places are not in: with no other match, that is what the list says, not "no match". */
+    const unread = placeState === 'loading' || placeState === 'failed';
     const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;
     const at = (this.metroAt = metro?.at === 'first' ? 0 : metro?.at === 'near' ? near : this.hits.length);
     const among = !!metro && at < this.hits.length;
-    // No bus result: show the places and stations alone (or the places' loading line) rather than "no match";
+    // No bus result: show the places and stations alone (or the places' loading or failed line) rather than "no match";
     // under places or stations, still that other cities are loading.
     const busHtml =
-      !this.hits.length && (placeState === 'loading' || (!none.loading && (this.placeRows.length || this.metroCount)))
+      !this.hits.length && (unread || (!none.loading && (this.placeRows.length || this.metroCount)))
         ? ''
         : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none, among ? { html: metro.html, at } : undefined);
     const metroHtml = metro?.html ?? '';
@@ -354,15 +367,11 @@ export class SearchController {
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
-      searchResultsStatus(
-        this.hits,
-        lang,
-        placeState === 'ready' ? Math.min(this.placeRows.length, MAX_PLACE_ROWS) : 0,
-        this.metroCount,
-        none,
-      ),
+      unread && !this.hits.length && !this.metroCount
+        ? placeNote(lang, placeState!)
+        : searchResultsStatus(this.hits, lang, Math.min(this.placeRows.length, MAX_PLACE_ROWS), this.metroCount, none),
     );
-    if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit'), true);
+    if (snap) restoreFocus(results, snap, () => results.querySelector<HTMLElement>('.search-hit') ?? input, true);
     // The attempt's outcome follows what the list settled on; a typed character mid-composition never shows here (show() waits).
     const attempt = this.attempt;
     if (attempt) {
@@ -403,6 +412,7 @@ export class SearchController {
 }
 
 /** Only touch a live region when its text really changes, so rerenders do not repeat it. */
+const isRetry = (e: Event) => !!(e.target as HTMLElement).closest('.place-retry');
 function setText(el: HTMLElement, text: string) {
   if (el.textContent !== text) el.textContent = text;
 }

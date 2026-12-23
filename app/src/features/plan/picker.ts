@@ -19,7 +19,7 @@ import { onePerPlace } from '../../core/stop-city';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
-import { placeEndpoint, type PlaceRow, type PlaceState } from '../search/places';
+import { placeEndpoint, placeFailedHtml, placeNote, type PlaceRow, type PlaceState } from '../search/places';
 import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
 import type { AnalyticsEvent } from '../../analytics';
 
@@ -36,7 +36,15 @@ const RECENTS_KEY = 'tpbus.plan.recents';
 export type PickRow =
   | { kind: 'you' }
   | { kind: 'map' }
-  | { kind: 'end'; chip: 'recent' | 'stop' | 'place' | 'address'; name: string; sub: string; end: PlanPoint; disabled?: boolean }
+  | {
+      kind: 'end';
+      chip: 'recent' | 'stop' | 'place' | 'address';
+      name: string;
+      sub: string;
+      end: PlanPoint;
+      disabled?: boolean;
+      pending?: PlaceRow;
+    }
   /** An MRT station: `end` is the station, whichever of its platforms suits the trip. */
   | { kind: 'station'; row: MetroSearchRow; end: PlanPoint };
 
@@ -151,6 +159,7 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
       sub: r.sub,
       end: placeEndpoint(r),
       disabled: r.pending || !r.inArea,
+      ...(r.pending && { pending: r }),
     })),
   ];
 }
@@ -172,15 +181,22 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
     if (r.kind === 'map')
       return `<li><button type="button" class="pk-row is-map" data-r="${n}"><span class="pk-icon is-map" aria-hidden="true">⌖</span><span class="pk-text">${tr(lang, '在地圖上選擇', 'Choose on map')}<small>${tr(lang, '移動地圖來指定一個點', 'Move the map to set a point')}</small></span></button></li>`;
     const chip = tr(lang, ...CHIP[r.chip]);
-    const out = r.disabled && r.chip !== 'stop' ? tr(lang, '不在規劃範圍', 'Outside planning area') : '';
+    const out = r.pending
+      ? r.pending.failed
+        ? ''
+        : tr(lang, '正在載入門牌…', 'Loading house numbers…')
+      : r.disabled && r.chip !== 'stop'
+        ? tr(lang, '不在規劃範圍', 'Outside planning area')
+        : '';
     const sub = [r.sub, out].filter(Boolean).join(' · ');
     return `<li><button type="button" class="pk-row" data-r="${n}"${r.disabled ? ' aria-disabled="true"' : ''}><em aria-hidden="true">${esc(chip)}</em><span class="pk-text">${esc(r.name)}${
       sub ? `<small>${esc(sub)}</small>` : ''
     }</span></button></li>`;
   });
   const q = i.query.trim();
-  if (q && i.placeState === 'loading')
-    items.push(`<li class="pk-note"><span role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</span></li>`);
+  if (q && i.placeState === 'loading') items.push(`<li class="pk-note"><span role="status">${placeNote(lang, i.placeState)}</span></li>`);
+  else if (q && (i.placeState === 'failed' || rows.some(r => r.kind === 'end' && r.pending?.failed)))
+    items.push(`<li class="pk-note"><span role="status">${placeFailedHtml(lang, i.placeState as PlaceState)}</span></li>`);
   else if (q && !rows.length)
     items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</span></li>`);
   return items.join('');
@@ -240,6 +256,8 @@ export interface PlanPickerDeps {
     ensure(): Promise<void>;
     rows(q: string): PlaceRow[];
     refine(q: string): Promise<boolean>;
+    /** Load again what failed to. */
+    retry(): void;
     /** A point's district ('' until the data is in). */
     district(lat: number, lon: number): string;
   };
@@ -300,8 +318,15 @@ export class PlanPicker {
     private readonly el: HTMLElement,
     private readonly d: PlanPickerDeps,
   ) {
+    // 再試一次 leaves focus (and the keyboard) in the box: the button goes with the redraw.
+    el.addEventListener('mousedown', e => (e.target as HTMLElement).closest('.place-retry') && e.preventDefault());
     el.addEventListener('click', e => {
       const t = e.target as HTMLElement;
+      if (t.closest('.place-retry')) {
+        d.places?.retry();
+        this.render(); // and again when the load ends
+        return this.input.focus({ preventScroll: true });
+      }
       if (t.closest('.pk-back, .mp-cancel')) return this.mapOpen ? this.closeMap() : (this.endSearch(null), d.cancel());
       if (t.closest('.mp-set') && this.mapAt) {
         this.endSearch(null, 'other'); // typed, then chose on the map
@@ -346,8 +371,8 @@ export class PlanPicker {
     const lang = this.d.lang();
     this.el.innerHTML = `<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${
       end === 'from'
-        ? tr(lang, '出發地：站牌、地點或地址', 'Start: stop, place or address')
-        : tr(lang, '目的地：站牌、地點或地址', 'Destination: stop, place or address')
+        ? tr(lang, '出發地：站牌、地點或地址', 'From: stop, place or address')
+        : tr(lang, '目的地：站牌、地點或地址', 'To: stop, place or address')
     }" aria-label="${end === 'from' ? tr(lang, '搜尋出發地', 'Search for a start') : tr(lang, '搜尋目的地', 'Search for a destination')}"></div><ul class="pk-list" aria-label="${tr(lang, '選項', 'Choices')}"></ul>`;
     this.input = this.el.querySelector<HTMLInputElement>('.pk-input')!;
     this.list = this.el.querySelector<HTMLElement>('.pk-list')!;
@@ -518,13 +543,13 @@ export class PlanPicker {
     let placeRows: PlaceRow[] = [];
     let placeState: PlaceState | 'idle' | null = null;
     if (q && places) {
-      if (places.state === 'idle') void places.ensure().then(() => this.render());
+      if (places.state === 'idle' || places.state === 'loading') void places.ensure().then(() => this.render());
       placeState = places.state;
       if (placeState === 'ready') {
         placeRows = places.rows(q);
         if (placeRows.some(r => r.pending))
-          void places.refine(q).then(loaded => {
-            if (loaded && this.input.value.trim() === q) this.render();
+          void places.refine(q).then(changed => {
+            if (changed && this.input.value.trim() === q) this.render();
           });
       }
     }

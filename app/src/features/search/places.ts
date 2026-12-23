@@ -1,11 +1,10 @@
 // features/search/places: place results in search, pure (no DOM, no worker). Which queries search places (the search UX review of
-// 2026-12-11: route-shaped text searches buses only), and the HTML of their rows (place-rows.ts makes those from place search's hits, in
-// the place data's own chunk): a 地點 section after the bus results, never mixed into them. Tapping a row opens the journey planner to it
+// 2026-12-11: route-shaped text searches buses only), and the 地點 section (its rows are made and drawn in the place data's own chunk:
+// place-rows.ts, place-list.ts): it stands after the bus results, never mixed into them. Tapping a row opens the journey planner to it
 // (Ryan, 2026-12-11).
 import { tr, type Lang } from '../../core/i18n';
 import { norm } from '../../core/search';
 import type { PlanPoint } from '../../core/navigation';
-import { esc } from '../../ui/cards';
 
 /** Place rows shown under the bus results. */
 export const MAX_PLACE_ROWS = 5;
@@ -46,6 +45,8 @@ export interface PlaceRow {
   approx: boolean;
   /** Its county's house numbers are still loading: the row waits, disabled. */
   pending: boolean;
+  /** `pending`, and they just failed to load: the row stays disabled, and the list offers to try again. */
+  failed?: boolean;
   /** In Taipei or New Taipei, where the planner works. */
   inArea: boolean;
   /** Straight-line metres from the rider, when known. */
@@ -71,60 +72,30 @@ export function placeEndpoint(r: PlaceRow): PlanPoint {
   };
 }
 
-const km = (m: number, lang: Lang) =>
-  m < 1000
-    ? tr(lang, `${Math.round(m / 10) * 10} 公尺`, `${Math.round(m / 10) * 10} m`)
-    : tr(lang, `${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`);
-
 /** Where place data stands for the 地點 section. */
 export type PlaceState = 'loading' | 'ready' | 'failed';
 
-/** The spoken name of a place row. */
-export function placeRowLabel(r: PlaceRow, lang: Lang): string {
-  const kind = r.kind === 'poi' ? tr(lang, '地點', 'Place') : tr(lang, '地址', 'Address');
-  const parts = [kind, r.name, r.sub, r.distM === null ? '' : km(r.distM, lang)].filter(Boolean).join(tr(lang, '，', ', '));
-  if (r.pending) return parts + tr(lang, '，正在載入門牌', ', loading house numbers');
-  return (
-    parts +
-    (r.inArea
-      ? tr(lang, '，按兩下查看到這裡的路線', '. Double-tap for routes here')
-      : tr(lang, '，不在規劃範圍', '. Outside the planning area'))
-  );
-}
+/** What a list says while the places load, or when they (or an address's house numbers) could not be loaded. */
+export const placeNote = (lang: Lang, state: PlaceState): string =>
+  state === 'loading'
+    ? tr(lang, '地點資料載入中…', 'Loading places…')
+    : state === 'failed'
+      ? tr(lang, '無法載入地點和地址', 'Can’t load places and addresses')
+      : tr(lang, '無法載入門牌', 'Can’t load house numbers');
+/** placeNote for a failed load, with its 再試一次 (`.place-retry`). */
+export const placeFailedHtml = (lang: Lang, state: PlaceState): string =>
+  `${placeNote(lang, state)} <button type="button" class="place-retry" data-focus-key="place-retry">${tr(lang, '再試一次', 'Try again')}</button>`;
 
 /**
- * The 地點 section: a heading, then up to MAX_PLACE_ROWS rows (`data-p` is the row's index), or one quiet loading line. An empty or
- * failed section draws nothing. `credits`: the data sources' lines for the rows shown.
+ * The 地點 section: a heading, then the rows (`rows`: place-list's HTML, '' for none), or one line: loading, or failed with a way to try
+ * again. An empty section draws nothing.
  */
-export function placeSectionHtml(rows: readonly PlaceRow[], state: PlaceState, lang: Lang): string {
-  if (state === 'failed') return '';
-  const head = `<li class="search-section">${tr(lang, '地點', 'Places')}</li>`;
-  if (state === 'loading')
-    return `${head}<li class="search-loading place-loading"><span role="status">${tr(lang, '地點資料載入中…', 'Loading places…')}</span></li>`;
-  if (!rows.length) return '';
-  const items = rows
-    .slice(0, MAX_PLACE_ROWS)
-    .map((r, i) => {
-      const chip = r.kind === 'poi' ? tr(lang, '地點', 'Place') : tr(lang, '地址', 'Address');
-      const trail = r.pending
-        ? `<span class="place-trail is-pending" aria-hidden="true">${tr(lang, '正在載入門牌…', 'Loading…')}</span>`
-        : r.inArea
-          ? `<span class="place-trail" aria-hidden="true">${tr(lang, '路線 ›', 'Routes ›')}</span>`
-          : `<span class="place-trail is-out" aria-hidden="true">${tr(lang, '僅顯示位置', 'Location only')}</span>`;
-      const sub = [r.sub, r.distM === null ? '' : km(r.distM, lang), r.inArea ? '' : tr(lang, '不在規劃範圍', 'Outside planning area')]
-        .filter(Boolean)
-        .join(' · ');
-      return `<li class="p"><button type="button" class="search-hit place-hit" data-p="${i}" aria-label="${esc(placeRowLabel(r, lang))}"${
-        r.pending ? ' aria-disabled="true"' : ''
-      }><em aria-hidden="true">${esc(chip)}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<small>${esc(sub)}</small></span>${trail}</button></li>`;
-    })
-    .join('');
-  const credits = placeCredits(rows);
-  const credit = credits.length ? `<li class="scope-label place-credit">${esc(credits.join(' · '))}</li>` : '';
-  return head + items + credit;
-}
-
-/** The credit lines for the rows shown, each once. */
-export function placeCredits(rows: readonly PlaceRow[]): string[] {
-  return [...new Set(rows.slice(0, MAX_PLACE_ROWS).map(r => r.credit))].filter(Boolean);
+export function placeSectionHtml(state: PlaceState, rows: string, lang: Lang): string {
+  const body =
+    state === 'loading'
+      ? `<li class="none place-loading"><span role="status">${placeNote(lang, state)}</span></li>`
+      : state === 'failed'
+        ? `<li class="none">${placeFailedHtml(lang, state)}</li>`
+        : rows;
+  return body && `<li class="search-section">${tr(lang, '地點', 'Places')}</li>${body}`;
 }

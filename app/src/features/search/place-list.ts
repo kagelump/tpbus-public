@@ -1,0 +1,61 @@
+// features/search/place-list: the 地點 section's rows as HTML, pure. Apart from places.ts because there are no rows before the place data is
+// in: it loads with that data (app/place-data.ts), not in the launch bundle.
+import { tr, type Lang } from '../../core/i18n';
+import { esc } from '../../ui/cards';
+import { MAX_PLACE_ROWS, placeFailedHtml, type PlaceRow } from './places';
+
+const km = (m: number, lang: Lang) =>
+  m < 1000
+    ? tr(lang, `${Math.round(m / 10) * 10} 公尺`, `${Math.round(m / 10) * 10} m`)
+    : tr(lang, `${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`);
+
+/** The spoken name of a place row. */
+export function placeRowLabel(r: PlaceRow, lang: Lang): string {
+  const kind = r.kind === 'poi' ? tr(lang, '地點', 'Place') : tr(lang, '地址', 'Address');
+  const parts = [kind, r.name, r.sub, r.distM === null ? '' : km(r.distM, lang)].filter(Boolean).join(tr(lang, '，', ', '));
+  if (r.pending) return r.failed ? parts : parts + tr(lang, '，正在載入門牌', ', loading house numbers');
+  return (
+    parts +
+    (r.inArea
+      ? tr(lang, '，按兩下查看到這裡的路線', '. Double-tap for routes here')
+      : tr(lang, '，不在規劃範圍', '. Outside the planning area'))
+  );
+}
+
+/**
+ * Up to MAX_PLACE_ROWS rows (`data-p` is the row's index), a way to try again when their house numbers failed to load, and the data
+ * sources' lines for the rows shown.
+ */
+export function placeRowsHtml(rows: readonly PlaceRow[], lang: Lang): string {
+  const items = rows
+    .slice(0, MAX_PLACE_ROWS)
+    .map((r, i) => {
+      const chip = r.kind === 'poi' ? tr(lang, '地點', 'Place') : tr(lang, '地址', 'Address');
+      const trail = r.pending
+        ? ''
+        : r.inArea
+          ? `<span class="place-trail" aria-hidden="true">${tr(lang, '路線 ›', 'Routes ›')}</span>`
+          : `<span class="place-trail is-out" aria-hidden="true">${tr(lang, '僅顯示位置', 'Location only')}</span>`;
+      const sub = [
+        r.sub,
+        r.distM === null ? '' : km(r.distM, lang),
+        r.pending && !r.failed ? tr(lang, '正在載入門牌…', 'Loading house numbers…') : '',
+        r.inArea ? '' : tr(lang, '不在規劃範圍', 'Outside planning area'),
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      return `<li class="p"><button type="button" class="search-hit place-hit" data-p="${i}" aria-label="${esc(placeRowLabel(r, lang))}"${
+        r.pending ? ' aria-disabled="true"' : ''
+      }><em aria-hidden="true">${esc(chip)}</em><span class="search-hit-text" aria-hidden="true">${esc(r.name)}<small>${esc(sub)}</small></span>${trail}</button></li>`;
+    })
+    .join('');
+  const credits = placeCredits(rows);
+  const credit = credits.length ? `<li class="scope-label place-credit">${esc(credits.join(' · '))}</li>` : '';
+  const failed = rows.some(r => r.failed) ? `<li class="none">${placeFailedHtml(lang, 'ready')}</li>` : '';
+  return items + failed + credit;
+}
+
+/** The credit lines for the rows shown, each once. */
+export function placeCredits(rows: readonly PlaceRow[]): string[] {
+  return [...new Set(rows.slice(0, MAX_PLACE_ROWS).map(r => r.credit))].filter(Boolean);
+}
