@@ -393,7 +393,16 @@ describe('a refusal fixed in Settings', () => {
         expect(row(2).querySelector('.rr-why')?.textContent).toBe('Turning the alert on…');
         await statusIn();
       };
-      return { row, bell, button, announce, start, line: () => row(2).querySelector('.rr-why')?.textContent };
+      return {
+        row,
+        bell,
+        button,
+        announce,
+        start,
+        journeyState,
+        reread: () => reread(),
+        line: () => row(2).querySelector('.rr-why')?.textContent,
+      };
     }
 
     it('drops the refusal at once, and a tap while the alert is being turned on does nothing', async () => {
@@ -419,6 +428,15 @@ describe('a refusal fixed in Settings', () => {
       expect(line()).toBe('The alert is already on. To turn it off, tap the bell again.');
       button().click();
       expect(bell).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts nothing, and lets go at once, when the rider moved on during the re-read', async () => {
+      const { row, bell, button, journeyState, reread } = await returned();
+      journeyState.set({ ...journeyState.get(), problem: null });
+      reread();
+      await vi.waitFor(() => expect(button().getAttribute('aria-busy')).toBeNull());
+      expect(bell).not.toHaveBeenCalled();
+      expect(row(2).querySelector('.rr-why')).toBeNull();
     });
 
     it('gives the bell back when nothing answers', async () => {

@@ -156,9 +156,10 @@ export class SettingsReturn {
     };
     await journey.session.reconcile();
     if (!this.turning) return;
-    if (showing() && !this.on()) await journey.bell(problem.occurrence);
-    // Nothing is starting: the alert was on already, the tap was dropped, or the rider is on another route by now.
-    if (this.turning && !journey.state.get().starting && (showing() || !this.inView())) this.finish();
+    const ask = showing() && !this.on();
+    if (ask) await journey.bell(problem.occurrence);
+    // Nothing is starting: the alert was on already, the rider moved on, or the tap was dropped.
+    if (this.turning && (!ask || (!journey.state.get().starting && (showing() || !this.inView())))) this.finish();
     else this.settle();
   }
 
@@ -184,9 +185,13 @@ export class SettingsReturn {
     return `<span class="rr-problem rr-back">${reasonLine(problem.occurrence, backText(lang, !on, tapped))}</span>`;
   }
 
-  /** A tap on a bell. True when it is answered here: the alert is on, and a second tap turns it off. */
+  /** A tap on a bell. True when it is answered here: the alert is on, and a second tap turns it off. Else this return is over. */
   tap(occurrence: number): boolean {
-    if (occurrence !== this.problem.occurrence || !(this.turning || (Date.now() < this.until && this.on()))) return false;
+    if (occurrence !== this.problem.occurrence || !(this.turning || (Date.now() < this.until && this.on()))) {
+      this.done();
+      this.turning = false;
+      return false;
+    }
     if (this.turning) return true;
     this.until = 0;
     this.tapped = true;
