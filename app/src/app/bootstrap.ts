@@ -78,7 +78,7 @@ import { startDisplayRefresh } from '../core/refresh';
 import { HomeStore, homeAlreadyOpen } from '../core/home-store';
 import { SettingsStore, type Settings } from '../core/settings';
 import { type ViewThemes } from '../core/theme';
-import { findNearby, inTaiwan, isValidCoordinate, rankLocsFor } from '../core/nearby';
+import { areaZoom, findNearby, inTaiwan, isValidCoordinate, rankLocsFor } from '../core/nearby';
 import { isNativeApp, locationSupported, nativePlatform } from '../data/location';
 import { deviceLocation, LocationTracker } from '../data/location-tracker';
 import type { DeviceFix } from '../ports/location';
@@ -735,17 +735,16 @@ export function bootstrap(env: AppEnv): void {
       userMovedMap = false;
       $<HTMLInputElement>('q').blur();
     },
-    centre: origin => {
-      if (settings.get().map3d) {
+    centre: (origin, area) => {
+      if (settings.get().map3d && !area) {
         setMapMode('3d');
         applyUserCamera(CAMERA_MS.standard);
       } // the user prefers 3D: the nearby view resumes it
       else {
-        const zoom = Math.max(mapHost.liveCamera().zoom, 16);
         void cameraDirector.request({
           source: 'recenter',
           owns: EVERY_AXIS,
-          target: { center: [origin.lon, origin.lat], zoom, pitch: 0, bearing: 0 },
+          target: { center: [origin.lon, origin.lat], zoom: area ?? Math.max(mapHost.liveCamera().zoom, 16), pitch: 0, bearing: 0 },
           animation: 'ease',
           durationMs: CAMERA_MS.standard,
         });
@@ -1374,7 +1373,7 @@ export function bootstrap(env: AppEnv): void {
   } as const;
   function homeLocationState(): HomeLocation {
     if (!locationSupported() || PERF_SCENARIO) return 'unsupported';
-    if (userFix()) return 'ok';
+    if (userFix()) return locationService.state.get().fix!.approximate ? 'approximate' : 'ok';
     if (locationService.state.get().problem === 'denied' || nearby.lastFailure === 'denied') return 'denied';
     if (nearby.pending || (!nearby.lastFailure && Date.now() - locationStartedAt < HOME_LOCATING_MS)) return 'locating';
     return 'off';
@@ -1414,7 +1413,8 @@ export function bootstrap(env: AppEnv): void {
     interruptRouteEase();
     routeCamera.endArrival('locate');
     const live = snapshotCamera();
-    const target: CameraSnapshot = { ...live, center: [fix.lon, fix.lat], zoom: Math.max(live.zoom, ROUTE_LOCATE_ZOOM) };
+    const zoom = fix.approximate ? areaZoom(fix.accuracyM) : Math.max(live.zoom, ROUTE_LOCATE_ZOOM);
+    const target: CameraSnapshot = { ...live, center: [fix.lon, fix.lat], zoom };
     installRouteSync(routeSync(route, { kind: 'map-move', camera: target, cameraMoving: false }), 'locate');
     routeCamera.setPartial(false);
     updateRouteRecenter();
@@ -4331,7 +4331,7 @@ export function bootstrap(env: AppEnv): void {
     if (f.courseDeg != null) mapIntent.writeLocation({ heading: f.courseDeg }); // moving: direction of travel beats the compass (applied with the camera below)
     const fix = userFix()!; // its age counts from when it was measured
     if (f.source !== 'saved') {
-      nearby.fixArrived(f.takenAt);
+      nearby.fixArrived(f);
       journey?.riderSample(fix);
       syncJourneyFeed();
     }

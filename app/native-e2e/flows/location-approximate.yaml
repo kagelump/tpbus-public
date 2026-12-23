@@ -1,0 +1,22 @@
+# Only an approximate location allowed (Android's "Approximate"): fixes are about 2 km wide, so ◎ must not wait for a good one and call it
+# a timeout. It shows the area and says what is off, with the way to Settings. The runner grants the permission (coarse only), so the app
+# is launched here without Maestro's `permissions`, which would grant the precise one too.
+appId: org.hinoka.tpbus
+name: location-approximate
+---
+- launchApp:
+    permissions: {}
+- extendedWaitUntil:
+    visible: 'Show nearby stops'
+    timeout: 90000
+- runFlow: common/map-drawn.yaml
+- tapOn: 'Show nearby stops'
+- extendedWaitUntil:
+    visible: 'Precise Location is off\. Turn it on in Settings\.'
+    timeout: 20000
+- assertVisible: 'Open Settings'
+- assertNotVisible: '.*timed out.*'
+- assertNotVisible: '.*in the open.*'
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: map-approximate

@@ -2,7 +2,6 @@ package org.hinoka.tpbus
 
 import android.Manifest
 import android.location.Location
-import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -51,12 +50,13 @@ class LocationServicePlugin : Plugin() {
     fun getCurrentPosition(call: PluginCall) = ui {
         if (!service.granted) return@ui call.reject("Location permission denied")
         val high = call.getBoolean("enableHighAccuracy", true) == true
-        if (!high) service.latest(60_000)?.let { return@ui call.resolve(fix(it)) }
+        val approximate = !service.precise
+        LocationService.knownFixMaxAge(high, approximate)?.let(service::latest)?.let { return@ui call.resolve(fix(it)) }
         val id = Any()
-        // At the timeout, settle for the best fix seen rather than failing.
+        // At the timeout, settle for the best fix seen rather than failing (approximate only: or the last one known, up to half an hour old).
         val timeout = Runnable {
-            val best = requests[id]?.best
-            if (finish(id)) best?.let { call.resolve(fix(it)) } ?: call.reject("Location timed out")
+            val best = requests[id]?.best ?: if (approximate) service.latest(LocationService.APPROXIMATE_FALLBACK_MS) else null
+            if (finish(id)) best?.let { call.resolve(fix(it)) } ?: noFix(call, "Location timed out")
         }
         val pending = Pending(call, timeout)
         requests[id] = pending
@@ -64,18 +64,22 @@ class LocationServicePlugin : Plugin() {
             service.listen(id, LocationService.Client(500, fix = { fixes ->
                 val f = fixes.last()
                 if (pending.best.let { it == null || !it.hasAccuracy() || (f.hasAccuracy() && f.accuracy <= it.accuracy) }) pending.best = f
-                // High accuracy: answer at once only with GPS or a fix good enough to anchor a nearby search.
-                if ((f.provider == LocationManager.GPS_PROVIDER || (f.hasAccuracy() && f.accuracy <= GOOD_ENOUGH_M)) && finish(id)) {
+                if (LocationService.answers(f.provider, if (f.hasAccuracy()) f.accuracy else null, approximate) && finish(id)) {
                     call.resolve(fix(f))
                 }
             }, unavailable = {
                 val best = pending.best
-                if (finish(id)) best?.let { call.resolve(fix(it)) } ?: call.reject("Location unavailable")
+                if (finish(id)) best?.let { call.resolve(fix(it)) } ?: noFix(call, "Location unavailable")
             }))
         }.isSuccess
-        if (started) main.postDelayed(timeout, (call.getInt("timeout", 10_000) ?: 10_000).toLong().coerceIn(1, 60_000))
-        else if (finish(id)) call.reject("Location unavailable")
+        if (started) main.postDelayed(timeout, LocationService.oneShotTimeout((call.getInt("timeout", 10_000) ?: 10_000).toLong(), approximate))
+        else if (finish(id)) noFix(call, "Location unavailable")
     }
+
+    /** No fix to answer with. When only an approximate location is allowed and GPS is on, turning on precise location would bring one, so
+     *  the code says that; the message is a timeout's, which a page that does not know the code reads. */
+    private fun noFix(call: PluginCall, message: String) =
+        if (!service.precise && service.gpsOn) call.reject("Location timed out", "APPROXIMATE") else call.reject(message)
 
     @PluginMethod
     fun startWatch(call: PluginCall) = ui {
@@ -117,14 +121,12 @@ class LocationServicePlugin : Plugin() {
         for (id in requests.keys.toList()) requests[id]?.call?.let { call -> if (finish(id)) call.reject("Location unavailable") }
     }
 
+    /** `approximate` only when the person allows no better: the fix is then an area of about 2 km. */
     private fun fix(p: Location) = JSObject().put("lat", p.latitude).put("lon", p.longitude)
         .put("accuracy", if (p.hasAccuracy()) p.accuracy else JSONObject.NULL)
         .put("course", if (p.hasBearing()) p.bearing else JSONObject.NULL)
         .put("speed", if (p.hasSpeed()) p.speed else JSONObject.NULL)
         .put("takenAt", LocationService.takenAt(System.currentTimeMillis(), SystemClock.elapsedRealtimeNanos(), p.elapsedRealtimeNanos, p.time))
+        .apply { if (!service.precise) put("approximate", true) }
     private fun ui(action: () -> Unit) = activity.runOnUiThread(action)
-
-    private companion object {
-        const val GOOD_ENOUGH_M = 50f
-    }
 }

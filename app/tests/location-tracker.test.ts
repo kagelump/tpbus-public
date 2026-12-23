@@ -237,6 +237,38 @@ describe('location tracker', () => {
     await tick(12_000);
     await expect(other).resolves.toMatchObject({ accuracy: 30 });
   });
+  it('only an approximate location allowed: ◎ takes the one-shot answer at once, however coarse and old, beside a running watch', async () => {
+    const { dev, tracker } = make('granted');
+    await tracker.start();
+    const locate = () =>
+      tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 12_000, fallbackMaxAgeMs: 120_000, prompt: true });
+    const req = locate();
+    await flush();
+    dev.state.onces.at(-1)!.resolve({ ...fix(2000, now - 9 * 60_000), approximate: true });
+    await expect(req).resolves.toMatchObject({ accuracy: 2000, approximate: true });
+    // The same position again (the phone has no newer one).
+    const again = locate();
+    await flush();
+    dev.state.onces.at(-1)!.resolve({ ...fix(2000, now - 9 * 60_000), approximate: true });
+    await expect(again).resolves.toMatchObject({ approximate: true });
+    // None to give: says so at once, not a timeout.
+    await tick(300_000);
+    const none = locate();
+    const settled = expect(none).rejects.toMatchObject({ code: 3, approximate: true });
+    await flush();
+    dev.state.onces.at(-1)!.reject(Object.assign(new LocateError(3, 'Location timed out'), { approximate: true }));
+    await flush();
+    await settled;
+    // Precise again: a coarse one-shot no longer ends the wait.
+    const precise = locate();
+    await flush();
+    dev.state.onces.at(-1)!.resolve(fix(300, now));
+    await flush();
+    dev.push(fix(12, now + 1));
+    const got = await precise;
+    expect(got.accuracy).toBe(12);
+    expect(got.approximate).toBeUndefined();
+  });
   it('denied at launch: no fix, no watch, and the saved fix is deleted', async () => {
     const store = kv({ [LAST_FIX_KEY]: serializeLastFix({ ...HERE, accuracy: 20, takenAt: T - 1000 })! });
     const { dev, tracker, seen } = make('denied', store);

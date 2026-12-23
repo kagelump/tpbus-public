@@ -2,6 +2,7 @@
 // you) → 3D (tilted, facing the compass, following each fix and turn) → back to 2D, a drag handing the map back (free), and the 3D
 // choice remembered for the next ◎. In a route, ◎ (locateInRoute) moves the map to you and stays in the route; a failure there is a toast,
 // not the nearby card. Compass readings are dispatched as deviceorientation events, with no permission prompt (as on Android).
+// With only an approximate location allowed (a fake of the Android app's location plugin), ◎ shows the area and says what is off.
 // Assertions read window.__tpbus (location, screen, route) and the DOM, not the map implementation.
 //   npm run dev -- --host 127.0.0.1 --port 5199 --strictPort
 //   node e2e/locate-fab.mjs http://127.0.0.1:5199
@@ -62,6 +63,26 @@ const fakeDevice = perm => {
       dispatchEvent(ev);
     },
   };
+};
+
+/** The Android app's TPBusLocation plugin, for a person who allows only an approximate location: one area, measured minutes ago. */
+const fakeApproximateApp = at => {
+  const listeners = {},
+    fix = more => ({ ...at, accuracy: 2000, takenAt: Date.now() - 240_000, approximate: true, ...more });
+  const answers = {
+    checkPermissions: async () => ({ location: 'granted' }),
+    getCurrentPosition: async () => fix(),
+    startWatch: async () => {},
+    stopWatch: async () => {},
+  };
+  const promises = Object.keys(answers).map(name => ({ name, rtype: 'promise' }));
+  window.CapacitorCustomPlatform = { name: 'android' };
+  window.Capacitor = {
+    PluginHeaders: [{ name: 'TPBusLocation', methods: [...promises, { name: 'addListener', rtype: 'callback' }] }],
+    nativePromise: (plugin, name) => (plugin === 'TPBusLocation' ? answers[name]() : Promise.reject(new Error('not faked'))),
+    nativeCallback: (plugin, name, { eventName }, fn) => ((listeners[eventName] ??= []).push(fn), eventName),
+  };
+  window.__pushFix = more => listeners.fix.forEach(fn => fn(fix(more)));
 };
 
 async function makePage(perm) {
@@ -272,6 +293,28 @@ try {
   await late.waitForFunction(() => !document.querySelector('.you.stale'), null, { timeout: 5000 });
   await late.close();
 
+  // ---- Only an approximate location allowed: ◎ answers at once with the area and its stops, says what is off, and does not send the
+  // person into the open. The card stays while fixes are approximate, and goes with the first precise one.
+  const area = await browser.newPage({ viewport: { width: W, height: H } });
+  area.on('pageerror', e => errors.push(String(e)));
+  await area.addInitScript(fakeApproximateApp, here);
+  await area.goto(url.href);
+  await area.waitForFunction(() => window.__tpbus?.index && !document.getElementById('loading'), null, { timeout: 60000 });
+  await area.locator('#home .home-note.coarse').first().waitFor({ timeout: 15000 });
+  assert.doesNotMatch((await area.locator('#home .home-note').allInnerTexts()).join(), /空曠|in the open/);
+  await area.locator('#locate').click();
+  await area.locator('#maphint').waitFor({ timeout: 5000 }); // not the 12 s a precise fix may take
+  assert.match(await area.locator('#maphinttext').innerText(), /「精確位置」已關閉|Precise Location is off/);
+  assert.match(await area.locator('#maphintaction').innerText(), /開啟設定|Open Settings/);
+  const areaCam = await settled(area);
+  assert.ok(metres(at(areaCam), here) < 50 && areaCam.zoom > 12 && areaCam.zoom < 13, `the whole area shows (zoom ${areaCam.zoom})`);
+  await area.evaluate(() => window.__pushFix());
+  assert.equal(await area.locator('#maphint').isVisible(), true);
+  await area.evaluate(() => window.__pushFix({ accuracy: 10, takenAt: Date.now(), approximate: false }));
+  await area.locator('#maphint').waitFor({ state: 'hidden', timeout: 5000 });
+  assert.equal(await area.locator('#home .home-note.coarse').count(), 0);
+  await area.close();
+
   // ---- Location not allowed yet: no "Location is off" note on the sheet; ◎ is slashed and says so, a fix on its way is
   // not shown as off, and the fix puts ◎ back.
   const off = await makePage('prompt');
@@ -310,7 +353,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, a late fix, a dot gone grey, ◎ in a route',
+    'ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, a late fix, a dot gone grey, an approximate location, ◎ in a route',
   );
 } catch (e) {
   console.error(e);

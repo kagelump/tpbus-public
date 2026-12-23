@@ -281,10 +281,14 @@ export const android = {
     quiet(adbPath(), ['-s', dev.id, 'uninstall', APP_ID]);
     adb(dev.id, ['install', apk]);
   },
-  /** Runtime permissions as the app would hold them after the user answered: location (fine and coarse) and notifications. */
+  /** Runtime permissions as the app would hold them after the user answered: location (`granted`, `approximate` for coarse only, or
+   *  `denied`) and notifications. */
   permissions(dev, { location, notifications = 'granted' }) {
     const set = (perm, state) => quiet(adbPath(), ['-s', dev.id, 'shell', 'pm', state === 'granted' ? 'grant' : 'revoke', APP_ID, perm]);
-    if (location) for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) set(`android.permission.${p}`, location);
+    if (location) {
+      set('android.permission.ACCESS_FINE_LOCATION', location);
+      set('android.permission.ACCESS_COARSE_LOCATION', location === 'approximate' ? 'granted' : location);
+    }
     if (notifications) set('android.permission.POST_NOTIFICATIONS', notifications);
   },
   location(dev, [lat, lon]) {

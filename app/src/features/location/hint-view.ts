@@ -38,7 +38,7 @@ export class NearbyHintView implements NearbyView {
     card.hidden = false;
     if (snap) restoreFocus(card, snap, () => firstVisible(b, el('maphintclose')), true);
     else if (hadFocus) focusControl(b.hidden ? el('maphintclose') : b, false);
-    if (announceNow) this.deps.announce(h.announce);
+    if (announceNow) this.deps.announce(h.text);
     this.deps.placeCompass();
   }
 

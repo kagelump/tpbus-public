@@ -64,9 +64,10 @@ export const STORAGE_CAUSE: Readonly<Record<HomeLoadStatus, ErrorCause<'storage_
 
 /**
  * Why a location request failed: ui/nearby's NearbyFailure (lint keeps measurement/ from importing ui/, so tests/outcomes.test.ts
- * checks that the two unions are equal). A refused permission and location services switched off are the person's choice, not failures.
+ * checks that the two unions are equal). A refused permission, location services switched off and
+ * an approximate location only are the person's choice, not failures.
  */
-export type LocationFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid';
+export type LocationFailure = 'denied' | 'off' | 'unavailable' | 'timeout' | 'unsupported' | 'invalid' | 'approximate';
 export const LOCATION_CAUSE: Readonly<Record<LocationFailure, ErrorCause<'location_failed'> | null>> = {
   denied: null,
   off: null,
@@ -74,6 +75,7 @@ export const LOCATION_CAUSE: Readonly<Record<LocationFailure, ErrorCause<'locati
   timeout: 'timeout',
   unsupported: 'unsupported',
   invalid: 'invalid',
+  approximate: null,
 };
 
 /** The `storage_failed` cause: how saved data was understood (a HomeLoadStatus), or what a read or write threw. */

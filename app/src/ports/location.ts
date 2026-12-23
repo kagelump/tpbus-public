@@ -13,6 +13,8 @@ export interface DeviceFix {
   /** Clock time the device measured it (a cached fix is older than its delivery). */
   takenAt: number;
   source: 'watch' | 'request' | 'saved';
+  /** The person allows this app only an approximate location: the fix is an area of a kilometre or more, not a place. */
+  approximate?: boolean;
 }
 
 export type LocationPurpose = 'you-dot' | 'nearby' | 'locate' | 'heading-follow' | 'arrival-camera' | 'search-context' | 'journey';

@@ -10,23 +10,23 @@ interface NativePermission {
   location: string;
   off?: boolean;
 }
+/** `approximate`: the person allows this app only an approximate location, so the fix is an area. Older builds leave it out. */
+interface NativeFix {
+  lat: number;
+  lon: number;
+  accuracy: number | null;
+  course?: number;
+  speed?: number;
+  takenAt?: number;
+  approximate?: boolean;
+}
 interface TPBusLocationPlugin {
   checkPermissions(): Promise<NativePermission>;
   requestPermissions(): Promise<NativePermission>;
-  getCurrentPosition(opts: { enableHighAccuracy: boolean; timeout: number }): Promise<{
-    lat: number;
-    lon: number;
-    accuracy: number | null;
-    course?: number;
-    speed?: number;
-    takenAt?: number;
-  }>;
+  getCurrentPosition(opts: { enableHighAccuracy: boolean; timeout: number }): Promise<NativeFix>;
   startWatch(opts?: { heading?: boolean }): Promise<void>;
   stopWatch(): Promise<void>;
-  addListener(
-    eventName: 'fix',
-    fn: (f: { lat: number; lon: number; accuracy: number | null; course?: number; speed?: number; takenAt?: number }) => void,
-  ): Promise<PluginListenerHandle>;
+  addListener(eventName: 'fix', fn: (f: NativeFix) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'heading', fn: (h: { deg: number }) => void): Promise<PluginListenerHandle>;
   addListener(eventName: 'error', fn: (e: { code: number; message: string; off?: boolean }) => void): Promise<PluginListenerHandle>;
 }
@@ -68,6 +68,8 @@ export interface LocationFix {
   course?: number | null;
   speed?: number | null;
   takenAt?: number;
+  /** Only an approximate location is allowed (iPhone's "Precise Location" off, Android's "Approximate"): an area, not a place. */
+  approximate?: boolean;
 }
 
 /** Moving faster than this (m/s) → the GPS course is steadier than the phone compass. */
@@ -75,6 +77,8 @@ export const COURSE_MIN_SPEED = 2;
 
 /** GeolocationPositionError-compatible: 1 denied, 2 unavailable, 3 timeout. */
 export class LocateError extends Error {
+  /** No position came, and only an approximate location is allowed, which phones refresh a few times an hour. */
+  approximate?: boolean;
   constructor(
     readonly code: 1 | 2 | 3,
     message: string,
@@ -159,6 +163,7 @@ const codeOf = (e: unknown): 1 | 2 | 3 => {
 const toLocateError = (e: unknown, androidService = false): LocateError => {
   if (e instanceof LocateError) return e;
   const message = String((e as { message?: unknown })?.message ?? e);
+  if ((e as { code?: unknown })?.code === 'APPROXIMATE') return Object.assign(new LocateError(3, message), { approximate: true });
   return isLocationOff(e, androidService) ? new LocationOffError(message) : new LocateError(codeOf(e), message);
 };
 
@@ -181,6 +186,11 @@ const toFix = (
   };
 };
 
+const fromNative = (p: NativeFix): LocationFix => ({
+  ...toFix({ latitude: p.lat, longitude: p.lon, accuracy: p.accuracy ?? undefined, speed: p.speed, heading: p.course }, p.takenAt),
+  ...(p.approximate ? { approximate: true } : {}),
+});
+
 export const QUICK_MAX_AGE_MS = 60_000;
 
 export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } = {}): Promise<LocationFix> {
@@ -195,8 +205,7 @@ export async function locateOnce(opts: { timeoutMs?: number; quick?: boolean } =
       const state = answer.location;
       if (answer.off && state !== 'granted') throw new LocationOffError();
       if (state !== 'granted') throw new NotAllowedError(state === 'denied' ? 'denied' : 'prompt');
-      const p = await loc.getCurrentPosition({ enableHighAccuracy: !opts.quick, timeout });
-      return toFix({ latitude: p.lat, longitude: p.lon, accuracy: p.accuracy ?? undefined, speed: p.speed, heading: p.course }, p.takenAt);
+      return fromNative(await loc.getCurrentPosition({ enableHighAccuracy: !opts.quick, timeout }));
     } catch (e) {
       throw toLocateError(e, nativePlatform() === 'android');
     }
@@ -273,10 +282,7 @@ export function watchLocation(onFix: (f: LocationFix) => void, onError: (e: Loca
     let errHandle: PluginListenerHandle | null = null;
     void Promise.all([
       loc.addListener('fix', p => {
-        if (!stopped)
-          onFix(
-            toFix({ latitude: p.lat, longitude: p.lon, accuracy: p.accuracy ?? undefined, speed: p.speed, heading: p.course }, p.takenAt),
-          );
+        if (!stopped) onFix(fromNative(p));
       }),
       loc.addListener('error', e => {
         if (!stopped) onError(toLocateError(e));

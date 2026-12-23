@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { groupPlaces } from '../src/core/group';
-import { NEARBY_OUTSIDE_M, findNearby, isValidCoordinate, nearbyFrame, nearestLocIn } from '../src/core/nearby';
+import { NEARBY_OUTSIDE_M, areaZoom, findNearby, isValidCoordinate, nearbyFrame, nearestLocIn } from '../src/core/nearby';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from '../src/data/taipei-parse';
 import type { Place, StaticIndex, StopLocation } from '../src/core/types';
 import { accuracyWarning, nearbyDistanceText, nearbyRadiusText, nearbyHint } from '../src/ui/nearby';
@@ -161,11 +161,12 @@ describe('nearby accuracy warning', () => {
     expect(accuracyWarning(300, 800)).toMatch(/定位誤差約 300 公尺.*可能不準/);
     expect(accuracyWarning(2500, 800)).toMatch(/2\.5 公里.*大於搜尋半徑/);
   });
-  it('puts the warning first in the map hint when the fix is coarse', () => {
-    const a = L('tpe:LA', '站', 25, 121.5, 'E');
-    const ok = findNearby({ index: emptyIndex([a]), places: [place('place:tpe:LA', [a])], origin: { lat: 25, lon: 121.5 } });
-    expect(nearbyHint({ kind: 'results', result: ok, accuracyM: 400 }).text.startsWith('定位誤差約 400 公尺')).toBe(true);
-    expect(nearbyHint({ kind: 'results', result: ok, accuracyM: 15 }).text).not.toContain('定位誤差');
+  it('with only an approximate location allowed, does not send the person into the open', () => {
+    expect(accuracyWarning(2000, 800, 'en')).toContain('Try again in the open');
+    expect(accuracyWarning(2000, 800, 'en', true)).toBe(
+      'Location accuracy is about 2 km; distances, ordering and which side of the street may be inaccurate.',
+    );
+    expect(accuracyWarning(2000, 800, 'zh-Hant', true)).not.toContain('空曠');
   });
 });
 
@@ -176,9 +177,9 @@ describe('map hint (no modal, no list)', () => {
   it('ok result: counts and scope note (announced; shown as no card)', () => {
     const r = findNearby({ index: emptyIndex([a, b]), places: pl, origin: { lat: 25, lon: 121.5 } });
     const h = nearbyHint({ kind: 'results', result: r });
-    expect(h.text).toContain('內有 2 個站位');
+    expect(h.text).toContain('附近 2 個站位');
     expect(h.text).toContain('臺北市、新北市公車開放資料');
-    expect(h.announce).toContain('最近：信義敦化');
+    expect(h.text).toContain('最近：信義敦化');
   });
   it('empty and distant results never claim absence or a jurisdiction, and offer search', () => {
     const none = nearbyHint({
@@ -230,6 +231,19 @@ describe('map hint (no modal, no list)', () => {
     // The web is unchanged.
     expect(nearbyHint({ kind: 'error', reason: 'denied', permission: 'prompt' }, 'en').action?.id).toBe('search');
   });
+  it('only an approximate location allowed: what is off and the way to Settings, in the words of the get-off bell', () => {
+    for (const platform of ['ios', 'android'] as const) {
+      const view = { kind: 'error', reason: 'approximate', native: true, platform } as const;
+      expect(nearbyHint(view, 'en')).toEqual({
+        text: 'Precise Location is off. Turn it on in Settings.',
+        action: { id: 'settings', label: 'Open Settings' },
+      });
+      expect(nearbyHint(view, 'zh-Hant')).toEqual({
+        text: '「精確位置」已關閉，請到設定開啟。',
+        action: { id: 'settings', label: '開啟設定' },
+      });
+    }
+  });
   it('location services off: one short line; Android opens Settings, iOS says where the switch is, the web tries again', () => {
     expect(nearbyHint({ kind: 'error', reason: 'off', native: true, platform: 'android' })).toMatchObject({
       text: '定位服務已關閉。',
@@ -253,6 +267,15 @@ describe('map hint (no modal, no list)', () => {
 });
 
 describe('nearby map helpers', () => {
+  it('zooms to show the whole of an approximate fix, and never closer than for a precise one', () => {
+    const acrossPx = (m: number) => (2 * m) / ((40_075_017 * Math.cos((25 * Math.PI) / 180)) / (512 * 2 ** areaZoom(m)));
+    for (const m of [1000, 2000, 5000, 15_000]) {
+      expect(acrossPx(m)).toBeGreaterThan(300);
+      expect(acrossPx(m)).toBeLessThan(360);
+    }
+    expect(areaZoom(null)).toBe(areaZoom(2000));
+    expect(areaZoom(20)).toBe(16);
+  });
   it('nearestLocIn picks the closest boarding side of a place', () => {
     const a = L('tpe:LA', '同', 25, 121.5),
       b = L('tpe:LB', '同', 25.0004, 121.5);

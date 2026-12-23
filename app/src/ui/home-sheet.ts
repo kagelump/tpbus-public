@@ -23,7 +23,8 @@ import './home-sheet.css';
 export type HomeTab = 'nearby' | 'starred' | 'recent';
 export const HOME_TABS: readonly HomeTab[] = ['nearby', 'starred', 'recent'];
 /** Where location stands for the sheet: a fix to rank from, or why there is none. */
-export type HomeLocation = 'ok' | 'locating' | 'off' | 'denied' | 'unsupported';
+/** 'approximate': there is a fix, but the person allows only an approximate location. */
+export type HomeLocation = 'ok' | 'approximate' | 'locating' | 'off' | 'denied' | 'unsupported';
 
 export interface HomeEta {
   route: string;
@@ -198,7 +199,7 @@ export function homeNote(model: HomeModel, location: HomeLocation, lang: Lang, l
       ? note(tr(lang, '正在取得位置…', 'Getting your location…'), tr(lang, '取得後會列出附近站牌', 'Nearby stops will appear here'))
       : '';
   if (originIsCoarse(model.origin)) {
-    const w = accuracyWarning(model.origin.accuracyM, model.radiusM, lang);
+    const w = accuracyWarning(model.origin.accuracyM, model.radiusM, lang, location === 'approximate');
     if (w) return `<div class="home-note coarse" role="note"><span class="hn-text"><small>${esc(w)}</small></span></div>`;
   }
   return '';
@@ -219,7 +220,7 @@ export function outsideNote(model: HomeModel, lang: Lang): string {
 
 /** Nothing to rank from and no location coming: one quiet line in place of the empty list (not a note, no button: ◎ is the way). */
 function noOriginHint(model: HomeModel, location: HomeLocation, lang: Lang): string {
-  if (model.origin || location === 'ok' || location === 'locating') return '';
+  if (model.origin || location === 'ok' || location === 'approximate' || location === 'locating') return '';
   const text =
     location === 'unsupported'
       ? esc(tr(lang, '移動地圖或用上方搜尋找站牌', 'Move the map or search above to find stops'))

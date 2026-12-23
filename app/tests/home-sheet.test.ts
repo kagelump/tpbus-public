@@ -329,6 +329,14 @@ describe('zero-state sheet markup', () => {
     expect(html).toContain('分不清街道哪一側');
   });
 
+  it('does not say to try again in the open when only an approximate location is allowed', () => {
+    const origin = { lat: 25, lon: 121.5, accuracyM: 2000, source: 'you' } as const;
+    expect(homeNote(model({ origin }), 'ok', 'en')).toContain('Try again in the open');
+    const html = homeNote(model({ origin }), 'approximate', 'en');
+    expect(html).toContain('about 2 km');
+    expect(html).not.toContain('in the open');
+  });
+
   it('lays out the glance: carousel with dots, then the nearby rows, then the straight-line note', () => {
     const html = renderHomeGlance(
       view({ model: model({ carousel: [side(), side({ locationId: 'L2' })], more: [side({ locationId: 'L3' })], starred: [] }) }),

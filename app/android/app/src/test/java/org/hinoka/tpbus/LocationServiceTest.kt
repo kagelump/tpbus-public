@@ -1,14 +1,18 @@
 package org.hinoka.tpbus
 
+import org.hinoka.tpbus.LocationService.Companion.answers
 import org.hinoka.tpbus.LocationService.Companion.due
 import org.hinoka.tpbus.LocationService.Companion.headingDue
+import org.hinoka.tpbus.LocationService.Companion.knownFixMaxAge
 import org.hinoka.tpbus.LocationService.Companion.needsProvider
+import org.hinoka.tpbus.LocationService.Companion.oneShotTimeout
 import org.hinoka.tpbus.LocationService.Companion.supersededByGps
 import org.hinoka.tpbus.LocationService.Companion.takenAt
 import org.hinoka.tpbus.LocationService.Companion.trueHeading
 import org.hinoka.tpbus.LocationService.Companion.unavailableWhenDisabled
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -57,6 +61,27 @@ class LocationServiceTest {
         assertEquals(1_000_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 5_000_000_000, fixElapsedNanos = 5_000_000_000, fixWallMs = 900_000))
         assertEquals(960_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 45_000_000_000, fixElapsedNanos = 5_000_000_000, fixWallMs = 900_000))
         assertEquals(900_000L, takenAt(wallMs = 1_000_000, elapsedNanos = 45_000_000_000, fixElapsedNanos = 0, fixWallMs = 900_000)) // no monotonic stamp
+    }
+
+    @Test fun aPreciseOneShotWaitsForAGoodFix() {
+        assertNull(knownFixMaxAge(high = true, approximate = false))
+        assertEquals(60_000L, knownFixMaxAge(high = false, approximate = false))
+        assertTrue(answers("gps", accuracy = 90f, approximate = false))
+        assertTrue(answers("network", accuracy = 50f, approximate = false))
+        assertFalse(answers("network", accuracy = 51f, approximate = false))
+        assertFalse(answers("network", accuracy = null, approximate = false))
+        assertEquals(12_000L, oneShotTimeout(12_000, approximate = false))
+        assertEquals(60_000L, oneShotTimeout(90_000, approximate = false))
+    }
+
+    // Approximate location only: fixes are about 2 km wide and come at most every 10 minutes, so waiting for a good one never ends well.
+    @Test fun anApproximateOneShotTakesWhatThereIs() {
+        assertEquals(600_000L, knownFixMaxAge(high = true, approximate = true))
+        assertEquals(600_000L, knownFixMaxAge(high = false, approximate = true))
+        assertTrue(answers("network", accuracy = 2000f, approximate = true))
+        assertTrue(answers("network", accuracy = null, approximate = true))
+        assertEquals(11_000L, oneShotTimeout(12_000, approximate = true)) // before the page's own 12 s
+        assertEquals(1L, oneShotTimeout(500, approximate = true))
     }
 
     @Test fun compassReadingsAreThrottledAndTurnedToTrueNorth() {

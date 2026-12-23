@@ -19,6 +19,8 @@ export interface TrackedFix extends Fix {
   source: FixSource;
   course?: number | null;
   speed?: number | null;
+  /** Only an approximate location is allowed: the fix is an area (data/location). */
+  approximate?: boolean;
 }
 
 /** A fix measured more than this far in the future is a broken clock or a bad provider. */

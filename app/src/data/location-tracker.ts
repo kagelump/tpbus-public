@@ -141,18 +141,20 @@ export class LocationTracker {
     if (fixMeets(this.latest, this.now(), req.maxAgeMs, req.maxAccuracyM)) return Promise.resolve(this.latest!);
     return new Promise<TrackedFix>((resolve, reject) => {
       const w = { req, resolve };
-      /** Give up waiting: the latest fix up to `fallbackMaxAgeMs` old answers, else `err`. */
-      const settle = (err: LocateError) => {
+      const done = () => {
         clearTimeout(timer);
         this.waiters.delete(w);
+      };
+      /** Give up waiting: the latest fix up to `fallbackMaxAgeMs` old answers, else `err`. */
+      const settle = (err: LocateError) => {
+        done();
         const fb = req.fallbackMaxAgeMs;
         if (fb !== undefined && fixMeets(this.latest, this.now(), fb, Infinity)) resolve(this.latest!);
         else reject(err);
       };
       const timer = setTimeout(() => settle(new LocateError(3, 'no location fix in time')), req.timeoutMs);
       w.resolve = f => {
-        clearTimeout(timer);
-        this.waiters.delete(w);
+        done();
         resolve(f);
       };
       this.waiters.add(w);
@@ -170,14 +172,15 @@ export class LocationTracker {
         this.provider.once({ timeoutMs: req.timeoutMs, quick: false }).then(
           f => {
             this.offer(f, 'once');
-            invalid(f);
+            // Only an approximate location is allowed: this is the best there will be, however coarse or old.
+            if (!invalid(f) && f.approximate && this.latest) w.resolve(this.latest);
           },
-          (e: unknown) => {
-            // Location services are off: no fix is coming, and an old one must not answer as if it were where you are now.
-            if (!isLocationOff(e) || !this.waiters.has(w)) return; // otherwise the watch, or the timeout's fallback, still answers
-            this.log('location: services off');
-            clearTimeout(timer);
-            this.waiters.delete(w);
+          (e: LocateError) => {
+            // Location services are off: no fix is coming, and an old one must not answer as if it were where you are now. The same when
+            // only an approximate location is allowed and the phone has none to give.
+            if (!isLocationOff(e) && !e.approximate) return; // otherwise the watch, or the timeout's fallback, still answers
+            this.log('location: no fix to wait for');
+            done();
             reject(e);
           },
         );
@@ -190,8 +193,7 @@ export class LocationTracker {
             this.denied = false;
             this.follow();
           } else {
-            clearTimeout(timer);
-            this.waiters.delete(w);
+            done();
             reject(p === 'off' ? new LocationOffError() : new LocateError(1, 'location permission not granted'));
           }
         });
@@ -215,8 +217,7 @@ export class LocationTracker {
             }
           },
           (e: LocateError & { permission?: string }) => {
-            clearTimeout(timer);
-            this.waiters.delete(w);
+            done();
             if (e?.code === 1) this.revoked(e.permission === 'prompt');
             reject(e);
           },
@@ -304,6 +305,7 @@ export class LocationTracker {
       source,
       ...(f.course !== undefined ? { course: f.course } : {}),
       ...(f.speed !== undefined ? { speed: f.speed } : {}),
+      ...(f.approximate ? { approximate: true } : {}),
     };
     if (!acceptFix(this.latest, fix, now)) return;
     const better = !this.latest || (fix.accuracy ?? Infinity) < (this.latest.accuracy ?? Infinity);
