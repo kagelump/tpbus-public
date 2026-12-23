@@ -184,6 +184,53 @@ describe('trip stages', () => {
     expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
   });
 
+  describe('after a gap in the fixes', () => {
+    const riding = (to = 'A', alighting = 4) =>
+      tripBoarded(tripFix(tripTo(2150, -5), fix(-5, T0), NET), {
+        routeId: `tpe:${to}`,
+        direction: 0,
+        boarding: 0,
+        alighting,
+        vehicle: null,
+      });
+    it('says "get off next" as soon as the rider is seen past the stop before, not at the stop itself', () => {
+      let s = tripFix(riding(), fix(500, T0 + 60_000), NET);
+      s = tripFix(s, fix(1700, T0 + 180_000), NET); // S2 and S3 went by unseen
+      expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
+      // Between S2 and S3: two stops left, and the next fixes go on from there.
+      s = tripFix(tripFix(riding(), fix(500, T0 + 60_000), NET), fix(1250, T0 + 180_000), NET);
+      expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
+      s = tripFix(s, fix(1390, T0 + 185_000), NET);
+      expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
+    });
+    it('also when the bus is named only after stops have gone by', () => {
+      let s = tripFix(riding(), fix(1700, T0 + 10_000), NET);
+      expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
+      s = tripFix(riding('B', 3), fix(700, T0 + 10_000), NET);
+      expect([s.stage, stopsLeft(s)]).toEqual(['ride', 2]);
+    });
+    it('claims nothing at the stop where two legs meet, or away from the route', () => {
+      let s = tripFix(riding(), fix(500, T0 + 60_000), NET);
+      expect(stopsLeft(tripFix(s, fix(1480, T0 + 180_000), NET))).toBe(1); // at S3 itself, as without a gap
+      expect(stopsLeft(tripFix(s, { ...at(1700, 200), at: T0 + 180_000, accuracy: 8 }, NET))).toBe(3);
+      // With no gap, a fix between two stops moves nothing.
+      s = tripFix(s, fix(1250, T0 + 70_000), NET);
+      expect(stopsLeft(s)).toBe(3);
+    });
+    it('takes the earlier of two passes of the same road', () => {
+      const net = buildTransitNetwork(
+        index({ P0: 0, P1: 600, P2: 1200, P3: 650, P4: 50, P5: -600 }, { L: ['P0', 'P1', 'P2', 'P3', 'P4', 'P5'] }),
+      );
+      const p = plan(net, { from: at(-5), to: at(-700), departAt: T0 });
+      const it = p.itineraries.find(i => i.legs.some(l => l.kind === 'bus'));
+      const base = startTrip({ name: 'Place', ...at(-700) }, it ?? tripTo(2150).itinerary, null);
+      let s = tripBoarded({ ...base, stage: 'wait' }, { routeId: 'tpe:L', direction: 0, boarding: 0, alighting: 5, vehicle: null });
+      s = tripFix(s, fix(300, T0 + 60_000), net);
+      s = tripFix(s, fix(900, T0 + 180_000), net); // on the way out, or on the way back
+      expect(stopsLeft(s)).toBe(4);
+    });
+  });
+
   it('boards from the walk when GPS never placed the rider at the stop', () => {
     let s = tripTo(2150);
     let t = T0;
