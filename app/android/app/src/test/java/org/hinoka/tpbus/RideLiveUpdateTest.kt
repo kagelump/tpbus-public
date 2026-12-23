@@ -13,8 +13,8 @@ class RideLiveUpdateTest {
     private fun card(
         state: String = "tracking", stops: Int? = 3, seconds: Double? = 360.0, high: Boolean = true, fix: Long? = now - 2_000,
         locationOnly: Boolean = false, passed: Boolean = true, fraction: Double? = 0.44, next: String? = "南京復興",
-        boarding: RideCard.Companion.Boarding? = null, ride: Int? = null,
-    ) = RideCard.make("中山國中", state, next, stops, seconds, high, fix, expires, now, locationOnly, passed, fraction, boarding, ride)
+        boarding: RideCard.Companion.Boarding? = null, ride: Int? = null, distance: Double? = null,
+    ) = RideCard.make("中山國中", state, next, stops, seconds, high, fix, expires, now, locationOnly, passed, fraction, boarding, ride, distance)
 
     @Test fun freshProgressReadsAsOnIOS() {
         val c = card()
@@ -49,6 +49,30 @@ class RideLiveUpdateTest {
         assertEquals("下一站下車 · 約 6 分鐘", none.body)
         assertEquals("下一站", none.chip)
         assertEquals("Get off next", RideCardCopy(card(stops = 0, next = null, seconds = null), zh = false).body)
+    }
+
+    @Test fun aLongLastLegSaysTheAlertComesNearTheStop() {
+        val far = card(stops = 1, next = null, seconds = 840.0, distance = 12_000.0)
+        assertEquals("1 stop left · ~14 min · Alert when close", RideCardCopy(far, zh = false).body)
+        assertEquals("剩 1 站 · 約 14 分鐘 · 接近時通知您", RideCardCopy(far, zh = true).body)
+        assertEquals("剩 1 站 · 接近時通知您", RideCardCopy(card(stops = 1, next = null, seconds = null, distance = 12_000.0), zh = true).body)
+        assertFalse(card(stops = 1, seconds = null, distance = 1_900.0).alertLater)
+        assertFalse(card(stops = 1, seconds = 170.0, distance = 4_000.0).alertLater)
+        assertFalse(card(stops = 2, distance = 12_000.0).alertLater)
+    }
+
+    @Test fun aRideWithNoStopCountSaysTheAlertIsOnWhileItsFixIsFresh() {
+        fun card(age: Long, countless: Boolean = true) = RideCard.make(
+            destination = "中山國中", state = "uncertain", nextStop = null, remainingStops = null, estimatedSeconds = null,
+            highConfidence = false, fixMs = now - age, expiresMs = now + 3_600_000, nowMs = now, countless = countless,
+        )
+        val c = card(2_000)
+        assertEquals("Alert on · No stop count", RideCardCopy(c, zh = false).body)
+        assertEquals("提醒已開啟，暫無站數", RideCardCopy(c, zh = true).body)
+        assertNull(RideCardCopy(c, zh = false).chip)
+        assertEquals("Waiting for a location update", RideCardCopy(c.withoutExpiredProgress(c.validUntilMs!!), zh = false).body)
+        assertEquals("Position uncertain", RideCardCopy(card(16_000), zh = false).body)
+        assertEquals("Position uncertain", RideCardCopy(card(2_000, countless = false), zh = false).body)
     }
 
     @Test fun unknownMinutesAreLeftOutNeverZero() {

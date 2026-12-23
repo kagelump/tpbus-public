@@ -19,6 +19,7 @@ import {
   type CandidateWatch,
   type JourneyEffect,
   type JourneyEvent,
+  type JourneyReminder,
   type JourneyState,
   type StopPlan,
 } from '../core/journey-controller';
@@ -38,6 +39,7 @@ import type { RouteDetail } from '../core/route-detail';
 import { store, type ReadStore } from '../core/store';
 import type { Direction } from '../core/types';
 import type { Cancel, Clock, Scheduler, SyncKv } from '../ports';
+import type { RideLeftWatch } from '../core/ride-left';
 import { ReminderSession } from './reminder-session';
 
 /** A rider's location fix, as the boarding clue and the plate's matcher take it. */
@@ -105,6 +107,8 @@ export class JourneyRuntime {
   /** The stop whose last preflight failed, and until when repaint-driven prefetches leave it alone (a tap or Retry still checks at once). */
   private failed?: { key: string; until: number };
   private cancelTick?: Cancel;
+  /** After the alert, what watches the rider leave the stop. */
+  private leaving?: { sessionId: string; watch: Promise<RideLeftWatch> };
 
   constructor(private readonly d: JourneyDeps) {
     let dismissed: string | undefined;
@@ -146,7 +150,14 @@ export class JourneyRuntime {
   dispatch(e: JourneyEvent): Promise<unknown>[] {
     const before = this.store.get();
     const { state, effects } = reduceJourney(before, e, this.d.clock.now());
-    if (state.dismissed !== before.dismissed) this.keepDismissed(state.dismissed);
+    if (state.dismissed !== before.dismissed) {
+      this.keepDismissed(state.dismissed);
+      const closed = state.reminder;
+      // By itself only the alert's: a notification that no alert came is the rider's to close.
+      const clear = closed?.status.state === 'alerted' || (e.type === 'dismiss' && closed && !reminderActive(closed.status));
+      if (closed && clear && closed.sessionId === state.dismissed)
+        void this.d.bridge.clearEnded?.({ sessionId: closed.sessionId }).catch(() => {}); // an older binary has no such call
+    }
     this.store.set(state);
     this.arm();
     return effects.map(effect => this.run(effect));
@@ -342,6 +353,21 @@ export class JourneyRuntime {
   /** One of the rider's location fixes, for finding which bus they are on. */
   riderSample(fix: RiderFix) {
     this.session.riderSample(fix);
+    const { reminder, dismissed, leftUntil } = this.store.get();
+    if (reminder?.status.state !== 'alerted' || !reminder.snapshot || reminder.sessionId === dismissed || leftUntil !== undefined) return;
+    void this.sampleAfterAlert(reminder, fix);
+  }
+
+  /** After the alert: has the rider clearly left the get-off stop? Loaded then, out of the launch bundle. */
+  private async sampleAfterAlert(reminder: JourneyReminder, fix: RiderFix) {
+    if (this.leaving?.sessionId !== reminder.sessionId) {
+      const watch = import('../core/ride-left').then(m => new m.RideLeftWatch(reminder.status, reminder.snapshot!, reminder.endedAt!));
+      this.leaving = { sessionId: reminder.sessionId, watch };
+      watch.catch(() => (this.leaving = undefined)); // the next fix tries again
+    }
+    const watch = await this.leaving!.watch.catch(() => undefined);
+    if (!watch?.fix(fix, this.d.clock.now()) || this.store.get().reminder?.sessionId !== reminder.sessionId) return;
+    void this.dispatch({ type: 'left', riding: watch.riding });
   }
 
   /** The city whose live bus feed the plate needs polled now: while the rider rides and no bus is named yet; otherwise null. */

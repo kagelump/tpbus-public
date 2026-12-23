@@ -28,4 +28,9 @@ void ride_matcher_destroy(RideMatcher *matcher);
 bool ride_matcher_change(RideMatcher *matcher, int destination, double now_ms);
 RideMatchResult ride_matcher_fix(RideMatcher *matcher, double lon, double lat, double accuracy,
                                  double timestamp, double now, double speed, double bearing);
+/* On a long last leg the alert waits until the destination is near. This is the time (of the fixes' clock) by which it goes out without
+   another good fix, or 0 when it is not waiting. A fix that is no good then raises it by itself; with no fix at all the runtime asks
+   `ride_matcher_silent`, which gives that alert once the time has come and else a stale result. */
+double ride_matcher_alert_by(const RideMatcher *matcher);
+RideMatchResult ride_matcher_silent(const RideMatcher *matcher, double now);
 #endif

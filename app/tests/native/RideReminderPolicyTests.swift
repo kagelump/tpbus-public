@@ -167,7 +167,7 @@ struct RideReminderPolicyTests {
     precondition(P.alertText(.next, proximity: false, chinese: true, destination: "台北101")
       == .init(title: "下一站下車！", body: "台北101 — 請準備下車，並按下下車鈴。"))
     precondition(P.alertText(.qualified, proximity: false, chinese: false, destination: "Taipei 101")
-      == .init(title: "Your stop may be approaching. Check the stop name.", body: "Taipei 101"))
+      == .init(title: "Your stop may be approaching. Check the stop name.", body: "Taipei 101 — If this is the next stop, press the stop button."))
     precondition(P.alertText(.qualified, proximity: true, chinese: true, destination: "家").title == "接近提醒地點")
     precondition(P.alertText(.next, proximity: true, chinese: false, destination: "Home").title == "You’re near the saved location")
   }

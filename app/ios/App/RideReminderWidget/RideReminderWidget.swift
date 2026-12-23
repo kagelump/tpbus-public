@@ -128,14 +128,14 @@ private struct JourneyView: View {
     }
 }
 
-/// Under the line while progress is fresh: the next stop, and the rough minutes small at the right.
+/// Under the line while progress is fresh: the next stop (or, on a long last leg, when the alert comes), and the rough minutes small at the right.
 private struct Caption: View {
     let copy: RideLiveActivityCopy
 
     var body: some View {
-        if copy.nextStopName != nil || copy.eta != nil {
+        if let note = copy.nextStopName ?? copy.alertNote ?? (copy.eta == nil ? nil : "") {
             HStack(spacing: 8) {
-                if let next = copy.nextStopName { Text(next).lineLimit(1) }
+                Text(note).lineLimit(1)
                 Spacer(minLength: 0)
                 if let eta = copy.eta { Text(eta).monospacedDigit().lineLimit(1).layoutPriority(1) }
             }

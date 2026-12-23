@@ -6,6 +6,7 @@
      proximity <lon> <lat> <fromLon> <fromLat>     -> "ok" or "refused"
      fix <lon> <lat> <accuracy> <timestamp> <now> <speed|nan> <bearing|nan>
                                                    -> "state reason alert lastPassed next remaining highConfidence"
+     silent <now>                                  -> as `fix`: the alert that goes out without another good fix, once its time has come
      change <destination> <now>                    -> "1" or "0"
    Build: cc -std=c99 -Wall -Wextra -Werror native/ride-reminder/matcher.c tests/native/ride_matcher_driver.c -lm */
 #include "../../native/ride-reminder/matcher.h"
@@ -49,6 +50,11 @@ int main(void) {
             double lon, lat, accuracy, timestamp, now, speed, bearing;
             if (scanf("%lf %lf %lf %lf %lf %lf %lf", &lon, &lat, &accuracy, &timestamp, &now, &speed, &bearing) != 7 || !m) return 2;
             RideMatchResult r = ride_matcher_fix(m, lon, lat, accuracy, timestamp, now, speed, bearing);
+            printf("%d %d %d %d %d %d %d\n", r.state, r.reason, r.alert, r.last_passed, r.next, r.remaining, r.high_confidence ? 1 : 0);
+        } else if (!strcmp(cmd, "silent")) {
+            double now;
+            if (scanf("%lf", &now) != 1 || !m) return 2;
+            RideMatchResult r = ride_matcher_silent(m, now);
             printf("%d %d %d %d %d %d %d\n", r.state, r.reason, r.alert, r.last_passed, r.next, r.remaining, r.high_confidence ? 1 : 0);
         } else if (!strcmp(cmd, "change")) {
             int destination;
