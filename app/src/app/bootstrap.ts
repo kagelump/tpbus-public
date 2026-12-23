@@ -4269,6 +4269,17 @@ export function bootstrap(env: AppEnv): void {
   }
   // ---- location: asked for at launch and followed while the app is in front, so the dot is always on the map when we have access.
   // The tracker (data/location-tracker) owns the watch and the fixes; here they become the dot, the heading, the 3D and the launch view.
+  /** Put the map on the rider: at launch, and on coming back to an app left open in another city. */
+  function centreOnRider(at: { lat: number; lon: number }) {
+    if (dataLoaded) schedRegions.viewChanged(null, 15.5, [at.lon, at.lat]); // its county loads while the map flies there
+    void cameraDirector.request({
+      source: 'launch',
+      owns: EVERY_AXIS,
+      target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
+      animation: 'ease',
+      durationMs: CAMERA_MS.far,
+    });
+  }
   /** Launch view (features/location's LaunchView): centres on your first fixes until someone touches the app. */
   const launch = new LaunchView({
     busy: () => !!(stopSession.place || route),
@@ -4277,16 +4288,7 @@ export function bootstrap(env: AppEnv): void {
       return { lat: center[1], lon: center[0], zoom };
     },
     inCoverage: at => inTaiwan(at.lat, at.lon),
-    centre: at => {
-      if (dataLoaded) schedRegions.viewChanged(null, 15.5, [at.lon, at.lat]); // its county loads while the map flies there
-      void cameraDirector.request({
-        source: 'launch',
-        owns: EVERY_AXIS,
-        target: { center: [at.lon, at.lat], zoom: 15.5, pitch: 0, bearing: 0 },
-        animation: 'ease',
-        durationMs: CAMERA_MS.far,
-      });
-    },
+    centre: centreOnRider,
     now: () => Date.now(),
   });
   const stopLaunchOnTouch = () => launch.stop();
@@ -4360,6 +4362,25 @@ export function bootstrap(env: AppEnv): void {
       if (!locationService.state.get().watching && !userFix()) locationStartedAt = 0;
       locationSettled = true;
       syncHomeLocation();
+      void import('../features/location/return').then(m =>
+        m.watchReturns({
+          location: locationService.state,
+          touched: mapEvents.touched,
+          launching: () => launch.pending,
+          bare: () =>
+            router.mounted === 'map' &&
+            ['router', 'home-raised', undefined].includes(backChain.peek({ source: 'system' })?.id) && // no card, menu, search or dialog
+            ['idle', 'arrived', 'ended'].includes(journey?.state.get().stage ?? 'idle'),
+          view: () => mapHost.liveCamera().center,
+          following: () => followsYou(mapMode),
+          inCoverage: at => inTaiwan(at.lat, at.lon),
+          centre: centreOnRider,
+          rankFrom: f => home.forceOrigin(f),
+          announce,
+          lang: uiLang,
+          now: () => Date.now(),
+        }),
+      );
     });
   }
   // ---- locate FAB cycle (core/location/locate-cycle): free → centered (blue ◎) → 3D (compass; the map turns with your heading) → centered 2D. The 3D choice is remembered

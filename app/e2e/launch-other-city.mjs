@@ -1,6 +1,7 @@
 // The app opened in another city than it was last used in: the position saved there shows first, then the real one, far away. The map
 // goes to the rider and that county's stops are asked for and listed, unless the rider already touched the app: then the map stays and
 // only the sheet follows. While the county loads the sheet says so, not that there are no stops.
+// An app left open for half an hour and brought back in another city does the same, unless it is touched before the position comes.
 // The fixture has no regions, so the flow serves a manifest and answers the page's ask in place of the data worker.
 //   npm run dev -- --host 127.0.0.1 --port 5198 --strictPort
 //   node e2e/launch-other-city.mjs http://127.0.0.1:5198
@@ -34,9 +35,27 @@ function device({ saved, real }) {
     timestamp: Date.now(),
   });
   let on = false;
-  window.__fixComes = () => {
+  window.__fixComes = at => {
     on = true;
+    if (at) real = at;
     for (const fn of waiting) fn(fix());
+  };
+  // The app goes to the background for `ms`, with no new position until the next __fixComes.
+  const clock = Date.now;
+  let ahead = 0,
+    hidden = false;
+  Date.now = () => clock() + ahead;
+  Object.defineProperty(document, 'hidden', { get: () => hidden });
+  Object.defineProperty(document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
+  const show = v => {
+    hidden = !v;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  window.__away = ms => {
+    show(false);
+    on = false;
+    ahead += ms;
+    show(true);
   };
   const ask = ok => (on ? setTimeout(() => ok(fix())) : waiting.push(ok));
   Object.defineProperty(navigator, 'geolocation', {
@@ -122,6 +141,23 @@ try {
   assert.ok((await kmTo(used, TAIPEI)) < 2, 'a map in use stays where it is');
   console.log('touched first: the map stays, the sheet lists the stops near the rider');
   await used.close();
+
+  for (const touch of [false, true]) {
+    const back = await open(TAIPEI);
+    await back.touchscreen.tap(200, 300);
+    await back.evaluate(at => window.__fixComes(at), TAIPEI);
+    await back.waitForTimeout(1000);
+    await back.evaluate(() => window.__away(40 * 60_000));
+    await back.waitForTimeout(500);
+    if (touch) await back.touchscreen.tap(200, 300);
+    await back.evaluate(at => window.__fixComes(at), TAICHUNG);
+    await countyLoads(back, touch ? 'back, touched' : 'back');
+    await back.waitForTimeout(1500);
+    if (touch) assert.ok((await kmTo(back, TAIPEI)) < 2, 'back and touched: the map stays');
+    else assert.ok((await kmTo(back, TAICHUNG)) < 1, 'back in another city: the map went to the rider');
+    await back.close();
+  }
+  console.log('back after a while in another city: the map follows, unless touched first');
 
   assert.deepEqual(errors, []);
   console.log('launch-other-city passed');

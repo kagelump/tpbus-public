@@ -164,8 +164,9 @@ export type EtaTier = 'high' | 'mid' | 'scheduled';
 /**
  * Why an intercity row shows the timetable: its live feed failed, went stale, is not available on this platform, has no live row, or
  * is still on its first download (`loading`: the row is the timetable, or "loading", until it lands; the poller asks again shortly).
+ * `nothing`: no live feed and no timetable cover this direction at all (Kaohsiung), so it never has a time.
  */
-export type ScheduleFallback = 'failed' | 'stale' | 'unavailable' | 'none' | 'loading';
+export type ScheduleFallback = 'failed' | 'stale' | 'unavailable' | 'none' | 'loading' | 'nothing';
 /** Optional exact route direction for a batched arrivals request. Stop views leave it off. */
 export interface ArrivalScope {
   routeId: Id;
