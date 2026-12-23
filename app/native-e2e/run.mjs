@@ -431,6 +431,20 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
           r = { status: 1, reason };
           break;
         }
+      } else if (phase.notifications) {
+        // What the app has posted, where the OS can list it (Android). A post or a removal takes a moment.
+        if (!driver.notifications) continue;
+        let reason;
+        for (const end = Date.now() + PAGE_CHECK_MS; ;) {
+          reason = phase.notifications(driver.notifications(dev));
+          if (!reason || Date.now() > end) break;
+          await new Promise(res => setTimeout(res, 1000));
+        }
+        out += `[runner ${clock()}] notifications: ${reason ?? 'ok'}\n`;
+        if (reason) {
+          r = { status: 1, reason };
+          break;
+        }
       } else if (phase.check) {
         // A request the app made during the last Maestro phase may still be in the tunnel (README): let it arrive before reading the log.
         await new Promise(res => setTimeout(res, TUNNEL_FLUSH_MS));

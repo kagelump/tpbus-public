@@ -277,13 +277,15 @@ export const FLOWS = [
   {
     name: 'reminder',
     file: 'reminder.yaml',
-    phases: ['reminder.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
     // Android lists the app's posted notifications; iOS has no command-line view of delivered notifications.
-    async after(driver, dev) {
-      if (!driver.notifications) return;
-      const posted = driver.notifications(dev);
-      if (!ALERT_TITLE.test(posted)) return { status: 1, reason: 'no alert notification posted (dumpsys notification)' };
-    },
+    phases: [
+      'reminder.yaml',
+      { drive: ROUTE_22_TO_HSNU, speed: 8 },
+      'reminder-alert.yaml',
+      { notifications: posted => (ALERT_TITLE.test(posted) ? undefined : 'no alert notification posted (dumpsys notification)') },
+      'reminder-dismiss.yaml',
+      { notifications: posted => (ALERT_TITLE.test(posted) ? 'the alert notification is still there after Dismiss' : undefined) },
+    ],
     covers: 'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, Dismiss',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
@@ -324,7 +326,14 @@ export const FLOWS = [
   {
     name: 'webview-reset',
     file: 'webview-reset.yaml',
-    phases: ['reminder.yaml', { resetWebView: true }, 'webview-reset.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
+    phases: [
+      'reminder.yaml',
+      { resetWebView: true },
+      'webview-reset.yaml',
+      { drive: ROUTE_22_TO_HSNU, speed: 8 },
+      'reminder-alert.yaml',
+      'reminder-dismiss.yaml',
+    ],
     covers: 'reminder on, the WebView process killed (memory pressure): page back, map drawn, journey reattached, the alert still comes',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
