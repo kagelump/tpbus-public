@@ -58,7 +58,7 @@ const RIDE_CARD = /NotificationRecord\(.*\bid=1421\b/;
  *   replay?: { dataset?: string, ota?: string },
  *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { kill: true } | { stopApp: true } | { started: number } | { replay: object }
  *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined }
- *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number } }
+ *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number, gestures?: boolean } }
  *     | { screen: 'portrait'|'landscape', shot: string } | { page: string, shot?: string })[],
  *   after?: (driver: object, dev: object, dir: string, replay: object) => Promise<{ status: number, reason: string } | undefined>,
  * }} Flow
@@ -264,6 +264,16 @@ export const FLOWS = [
     covers: "Android's own Back during a started trip: the trip goes on behind the map, its pill leads back to it, and ✕ ends it",
     platforms: ['android'],
     unsupported: { ios: 'an iPhone has no Back button' },
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'menu-back',
+    file: 'menu-back.yaml',
+    phases: ['menu-back.yaml', { display: { gestures: true } }, { waitMs: 5000 }, 'menu-back-swipe.yaml', { display: { gestures: false } }],
+    covers: "Android's Back with the ⋯ menu open closes the menu and stays in the app: the button, and the swipe from either side",
+    platforms: ['android'],
+    unsupported: { ios: 'an iPhone has no Back button or swipe' },
     permissions: { location: 'granted' },
     at: XINYI_DUNHUA,
   },

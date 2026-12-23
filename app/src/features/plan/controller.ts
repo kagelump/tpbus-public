@@ -13,7 +13,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
-import { accessLocations, liveArrivals, liveWait } from '../../core/planner/live';
+import { accessLocations, liveArrivals, liveWait, tonightWait } from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import { ACCESS_MAX_M, plan, stationEnd, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
 import type { WaitProvider } from '../../core/planner/timing';
@@ -274,6 +274,9 @@ export class PlanController {
   /** The last plan's request and live waits, to plan again once walks are ready. */
   private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
 
+  /** The waits for a later start tonight, once live times have come: the first departure named and the trip planned for it skip the same buses. */
+  private tonight: WaitProvider | undefined;
+
   /**
    * The fare registry, once loaded, and when. It outlives the index: the fresh index that replaces the launch one must not take the
    * prices off the plan shown. A failed load is not kept, so the next plan tries again.
@@ -525,13 +528,22 @@ export class PlanController {
     };
     const top = (q: Plan) =>
       presentPlan(q, this.d.index(), this.d.lang()).options.find(o => o.itinerary.legs.some(l => l.kind !== 'walk'))?.itinerary;
-    const ride = await firstMorningRide(p, req, on, top).catch(err => {
+    const ride = await firstMorningRide(p, req, on, top, this.tonight).catch(err => {
       console.warn('[tpbus] first departure not found', err);
       return null;
     });
     if (run !== this.run || mine !== this.search) return false;
     this.first = { run, ride };
     return true;
+  }
+
+  /** Whether this run has a first departure that tonight's live times leave standing. */
+  private firstHolds(run: number): boolean {
+    const first = this.first?.run === run ? this.first.ride : null;
+    if (!first) return false;
+    const { routeId, direction, boarding, readyAt } = first.ride;
+    const p = this.planning(readyAt).net.patterns.find(q => q.routeId === routeId && q.direction === direction);
+    return !!p && !!this.tonight?.(p, boarding, readyAt);
   }
 
   /** "Your location" now, without waiting. */
@@ -633,13 +645,14 @@ export class PlanController {
     const leaveAt = departAt !== null;
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
-    this.last = { run, req };
-    let p = this.planOn(planning, req);
+    const later = leaveAt ? this.tonight : undefined;
+    this.last = { run, req, wait: later };
+    let p = this.planOn(planning, req, later);
     // Nothing to go by now, late at night: still "planning" until the first departure of the morning is found.
     if (mayWait(p, req.departAt)) {
       await this.findFirst(p, req, run);
       if (run !== this.run) return;
-      p = this.planOn(this.planning(planAt), req); // the walking map may have come in meanwhile
+      p = this.planOn(this.planning(planAt), req, later); // the walking map may have come in meanwhile
     }
     this.apply(p, 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
@@ -663,8 +676,10 @@ export class PlanController {
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
     let refined = this.planOn(this.planning(at), liveReq, wait);
-    while (this.first?.run !== run && mayWait(refined, at)) {
-      await this.findFirst(refined, liveReq, run);
+    this.tonight = tonightWait(liveArrivals(live), at);
+    // The first departure found before the live times may be one they rule out, and there may be none only for a way they took away.
+    for (let found = false; !found && mayWait(refined, at) && !this.firstHolds(run);) {
+      found = await this.findFirst(refined, liveReq, run);
       if (run !== this.run) return;
       refined = this.planOn(this.planning(at), liveReq, wait);
     }

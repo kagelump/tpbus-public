@@ -94,8 +94,10 @@ export class SimulatedRideReminder implements RideReminderBridge {
     this.reads.status++;
     return this.session ? { ...this.session.status } : null;
   };
-  getRouteSnapshot = async ({ sessionId }: { sessionId: string }) =>
-    this.session?.status.sessionId === sessionId ? this.session.config.route : null;
+  getRouteSnapshot = async ({ sessionId }: { sessionId: string }) => {
+    if (this.bridgeMs) await new Promise(resolve => setTimeout(resolve, this.bridgeMs));
+    return this.session?.status.sessionId === sessionId ? this.session.config.route : null;
+  };
   getOpenedSession = async () => {
     await this.launchGate;
     const opened = this.opened;
@@ -155,7 +157,8 @@ export class SimulatedRideReminder implements RideReminderBridge {
         notificationSubmission: 'none',
       },
     };
-    this.publish();
+    if (this.bridgeMs) setTimeout(() => this.publish(), 0);
+    else this.publish();
     return { status: { ...this.session.status } };
   }
 
@@ -329,9 +332,19 @@ export class SimulatedRideReminder implements RideReminderBridge {
   private lateRead = false;
   /** Held by a launch tap until `releaseLaunch`. */
   private launchGate?: Promise<void>;
+  /** `nativeOrder`: how long the bridge takes; 0 answers at once, event first. */
+  private bridgeMs = 0;
   private openLaunch?: () => void;
   /** Status reads answered (`getStatus`), so a flow can wait for a reconciliation. */
   readonly reads = { status: 0 };
+
+  /**
+   * A start in the native shells' order: the status event follows the answer, and the snapshot takes `ms` over the bridge, so the page
+   * reads the event's status before it has taken the answer's.
+   */
+  nativeOrder(ms: number): void {
+    this.bridgeMs = ms;
+  }
 
   /** Start refuses with `reason` (a permission the rider has not given) until the rider opens Settings. */
   refuseStart(reason: RideReason): void {

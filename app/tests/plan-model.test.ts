@@ -115,7 +115,9 @@ describe('optionRow', () => {
     const ride = row.seq.find(i => i.kind === 'ride');
     expect(ride).toEqual({ kind: 'ride', ride: { routes: ['Xinyi Main Line'], colorIndex: 0, when: { kind: 'every', min: 10 } } });
     expect(row.aria).toContain('about every 10 min (not a live time)');
-    const guess = optionRow(trip('unknown'), INDEX, 'zh-Hant');
+    const guessed = trip('unknown');
+    guessed.legs = guessed.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600 } : l));
+    const guess = optionRow(guessed, INDEX, 'zh-Hant');
     expect(guess.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { when: { kind: 'unknown' } } });
     expect(guess.aria).toContain('班距未公布，候車時間為估計');
   });
@@ -192,6 +194,17 @@ describe('optionSteps', () => {
       ['alight', null],
       ['destination', '約 10:37'],
     ]);
+  });
+  it("names the day's first bus by its time, with the clock mark, not as a frequency", () => {
+    const it0 = change();
+    for (const wait of ['headway', 'unknown'] as const) {
+      const { maxWaitS: _m, headwayS: _h, ...bus } = it0.legs[3] as BusLeg;
+      const legs = [...it0.legs.slice(0, 3), { ...bus, wait }, it0.legs[4]!];
+      const steps = optionSteps({ ...it0, legs }, INDEX2, 'en', { origin: 'A', originYou: false, destination: 'B' });
+      const ride = steps.filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride')[1]!;
+      expect(ride.ride.when).toEqual({ kind: 'at', clock: '10:21', listed: true });
+      expect(ride.aria).toContain('about 10:21 by the timetable');
+    }
   });
   it('shows interchangeable routes, a tight live bus, and a later live bus as an estimated clock time', () => {
     const it0 = change();
