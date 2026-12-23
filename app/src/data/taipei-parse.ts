@@ -67,7 +67,7 @@ export interface RawRoute {
   goLastBusTime?: string;
   backFirstBusTime?: string;
   backLastBusTime?: string;
-  /** The 假日 (weekend and public holiday) window and headways. Blank when the route publishes none, e.g. a weekday-only route. */
+  /** The 假日 (weekend; whether public holidays too is not published) window and headways. Blank when the route publishes none, e.g. a weekday-only route. */
   holidayGoFirstBusTime?: string;
   holidayGoLastBusTime?: string;
   holidayBackFirstBusTime?: string;

@@ -175,6 +175,30 @@ describe('the intercity bundle', () => {
 });
 
 describe('the timetable at a stop', () => {
+  it('runs on a public holiday what its source says, and its weekday where it says nothing', () => {
+    const [weekdays, weekend, sat] = [0b0111110, 0b1000001, 0b1000000];
+    const trip = (at: number, days: number, hol?: 0 | 1) => ({ days, at: [at], sub: '', ...(hol === undefined ? {} : { hol }) });
+    const at = (d: string, h: number) => Date.parse(`2026-12-${d}T${String(h).padStart(2, '0')}:00:00+08:00`);
+    const hours = (d: string, trips: ReturnType<typeof trip>[]) => {
+      const out: number[] = [];
+      for (let t = at(d, 6); ;) {
+        const s = scheduledAt({ trips, headways: [], noService: [] }, 0, t, 0);
+        if (s.kind !== 'trip') return out;
+        out.push((s.at - at(d, 0)) / 3600_000);
+        t = s.at + 60_000;
+      }
+    };
+    const said = [trip(480, weekdays, 0), trip(540, weekend, 1), trip(600, 0b1111111), trip(660, sat)];
+    expect(hours('18', said)).toEqual([8, 10]); // Friday
+    expect(hours('25', said)).toEqual([9, 10]); // Friday, Constitution Day
+    expect(hours('26', said)).toEqual([9, 10, 11]); // Saturday
+    expect(hours('25', [trip(480, weekdays), trip(540, weekend)])).toEqual([8]);
+    const window = (days: number, hol: 0 | 1) => ({ days, hol, start: 420, end: 600, min: 10, max: 20, sub: '' });
+    const tt = { trips: [], headways: [window(weekdays, 0), window(weekend, 1)].map((w, i) => ({ ...w, max: 20 + i })), noService: [] };
+    expect(scheduledAt(tt, 0, at('18', 8))).toMatchObject({ kind: 'headway', max: 20 });
+    expect(scheduledAt(tt, 0, at('25', 8))).toMatchObject({ kind: 'headway', max: 21 });
+  });
+
   it('reads Taipei time whatever the device zone', () => {
     expect(taipeiDay(tpe(0, 30))).toMatchObject({ weekday: 4, date: '2026-12-10' });
     expect(taipeiClock(tpe(14, 5))).toBe('14:05');
