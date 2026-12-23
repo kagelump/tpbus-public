@@ -33,3 +33,14 @@
 #sheet:has(> #tabs[hidden]) #cards {
   padding-bottom: calc(8px + env(safe-area-inset-bottom));
 }
+
+/* A side tab whose name has a word wider than the tab (features/stop/tab-fit): smaller names, then two rows of tabs. `:where` keeps the
+   size below large-text.css's, which takes the same step. */
+:where(#tabs[data-fit]) .tab > i {
+  font-size: calc(11px * var(--tab-step));
+  padding: 0 1px;
+}
+#tabs[data-rows] {
+  grid-auto-flow: row;
+  grid-template-columns: repeat(var(--tab-cols), minmax(0, 1fr));
+}
