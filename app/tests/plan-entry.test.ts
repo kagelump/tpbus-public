@@ -64,7 +64,7 @@ describe('place search in the search box', () => {
     expect(out).toContain('僅顯示位置');
     expect(out).toContain('不在規劃範圍');
     expect(section([{ ...ROW, pending: true }], 'ready', 'zh-Hant')).toContain('aria-disabled="true"');
-    const failed = section([{ ...ROW, pending: true, failed: true }], 'ready', 'en');
+    const failed = section([{ ...ROW, pending: true, numbers: 'failed' }], 'ready', 'en');
     expect(failed).toContain('Can’t load house numbers');
     expect(failed).toContain('class="place-retry"');
     expect(failed).toContain('aria-disabled="true"');

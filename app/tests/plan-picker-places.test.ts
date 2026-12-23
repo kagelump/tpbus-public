@@ -68,9 +68,11 @@ describe('places in the planner picker', () => {
     const loading = open({ state: 'ready', rows: [ROW] });
     expect(loading.text()).toContain('Loading house numbers…');
     expect(loading.text()).not.toContain('Outside planning area');
-    const failed = open({ state: 'ready', rows: [{ ...ROW, failed: true }] });
+    const failed = open({ state: 'ready', rows: [{ ...ROW, numbers: 'failed' }] });
     expect(failed.text()).toContain('Can’t load house numbers Try again');
     expect(failed.text()).not.toContain('Outside planning area');
+    const hidden = open({ state: 'ready', rows: [{ ...ROW, pending: false, numbers: 'loading' }] });
+    expect(hidden.text()).toContain('Loading house numbers…'); // a nearer address may still come
     const outside = open({ state: 'ready', rows: [{ ...ROW, pending: false, inArea: false }] });
     expect(outside.text()).toContain('Outside planning area');
   });

@@ -345,10 +345,9 @@ export class SearchController {
       placeState = st === 'idle' ? 'loading' : st;
       if (st === 'ready') {
         this.placeRows = places.rows(q);
-        if (this.placeRows.some(r => r.pending))
-          void places.refine(q).then(changed => {
-            if (changed && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
-          });
+        void places.refine(q).then(changed => {
+          if (changed && this.d.input.value.trim() === q) this.placesChanged(); // never reopens a list closed since (a stop was chosen)
+        });
       }
     }
     const placeHtml = places && placeState ? placeSectionHtml(placeState, places.html(this.placeRows), lang) : '';
@@ -357,7 +356,7 @@ export class SearchController {
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
     /** Why places, or an address's house numbers, are missing from the list. */
-    const problem = placeState === 'failed' || this.placeRows.some(r => r.failed) ? placeNote(lang, placeState!) : '';
+    const problem = placeState === 'failed' || this.placeRows.some(r => r.numbers === 'failed') ? placeNote(lang, placeState!) : '';
     /** The places are not in: with no other match, that is what the list says, not "no match". */
     const unread = placeState === 'loading' || (placeState === 'failed' && !none.loading);
     const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;

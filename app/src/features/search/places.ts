@@ -45,9 +45,9 @@ export interface PlaceRow {
   approx: boolean;
   /** Its county's house numbers are still loading: the row waits, disabled. */
   pending: boolean;
-  /** House numbers this search needs just failed to load: a `pending` row stays disabled, nearer addresses may be missing from the
-   *  list, and it offers to try again. */
-  failed?: boolean;
+  /** The same on every row of a search: house numbers it needs are loading, or just failed to. A `pending` row waits for them, and a
+   *  nearer address may be missing from the list until they are in. */
+  numbers?: 'loading' | 'failed';
   /** In Taipei or New Taipei, where the planner works. */
   inArea: boolean;
   /** Straight-line metres from the rider, when known. */
@@ -83,6 +83,8 @@ export const placeNote = (lang: Lang, state: PlaceState): string =>
     : state === 'failed'
       ? tr(lang, '無法載入地點和地址', 'Can’t load places and addresses')
       : tr(lang, '無法載入門牌', 'Can’t load house numbers');
+/** What a waiting address says; a list says it on a line of its own when none of its rows is waiting. */
+export const numbersLoading = (lang: Lang): string => tr(lang, '正在載入門牌…', 'Loading house numbers…');
 /** placeNote for a failed load, with its 再試一次 (`.place-retry`). */
 export const placeFailedHtml = (lang: Lang, state: PlaceState): string =>
   `${placeNote(lang, state)} <button type="button" class="place-retry" data-focus-key="place-retry">${tr(lang, '再試一次', 'Try again')}</button>`;

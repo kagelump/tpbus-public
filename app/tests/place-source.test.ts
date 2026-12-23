@@ -156,16 +156,16 @@ describe('house numbers', () => {
     vi.stubGlobal('fetch', fetched);
     search();
     expect(await data.refine(address, 8)).toBe(true); // redraw: the row says so
-    expect(search()[0]).toMatchObject({ pending: true, failed: true });
+    expect(search()[0]).toMatchObject({ pending: true, numbers: 'failed' });
     expect(await data.refine(address, 8)).toBe(false);
     expect(fetched).toHaveBeenCalledTimes(1);
     expect(onFailed).toHaveBeenCalledTimes(1);
     later(PLACES_RETRY_MS);
-    expect(search()[0]!.failed).toBeUndefined();
+    expect(search()[0]!.numbers).toBe('loading');
     await data.refine(address, 8);
     expect(fetched).toHaveBeenCalledTimes(2);
     data.retry();
-    expect(search()[0]!.failed).toBeUndefined();
+    expect(search()[0]!.numbers).toBe('loading');
     fetched.mockImplementation(async () => gzipFile());
     expect(await data.refine(address, 8)).toBe(true);
     expect(search().some(r => r.pending)).toBe(false);
@@ -188,10 +188,10 @@ describe('house numbers', () => {
     const other = '重慶南路一段122號';
     const before = data.search(other, 'zh-Hant', null, 8)[0]!;
     expect(before.pending).toBe(true);
-    expect(before.failed).toBeUndefined();
+    expect(before.numbers).toBe('loading');
     expect(await data.refine(other, 8)).toBe(true);
     expect(data.search(other, 'zh-Hant', null, 8).some(r => r.pending)).toBe(false);
-    expect(data.search(address, 'zh-Hant', null, 8)[0]!.failed).toBe(true);
+    expect(data.search(address, 'zh-Hant', null, 8)[0]!.numbers).toBe('failed');
   });
 
   it('stops after one round when several counties fail slowly', async () => {
@@ -213,12 +213,12 @@ describe('house numbers', () => {
     expect(await data.refine(q, 8)).toBe(true);
     const asked = fetched.mock.calls.length;
     expect(asked).toBeGreaterThan(1);
-    expect(data.search(q, 'zh-Hant', null, 8).every(r => r.failed)).toBe(true);
+    expect(data.search(q, 'zh-Hant', null, 8).every(r => r.numbers === 'failed')).toBe(true);
     expect(await data.refine(q, 8)).toBe(false);
     expect(fetched).toHaveBeenCalledTimes(asked);
   });
 
-  it('says so when a nearer county failed, though every row shown is another county\u2019s', async () => {
+  it('says so when a nearer county failed, though every row shown is another county\u2019s, and brings it back on a retry', async () => {
     const amb = (region: string) => ({ layer: 'osm' as const, region, tar: file(`ambiguous.osm.${region}.addresses.tar`) });
     const [cha, nwt] = [amb('CHA'), amb('NWT')];
     const data = new PlaceData(
@@ -227,15 +227,48 @@ describe('house numbers', () => {
       () => {},
       () => 0,
     );
+    let offline = true;
     vi.stubGlobal('fetch', async (url: string) => {
-      if (String(url).includes('NWT')) throw new TypeError('offline');
-      return new Response(cha.tar as BodyInit);
+      if (offline && String(url).includes('NWT')) throw new TypeError('offline');
+      return new Response((String(url).includes('NWT') ? nwt : cha).tar as BodyInit);
     });
     const q = '中正路100號';
     const rows = () => data.search(q, 'zh-Hant', { lat: 25.0143, lon: 121.4672 }, 1); // in 板橋
     rows();
     await data.refine(q, 1);
-    expect(rows()).toMatchObject([{ pending: false, failed: true }]);
+    expect(rows()).toMatchObject([{ pending: false, numbers: 'failed' }]);
     expect(rows()[0]!.sub).toContain('員林');
+    data.retry();
+    expect(rows()).toMatchObject([{ pending: false, numbers: 'loading' }]);
+    offline = false;
+    expect(await data.refine(q, 1)).toBe(true);
+    expect(rows()[0]!.sub).not.toContain('員林');
+    expect(rows()[0]!.numbers).toBeUndefined();
+  });
+
+  it('neither loads nor complains about a source that could not place an exact address better', async () => {
+    const tpe = (layer: 'osm' | 'gov', tar: string) => ({ layer, region: 'TPE', tar: file(tar) });
+    const [gov, osm] = [tpe('gov', 'synthetic-gov.addresses.tar'), tpe('osm', 'synthetic.addresses.tar')];
+    const data = new PlaceData(
+      await wire([gov, osm]),
+      'http://x/places/',
+      () => {},
+      () => 0,
+    );
+    const fetched = vi.fn(async (url: string) => {
+      if (String(url).includes('osm')) throw new TypeError('offline');
+      return new Response(gov.tar as BodyInit);
+    });
+    vi.stubGlobal('fetch', fetched);
+    const q = '重慶南路一段122號';
+    data.search(q, 'zh-Hant', null, 8);
+    await data.refine(q, 8);
+    const [row] = data.search(q, 'zh-Hant', null, 8);
+    expect(row).toMatchObject({ pending: false, approx: false });
+    expect(row!.numbers).toBeUndefined();
+    const asked = fetched.mock.calls.length;
+    data.retry();
+    expect(await data.refine(q, 8)).toBe(false);
+    expect(fetched).toHaveBeenCalledTimes(asked);
   });
 });

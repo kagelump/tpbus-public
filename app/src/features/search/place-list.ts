@@ -2,7 +2,7 @@
 // in: it loads with that data (app/place-data.ts), not in the launch bundle.
 import { tr, type Lang } from '../../core/i18n';
 import { esc } from '../../ui/cards';
-import { MAX_PLACE_ROWS, placeFailedHtml, type PlaceRow } from './places';
+import { MAX_PLACE_ROWS, numbersLoading, placeFailedHtml, type PlaceRow } from './places';
 
 const km = (m: number, lang: Lang) =>
   m < 1000
@@ -15,7 +15,10 @@ export function placeRowLabel(r: PlaceRow, lang: Lang): string {
   const parts = [kind, r.name, r.sub, r.distM === null ? '' : km(r.distM, lang)].filter(Boolean).join(tr(lang, '，', ', '));
   if (r.pending)
     return (
-      parts + (r.failed ? tr(lang, '，無法載入門牌', ', can’t load house numbers') : tr(lang, '，正在載入門牌', ', loading house numbers'))
+      parts +
+      (r.numbers === 'failed'
+        ? tr(lang, '，無法載入門牌', ', can’t load house numbers')
+        : tr(lang, '，正在載入門牌', ', loading house numbers'))
     );
   return (
     parts +
@@ -26,8 +29,8 @@ export function placeRowLabel(r: PlaceRow, lang: Lang): string {
 }
 
 /**
- * Up to MAX_PLACE_ROWS rows (`data-p` is the row's index), a way to try again when their house numbers failed to load, and the data
- * sources' lines for the rows shown.
+ * Up to MAX_PLACE_ROWS rows (`data-p` is the row's index), a line when house numbers the search needs are loading (unless a row
+ * says so) or failed to, with a way to try again, and the data sources' lines for the rows shown.
  */
 export function placeRowsHtml(rows: readonly PlaceRow[], lang: Lang): string {
   const items = rows
@@ -42,7 +45,7 @@ export function placeRowsHtml(rows: readonly PlaceRow[], lang: Lang): string {
       const sub = [
         r.sub,
         r.distM === null ? '' : km(r.distM, lang),
-        r.pending && !r.failed ? tr(lang, '正在載入門牌…', 'Loading house numbers…') : '',
+        r.pending && r.numbers !== 'failed' ? numbersLoading(lang) : '',
         r.inArea ? '' : tr(lang, '不在規劃範圍', 'Outside planning area'),
       ]
         .filter(Boolean)
@@ -54,8 +57,12 @@ export function placeRowsHtml(rows: readonly PlaceRow[], lang: Lang): string {
     .join('');
   const credits = placeCredits(rows);
   const credit = credits.length ? `<li class="scope-label place-credit">${esc(credits.join(' · '))}</li>` : '';
-  const failed = rows.some(r => r.failed) ? `<li class="none">${placeFailedHtml(lang, 'ready')}</li>` : '';
-  return items + failed + credit;
+  const note = rows.some(r => r.numbers === 'failed')
+    ? placeFailedHtml(lang, 'ready')
+    : rows.some(r => r.numbers === 'loading') && !rows.slice(0, MAX_PLACE_ROWS).some(r => r.pending)
+      ? numbersLoading(lang)
+      : '';
+  return items + (note && `<li class="none">${note}</li>`) + credit;
 }
 
 /** The credit lines for the rows shown, each once. */

@@ -4,7 +4,7 @@
 import type { Lang } from '../core/i18n';
 import { addPack, readSource } from '../core/places/address-book';
 import { districtAt } from '../core/places/gazetteer';
-import { addressSources, searchPlaces, type AddressRank } from '../core/places/place-search';
+import { addressSources, addressWaits, searchPlaces, type AddressRank } from '../core/places/place-search';
 import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
 import { placeRowsHtml } from '../features/search/place-list';
 import { placeRows } from '../features/search/place-rows';
@@ -44,9 +44,11 @@ export class PlaceData {
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
     const rows = placeRows(this.places, searchPlaces(this.places.index, q, rank), lang, from);
-    // every row, not only the pending ones: those come last, so a nearer address may not be among `limit` rows at all
     const missing = this.missing(q, rank);
-    return missing.length && missing.every(src => this.failed(src)) ? rows.map(r => ({ ...r, failed: true })) : rows;
+    if (!missing.length) return rows;
+    // on every row, not only the pending ones: those come last, so a nearer address may not be among `limit` rows at all
+    const numbers = missing.every(src => this.failed(src)) ? 'failed' : 'loading';
+    return rows.map(r => ({ ...r, numbers }));
   }
 
   /** `rows` for the search list. */
@@ -61,9 +63,10 @@ export class PlaceData {
   private failed(src: number): boolean {
     return this.now() - (this.failedAt.get(src) ?? -Infinity) < PLACES_RETRY_MS;
   }
-  /** The sources `q` still needs house numbers from. */
+  /** The sources `q` still needs house numbers from: none once every answer is as well placed as it can be. */
   private missing(q: string, rank?: AddressRank & { limit: number }): number[] {
     const { index } = this.places;
+    if (!addressWaits(index, q, rank?.limit, rank)) return [];
     return addressSources(index, q, rank?.limit, rank).filter(src => !index.addresses.packs.has(src));
   }
   /** The rider asked to try again. */

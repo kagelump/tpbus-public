@@ -389,6 +389,43 @@ describe('SearchController', () => {
     shown.mockRestore();
   });
 
+  it('loads a missing county\u2019s house numbers again though no row shown waits for them', () => {
+    let numbers: PlaceRow['numbers'] = 'failed';
+    const refine = vi.fn(async () => false);
+    const found: PlaceRow = {
+      key: 'a',
+      kind: 'address',
+      name: '中華路100號',
+      sub: '新北市三重區',
+      lat: 25.06,
+      lon: 121.49,
+      approx: false,
+      pending: false,
+      inArea: true,
+      distM: null,
+      credit: '',
+    };
+    const { d } = setup({
+      places: {
+        wants: () => true,
+        state: () => 'ready',
+        ensure: () => {},
+        rows: () => [{ ...found, numbers }],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine,
+        retry: () => void (numbers = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '中華路100號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.status.textContent).toContain('無法載入門牌');
+    const before = refine.mock.calls.length;
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    expect(refine).toHaveBeenCalledTimes(before + 1);
+    expect(d.results.textContent).toContain('正在載入門牌…');
+  });
+
   it('still says other cities are loading when places failed', () => {
     const { d } = setup({
       regionsLoading: () => true,

@@ -19,7 +19,7 @@ import { onePerPlace } from '../../core/stop-city';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
-import { placeEndpoint, placeFailedHtml, placeNote, type PlaceRow, type PlaceState } from '../search/places';
+import { numbersLoading, placeEndpoint, placeFailedHtml, placeNote, type PlaceRow, type PlaceState } from '../search/places';
 import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
 import type { AnalyticsEvent } from '../../analytics';
 
@@ -182,9 +182,9 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
       return `<li><button type="button" class="pk-row is-map" data-r="${n}"><span class="pk-icon is-map" aria-hidden="true">⌖</span><span class="pk-text">${tr(lang, '在地圖上選擇', 'Choose on map')}<small>${tr(lang, '移動地圖來指定一個點', 'Move the map to set a point')}</small></span></button></li>`;
     const chip = tr(lang, ...CHIP[r.chip]);
     const out = r.pending
-      ? r.pending.failed
+      ? r.pending.numbers === 'failed'
         ? ''
-        : tr(lang, '正在載入門牌…', 'Loading house numbers…')
+        : numbersLoading(lang)
       : r.disabled && r.chip !== 'stop'
         ? tr(lang, '不在規劃範圍', 'Outside planning area')
         : '';
@@ -195,8 +195,10 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
   });
   const q = i.query.trim();
   if (q && i.placeState === 'loading') items.push(`<li class="pk-note"><span role="status">${placeNote(lang, i.placeState)}</span></li>`);
-  else if (q && (i.placeState === 'failed' || i.places.some(r => r.failed)))
+  else if (q && (i.placeState === 'failed' || i.places.some(r => r.numbers === 'failed')))
     items.push(`<li class="pk-note"><span role="status">${placeFailedHtml(lang, i.placeState as PlaceState)}</span></li>`);
+  else if (q && i.places.some(r => r.numbers === 'loading') && !rows.some(r => r.kind === 'end' && r.pending))
+    items.push(`<li class="pk-note"><span role="status">${numbersLoading(lang)}</span></li>`);
   else if (q && !rows.length)
     items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</span></li>`);
   return items.join('');
@@ -547,10 +549,9 @@ export class PlanPicker {
       placeState = places.state;
       if (placeState === 'ready') {
         placeRows = places.rows(q);
-        if (placeRows.some(r => r.pending))
-          void places.refine(q).then(changed => {
-            if (changed && this.input.value.trim() === q) this.render();
-          });
+        void places.refine(q).then(changed => {
+          if (changed && this.input.value.trim() === q) this.render();
+        });
       }
     }
     const input: PickerInput = {
