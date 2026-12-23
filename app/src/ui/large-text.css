@@ -5,6 +5,8 @@ html[data-text] {
   --grow-title: min(1, 1.35 / var(--text-scale));
   --grow-time: min(1, 1.6 / var(--text-scale));
   --grow-map: min(1, 1.1 / var(--text-scale));
+  /* A box around text: px, times how far that text grew. Not em: Android scales the font after an em box is measured. */
+  --box-title: min(1.35, var(--text-scale));
 }
 
 /* ---- the map's side labels: they must fit beside each other in what is left of the map */
@@ -13,6 +15,102 @@ html[data-text] .tag {
 }
 html[data-text] .tag.sel:not(.rt-pill) {
   font-size: calc(15px * var(--grow-map));
+}
+
+/* ---- the Back arrows: text in a 44 px button. The stop's has a line as tall as the button: divided, since the system scales a px line
+   height too. */
+html[data-text] #title #stopback {
+  font-size: calc(22px * var(--grow-title));
+  line-height: calc(44px / var(--text-scale));
+}
+html[data-text] #route-sheet .rd-back {
+  font-size: calc(26px * var(--grow-title));
+}
+
+/* ---- the search boxes' hints; what a rider types keeps the full size */
+html[data-text] #q::placeholder {
+  font-size: calc(16px * var(--grow-title));
+}
+/* beside the keypad's button, and the planner's longer hint */
+html[data-text] :is(#searchbox:focus-within #q, body.keys-up #q, #plan-picker .pk-input)::placeholder {
+  font-size: calc(16px * var(--grow-map));
+}
+html[data-text] :is(#q, #plan-picker .pk-input):placeholder-shown {
+  text-overflow: ellipsis;
+}
+/* An MRT line's disc grows with its letters. */
+html[data-text] .ms-disc {
+  min-width: calc(26px * var(--box-title));
+  height: calc(20px * var(--box-title));
+  border-radius: calc(10px * var(--box-title));
+  font-size: calc(11px * var(--grow-title));
+}
+html[data-text] .ms-disc:is(.is-small, .is-hit) {
+  min-width: calc(22px * var(--box-title));
+  height: calc(16px * var(--box-title));
+  font-size: calc(10px * var(--grow-title));
+}
+
+/* ---- a home card's pill: as many letters of the route or the state as at normal size (their widths there are in em) */
+html[data-text] .he .r {
+  max-width: calc(84px * var(--text-scale));
+}
+html[data-text] .he.st i {
+  max-width: calc(99px * var(--text-scale));
+}
+
+/* ---- the route keypad: its height is fixed, so its words fit their keys. Digits, one to a key, grow in full. Chinese names are two or
+   three letters and stay larger than English ones ("Zhongxiao" is one word in a third of the panel). */
+html[data-text] #routekeys {
+  --grow-key: var(--grow-time);
+  --grow-name: var(--grow-time); /* a panel's names */
+  --grow-slot: var(--grow-title); /* the narrower keys beside the digits */
+}
+html[data-text]:lang(en) #routekeys {
+  --grow-key: var(--grow-title);
+  --grow-name: var(--grow-title);
+  --grow-slot: var(--grow-map);
+}
+html[data-text] .rk-main .rk-key,
+html[data-text] .rk-prefix .rk-key,
+html[data-text] .rk-grid .rk-key {
+  padding-inline: 2px;
+}
+html[data-text] .rk-pre {
+  font-size: calc(17px * var(--grow-key));
+}
+html[data-text] .rk-fn {
+  font-size: calc(16px * var(--grow-key));
+}
+html[data-text] .rk-trunk {
+  font-size: calc(16px * var(--grow-slot));
+}
+html[data-text] .rk-slot {
+  font-size: calc(18px * var(--grow-slot));
+}
+html[data-text] :is(.rk-trunk-key, .rk-word) {
+  font-size: calc(17px * var(--grow-name));
+}
+html[data-text] .rk-slot.is-long {
+  font-size: calc(14px * var(--grow-slot));
+}
+html[data-text] :is(.rk-trunk-key, .rk-word).is-long {
+  font-size: calc(14px * var(--grow-name));
+}
+html[data-text] .rk-word.is-xlong {
+  font-size: calc(12.5px * var(--grow-name));
+}
+html[data-text] .rk-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+html[data-text] .rk-panel-head h2 {
+  font-size: calc(17px * var(--grow-key));
+}
+html[data-text] .rk-scroll h3 {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text] .rk-back {
+  font-size: calc(16px * var(--grow-key));
 }
 
 /* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
@@ -74,6 +172,16 @@ html[data-text='xl'] .bus .route {
 html[data-text='xl'] .bus .time {
   font-size: calc(24px * var(--grow-time));
 }
+/* A number with a letter ("1915 B") has sizes of its own, in the same proportion. */
+html[data-text='xl'] .bus .route.sp {
+  font-size: calc(15px * var(--grow-time));
+}
+html[data-text='xl'] .bus .route.sp b {
+  font-size: calc(20px * var(--grow-time));
+}
+html[data-text='xl'] .bus :is(.route.sp, .route.pf) .q {
+  font-size: calc(11px * var(--grow-time));
+}
 /* "Just left" is two short lines: it leaves the destination its room. */
 html[data-text='xl'] .bus.departed .time {
   font-size: calc(15px * var(--grow-title));
@@ -90,9 +198,20 @@ html[data-text='xl'] .bus.status .time {
 html[data-text='xl'] #sheet.is-peek .bus :is(.route, .time) {
   font-size: calc(17px * var(--grow-title));
 }
+html[data-text='xl'] #sheet.is-peek .bus .route.sp {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] #sheet.is-peek .bus .route.sp b {
+  font-size: calc(17px * var(--grow-title));
+}
 html[data-text='xl'] .tab i {
   font-size: calc(11px * var(--grow-title));
   line-height: calc(12px * var(--grow-title));
+}
+/* English: "Southbound" is one word on its line, in a third or a quarter of the sheet. */
+html[data-text]:lang(en) #tabs:has(> :nth-child(3)) .tab > i {
+  font-size: calc(11px * var(--grow-map));
+  line-height: calc(13px * var(--grow-map));
 }
 html[data-text='xl'] .tab .t {
   font-size: calc(18px * var(--grow-title));
@@ -105,9 +224,10 @@ html[data-text='xl'] .tab .r {
 }
 
 /* The time's signal mark is an <i> too: beside the time, not a two-line label under it. */
-html[data-text='xl'] .tab .t .tier {
+html[data-text] .tab .t .tier {
   display: inline-block;
-  height: auto;
+  width: calc(6px * var(--box-title));
+  height: calc(6px * var(--box-title));
   padding: 0;
 }
 

@@ -3,6 +3,7 @@ package org.hinoka.tpbus
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -60,6 +61,10 @@ internal object RideMatcher {
     external fun destroy(handle: Long)
     external fun change(handle: Long, destination: Int, now: Double): Boolean
     external fun fix(handle: Long, lon: Double, lat: Double, accuracy: Double, at: Double, now: Double, speed: Double, heading: Double): DoubleArray
+    /** When the alert goes out without another good fix, on the ride's clock; 0: it is not waiting for one. */
+    external fun alertBy(handle: Long): Double
+    /** That alert, in `fix`'s form, once its time has come; else no alert. */
+    external fun silent(handle: Long, now: Double): DoubleArray
 }
 
 /**
@@ -239,7 +244,7 @@ private object RideRuntime {
      */
     fun terminal(ride: Ride, state: String, why: String? = null, submission: String? = null, announce: Boolean = true) {
         if (current !== ride) return
-        ride.status.put("state", state).put("reason", why).put("confidence", "low")
+        ride.status.put("state", state).put("reason", why).put("confidence", "low").put("endedAtMs", nowMs())
         if (submission != null) ride.status.put("notificationSubmission", submission)
         ride.trace?.write(JSONObject().put("k", "end").put("at", nowMs()).put("state", state).put("reason", why ?: JSONObject.NULL)
             .put("submission", ride.status.optString("notificationSubmission")))
@@ -265,7 +270,7 @@ private object RideRuntime {
         val (title, body) = RideReminderPolicy.endText(missed, ride.zh, ride.status.optString("destinationName"))
         val open = Intent(app, MainActivity::class.java).setAction(ACTION_OPEN)
             .setData(Uri.parse("tpbus-ride:/open/${ride.id}")).putExtra(EXTRA_SESSION, ride.id)
-        val n = NotificationCompat.Builder(app, ALERT).setSmallIcon(android.R.drawable.ic_menu_directions)
+        val n = NotificationCompat.Builder(app, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -413,6 +418,14 @@ class RideReminderPlugin : Plugin() {
         }
     }
 
+    /** The page closed an ended ride's card: its notification goes too. */
+    @PluginMethod
+    fun clearEnded(call: PluginCall) = ui {
+        RideRuntime.current?.takeIf { !it.active && it.id == call.getString("sessionId") }
+            ?.let { ride -> runCatching { notificationManager(context).cancel(ride.id, ALERT_ID) } }
+        call.resolve()
+    }
+
     /** The kept ride traces (RideTrace), newest first, offered to the system share sheet. */
     @PluginMethod
     fun shareTraces(call: PluginCall) = ui {
@@ -447,6 +460,7 @@ class RideReminderPlugin : Plugin() {
                 .put("destinationRevision", ride.status.optInt("destinationRevision") + 1)
                 .put("state", "acquiring").put("confidence", "low").remove("reason")
             RideRuntime.clearProgress(ride)
+            RideRuntime.service?.disarmSilentAlert() // it was to the old stop
             if (!RideRuntime.persist(ride)) RideRuntime.terminal(ride, "failed", "start-failed")
             else RideRuntime.service?.refreshTrackingNotice()
             RideRuntime.listener?.invoke(ride.status)
@@ -542,6 +556,8 @@ class RideReminderService : Service() {
     /** What the tracking notification shows now, so a fix that changes nothing on it does not post it again. */
     private var shown: RideCard? = null
     private val expireProgress = Runnable { showProgress() }
+    private val silentAlert = Runnable { alertInSilence() }
+    private val silentAlarm = AlarmManager.OnAlarmListener { alertInSilence() }
     /**
      * The stale timer is a Handler delay, which stops counting while the device sleeps. Waking the screen re-renders the card from the
      * wall clock, so a count from before a long sleep is never shown on the Lock Screen or the chip as fresh.
@@ -598,6 +614,7 @@ class RideReminderService : Service() {
         RideRuntime.current = candidate
         owner = candidate.id
         candidate.startedAt = nowMs()
+        disarmSilentAlert() // the replaced ride's
         clockBase = null // a replacement ride takes the ride clock afresh, matching its startedAt
         if (candidate.config.optBoolean("trace")) candidate.trace = RideTrace.open(this, candidate.id)?.also {
             it.write(JSONObject().put("k", "start").put("v", 1).put("at", candidate.startedAt).put("platform", "android")
@@ -700,7 +717,8 @@ class RideReminderService : Service() {
             highConfidence = status.optString("confidence") == "high",
             fixMs = if (status.has("lastFixAtMs")) status.optLong("lastFixAtMs") else null, expiresMs = ride.expires, nowMs = now,
             locationOnly = ride.route.optString("mode") == "proximity", passed = last != null, busFraction = fraction,
-            boarding = boarding(ride, last, destination, now), rideStops = rideStops(ride, destination, now),
+            boarding = boarding(ride, last, destination, now), rideStops = rideStops(ride, destination, now), remainingDistance = remainingDistance,
+            countless = status.optString("mode") == "stop-sequence" && status.optString("reason") == "off-route",
         ).withoutExpiredProgress(now)
     }
 
@@ -864,11 +882,7 @@ class RideReminderService : Service() {
         val (fixTime, r) = RideReminderPolicy.decisive(matched.map { it.second })?.let { matched[it] } ?: return
         val progress = when (val outcome = RideReminderPolicy.outcome(r)) {
             RideReminderPolicy.Outcome.Missed -> { RideRuntime.terminal(ride, "missed", "destination-passed"); return }
-            is RideReminderPolicy.Outcome.Alert -> {
-                for ((key, value) in RideReminderPolicy.alertValues(r, stopNumber(ride.status.opt("destinationOccurrence")), ride.passBy)) ride.status.put(key, value)
-                alert(ride, outcome.next)
-                return
-            }
+            is RideReminderPolicy.Outcome.Alert -> { alert(ride, r, outcome.next); return }
             is RideReminderPolicy.Outcome.Progress -> outcome
         }
         val old = ride.status.optString("state")
@@ -886,18 +900,51 @@ class RideReminderService : Service() {
         }
         RideRuntime.publish(ride, old)
         showProgress()
+        armSilentAlert(ride)
     }
 
-    private fun alert(ride: Ride, next: Boolean) {
+    /**
+     * On a long last leg the alert waits until the stop is near, and GPS can be lost until past it. The matcher sets a time by which the
+     * alert goes out without another good fix; each good fix moves it. A fix that is no good raises it by itself, this timer when none
+     * comes at all: an alarm, which also wakes a sleeping device, and a Handler in case the system refuses or delays the alarm.
+     */
+    private fun armSilentAlert(ride: Ride) {
+        disarmSilentAlert()
+        val by = RideMatcher.alertBy(ride.handle)
+        if (by <= 0) return
+        val wait = (by.toLong() - rideNowMs()).coerceAtLeast(0) + 250
+        RideRuntime.main.postDelayed(silentAlert, wait)
+        // An exact alarm with a listener needs no permission.
+        runCatching {
+            getSystemService(AlarmManager::class.java)
+                .setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + wait, "tpbus:ride-alert", silentAlarm, RideRuntime.main)
+        }
+    }
+
+    internal fun disarmSilentAlert() {
+        RideRuntime.main.removeCallbacks(silentAlert)
+        runCatching { getSystemService(AlarmManager::class.java).cancel(silentAlarm) }
+    }
+
+    private fun alertInSilence() {
+        RideRuntime.checkExpiry()
+        val ride = RideRuntime.current?.takeIf { it.active && it.id == owner && it.handle != 0L } ?: return
+        val r = RideMatcher.silent(ride.handle, rideNowMs().toDouble())
+        if (r[2] > 0) alert(ride, r, next = false) else armSilentAlert(ride)
+    }
+
+    private fun alert(ride: Ride, r: DoubleArray, next: Boolean) {
         if (!RideReminderPolicy.mayAlert(ride.status.optString("notificationSubmission"))) return
+        for ((key, value) in RideReminderPolicy.alertValues(r, stopNumber(ride.status.opt("destinationOccurrence")), ride.passBy)) ride.status.put(key, value)
         ride.status.put("notificationSubmission", "pending")
         if (!RideRuntime.persist(ride)) { RideRuntime.terminal(ride, "failed", "notification-failed", "failed"); return }
         val (title, body) = RideReminderPolicy.alertText(next, ride.route.optString("mode") == "proximity", ride.zh, ride.status.optString("destinationName"))
-        val n = NotificationCompat.Builder(this, ALERT).setSmallIcon(android.R.drawable.ic_menu_directions)
+        val n = NotificationCompat.Builder(this, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE).build()
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .setTimeoutAfter(RideReminderPolicy.alertNoticeMs(ride.status.optDouble("alertDistanceM"), ride.status.optDouble("alertSeconds"))).build()
         ride.status.put("alert", RideReminderPolicy.alertKind(next))
         val sent = runCatching { notificationManager(this).notify(ride.id, ALERT_ID, n) }.isSuccess
         ride.trace?.write(JSONObject().put("k", "alert").put("at", nowMs()).put("kind", RideReminderPolicy.alertKind(next))
@@ -912,6 +959,7 @@ class RideReminderService : Service() {
         interval = 0
         clockBase = null
         owner = null
+        disarmSilentAlert()
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.removeCallbacks(expireProgress)
         shown = null
@@ -925,6 +973,7 @@ class RideReminderService : Service() {
         RideRuntime.current?.takeIf { it.active && it.id == owner }?.let { RideRuntime.terminal(it, "failed", "session-interrupted") }
         if (RideRuntime.service === this) RideRuntime.service = null
         locations.release(locationLease)
+        disarmSilentAlert()
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.removeCallbacks(expireProgress)
         runCatching { unregisterReceiver(screenOn) }

@@ -196,6 +196,8 @@ export class SimulatedRideReminder implements RideReminderBridge {
 
   /** The scenario clock's latest reading (ms), so a destination change is judged against the last fix's time. */
   private scenarioNow = this.epochMs;
+  /** When the last fix came, by `now`. */
+  private fixedAt = 0;
 
   /** Feeds one location sample to the active session, as the platform location client would. Returns the status after it. */
   fix(sample: SimulatedRideFix): RideStatus | null {
@@ -223,6 +225,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     if (!session || !policy.active(session.status.state)) return session ? { ...session.status } : null;
     const { timestampMs } = sample;
     this.scenarioNow = timestampMs;
+    this.fixedAt = this.now();
     const match = session.matcher.accept(
       {
         longitude: sample.lon,
@@ -242,6 +245,15 @@ export class SimulatedRideReminder implements RideReminderBridge {
   checkExpiry(): void {
     const session = this.session;
     if (session && policy.expired(session.status.state, session.status.expiresAtMs, this.now())) this.end(session, 'expired');
+    else this.checkSilence();
+  }
+
+  /** The alert that goes out once no good fix has come for long (the native runtimes' `alertInSilence`, on a timer there). */
+  private checkSilence(): void {
+    const session = this.session;
+    if (!session || !policy.active(session.status.state) || session.status.lastFixAtMs === undefined) return;
+    const match = session.matcher.silent(this.scenarioNow + this.now() - this.fixedAt);
+    if (match) this.apply(session, match);
   }
 
   private apply(session: Session, match: RideMatch, ageMs = 0): void {
@@ -272,6 +284,12 @@ export class SimulatedRideReminder implements RideReminderBridge {
   }
 
   /** The session on hand, as the policy's conflict checks read it. */
+  /** The ended sessions the page asked to clear, in order. */
+  readonly cleared: string[] = [];
+  async clearEnded({ sessionId }: { sessionId: string }): Promise<void> {
+    this.cleared.push(sessionId);
+  }
+
   private current() {
     const s = this.session?.status;
     return s ? { id: s.sessionId, active: policy.active(s.state) } : null;
@@ -283,6 +301,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     status.state = state;
     status.reason = reason;
     status.confidence = 'low';
+    status.endedAtMs = this.now();
     if (submission) status.notificationSubmission = submission;
     clearProgress(status);
     if (session === this.session) this.publish();

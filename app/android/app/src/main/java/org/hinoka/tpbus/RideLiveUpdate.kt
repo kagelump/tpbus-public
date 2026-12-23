@@ -36,6 +36,10 @@ internal data class RideCard(
     val boardingStop: String? = null,
     /** Stops from where the ride began (the boarding stop, or where tracking found the bus) to the get-off stop: the bar's length. */
     val rideStops: Int? = null,
+    /** One stop left, but so far off that the alert still waits (`alertComesLater` in src/core/journey.ts). */
+    val alertLater: Boolean = false,
+    /** No stop count, but the alert works (`countless` in src/core/journey.ts): a fresh fix on a ride without a road shape. */
+    val countless: Boolean = false,
 ) {
     fun sameDisplay(other: RideCard) = copy(validUntilMs = null) == other.copy(validUntilMs = null)
 
@@ -74,6 +78,7 @@ internal data class RideCard(
             destination: String, state: String, nextStop: String?, remainingStops: Int?, estimatedSeconds: Double?,
             highConfidence: Boolean, fixMs: Long?, expiresMs: Long, nowMs: Long, locationOnly: Boolean = false,
             passed: Boolean = false, busFraction: Double? = null, boarding: Boarding? = null, rideStops: Int? = null,
+            remainingDistance: Double? = null, countless: Boolean = false,
         ): RideCard {
             val phase = phase(state)
             val stale = min(fixMs?.plus(RIDE_CARD_FRESH_MS) ?: expiresMs, expiresMs)
@@ -93,8 +98,12 @@ internal data class RideCard(
                     destination, phase, nextStop, remainingStops?.takeIf { it >= 0 }, minutes, passed,
                     busFraction?.let { (it.coerceIn(0.0, 1.0) * 10).roundToInt() / 10.0 }, validUntilMs = stale,
                     rideStops = rideStops?.takeIf { it >= 1 },
+                    alertLater = remainingStops == 1 && remainingDistance != null && remainingDistance > 2000 &&
+                        !(estimatedSeconds != null && estimatedSeconds <= 180),
                 )
             }
+            if (countless && phase == RideCardPhase.UNCERTAIN && fixMs != null && fixMs <= nowMs + 1000 && nowMs < stale)
+                return RideCard(destination, phase, validUntilMs = stale, countless = true)
             return RideCard(destination, if (phase == RideCardPhase.ACQUIRING) phase else RideCardPhase.UNCERTAIN, locationOnly = locationOnly)
         }
     }
@@ -178,13 +187,16 @@ internal class RideCardCopy(val card: RideCard, private val zh: Boolean) {
                 return "$at · ${text("搭 $left 站", if (left == 1) "1 stop" else "$left stops")}"
             }
             if (left != null) {
-                val minutes = card.estimatedMinutes?.let { text("約 $it 分鐘", "About $it min") }
-                return listOfNotNull(remaining(left), minutes).joinToString(" · ")
+                // Shorter words beside the note: a collapsed notification shows about 40 characters.
+                val minutes = card.estimatedMinutes?.let { text("約 $it 分鐘", if (card.alertLater) "~$it min" else "About $it min") }
+                val later = if (card.alertLater) text("接近時通知您", "Alert when close") else null
+                return listOfNotNull(remaining(left), minutes, later).joinToString(" · ")
             }
             return when {
                 card.phase == RideCardPhase.WAITING -> text("位置尚未更新", "Waiting for a location update")
                 card.locationOnly && card.fresh -> text("GPS 地點提醒", "GPS location alert")
                 card.phase == RideCardPhase.ACQUIRING -> text("正在確認位置", "Finding your position")
+                card.countless -> text("提醒已開啟，暫無站數", "Alert on · No stop count")
                 else -> text("位置尚不確定", "Position uncertain")
             }
         }

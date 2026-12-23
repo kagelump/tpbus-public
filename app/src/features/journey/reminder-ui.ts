@@ -139,6 +139,11 @@ export class RideReminderUi {
   /** Draw what a change of the journey's state touches. */
   private changed(value: JourneyState, prev: JourneyState) {
     const keys = (Object.keys(value) as (keyof JourneyState)[]).filter(k => value[k] !== prev[k]);
+    if (value.leftUntil !== undefined && prev.leftUntil === undefined) {
+      const stop = value.reminder!.status.destinationName;
+      this.host.announce?.(''); // so the same stop on a later ride is said again
+      setTimeout(() => this.host.announce?.(tr(this.language, `已離開${stop}`, `You’ve left ${stop}`)), 50);
+    }
     // Only the estimate aged (a tick) while the page is hidden: showing it again re-reads the session, which repaints.
     if (document.hidden && keys.every(k => k === 'position')) return;
     // The route view and the start flow change only the route list.
@@ -158,10 +163,12 @@ export class RideReminderUi {
       now = Date.now();
     this.session.expireUndo(now);
     const undo = this.session.undo;
-    const { reminder, dismissed } = this.state;
+    const { reminder, dismissed, leftUntil } = this.state;
     if (reminder?.plate && !document.hidden) this.session.holdPlate(now);
     const view =
-      !reminder || reminder.sessionId === dismissed ? null : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate);
+      !reminder || reminder.sessionId === dismissed
+        ? null
+        : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined);
     const markup = undo
       ? `<p class="jb-undo-text" role="status">${tr(lang, '已關閉到站通知', 'Alert turned off')}</p><button type="button" class="jb-undo" data-journey="undo" data-focus-key="jb:undo">${tr(lang, '復原', 'Undo')}</button>`
       : view

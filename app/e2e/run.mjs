@@ -78,6 +78,7 @@ const FLOWS = [
   ['stop-reveal', 'e2e/stop-reveal.mjs', '/'], // an off-screen stop reveals the map at the stop
   ['double-tap-hold', 'e2e/double-tap-hold.mjs', '/'], // the second touch of a double tap is kept from iOS's gestures
   ['region-beside-stop', 'e2e/region-beside-stop.mjs', '/'], // a county's stops arriving under an open stop: neighbours drawn, sheet unchanged, whole on close
+  ['launch-other-city', 'e2e/launch-other-city.mjs', '/'], // opened in another city: the map goes to the real position and its county's stops load; a map in use stays, the sheet follows
   ['stop-data-memory', 'e2e/stop-data-memory.mjs', '/'], // lanes from shard files; a refresh releases the old stop data
   ['stop-open-memory', 'e2e/stop-open-memory.mjs', '/'], // #167: ten stop open/close cycles give back their DOM, listeners, map style and JS heap (page + workers)
   ['ride-off-route', 'e2e/ride-off-route.mjs', '/'], // a followed bus off its route keeps the route (muted) and your stop

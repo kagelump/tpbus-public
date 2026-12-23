@@ -234,7 +234,7 @@ enum RideReminderPolicy {
                 : (zh ? "目的地可能快到了，請留意站名" : "Your stop may be approaching. Check the stop name.")
         let body = next
             ? destination + (zh ? " — 請準備下車，並按下下車鈴。" : " — Get ready to alight and press the stop button.")
-            : destination
+            : destination + (zh ? " — 如果下一站就是這裡，請按下車鈴。" : " — If this is the next stop, press the stop button.")
         return Text(title: title, body: body)
     }
 

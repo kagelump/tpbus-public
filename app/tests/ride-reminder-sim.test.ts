@@ -78,6 +78,26 @@ describe('SimulatedRideReminder: the native shells’ decisions', () => {
     ]);
   });
 
+  it('alerts by itself on a long last leg once no fix has come for long', async () => {
+    let now = 1_000;
+    const sim = new SimulatedRideReminder(() => now);
+    const lon = (m: number) => 121.5 + m / (111_320 * Math.cos((25 * Math.PI) / 180));
+    const at = [0, 400, 15_000];
+    const long: RideRouteSnapshot = {
+      ...route,
+      coordinates: at.map(m => [lon(m), 25] as const),
+      stops: at.map((_, i) => ({ ...route.stops[i]!, vertex: i })),
+    };
+    await sim.start(config({ route: long, destinationOccurrence: 2 }));
+    for (let t = 0; t <= 60; t += 2, now += 2_000) sim.fix({ t, alongM: 300 + t * 20, speedMps: 20 });
+    now += 300_000; // 13,500 m left: 2 km from the stop at 100 km/h would take 356 s
+    sim.checkExpiry();
+    expect((await sim.getStatus())?.state).toBe('tracking');
+    now += 100_000;
+    sim.checkExpiry();
+    expect(await sim.getStatus()).toMatchObject({ state: 'alerted', alert: 'qualified' });
+  });
+
   it('refuses a destination it cannot match', async () => {
     const sim = new SimulatedRideReminder();
     expect(await sim.start(config({ destinationOccurrence: 0 }))).toEqual({ reason: 'invalid-destination' });

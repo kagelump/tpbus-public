@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { withDepartures, type CityDays } from '../src/core/planner/departures';
 import { buildTransitNetwork, type Pattern } from '../src/core/planner/network';
-import { plan, type BusLeg } from '../src/core/planner/router';
+import { plan, type BusLeg, type Itinerary } from '../src/core/planner/router';
 import { liveWait } from '../src/core/planner/live';
 import { headwayWait, listedNext, type WaitContext } from '../src/core/planner/timing';
 import { busRows, tripCandidates } from '../src/core/trip/buses';
@@ -323,6 +323,23 @@ describe('planning with a bus that rarely runs', () => {
     const both = network({ F137: F137!, 862: regular! }, { 1: leaves('10:00', '10:30'), 2: leaves('09:40', '15:10') });
     const all = plan(both, { ...soon, departAt }).itineraries.flatMap(it => it.legs.filter(l => l.kind === 'bus')) as BusLeg[];
     expect(all.map(l => l.routeId)).toEqual(['ntpc:862']);
+    // 862 gets there about as soon: nothing worth running for.
+    expect(plan(both, { ...soon, departAt }).leaving).toBeUndefined();
+  });
+  it('offers one about to leave beside its next departure, apart, when that is over an hour later', () => {
+    const go = (...times: string[]) => {
+      const net = network({ F137: defs.F137! }, { 2: leaves(...times) });
+      const departAt = taipei('09:40') + (net.patterns[0]!.at[1]! / 60 - 2) * 60_000;
+      const p = plan(net, { ...req, departAt });
+      const bus = (it?: Itinerary) => it?.legs.find(l => l.kind === 'bus') as BusLeg | undefined;
+      return { sure: p.itineraries.map(it => bus(it)!), now: bus(p.leaving) };
+    };
+    const late = go('09:40', '11:50');
+    expect(late.sure).toHaveLength(1);
+    expect(late.sure[0]!.tight).toBeUndefined();
+    expect(late.now).toMatchObject({ routeId: 'ntpc:F137', wait: 'timetable', tight: true });
+    expect((late.sure[0]!.departAt - late.now!.departAt) / 60_000).toBeCloseTo(130);
+    expect(go('09:40', '10:35').now).toBeUndefined();
   });
   it('does not put a bus about to leave beside a walk the rider can count on', () => {
     // Two stops 1.1 km apart: a 20-minute walk, and the day's last bus due in 2 minutes.
@@ -335,11 +352,14 @@ describe('planning with a bus that rarely runs', () => {
       branches: { 5: '甲站-乙站' },
     };
     const net = network({ near }, { 5: leaves('15:00') });
-    const trip = (hhmm: string, x: number) =>
-      plan(net, { from: at(0), to: at(x), departAt: taipei(hhmm) }).itineraries.map(it => it.legs.map(l => l.kind));
+    const go = (hhmm: string, x: number) => plan(net, { from: at(0), to: at(x), departAt: taipei(hhmm) });
+    const trip = (hhmm: string, x: number) => go(hhmm, x).itineraries.map(it => it.legs.map(l => l.kind));
     expect(trip('14:58', 1100)).toEqual([['walk']]);
+    // It stands apart, as it saves over ten minutes on foot.
+    expect(go('14:58', 1100).leaving?.legs.find(l => l.kind === 'bus')).toMatchObject({ tight: true });
     // The same bus with time in hand is offered, so it is only the hurry that leaves it out above.
     expect(trip('14:50', 1100).flat()).toContain('bus');
+    expect(go('14:50', 1100).leaving).toBeUndefined();
   });
   it('still offers the rare one when it is the only way', () => {
     const { F137 } = defs;

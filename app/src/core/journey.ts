@@ -34,7 +34,8 @@ export function inferredBoarding(
   return distM(fix.lat, fix.lon, context.lat, context.lon) <= BOARDING_NEAR_M ? context.occurrence : undefined;
 }
 
-export type JourneyPhase = 'finding' | 'off-route' | 'uncertain' | 'progress' | 'location' | 'alerted' | 'missed' | 'expired' | 'failed';
+export type JourneyPhase =
+  'finding' | 'off-route' | 'uncertain' | 'progress' | 'location' | 'alerted' | 'left' | 'missed' | 'expired' | 'failed';
 
 export interface JourneyLine {
   /** A dot for the last stop passed, left of the bus. */
@@ -62,6 +63,8 @@ export interface JourneyView {
   eta?: string;
   /** Fresh progress only: the plate of the bus the rider is on, once the live feed has shown which one it is (core/journey-vehicle). */
   vehicle?: string;
+  /** On a long last leg: the alert comes once the stop is near (`alertComesLater`). */
+  note?: string;
   /** The next stop's name, when fresh and not the get-off stop (spoken; the route list marks it on screen). */
   nextStop?: string;
   line: JourneyLine;
@@ -115,16 +118,36 @@ function minutes(status: RideStatus): number | undefined {
   return s !== undefined && Number.isFinite(s) && s >= 0 && s <= 10_800 ? Math.max(1, Math.round(s / 60)) : undefined;
 }
 
+/**
+ * One stop left, but so far off that the alert still waits: the matcher gives it 2 km or, at the bus's speed, three minutes before the stop
+ * (LONG_LEG_LEAD in native/ride-reminder/matcher.c). The iPhone's and Android's cards have the same rule.
+ */
+const alertComesLater = (left: number, { remainingDistanceM: m, estimatedSeconds: s }: RideStatus) =>
+  left === 1 && m !== undefined && m > 2000 && !(s !== undefined && s <= 180);
+
+/** How long a fix lets the bar say the alert is on without a stop count. */
+export const ALERT_ON_MS = 15_000;
+/**
+ * No stop count, but the alert works: without a road shape the straight lines between stops say nothing of the route, and the alert does not
+ * need them, so a fresh fix will do. The iPhone's and Android's cards have the same rule.
+ */
+export const countless = (s: RideStatus, now: number) =>
+  s.mode === 'stop-sequence' && s.state === 'uncertain' && s.reason === 'off-route' && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
+
 const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
 const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
-/** The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate. */
+/**
+ * The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate; `gone`:
+ * after the alert, the rider is past or away from the stop.
+ */
 export function journeyView(
   status: RideStatus | null,
   snapshot: RideRouteSnapshot | undefined,
   now: number,
   lang: Lang,
   vehicle?: string,
+  gone = false,
 ): JourneyView | null {
   if (!status?.sessionId || status.state === 'cancelled') return null;
   const base = {
@@ -140,11 +163,12 @@ export function journeyView(
     big: false,
     line,
     // Says every word the bar shows (WCAG 2.5.3): the stop, the route the small row shows, the state.
-    label: `${status.destinationName}. ${tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`)}. ${headline}.`,
+    label: `${status.destinationName}. ${tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`)}. ${headline.replace(' · ', ', ')}.`,
     ...extra,
   });
   switch (status.state) {
     case 'alerted': {
+      if (gone) return view('left', tr(lang, '已離開這一站', 'You’ve left this stop'), noLine);
       const headline =
         status.mode === 'proximity'
           ? tr(lang, '已接近提醒地點', 'Near the saved location')
@@ -163,7 +187,15 @@ export function journeyView(
   if (status.mode === 'proximity') return view('location', tr(lang, 'GPS 地點提醒', 'GPS location alert'), noLine);
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), destinationOnly);
   if (status.state === 'uncertain' && status.reason === 'off-route')
-    return view('off-route', tr(lang, '目前不在這條路線上', 'Not on this route right now'), destinationOnly);
+    return view(
+      'off-route',
+      countless(status, now)
+        ? tr(lang, '提醒已開啟，暫無站數', 'Alert on · No stop count')
+        : status.mode === 'stop-sequence'
+          ? tr(lang, '位置尚不確定', 'Position uncertain')
+          : tr(lang, '目前不在這條路線上', 'Not on this route right now'),
+      destinationOnly,
+    );
   if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), destinationOnly);
 
   // The tracker counts the snapshot's rows, points the bus only drives past among them; the bar counts and names stops only.
@@ -176,6 +208,7 @@ export function journeyView(
   const eta = min !== undefined ? tr(lang, `約 ${min} 分`, `~${min} min`) : undefined;
   const next = nextStopFrom(stops, status.nextOccurrence, to);
   const nextStop = next !== undefined && next !== to ? stops?.[next]?.name : undefined;
+  const note = alertComesLater(left, status) ? tr(lang, '接近時通知您', 'Alert when you’re close') : undefined;
   const ahead = left <= JOURNEY_MAX_DOTS ? left : 3;
   const line: JourneyLine = {
     passed: status.lastPassedOccurrence !== undefined,
@@ -188,8 +221,9 @@ export function journeyView(
     tr(lang, `路線 ${status.routeName}`, `Route ${status.routeName}`), // the bus on the line carries it
     tr(lang, `剩 ${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'} left`),
     min !== undefined ? tr(lang, `約 ${min} 分鐘`, `About ${min} min`) : undefined,
+    note,
     nextStop ? tr(lang, `下一站 ${nextStop}`, `Next stop: ${nextStop}`) : undefined,
-    vehicle ? tr(lang, `車號 ${vehicle}`, `Bus ${vehicle}`) : undefined,
+    vehicle && !note ? tr(lang, `車號 ${vehicle}`, `Bus ${vehicle}`) : undefined,
   ]
     .filter(Boolean)
     .join(tr(lang, '。', '. '));
@@ -199,7 +233,7 @@ export function journeyView(
     headline,
     big: true,
     ...(eta ? { eta } : {}),
-    ...(vehicle ? { vehicle } : {}),
+    ...(note ? { note } : vehicle ? { vehicle } : {}),
     nextStop,
     line,
     label: `${label}${tr(lang, '。', '.')}`,

@@ -175,6 +175,36 @@ function arrivalInView() {
   });
   return whole ? '' : 'no arrival is whole on the sheet';
 }
+/** At the largest text size, the arrow is in the middle of its Back button (shown for the measure: this stop was opened from the map). */
+function arrowInButton() {
+  const back = document.querySelector('#stopback');
+  const { hidden, textContent } = back;
+  back.hidden = false;
+  back.textContent = '‹';
+  const line = document.createRange();
+  line.selectNodeContents(back);
+  const at = line.getBoundingClientRect(),
+    box = back.getBoundingClientRect();
+  back.textContent = textContent;
+  back.hidden = hidden;
+  const off = (at.top + at.bottom - box.top - box.bottom) / 2;
+  return box.height > 0 && Math.abs(off) < 2 ? '' : `the Back arrow is ${off} px off the middle of its button (${box.height} px high)`;
+}
+/** At the largest text size, an MRT line's letters are inside its disc (made here: the station rows are in search). */
+function lettersInDisc() {
+  const disc = document.createElement('span');
+  disc.className = 'ms-disc is-hit';
+  disc.style.cssText = 'position: fixed; display: inline-grid; place-items: center; line-height: 1; box-sizing: border-box';
+  disc.textContent = 'BL';
+  document.body.append(disc);
+  const text = document.createRange();
+  text.selectNodeContents(disc);
+  const letters = text.getBoundingClientRect(),
+    box = disc.getBoundingClientRect();
+  disc.remove();
+  const fits = letters.height > 12 && letters.top >= box.top && letters.bottom <= box.bottom && letters.width <= box.width;
+  return fits ? '' : `an MRT disc is ${box.width} x ${box.height} px around letters of ${letters.width} x ${letters.height} px`;
+}
 /** The planner has no bus to time at night (the emulator runs on the real clock). */
 const atNight = { noTimes: true };
 /** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
@@ -288,13 +318,15 @@ export const FLOWS = [
   {
     name: 'reminder',
     file: 'reminder.yaml',
-    phases: ['reminder.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
     // Android lists the app's posted notifications; iOS has no command-line view of delivered notifications.
-    async after(driver, dev) {
-      if (!driver.notifications) return;
-      const posted = driver.notifications(dev);
-      if (!ALERT_TITLE.test(posted)) return { status: 1, reason: 'no alert notification posted (dumpsys notification)' };
-    },
+    phases: [
+      'reminder.yaml',
+      { drive: ROUTE_22_TO_HSNU, speed: 8 },
+      'reminder-alert.yaml',
+      { notifications: posted => (ALERT_TITLE.test(posted) ? undefined : 'no alert notification posted (dumpsys notification)') },
+      'reminder-dismiss.yaml',
+      { notifications: posted => (ALERT_TITLE.test(posted) ? 'the alert notification is still there after Dismiss' : undefined) },
+    ],
     covers: 'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, Dismiss',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
@@ -335,7 +367,14 @@ export const FLOWS = [
   {
     name: 'webview-reset',
     file: 'webview-reset.yaml',
-    phases: ['reminder.yaml', { resetWebView: true }, 'webview-reset.yaml', { drive: ROUTE_22_TO_HSNU, speed: 8 }, 'reminder-alert.yaml'],
+    phases: [
+      'reminder.yaml',
+      { resetWebView: true },
+      'webview-reset.yaml',
+      { drive: ROUTE_22_TO_HSNU, speed: 8 },
+      'reminder-alert.yaml',
+      'reminder-dismiss.yaml',
+    ],
     covers: 'reminder on, the WebView process killed (memory pressure): page back, map drawn, journey reattached, the alert still comes',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
@@ -361,7 +400,10 @@ export const FLOWS = [
       { page: sheetKept('#cards', TIMES.stop, { larger: true }), shot: 'stop-large-text' },
       // The largest size: a next arrival is whole with no drag (ui/large-text.css)
       { display: { fontScale: 2 } },
-      { page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})()`, shot: 'stop-largest-text' },
+      {
+        page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})() || (${arrowInButton})() || (${lettersInDisc})()`,
+        shot: 'stop-largest-text',
+      },
       { display: { fontScale: 1.3 } },
       { page: sheetKept('#cards', TIMES.stop, { larger: true }) },
       'display-route.yaml',

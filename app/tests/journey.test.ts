@@ -138,12 +138,30 @@ describe('journeyView', () => {
     expect(journeyView(tracking({ remainingStops: 4 }), snapshot, NOW, 'en')!.line).toMatchObject({ ahead: 4, hidden: 0 });
   });
 
+  it('says on a long last leg that the alert comes near the stop', () => {
+    const last = { nextOccurrence: 3, lastPassedOccurrence: 2, remainingStops: 1 };
+    const far = journeyView(tracking({ ...last, remainingDistanceM: 12_000, estimatedSeconds: 840 }), snapshot, NOW, 'en', 'KKA-1234')!;
+    expect(far).toMatchObject({ headline: '1 stop', eta: '~14 min', note: 'Alert when you’re close' });
+    expect(far.vehicle).toBeUndefined();
+    expect(far.label).toContain('Alert when you’re close');
+    expect(journeyBarMarkup(far, 'en')).toContain('~14 min · Alert when you’re close');
+    const stopped = journeyView(tracking({ ...last, remainingDistanceM: 12_000, estimatedSeconds: undefined }), snapshot, NOW, 'zh-Hant')!;
+    expect(stopped).toMatchObject({ note: '接近時通知您' });
+    for (const near of [{ remainingDistanceM: 1_900 }, { remainingDistanceM: 4_000, estimatedSeconds: 170 }, { remainingStops: 2 }])
+      expect(journeyView(tracking({ ...last, remainingDistanceM: 12_000, ...near }), snapshot, NOW, 'en')!.note).toBeUndefined();
+  });
+
   it('names the waiting states in words', () => {
     expect(journeyView(tracking({ state: 'acquiring' }), snapshot, NOW, 'en')!.headline).toBe('Finding your position');
     const off = journeyView(tracking({ state: 'uncertain', reason: 'off-route' }), snapshot, NOW, 'en')!;
     expect(off.phase).toBe('off-route');
     expect(off.headline).toBe('Not on this route right now');
     expect(off.line).toEqual({ passed: false, ahead: 1, hidden: 0 });
+    // Tracked by stop order the alert still works there: say so, but promise nothing without a fresh fix.
+    const order = { state: 'uncertain', reason: 'off-route', mode: 'stop-sequence' } as const;
+    expect(journeyView(tracking(order), snapshot, NOW, 'en')!.headline).toBe('Alert on · No stop count');
+    expect(journeyView(tracking(order), snapshot, NOW, 'en')!.label).toContain('. Alert on, No stop count.');
+    expect(journeyView(tracking({ ...order, lastFixAtMs: NOW - 16_000 }), snapshot, NOW, 'zh-Hant')!.headline).toBe('位置尚不確定');
     const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
     expect(location.phase).toBe('location');
     expect(location.line.ahead).toBe(0);
