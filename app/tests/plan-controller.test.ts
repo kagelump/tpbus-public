@@ -276,7 +276,7 @@ describe('PlanController', () => {
     const c = controller();
     await c.start({ from: { kind: 'pin', name: '', ...at(1700) }, to: DEST, departAt: null });
     const v = c.view.get();
-    expect(v.close).toEqual({ minutes: 3, metres: 150 });
+    expect(v.close).toBe(true);
     expect(v.rows.every(r => r.seq.every(i => i.kind === 'walk'))).toBe(true);
   });
 
@@ -677,7 +677,7 @@ describe('planSheetHtml', () => {
     problem: null,
     notice: null,
     liveNote: null,
-    close: null,
+    close: false,
     plannedAt: T0,
     plan: null,
     rows: [],
@@ -835,13 +835,11 @@ describe('planSheetHtml', () => {
     expect(html).toContain('type="time" class="pl-time-input" value="10:30"');
     expect(planSheetHtml(base, 'en', { ...UI, timePanel: { departAt: null } })).not.toContain('pl-day');
   });
-  it('shows notices and a very close trip', () => {
+  it('shows notices', () => {
     expect(planSheetHtml({ ...base, notice: { kind: 'lastFix', at: '09:40' } }, 'zh-Hant', UI)).toContain(
       '用的是 09:40 的位置，可能已經不準。',
     );
     expect(planSheetHtml({ ...base, notice: { kind: 'moved' } }, 'zh-Hant', UI)).toContain('data-act="replan"');
-    const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], close: { minutes: 3, metres: 180 } };
-    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('很近，走路約 3 分就到');
   });
   it('shows a fare when there is one', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [{ ...ROW, fareText: '$30' }] };
@@ -909,6 +907,34 @@ describe('PlanController with the walking map', () => {
     await c.start({ ...TRIP, departAt: null });
     expect(c.view.get().steps.find(s => s.kind === 'walk')?.aria).toContain('依步道地圖');
     expect(loads).toBe(1);
+  });
+
+  it('gives one time for a very close walk: along the walking map, or the estimate until it is in', async () => {
+    vi.useFakeTimers();
+    try {
+      // 150 m apart, 350 m on foot: up a side street, along and back down.
+      const [a, b] = [at(1700), at(1850)];
+      const north = (p: { lat: number; lon: number }): [number, number] => [p.lat + 100 / 111_320, p.lon];
+      const nodes: [number, number][] = [[a.lat, a.lon], north(a), north(b), [b.lat, b.lon]];
+      const edges = [0, 1, 2].map(u => ({ u, v: u + 1, flags: WalkKind.Footway }));
+      const around = routedWalks(new WalkGraph(readWalkPack(encodeWalkPack({ nodes, edges })), { minComponentNodes: 2 }));
+      let give!: (p: typeof around) => void;
+      const c = controller({ online: () => false, walks: () => new Promise(r => (give = r)), pause: () => Promise.resolve() });
+      const minutes = () => {
+        const text = planSheetHtml(c.view.get(), 'zh-Hant', UI).replace(/ aria-label="[^"]*出發時間[^"]*"/g, '');
+        return [...new Set([...text.matchAll(/(?:約 |~)(\d+)(?: 分|<)/g)].map(m => Number(m[1])))];
+      };
+      const done = c.start({ from: { kind: 'pin', name: '', ...a }, to: DEST, departAt: null });
+      await vi.advanceTimersByTimeAsync(2500);
+      await done;
+      expect(minutes()).toEqual([3]);
+      give(around);
+      await vi.advanceTimersByTimeAsync(0);
+      for (let i = 0; i < 20; i++) await Promise.resolve();
+      expect(minutes()).toEqual([5]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('plans with straight walks when the walking map is slow, then again along it once it is in', async () => {

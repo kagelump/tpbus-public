@@ -334,6 +334,8 @@ export function presentPlan(
   lang: Lang,
   showAll = false,
   fareOf: FareOf = () => null,
+  /** An option to show whatever is like it or sooner (the walk of a very short trip). */
+  always?: Itinerary,
 ): PresentedPlan {
   const all = plan.itineraries;
   // Keep the better of two near-duplicates: fewer changes, then fewer guessed waits, then sooner.
@@ -350,7 +352,7 @@ export function presentPlan(
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
         !(allRail(it) && !allRail(k)),
     );
-    if (!similar || showAll) kept.push(it);
+    if (!similar || showAll || it === always) kept.push(it);
   }
   // Sooner first; within SIMILAR_S, the one with fewer guessed waits first.
   kept.sort((a, b) =>
@@ -369,6 +371,7 @@ export function presentPlan(
       shown.push(train);
     }
   }
+  if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving;
   const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)), leaving);
   const options = shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it }));
