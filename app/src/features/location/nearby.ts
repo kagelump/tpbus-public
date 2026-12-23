@@ -91,6 +91,14 @@ export class NearbyController {
   isOff(fixAt?: number): boolean {
     return this.lastFailureNow === 'off' && !this.pendingNow && !(fixAt !== undefined && fixAt > this.failedAt);
   }
+  /** A live fix measured at `takenAt` arrived. A failed ◎ is over then: its card ("Location timed out") would contradict the nearby
+   *  stops now listed. "Off" stays until a fix measured after it. The map is left where the person has it. */
+  fixArrived(takenAt: number): void {
+    if (this.pendingNow || this.hintNow?.kind !== 'error' || this.isOff(takenAt)) return;
+    this.lastFailureNow = null;
+    this.failRepeat = 0;
+    this.showHint(null);
+  }
   /** The hint card on screen, or null. */
   get hint(): HintView | null {
     return this.hintNow;
@@ -127,6 +135,17 @@ export class NearbyController {
       ...(platform ? { platform } : {}),
       ...(permission ? { permission } : {}),
     };
+  }
+
+  private toastReason(reason: NearbyFailure, permission?: 'denied' | 'prompt') {
+    this.deps.toast(nearbyHint(this.errorView(reason, 0, permission), this.deps.lang()).text, reason === 'off' ? 8000 : 5000); // off: a path through Settings to read
+  }
+  /** Another screen's "Turn on location" (the planner): ask, say in a toast why it failed, as on a route, and then `then` either way. */
+  locateThen(then: () => void): void {
+    void this.deps
+      .request('locate')
+      .catch((e: unknown) => this.toastReason(locateFailure(e), refusedPermission(e)))
+      .then(then);
   }
 
   /** ◎ failed: the hint says why (worded differently on a repeat); `focusHintAction` when the retry came from the hint itself;
@@ -247,7 +266,7 @@ export class NearbyController {
     const failed = (reason: NearbyFailure, permission?: 'denied' | 'prompt') => {
       done();
       deps.paintYou(); // no new fix: the dot shows its age
-      deps.toast(nearbyHint(this.errorView(reason, 0, permission), deps.lang()).text, 5000);
+      this.toastReason(reason, permission);
     };
     // As on the free map: a request that never answers (an OS prompt, location switched off) must not leave ◎ busy.
     const cancel = deps.timer(NEARBY_WATCHDOG_MS, () => {

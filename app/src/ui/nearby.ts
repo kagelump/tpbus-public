@@ -109,7 +109,17 @@ export function nearbyHint(view: HintView, lang: Lang = DEFAULT_LANG): Hint {
                 { action: search },
               );
         case 'off':
-          // Android opens the device's location settings; iOS has no public link there, so it and the web retry.
+          // Android opens the device's location settings. iOS has no public link there (`app-settings:` is this app's own page, the wrong
+          // place), so the card says where the switch is and retries. The web retries.
+          if (view.native && view.platform === 'ios')
+            return hint(
+              tr(
+                lang,
+                `${(view.repeat ?? 0) > 0 ? '定位服務仍未開啟。' : '定位服務已關閉。'}請到「設定」→「隱私權與安全性」→「定位服務」開啟。`,
+                `${(view.repeat ?? 0) > 0 ? 'Location Services is still off.' : 'Location Services is off.'} Turn it on in Settings → Privacy & Security → Location Services.`,
+              ),
+              { action: retry },
+            );
           return hint(
             (view.repeat ?? 0) > 0
               ? tr(lang, '定位服務仍未開啟。', 'Location is still off.')

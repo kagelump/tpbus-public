@@ -12,6 +12,7 @@ import {
   InvalidFixError,
   isLocationOff,
   LocateError,
+  LocationOffError,
   locateOnce,
   locationPermission,
   locationSupported,
@@ -19,7 +20,8 @@ import {
   type LocationFix,
 } from './location';
 
-export type PermissionState = 'granted' | 'denied' | 'prompt' | 'unknown';
+/** `off`: location is switched off for the whole device; the app was not refused. */
+export type PermissionState = 'granted' | 'denied' | 'prompt' | 'off' | 'unknown';
 export interface LocationProvider {
   supported(): boolean;
   /** Never prompts. */
@@ -52,6 +54,8 @@ const SAVE_EVERY_MS = 15_000;
 export class LocationTracker {
   latest: TrackedFix | null = null;
   denied = false;
+  /** Refused (`denied`), but the OS will show its prompt again: Android after one "Don't allow", or "ask every time" set in Settings. */
+  askAgain = false;
   /** A request for a fix ended with none (a timeout, an invalid answer, …). The watch's own errors are not
    *  told: it keeps trying, and what it reports is a passing gap or location switched off. */
   onFailed: ((e: unknown) => void) | null = null;
@@ -103,6 +107,7 @@ export class LocationTracker {
     const perm = await this.provider.permission();
     this.log('location: permission', { state: perm, ms: this.now() - this.t0 });
     if (perm === 'denied') return this.revoked();
+    if (perm === 'off') return this.switchedOff();
     if (perm === 'granted') {
       const saved = readLastFix(this.store?.getItem(LAST_FIX_KEY) ?? null, this.now());
       if (saved) {
@@ -187,7 +192,7 @@ export class LocationTracker {
           } else {
             clearTimeout(timer);
             this.waiters.delete(w);
-            reject(new LocateError(1, 'location permission not granted'));
+            reject(p === 'off' ? new LocationOffError() : new LocateError(1, 'location permission not granted'));
           }
         });
         return;
@@ -209,10 +214,10 @@ export class LocationTracker {
               if (l) w.resolve(l);
             }
           },
-          (e: LocateError) => {
+          (e: LocateError & { permission?: string }) => {
             clearTimeout(timer);
             this.waiters.delete(w);
-            if (e?.code === 1) this.revoked();
+            if (e?.code === 1) this.revoked(e.permission === 'prompt');
             reject(e);
           },
         );
@@ -252,15 +257,30 @@ export class LocationTracker {
     if (!this.started) return;
     const perm = await this.provider.permission();
     if (perm === 'denied') return this.revoked();
+    if (perm === 'off') return this.switchedOff();
+    if (perm === 'prompt' && this.denied) {
+      this.askAgain = true;
+      this.changed();
+    }
     if (perm !== 'granted') return; // not decided: ◎ asks
     this.denied = false;
     this.follow();
     this.quick();
   }
 
-  /** Permission denied or revoked: stop, and forget every fix (memory and the saved one). */
-  private revoked() {
+  /** Permission denied or revoked (`askAgain`: a prompting request would still be asked). */
+  private revoked(askAgain = false) {
     this.denied = true;
+    this.askAgain = askAgain;
+    this.forget('location: denied or revoked');
+  }
+  /** Location is off for the whole device, seen at launch or on return: as after a refusal there is no dot, but the app was not refused. */
+  private switchedOff() {
+    this.denied = false;
+    this.forget('location: services off');
+  }
+  /** Stop, and forget every fix (memory and the saved one). */
+  private forget(event: string) {
     this.unfollow(false);
     try {
       this.store?.removeItem(LAST_FIX_KEY);
@@ -269,7 +289,7 @@ export class LocationTracker {
     }
     const had = !!this.latest;
     this.latest = null;
-    this.log('location: denied or revoked');
+    this.log(event);
     this.changed();
     if (had) for (const fn of this.listeners) fn(null);
   }

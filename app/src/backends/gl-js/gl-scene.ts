@@ -109,6 +109,8 @@ export interface GlSceneOptions {
 
 /** The stop labels' and route pills' margin round what they avoid on the page (the controls, the "you" dot), in px. */
 const LABEL_CHROME_PAD = 8;
+/** An old fix's dot and ring (style.css `.you.stale`). */
+const YOU_STALE = '#8a9aa8';
 /** The "you" dot's drawn size (style.css `.you-dot`: 16 px and a 3 px border). */
 const YOU_DOT_PX = 22;
 const padRect = (r: Rect, pad: number): Rect => ({ x0: r.x0 - pad, y0: r.y0 - pad, x1: r.x1 + pad, y1: r.y1 + pad });
@@ -522,7 +524,11 @@ export class GlScene {
         id: 'you-acc',
         type: 'fill',
         source: 'you-acc',
-        paint: { 'fill-color': you, 'fill-opacity': 0.1, 'fill-outline-color': `${you}55` },
+        paint: {
+          'fill-color': ['case', ['get', 'stale'], YOU_STALE, you] as any,
+          'fill-opacity': 0.1,
+          'fill-outline-color': ['case', ['get', 'stale'], `${YOU_STALE}55`, `${you}55`] as any,
+        },
       },
       'you-cone',
     );
@@ -1162,6 +1168,7 @@ export class GlScene {
       now = this.youObstacle();
     if (!was !== !now || (was && now && Math.hypot(now.x0 - was.x0, now.y0 - was.y0) > YOU_DOT_PX / 2)) this.stops.schedule();
     this.youAccuracy = lonLat ? (opts.accuracyM ?? null) : null;
+    this.youStale = !!opts.stale;
     this.paintYouAccuracy();
     if (!lonLat) {
       this.youMarker?.remove();
@@ -1179,7 +1186,7 @@ export class GlScene {
         .setLngLat(lonLat)
         .addTo(this.map);
     } else this.youMarker.setLngLat(lonLat);
-    this.youMarker.getElement().classList.toggle('stale', !!opts.stale);
+    this.youMarker.getElement().classList.toggle('stale', this.youStale);
     this.paintYouCone();
   }
   /** The "you" dot's obstacle as the stop labels last read it (their placement, at its camera). */
@@ -1192,16 +1199,17 @@ export class GlScene {
     return { x0: q.x - r, y0: q.y - r, x1: q.x + r, y1: q.y + r };
   }
   private youAccuracy: number | null = null;
+  private youStale = false;
   private accKey = '';
   /** The accuracy ring: a circle in metres on the ground, so it scales with zoom by itself. */
   private paintYouAccuracy() {
     const pos = this.youPos,
       r = this.youAccuracy;
     const show = !!pos && r !== null && Number.isFinite(r) && r >= 10 && r <= 5000;
-    const key = show ? `${pos![0]},${pos![1]},${Math.round(r!)}` : '';
+    const key = show ? `${pos![0]},${pos![1]},${Math.round(r!)},${this.youStale}` : '';
     if (key === this.accKey) return;
     this.accKey = key;
-    this.sources.write('you-acc', show ? { type: 'FeatureCollection', features: [accuracyCircle(pos!, r!)] } : EMPTY);
+    this.sources.write('you-acc', show ? { type: 'FeatureCollection', features: [accuracyCircle(pos!, r!, this.youStale)] } : EMPTY);
   }
   /** Phone compass heading in degrees clockwise from north (null = unknown). */
   setHeading(deg: number | null) {
@@ -1352,7 +1360,7 @@ export class GlScene {
 }
 
 /** A ground circle of `r` metres around `[lon, lat]`. */
-function accuracyCircle([lon, lat]: [number, number], r: number): GeoJSON.Feature {
+function accuracyCircle([lon, lat]: [number, number], r: number, stale: boolean): GeoJSON.Feature {
   const n = 48,
     mLat = 111320,
     mLon = 111320 * Math.cos((lat * Math.PI) / 180),
@@ -1361,7 +1369,7 @@ function accuracyCircle([lon, lat]: [number, number], r: number): GeoJSON.Featur
     const a = (i / n) * 2 * Math.PI;
     ring.push([lon + (r * Math.sin(a)) / mLon, lat + (r * Math.cos(a)) / mLat]);
   }
-  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+  return { type: 'Feature', properties: { stale }, geometry: { type: 'Polygon', coordinates: [ring] } };
 }
 /** Island colours: a pale tint of the direction's own colour (raised kerb-stone look) with a kerb in its deep colour, so it belongs to its lane yet reads clearly on the grey road. */
 const islandFill = (hex: string) => mix(hex, '#fbfaf2', 0.62);

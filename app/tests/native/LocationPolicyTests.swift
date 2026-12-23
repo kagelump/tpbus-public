@@ -49,6 +49,20 @@ struct LocationPolicyTests {
     precondition(!LocationPolicy.fresh(now.addingTimeInterval(-121), now: now, maxAge: LocationPolicy.timeoutFallbackMaxAge))
     precondition(LocationPolicy.fresh(now.addingTimeInterval(5), now: now, maxAge: LocationPolicy.replayMaxAge))
 
+    // The rider dot is live for 30 s from when its fix was taken, then old; no fix is not live. A clock behind the fix never waits longer.
+    precondition(LocationPolicy.liveDotRemaining(now, now: now) == 30)
+    precondition(LocationPolicy.liveDotRemaining(now.addingTimeInterval(-29), now: now) == 1)
+    precondition(LocationPolicy.liveDotRemaining(now.addingTimeInterval(-30), now: now) == 0)
+    precondition(LocationPolicy.liveDotRemaining(now.addingTimeInterval(-3600), now: now) == 0)
+    precondition(LocationPolicy.liveDotRemaining(now.addingTimeInterval(20), now: now) == 30)
+    precondition(LocationPolicy.liveDotRemaining(nil, now: now) == 0)
+
+    // Off for the whole phone only when the switch is off; a refusal with it on is this app's own.
+    precondition(LocationPolicy.isOff(authorized: false, servicesEnabled: false))
+    precondition(!LocationPolicy.isOff(authorized: false, servicesEnabled: true))
+    precondition(!LocationPolicy.isOff(authorized: true, servicesEnabled: true))
+    precondition(!LocationPolicy.isOff(authorized: true, servicesEnabled: false))
+
     // A one-shot answer: any fix for a low-accuracy request; 65 m or better, and valid, for a high-accuracy one.
     precondition(LocationPolicy.answers(highAccuracy: false, horizontalAccuracy: 500))
     precondition(LocationPolicy.answers(highAccuracy: false, horizontalAccuracy: -1))

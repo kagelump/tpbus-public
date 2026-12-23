@@ -33,6 +33,7 @@ export interface LocationState {
   /** The newest measured fix; never an inferred position. */
   fix: DeviceFix | null;
   heading: number | null;
+  /** `prompt` beside the problem `denied`: refused, but a prompting request would be asked again (Android after one refusal). */
   permission: 'granted' | 'prompt' | 'denied' | 'unknown';
   watching: boolean;
   problem?: 'denied' | 'unavailable' | 'timeout' | 'invalid';

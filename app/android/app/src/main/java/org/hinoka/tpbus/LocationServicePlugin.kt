@@ -5,6 +5,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import com.getcapacitor.JSObject
 import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
@@ -119,7 +120,8 @@ class LocationServicePlugin : Plugin() {
     private fun fix(p: Location) = JSObject().put("lat", p.latitude).put("lon", p.longitude)
         .put("accuracy", if (p.hasAccuracy()) p.accuracy else JSONObject.NULL)
         .put("course", if (p.hasBearing()) p.bearing else JSONObject.NULL)
-        .put("speed", if (p.hasSpeed()) p.speed else JSONObject.NULL).put("takenAt", p.time)
+        .put("speed", if (p.hasSpeed()) p.speed else JSONObject.NULL)
+        .put("takenAt", LocationService.takenAt(System.currentTimeMillis(), SystemClock.elapsedRealtimeNanos(), p.elapsedRealtimeNanos, p.time))
     private fun ui(action: () -> Unit) = activity.runOnUiThread(action)
 
     private companion object {

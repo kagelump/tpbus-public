@@ -119,6 +119,11 @@ internal class LocationService private constructor(context: Context) {
         /** A provider switched off leaves a client without fixes when it is GPS-only or no other registered provider is still on. */
         internal fun unavailableWhenDisabled(gpsOnly: Boolean, otherProviderEnabled: Boolean) = gpsOnly || !otherProviderEnabled
 
+        /** When a fix was taken, on the phone's own clock (epoch ms), from its age: [Location.getTime] is GPS time, so on a phone whose clock
+         *  is off the page would read a new fix as an old one and draw the dot grey. A fix with no monotonic stamp keeps its own time. */
+        internal fun takenAt(wallMs: Long, elapsedNanos: Long, fixElapsedNanos: Long, fixWallMs: Long) =
+            if (fixElapsedNanos > 0) wallMs - (elapsedNanos - fixElapsedNanos) / 1_000_000 else fixWallMs
+
         /** Compass readings go out at most every 125 ms. */
         internal fun headingDue(now: Long, lastAt: Long) = now - lastAt >= HEADING_EVERY_MS
 

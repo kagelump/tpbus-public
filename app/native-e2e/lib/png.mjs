@@ -153,3 +153,16 @@ export const CAMERA_REGION = { left: 0.05, top: 0.15, right: 0.8, bottom: 0.38 }
  */
 export const CAMERA_SAME_MAX = 0.25;
 export const CAMERA_MOVED_MIN = 0.33;
+
+/** How many pixels of a region are one flat colour, each channel within `tolerance` (a dot's fill, not its edge or a see-through ring). */
+export function colourPixels(png, [r, g, b], region = { left: 0.05, top: 0.1, right: 0.8, bottom: 0.7 }, tolerance = 12) {
+  const { width, height, channels, data } = png;
+  if (channels < 3) return 0;
+  let n = 0;
+  for (let y = Math.floor(region.top * height); y < Math.floor(region.bottom * height); y++)
+    for (let x = Math.floor(region.left * width); x < Math.floor(region.right * width); x++) {
+      const i = (y * width + x) * channels;
+      if (Math.abs(data[i] - r) <= tolerance && Math.abs(data[i + 1] - g) <= tolerance && Math.abs(data[i + 2] - b) <= tolerance) n++;
+    }
+  return n;
+}

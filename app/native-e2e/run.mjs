@@ -367,6 +367,9 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
       if (phase.drive) {
         out += `[runner ${clock()}] drive ${phase.drive.length} points at ${phase.speed} m/s\n`;
         await driver.drive(dev, phase.drive, phase.speed);
+      } else if (phase.waitMs) {
+        out += `[runner ${clock()}] wait ${phase.waitMs} ms\n`;
+        await new Promise(r => setTimeout(r, phase.waitMs));
       } else if (phase.resetWebView) {
         out += `[runner ${clock()}] kill the WebView content process\n`;
         await driver.resetWebView(dev);

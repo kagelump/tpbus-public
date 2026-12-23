@@ -26,26 +26,46 @@ export function nearbyWithin(find: (radiusM: number) => NearbyResult, radiusM: n
   return { result, radiusM };
 }
 
-/** A fix older than this (by when it was measured) shows as provisional: a grey dot. */
+/** A fix older than this (by when it was measured) shows as provisional: a grey dot with no heading cone. */
 export const FIX_STALE_MS = FRESHNESS.youDotStaleMs;
 export interface YouDot {
   lonLat: [number, number];
   accuracyM: number | null;
   stale: boolean;
 }
-/**
- * The "you" dot to show: the live fix wins; else the anchor of the nearby search, frozen at the ◎ press. Provisional (stale) when the
- * live fix is the saved one or older than FIX_STALE_MS. Null for no dot.
- */
-export function youDot(i: {
+export interface YouDotInput {
   live: { source: string; takenAt: number } | null;
   fix: UserFix | null;
   origin: LatLon | null;
   originAccuracyM: number | null;
   now: number;
-}): YouDot | null {
+}
+/**
+ * The "you" dot to show: the live fix wins; else the anchor of the nearby search, frozen at the ◎ press. Provisional (stale) when the
+ * live fix is the saved one or older than FIX_STALE_MS. Null for no dot.
+ */
+export function youDot(i: YouDotInput): YouDot | null {
   const p = i.fix ?? i.origin;
   if (!p) return null;
   const stale = !!i.live && (i.live.source === 'saved' || i.now - i.live.takenAt > FIX_STALE_MS);
   return { lonLat: [p.lon, p.lat], accuracyM: i.fix ? i.fix.accuracy : i.originAccuracyM, stale };
+}
+
+/** Paints the "you" dot, and again when its fix goes stale: fixes that stop arriving bring no event, so the dot turns grey by itself. */
+export class YouDotPainter {
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  constructor(
+    private readonly input: () => YouDotInput,
+    private readonly write: (you: YouDot | null) => void,
+  ) {}
+  view(): YouDot | null {
+    return youDot(this.input());
+  }
+  paint(): void {
+    const i = this.input(),
+      you = youDot(i);
+    clearTimeout(this.timer);
+    if (you && !you.stale && i.live) this.timer = setTimeout(() => this.paint(), i.live.takenAt + FIX_STALE_MS + 1 - i.now);
+    this.write(you);
+  }
 }

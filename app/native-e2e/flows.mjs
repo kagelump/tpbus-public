@@ -4,7 +4,7 @@
 /** The fixture data covers Xinyi & Dunhua (src/app/bootstrap.ts FIXTURE_VIEW): the rider starts beside its stops. */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, decodePng, meanColour } from './lib/png.mjs';
+import { CAMERA_MOVED_MIN, CAMERA_SAME_MAX, changedShare, colourPixels, decodePng, meanColour } from './lib/png.mjs';
 import { TAICHUNG } from './lib/region.mjs';
 import { served } from './lib/replay.mjs';
 import { cutTimes, TIMES } from '../e2e/large-text-lib.mjs';
@@ -52,7 +52,7 @@ const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
  *   permissions?: { location?: 'granted'|'denied', notifications?: 'granted'|'denied' },
  *   at?: [number, number], known?: Partial<Record<'ios'|'android', Known>>,
  *   replay?: { dataset?: string, ota?: string },
- *   phases?: (string | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { replay: object }
+ *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { replay: object }
  *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined }
  *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number } }
  *     | { screen: 'portrait'|'landscape', shot: string } | { page: string, shot?: string })[],
@@ -111,6 +111,28 @@ export const cameraChecks = (/** @type {CameraCheck[]} */ checks) => async (_dri
   if (failures.length) return { status: 1, reason: failures.join('; ') };
 };
 
+/** The rider dot's two colours on iOS (NativeRendererController's rider dot). */
+const DOT_LIVE = [41, 128, 255];
+const DOT_OLD = [138, 153, 168];
+/** Fewer than the drawn dot's pixels (14 pt across: about 1,400 at 3x, 600 at 2x), more than a map moves by itself. */
+const DOT_MIN_PX = 400;
+/** Why the dot did not go from live to old between two screenshots, given each one's pixels of both colours; undefined when it did. */
+export function dotFailure(live, old) {
+  if (live.blue - old.blue < DOT_MIN_PX) return `the live dot did not go away (blue pixels ${live.blue} → ${old.blue})`;
+  if (old.grey - live.grey < DOT_MIN_PX) return `no grey dot appeared (grey pixels ${live.grey} → ${old.grey})`;
+}
+const dotWentGrey = (/** @type {string} */ before, /** @type {string} */ after) => async (_driver, _dev, /** @type {string} */ dir) => {
+  const count = name => {
+    const png = decodePng(readFileSync(join(dir, 'screenshots', `${name}.png`)));
+    return { blue: colourPixels(png, DOT_LIVE), grey: colourPixels(png, DOT_OLD) };
+  };
+  const live = count(before),
+    old = count(after),
+    reason = dotFailure(live, old);
+  writeFileSync(join(dir, 'dot-check.txt'), `${before} ${JSON.stringify(live)}\n${after} ${JSON.stringify(old)}\n`);
+  console.log(`dot check: ${before} ${JSON.stringify(live)}, ${after} ${JSON.stringify(old)}`);
+  if (reason) return { status: 1, reason };
+};
 /**
  * A page step's script (run in the app's page): why the open `sheet` is not as the rider left it, or '' when it is. `larger`: its text is
  * larger than at `rememberText` (else the same); `dpi`: the display's density, once the page has it; `noTimes`: it may show none. The marker on `window` is gone if the app or its page started again.
@@ -239,6 +261,18 @@ export const FLOWS = [
     covers: 'location permission denied: a drawn map, no location-off note, ◎ says location is off, and on iOS its tap offers Settings',
     platforms: ['ios', 'android'],
     permissions: { location: 'denied' },
+  },
+  {
+    name: 'location-stale',
+    file: 'location-stale.yaml',
+    covers: 'fixes stop arriving: the "you" dot is blue on a new fix and grey 30 s later (the native dot ages itself)',
+    // iOS only: the Simulator sends no fix while its position stays put; the Android emulator repeats its last one every second.
+    platforms: ['ios'],
+    unsupported: { android: 'the emulator repeats its last fix every second, so none goes old' },
+    phases: ['location-stale.yaml', { waitMs: 35_000 }, 'location-stale-after.yaml'],
+    permissions: { location: 'granted' },
+    at: XINYI_DUNHUA,
+    after: dotWentGrey('map-dot-live', 'map-dot-old'),
   },
   {
     name: 'reminder',

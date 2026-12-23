@@ -56,6 +56,12 @@ describe('locate cycle', () => {
     expect(fabLook(mode, lang, a)).toEqual({ centered: false, mode3d: false, icon: 'locate-off', label }),
   );
 
+  it('◎ after a refusal the OS would still ask about: the tap asks again, so the label does not promise instructions', () => {
+    expect(fabLook('free', 'en', 'denied', true).label).toBe('Location not allowed. Ask for permission again');
+    expect(fabLook('free', 'zh-Hant', 'denied', true).label).toBe('定位未允許，重新要求定位權限');
+    expect(fabLook('free', 'en', 'ok', true).label).toBe('Show nearby stops');
+  });
+
   it('a fix on its way looks like ◎, not like location off', () => {
     expect(fabLook('free', 'en', 'ok').icon).toBe('locate');
   });

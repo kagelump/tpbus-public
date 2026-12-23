@@ -500,6 +500,37 @@ describe('locationPermission / locationAlreadyGranted', () => {
     reject('UNAVAILABLE', 'not available');
     await expect(locateOnce()).rejects.toMatchObject({ code: 2 });
   });
+  it('iOS with Location Services off for the whole phone: off, not refused, wherever the plugin says it', async () => {
+    env.native = env.service = true;
+    env.platform = 'ios';
+    fakeNavigator({ geolocation: false });
+    const failure = async () => locateFailure(await locateOnce().catch((x: unknown) => x));
+    for (const location of ['denied', 'prompt']) {
+      service.checkPermissions.mockResolvedValue({ location, off: true });
+      service.requestPermissions.mockResolvedValue({ location, off: true });
+      expect([await locationPermission(), await locationAlreadyGranted(), await failure()]).toEqual(['off', false, 'off']);
+    }
+    // Switched off between the check and the one-shot: its own code, and a message that a page without the code reads as off too.
+    service.checkPermissions.mockResolvedValue({ location: 'granted' });
+    const message = 'Location services are not enabled';
+    service.getCurrentPosition.mockRejectedValueOnce(Object.assign(new Error(''), { code: 'LOCATION_OFF', message }));
+    expect(await failure()).toBe('off');
+    service.getCurrentPosition.mockRejectedValueOnce(new Error(message));
+    expect(await failure()).toBe('off');
+    // The watch's error event keeps code 1 for older pages; this one reads `off` and does not take it for a refusal.
+    const onError = vi.fn();
+    watchLocation(vi.fn(), onError);
+    await flush();
+    service.emit('error', { code: 1, message, off: true });
+    service.emit('error', { code: 1, message: 'denied' });
+    expect(onError.mock.calls.map(([e]) => [e instanceof LocationOffError, e.code])).toEqual([
+      [true, 2],
+      [false, 1],
+    ]);
+    // An iPhone build that does not send `off` still reads as a refusal.
+    service.checkPermissions.mockResolvedValue({ location: 'denied' });
+    expect([await locationPermission(), await failure()]).toEqual(['denied', 'denied']);
+  });
   it('older Android shell one-shot: the plugin codes for a refusal, a timeout and no position are read by their messages', async () => {
     env.native = true;
     fakeNavigator({ geolocation: false });
