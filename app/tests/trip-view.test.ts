@@ -9,7 +9,7 @@ import type { StaticIndex } from '../src/core/types';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView } from '../src/features/trip/model';
 import { TripSheetView, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
-import type { PlanStep } from '../src/features/plan/model';
+import { rideSpoken, type PlanStep } from '../src/features/plan/model';
 import type { PlanSheetUi } from '../src/features/plan/view';
 
 const T = Date.UTC(2026, 11, 11, 11, 0); // 19:00 Taipei
@@ -218,6 +218,21 @@ describe('armed trip (trip detail)', () => {
     expect(html).toContain('<span class="tp-count-down">~2.0 km</span>');
     // The status names the stop: no second line for it.
     expect(html).not.toContain('class="tp-stop"');
+  });
+  it('the timeline says the first ride as it shows it, not the minutes from when the trip started', () => {
+    const when = { kind: 'sched' as const, min: 4, clock: '13:00', tight: true as const };
+    const steps = STEPS.map(s => {
+      if (s.kind !== 'ride') return s;
+      const ride = { ...s.ride, when };
+      return { ...s, ride, aria: `${rideSpoken(ride, 'en')}, board at A.` };
+    });
+    const said = (rows: BusRow[]) => {
+      const html = tripSheetHtml(tripView(armed, rows, INDEX, 'en', { now: T, steps }), 'en', UI);
+      return /is-still"><span class="pl-sr">([^<]*)/.exec(html)![1]!;
+    };
+    // The time is in "now" above.
+    expect(said(ROWS)).toMatch(/^Take [^,]*, board at A\.$/);
+    expect(said([])).toMatch(/^Take [^,]*, about 13:00 by the timetable, you might miss it, board at A\.$/);
   });
   it('the first ride\'s times show once: in "now", not again on the timeline', () => {
     const steps: PlanStep[] = STEPS.map(s =>

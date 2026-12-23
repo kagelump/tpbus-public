@@ -120,6 +120,7 @@ describe('a --changed run', () => {
     const cut = { ...index, sequences: { ...index.sequences, 'tpe:R1:0': index.sequences['tpe:R1:0']!.slice(1) } };
     const keep = keptPatterns({ patterns: { ...shipped, 'tpe:gone:0': shipped['tpe:R1:1'] } }, cut);
     expect(Object.keys(keep)).toEqual(['tpe:R1:1']);
+    expect(keptPatterns({ patterns: shipped }, index, ['tpe:R1:1'])).toEqual({ 'tpe:R1:0': shipped['tpe:R1:0'] });
     const { bySource } = route({ index: cut, sources: new Set(['tpe']), skip: keep });
     expect(Object.keys(bySource.tpe)).toEqual(['tpe:R1:0']);
     const all = joinPatterns(cut, keep, bySource.tpe);
