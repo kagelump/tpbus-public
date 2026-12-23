@@ -51,15 +51,15 @@ export function accuracyWarning(
   accuracyM: number | null | undefined,
   radiusM: number,
   lang: Lang = DEFAULT_LANG,
-  approximate = false,
+  approximate?: boolean,
 ): string | null {
   if (typeof accuracyM !== 'number' || !Number.isFinite(accuracyM) || accuracyM < NEARBY_COARSE_ACCURACY_M) return null;
   const a = nearbyRadiusText(accuracyM, lang);
-  return accuracyM >= radiusM && !approximate
+  return accuracyM >= radiusM
     ? tr(
         lang,
-        `定位誤差約 ${a}，大於搜尋半徑，站位與距離可能不準。請到空曠處再試一次，或直接搜尋站牌。`,
-        `Location accuracy is about ${a}, greater than the search radius, so stops and distances may be inaccurate. Try again in the open or search for stops directly.`,
+        `定位誤差約 ${a}，大於搜尋半徑，站位與距離可能不準。${approximate ? '可' : '請到空曠處再試一次，或'}直接搜尋站牌。`,
+        `Location accuracy is about ${a}, greater than the search radius, so stops and distances may be inaccurate. ${approximate ? 'You can' : 'Try again in the open or'} search for stops directly.`,
       )
     : tr(
         lang,

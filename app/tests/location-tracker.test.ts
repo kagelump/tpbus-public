@@ -269,6 +269,34 @@ describe('location tracker', () => {
     expect(got.accuracy).toBe(12);
     expect(got.approximate).toBeUndefined();
   });
+  it('an approximate fix takes over from a saved one measured after it, whether that was precise or not marked', async () => {
+    // The phone dates the same measurement anew each launch, so it can come out a millisecond earlier; a precise fix from before the
+    // person allowed only an approximate location can be minutes newer.
+    for (const [accuracy, laterMs] of [
+      [2000, 1],
+      [12, 5 * 60_000],
+    ] as const) {
+      const takenAt = now - 8 * 60_000;
+      const { dev, tracker } = make(
+        'granted',
+        kv({ [LAST_FIX_KEY]: serializeLastFix({ ...HERE, accuracy, takenAt: takenAt + laterMs })! }),
+      );
+      await tracker.start();
+      expect(tracker.latest).toMatchObject({ source: 'saved', accuracy });
+      const req = tracker.request({ maxAgeMs: 15_000, maxAccuracyM: 100, timeoutMs: 12_000, fallbackMaxAgeMs: 120_000, prompt: true });
+      await flush();
+      dev.state.onces.at(-1)!.resolve({ ...fix(2000, takenAt), approximate: true });
+      await expect(req).resolves.toMatchObject({ approximate: true, takenAt });
+      // Among approximate fixes the newer one stays.
+      dev.push({ ...fix(2000, takenAt - 60_000), approximate: true });
+      expect(tracker.latest!.takenAt).toBe(takenAt);
+    }
+  });
+  it('a saved approximate fix is still marked at the next launch', () => {
+    const f: Fix = { ...HERE, accuracy: 2000, takenAt: T, approximate: true };
+    expect(readLastFix(serializeLastFix(f), T)).toEqual(f);
+    expect(readLastFix(serializeLastFix({ ...HERE, accuracy: 20, takenAt: T }), T)).toEqual({ ...HERE, accuracy: 20, takenAt: T });
+  });
   it('denied at launch: no fix, no watch, and the saved fix is deleted', async () => {
     const store = kv({ [LAST_FIX_KEY]: serializeLastFix({ ...HERE, accuracy: 20, takenAt: T - 1000 })! });
     const { dev, tracker, seen } = make('denied', store);

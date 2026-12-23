@@ -307,7 +307,8 @@ export class LocationTracker {
       ...(f.speed !== undefined ? { speed: f.speed } : {}),
       ...(f.approximate ? { approximate: true } : {}),
     };
-    if (!acceptFix(this.latest, fix, now)) return;
+    // The first approximate fix replaces a precise (or saved, unmarked) one even if measured earlier: the person has since allowed no better.
+    if (!acceptFix(fix.approximate && !this.latest?.approximate ? null : this.latest, fix, now)) return;
     const better = !this.latest || (fix.accuracy ?? Infinity) < (this.latest.accuracy ?? Infinity);
     this.latest = fix;
     if (source !== 'saved') {

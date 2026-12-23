@@ -362,7 +362,7 @@ describe('NearbyController', () => {
       'origin 2000',
       'home',
       'you',
-      'centre 25.04,121.51 z12.5',
+      'centre 25.04,121.51 z12.3',
       'hint error approximate 0', // announced; the nearest stop is not, since the fix cannot tell which it is
     ]);
     expect(ctl.lastFailure).toBeNull();

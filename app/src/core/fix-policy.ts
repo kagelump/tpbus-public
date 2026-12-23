@@ -12,6 +12,8 @@ export interface Fix {
   accuracy: number | null;
   /** When the device measured it. */
   takenAt: number;
+  /** Only an approximate location is allowed: the fix is an area (data/location). */
+  approximate?: boolean;
 }
 /** Where a fix came from: the last-known fix from the previous session, a quick (cached/coarse) one-shot, the watch, or an explicit one-shot. */
 export type FixSource = 'saved' | 'quick' | 'watch' | 'once';
@@ -19,8 +21,6 @@ export interface TrackedFix extends Fix {
   source: FixSource;
   course?: number | null;
   speed?: number | null;
-  /** Only an approximate location is allowed: the fix is an area (data/location). */
-  approximate?: boolean;
 }
 
 /** A fix measured more than this far in the future is a broken clock or a bad provider. */
@@ -64,7 +64,7 @@ const SAVE_MAX_ACCURACY_M = 2000;
 
 export function serializeLastFix(f: Fix): string | null {
   if (!isValidCoordinate(f.lat, f.lon) || acc(f) > SAVE_MAX_ACCURACY_M || !Number.isFinite(f.takenAt)) return null;
-  return JSON.stringify({ lat: f.lat, lon: f.lon, accuracy: f.accuracy, takenAt: f.takenAt });
+  return JSON.stringify({ lat: f.lat, lon: f.lon, accuracy: f.accuracy, takenAt: f.takenAt, approximate: f.approximate });
 }
 
 /** The saved fix, if it is recent enough to show now (by its own takenAt), else null. */
@@ -77,6 +77,7 @@ export function readLastFix(raw: string | null, now: number): Fix | null {
       lon: Number(v.lon),
       accuracy: v.accuracy == null ? null : Number(v.accuracy),
       takenAt: Number(v.takenAt),
+      approximate: v.approximate,
     };
     if (!isValidCoordinate(f.lat, f.lon) || !Number.isFinite(f.takenAt)) return null;
     if (now - f.takenAt > LAST_FIX_MAX_AGE_MS || f.takenAt > now + FUTURE_SLACK_MS) return null;

@@ -113,9 +113,7 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
       return
     }
     let approximate = isApproximate
-    // Core Location's own last fix counts too when only an approximate one is allowed: the next may be a quarter of an hour away.
-    let known = { self.latestLocation ?? (approximate ? self.manager.location : nil) }
-    if let maxAge = LocationPolicy.knownFixMaxAge(highAccuracy: highAccuracy, approximate: approximate), let loc = known(),
+    if let maxAge = LocationPolicy.knownFixMaxAge(highAccuracy: highAccuracy, approximate: approximate), let loc = knownLocation(),
       LocationPolicy.fresh(loc.timestamp, now: Date(), maxAge: maxAge)
     {
       completion(.success(loc))
@@ -128,14 +126,24 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
       guard let self, let idx = self.oneShotWaiters.firstIndex(where: { $0.id == id }) else { return }
       let waiter = self.oneShotWaiters.remove(at: idx)
       self.reconcile()
-      if let fallback = known(),
-        LocationPolicy.fresh(fallback.timestamp, now: Date(), maxAge: LocationPolicy.fallbackMaxAge(approximate: approximate))
+      if let fallback = self.knownLocation(),
+        LocationPolicy.fresh(fallback.timestamp, now: Date(), maxAge: LocationPolicy.fallbackMaxAge(approximate: self.isApproximate))
       {
         waiter.completion(.success(fallback))
       } else {
         waiter.completion(.failure(CLError(.locationUnknown)))
       }
     }
+  }
+
+  /**
+   The newest fix there is. When only an approximate one is allowed, Core Location's own last fix counts too: the next may be a quarter of
+   an hour away.
+   */
+  private func knownLocation() -> CLLocation? {
+    guard isApproximate, let last = manager.location else { return latestLocation }
+    guard let latestLocation, latestLocation.timestamp > last.timestamp else { return last }
+    return latestLocation
   }
 
   // MARK: - Requirement Reconciliation

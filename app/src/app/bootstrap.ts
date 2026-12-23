@@ -748,7 +748,7 @@ export function bootstrap(env: AppEnv): void {
           animation: 'ease',
           durationMs: CAMERA_MS.standard,
         });
-        setMapMode('centered');
+        setMapMode(area ? 'free' : 'centered'); // an area is not "on you": ◎ asks again, and never goes on to 3D
       }
     },
     routeLocated: fix => locatedInRoute(fix),

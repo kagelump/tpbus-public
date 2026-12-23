@@ -310,9 +310,17 @@ try {
   assert.ok(metres(at(areaCam), here) < 50 && areaCam.zoom > 12 && areaCam.zoom < 13, `the whole area shows (zoom ${areaCam.zoom})`);
   await area.evaluate(() => window.__pushFix());
   assert.equal(await area.locator('#maphint').isVisible(), true);
+  // An area is not "on you": ◎ again asks again, rather than going on to a street-level 3D view of its middle.
+  await area.locator('#maphintclose').click();
+  await area.locator('#locate').click();
+  await area.locator('#maphint').waitFor({ timeout: 5000 });
+  const again = await settled(area);
+  assert.ok(Math.abs(again.zoom - areaCam.zoom) < 0.1 && again.pitch < 1, `◎ again keeps the area (zoom ${again.zoom})`);
   await area.evaluate(() => window.__pushFix({ accuracy: 10, takenAt: Date.now(), approximate: false }));
   await area.locator('#maphint').waitFor({ state: 'hidden', timeout: 5000 });
   assert.equal(await area.locator('#home .home-note.coarse').count(), 0);
+  await area.locator('#locate').click(); // now precise: ◎ goes to the person
+  assert.ok((await settled(area)).zoom >= 16);
   await area.close();
 
   // ---- Location not allowed yet: no "Location is off" note on the sheet; ◎ is slashed and says so, a fix on its way is

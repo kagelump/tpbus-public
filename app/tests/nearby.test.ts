@@ -164,9 +164,9 @@ describe('nearby accuracy warning', () => {
   it('with only an approximate location allowed, does not send the person into the open', () => {
     expect(accuracyWarning(2000, 800, 'en')).toContain('Try again in the open');
     expect(accuracyWarning(2000, 800, 'en', true)).toBe(
-      'Location accuracy is about 2 km; distances, ordering and which side of the street may be inaccurate.',
+      'Location accuracy is about 2 km, greater than the search radius, so stops and distances may be inaccurate. You can search for stops directly.',
     );
-    expect(accuracyWarning(2000, 800, 'zh-Hant', true)).not.toContain('空曠');
+    expect(accuracyWarning(2000, 800, 'zh-Hant', true)).toBe('定位誤差約 2 公里，大於搜尋半徑，站位與距離可能不準。可直接搜尋站牌。');
   });
 });
 
@@ -270,8 +270,8 @@ describe('nearby map helpers', () => {
   it('zooms to show the whole of an approximate fix, and never closer than for a precise one', () => {
     const acrossPx = (m: number) => (2 * m) / ((40_075_017 * Math.cos((25 * Math.PI) / 180)) / (512 * 2 ** areaZoom(m)));
     for (const m of [1000, 2000, 5000, 15_000]) {
-      expect(acrossPx(m)).toBeGreaterThan(300);
-      expect(acrossPx(m)).toBeLessThan(360);
+      expect(acrossPx(m)).toBeGreaterThan(260);
+      expect(acrossPx(m)).toBeLessThan(300);
     }
     expect(areaZoom(null)).toBe(areaZoom(2000));
     expect(areaZoom(20)).toBe(16);
