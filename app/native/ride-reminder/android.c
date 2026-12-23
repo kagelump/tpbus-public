@@ -60,6 +60,11 @@ JNIEXPORT jdouble JNICALL Java_org_hinoka_tpbus_RideMatcher_alertBy(JNIEnv *env,
     return ride_matcher_alert_by((RideMatcher *)(intptr_t)handle);
 }
 
+JNIEXPORT jdouble JNICALL Java_org_hinoka_tpbus_RideMatcher_secondsLeft(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    return ride_matcher_seconds_left((RideMatcher *)(intptr_t)handle);
+}
+
 JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_silent(JNIEnv *env, jobject self, jlong handle, jdouble now) {
     (void)self;
     return pack(env, ride_matcher_silent((RideMatcher *)(intptr_t)handle, now));

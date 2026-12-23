@@ -1,6 +1,6 @@
 # The installed app on an Android emulator: Debug builds of both Android map renderers and their native flows (app/native-e2e,
 # Maestro), on the fixture build and on the replay build (dataset and OTA flows against the runner's own server).
-# Four jobs of 15-25 minutes on a SwiftShader emulator, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
+# Four jobs of 15-45 minutes on a SwiftShader emulator, so it runs on pushes to main and by hand, not on pull requests. It is its own workflow, with its own concurrency group, so it never
 # holds up ci-ok and is not part of it.
 name: android-emu
 on:
@@ -30,7 +30,7 @@ jobs:
   android-emu:
     name: Android emulator (${{ matrix.target }}, ${{ matrix.build }} flows)
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     defaults:
       run:
         shell: bash # -o pipefail: a failed download fails its step
@@ -162,9 +162,9 @@ jobs:
           key: native-e2e-replay-feeds-${{ hashFiles('app/public/seed-static.json.gz') }}
       - name: native-e2e
         if: steps.flows.outputs.names != ''
-        # inside the job's 55, so the summary and the upload still run. The fixture jobs take 15 to 27 minutes (median 20, 11 flows on the
-        # GL build) and one run met the old 30-minute limit on a slow runner; a retried flow adds a few minutes
-        timeout-minutes: 40
+        # inside the job's 75, so the summary and the upload still run. The fixture jobs run 17 or more flows; the GL build met the old
+        # 40-minute limit with one flow to go, and the two that wait for Android to end the app take 8 minutes of it
+        timeout-minutes: 60
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: '37.0'

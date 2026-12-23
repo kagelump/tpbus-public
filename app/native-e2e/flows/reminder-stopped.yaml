@@ -1,0 +1,14 @@
+# After the app's process was killed mid-ride and the app opened again: the bar says tracking stopped, and Dismiss closes it. The runner then
+# checks that the notification went with it.
+appId: org.hinoka.tpbus
+name: reminder-stopped
+---
+- extendedWaitUntil:
+    visible: '.*Tracking stopped.*'
+    timeout: 90000
+- assertNotVisible: 'End'
+- takeScreenshot: map-reminder-killed
+- tapOn: 'Dismiss'
+- extendedWaitUntil:
+    notVisible: 'Dismiss'
+    timeout: 15000

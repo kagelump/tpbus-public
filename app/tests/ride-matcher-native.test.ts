@@ -632,6 +632,61 @@ describe.skipIf(!hasCc)('tracking by stop order, without a road shape', () => {
   });
 });
 
+describe.skipIf(!hasCc)('the minutes the rider reads', () => {
+  /** Stops 400 m apart; the bus drives at 10 m/s and stands `halts[i]` seconds at stop i. */
+  const line = stopsAt(...Array.from({ length: 21 }, (_, i): [number, number] => [i * 400, 0]));
+  const ride = (halts: Record<number, number>, every = 3): Ride => {
+    const fixes: Row[] = [];
+    let t = 0;
+    for (let x = 30; x < 7_900; x += 10) {
+      for (let s = x % 400 ? 1 : (halts[x / 400] ?? 30); s > 0; s--, t++) if (t % every === 0) fixes.push([t, x, 0]);
+    }
+    return { name: 'halts', line, destination: 20, fixes };
+  };
+  /** The seconds left at each fix, or -1. */
+  const left = (r: Ride): number[] => {
+    const metres = cumulative(r.line);
+    const input = [
+      `route ${r.line.vertices.length} ${r.line.stops.length} ${r.destination} -1 ${r.sequence ? 1 : 0}`,
+      ...r.line.vertices.map(([x, y]) => `${frame.lon(x)} ${frame.lat(y)}`),
+      ...r.line.stops.map(v => `${v} ${metres[v]}`),
+      ...r.fixes.map(([s, x, y]) => `fix ${frame.lon(x)} ${frame.lat(y)} 7 ${EPOCH + s * 1000} ${EPOCH + s * 1000} nan nan\nleft`),
+    ];
+    const out = execFileSync(driver, { input: input.join('\n') + '\n' }).toString().trim().split('\n'); // prettier-ignore
+    return out.slice(1).filter((_, i) => i % 2).map(Number); // prettier-ignore
+  };
+  it.each([1, 3, 12])('does not jump while the bus stands at a stop, with a fix every %d s', every => {
+    const r = ride({ 5: 45, 9: 90 }, every);
+    const s = left(r);
+    const from = s.findIndex(x => x >= 0);
+    expect(r.fixes[from]![1]).toBeLessThan(500);
+    expect(s.slice(from).every(x => x >= 0)).toBe(true);
+    for (let i = from + 1; i < s.length; i++) expect(s[i]! - s[i - 1]!, `fix ${i}`).toBeLessThan(75);
+    // Over the 90 s halt as a whole, not much more than two minutes on 12.
+    const halt = r.fixes.flatMap(([, x], i) => (x === 3_600 ? [s[i]!] : []));
+    expect(Math.max(...halt) - Math.min(...halt)).toBeLessThan(130);
+  });
+  it('comes to within a fifth of the time the ride then takes', () => {
+    const r = ride({});
+    const s = left(r);
+    const end = r.fixes.at(-1)![0] + 10;
+    for (const at of [0.3, 0.5, 0.7]) {
+      const i = Math.floor(r.fixes.length * at);
+      expect(s[i]! / (end - r.fixes[i]![0])).toBeGreaterThan(0.8);
+      expect(s[i]! / (end - r.fixes[i]![0])).toBeLessThan(1.2);
+    }
+  });
+  it('says nothing for a rider still waiting, without a road shape, or on a fix off the route', () => {
+    const waiting = Array.from({ length: 60 }, (_, i): Row => [i * 2, 400 + (i % 4) * 5, i % 2 ? 4 : -4]);
+    expect(left({ ...ride({}), fixes: waiting }).every(x => x === -1)).toBe(true);
+    expect(left({ ...ride({}), sequence: true }).every(x => x === -1)).toBe(true);
+    const off = ride({});
+    const [t, x] = off.fixes.at(-1)!;
+    off.fixes.push([t + 3, x, 400]);
+    expect(left(off).at(-1)).toBe(-1);
+  });
+});
+
 describe.skipIf(!hasCc)('the C get-off matcher and the TypeScript reference agree', () => {
   it.each(RIDES)('$name', ride => {
     const c = runC(ride),

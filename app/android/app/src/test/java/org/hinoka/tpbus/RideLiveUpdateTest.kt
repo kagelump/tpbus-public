@@ -57,7 +57,8 @@ class RideLiveUpdateTest {
         assertEquals("剩 1 站 · 約 14 分鐘 · 接近時通知您", RideCardCopy(far, zh = true).body)
         assertEquals("剩 1 站 · 接近時通知您", RideCardCopy(card(stops = 1, next = null, seconds = null, distance = 12_000.0), zh = true).body)
         assertFalse(card(stops = 1, seconds = null, distance = 1_900.0).alertLater)
-        assertFalse(card(stops = 1, seconds = 170.0, distance = 4_000.0).alertLater)
+        // Few minutes shown do not say that the alert is near: it goes by the bus's present speed, and ends the ride's card itself.
+        assertTrue(card(stops = 1, seconds = 170.0, distance = 4_000.0).alertLater)
         assertFalse(card(stops = 2, distance = 12_000.0).alertLater)
     }
 

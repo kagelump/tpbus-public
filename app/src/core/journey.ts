@@ -120,10 +120,10 @@ function minutes(status: RideStatus): number | undefined {
 
 /**
  * One stop left, but so far off that the alert still waits: the matcher gives it 2 km or, at the bus's speed, three minutes before the stop
- * (LONG_LEG_LEAD in native/ride-reminder/matcher.c). The iPhone's and Android's cards have the same rule.
+ * (LONG_LEG_LEAD in native/ride-reminder/matcher.c). The minutes shown are a steadier estimate than that speed gives, so they do not say when:
+ * the alert itself ends this. The iPhone's and Android's cards have the same rule.
  */
-const alertComesLater = (left: number, { remainingDistanceM: m, estimatedSeconds: s }: RideStatus) =>
-  left === 1 && m !== undefined && m > 2000 && !(s !== undefined && s <= 180);
+const alertComesLater = (left: number, { remainingDistanceM: m }: RideStatus) => left === 1 && m !== undefined && m > 2000;
 
 /** How long a fix lets the bar say the alert is on without a stop count. */
 export const ALERT_ON_MS = 15_000;
