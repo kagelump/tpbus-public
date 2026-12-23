@@ -1,25 +1,8 @@
 # Search for an MRT station (QUERY) and open it by its search row (ROW, what a screen reader hears), then take a picture (SHOT) and close
-# its card. The search box: see open-stop.yaml.
+# its card.
 appId: org.hinoka.tpbus
 ---
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - retry:
-          maxRetries: 2
-          commands:
-            - tapOn: 'Search stops or routes.*'
-            - extendedWaitUntil:
-                visible: 'Leave search'
-                timeout: 10000
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - tapOn:
-          id: 'q'
-- inputText: ${QUERY}
+- runFlow: search.yaml
 - extendedWaitUntil:
     visible: ${ROW}
     timeout: 20000

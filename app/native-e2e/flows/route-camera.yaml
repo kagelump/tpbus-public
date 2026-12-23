@@ -38,7 +38,7 @@ name: route-camera
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-half
 # Half to peek: a drag down on the sheet's header; at peek the route pins a card ("Select a stop."). On the CI simulator a drag or a
-# tap now and then does not take (as in open-stop.yaml), so each step that must change the screen is tried again (at most twice more).
+# tap now and then does not take (as in common/search.yaml), so each step that must change the screen is tried again (at most twice more).
 - retry:
     maxRetries: 2
     commands:
