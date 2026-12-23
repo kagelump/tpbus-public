@@ -239,10 +239,11 @@ Not covered here, and where it is covered instead:
 - First-attempt failures seen while building the replay flows: the newer dataset not yet in Android's search
   when the flow looked (`dataset-refresh`, `dataset-recover`, once each), and on iOS a Simulator SpringBoard crash and an app that was
   not running right after a restart (once each; both passed on the retry and in two more runs without retries).
-- **The iPhone's home screen where the app should be, between two Maestro files of a flow** (`webview-reset`, `reminder`): the
-  test library XCTest loads into every process crashed the simulator's SpringBoard as one Maestro session ended (one crash report,
-  `XCTAutomationSupport`), and the app log once stops at the same point. A failed iPhone attempt therefore keeps the simulator's crash
-  reports (`*.ips`) beside its log, names them in its reason, and says when the app was not running.
+- **The iPhone's home screen where the app should be, between two Maestro files of a flow** (`webview-reset`, `reminder`), always as
+  one Maestro session ends. Once a crash report showed the simulator's SpringBoard crashing in `XCTAutomationSupport`, the library XCTest
+  loads into every process, and the app lived on. Twice the app's own log stopped at that moment, so its process seems to have ended, with
+  no crash report kept: the cause is open. A failed iPhone attempt now keeps the simulator's crash reports (`*.ips`) beside its log,
+  names them in its reason, and says when the app was not running.
 
 ## Adding a flow
 

@@ -3,7 +3,7 @@
 appId: org.hinoka.tpbus
 name: reminder-dismiss
 ---
-# The bar must be there first: on the home screen (the app or the simulator's own went down) nothing is left to close.
+# The bar must be there first: on the home screen (the app or the simulator's own went down) there is nothing to close.
 - extendedWaitUntil:
     visible: 'Dismiss'
     timeout: 15000
@@ -19,3 +19,8 @@ name: reminder-dismiss
       - extendedWaitUntil:
           notVisible: 'Dismiss'
           timeout: 15000
+# The app is still there: a home screen (the app went down on the tap) has no Dismiss either. `reminder` ends on the route, `webview-reset`
+# on home.
+- extendedWaitUntil:
+    visible: '.*Stop sequence.*|Show nearby stops'
+    timeout: 15000

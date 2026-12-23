@@ -212,7 +212,7 @@ export const ios = {
       return found.size > 0;
     };
     await waitFor('a crash report', look, 60_000).catch(() => {});
-    const list = quiet('xcrun', ['simctl', 'spawn', dev.id, 'launchctl', 'list']); // "pid status label", the pid a dash once it ended
+    const list = quiet('xcrun', ['simctl', 'spawn', dev.id, 'launchctl', 'list'], { timeout: 10_000 }); // "pid status label", the pid a dash once it ended
     const running = list.status !== 0 || new RegExp(`^\\d+\\s.*UIKitApplication:${APP_ID}\\[`, 'm').test(list.stdout);
     return [...found.values(), ...(!running ? ['the app was not running'] : [])];
   },
