@@ -492,6 +492,19 @@ describe('zero-state sheet tabs', () => {
     expect(html).toContain('data-unstar="L1"');
     expect(html).toContain('站牌已不在目前資料中');
     expect(html).toContain('data-unstar="tpe:GONE"');
+    expect(html.replace(/<[^>]*>/g, '')).not.toContain('GONE'); // a raw id means nothing to a rider
+  });
+
+  it('after a failed poll, says on every tab with times how old they are, in the stop page’s words', () => {
+    const old = { failed: true, now: 90_000, result: { arrivals: [], sourceUpdatedAt: 0, fetchedAt: 0 } as unknown as ArrivalsResult };
+    const near = model({ carousel: [side()], nearby: [side()], starred: [side({ starred: true })] });
+    const recents = [{ kind: 'stop' as const, side: side() }];
+    const words = 'Update failed; showing data fetched 90 seconds ago';
+    const at = (over: Partial<HomeView>) => view({ lang: 'en', model: near, recents, ...old, ...over });
+    expect(renderHomeGlance(at({}))).toContain(words);
+    for (const tab of ['nearby', 'starred', 'recent'] as const) expect(renderHomePanel(at({ tab }))).toContain(words);
+    expect(renderHomeGlance(at({ failed: false }))).not.toContain('Update failed');
+    expect(renderHomeGlance(at({ result: null }))).not.toContain('Update failed'); // the cards say it themselves
   });
 
   it('explains how to star when there are no stars', () => {

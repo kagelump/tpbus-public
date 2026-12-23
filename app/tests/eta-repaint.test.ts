@@ -353,7 +353,7 @@ describe('the home sheet on an ETA tick', () => {
     const panel = new HomePanel({
       watch: (_r, h) => {
         onResult = h.onResult;
-        return { start: () => {}, stop: () => {} };
+        return { start: () => {}, stop: () => {}, retryNow: () => {} };
       },
       data: () => ({ index, places: [PLACE], locToPlace: new Map(PLACE.locations.map(l => [l.id, PLACE] as const)) }),
       favorites: () => favorites,

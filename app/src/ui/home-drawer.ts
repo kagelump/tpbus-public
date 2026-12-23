@@ -162,7 +162,11 @@ export class HomeDrawer {
     this.el.addEventListener(
       'touchstart',
       e => {
-        if (e.touches.length === 1) begin(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp, e.target);
+        if (e.touches.length !== 1) return;
+        const t = e.target as HTMLElement;
+        begin(e.touches[0]!.clientX, e.touches[0]!.clientY, e.timeStamp, t);
+        // A touch ends on the element it began on: one a repaint has removed since no longer reaches the sheet.
+        t.ontouchend = t.ontouchcancel = () => this.el.contains(t) || finish(0);
       },
       { passive: true },
     );
