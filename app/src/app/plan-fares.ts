@@ -16,5 +16,15 @@ async function loadMetroFares(): Promise<MetroFareData> {
   return data;
 }
 
-export const loadPlanFares = (index: Pick<StaticIndex, 'routes'>): Promise<FareRegistry> =>
-  loadCityFares(FEED_HOSTS, index, undefined, loadMetroFares());
+/** `index` is read at each pricing, for the routes' fare notes: the registry serves whichever index is current. */
+export const loadPlanFares = (index: () => Pick<StaticIndex, 'routes'>): Promise<FareRegistry> =>
+  loadCityFares(
+    FEED_HOSTS,
+    {
+      get routes() {
+        return index().routes;
+      },
+    },
+    undefined,
+    loadMetroFares(),
+  );
