@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
 import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
+import type { TransitNetwork } from '../src/core/planner/network';
 import type { StaticIndex } from '../src/core/types';
+import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView } from '../src/features/trip/model';
 import { TripSheetView, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
 import type { PlanStep } from '../src/features/plan/model';
@@ -85,7 +87,7 @@ describe('tripView', () => {
     expect(v.now.rows.map(r => [r.badge.label, r.badge.main, r.timeText])).toEqual([
       ['信義幹線', true, '進站'],
       ['20', false, '6 分'],
-      ['20', false, '~12 分'],
+      ['20', false, '每 12 分'],
     ]);
   });
 
@@ -165,7 +167,7 @@ describe('armed trip (trip detail)', () => {
     const v = tripView(armed, ROWS, INDEX, 'zh-Hant', { now: T, steps: STEPS });
     if (v.now.kind !== 'armed') throw new Error(v.now.kind);
     expect([v.now.reason, v.now.status, v.now.countdown]).toEqual(['origin', '到 捷運台北101/世貿站 後開始導引', null]);
-    expect(v.now.rows.map(r => r.timeText)).toEqual(['進站', '6 分', '~12 分']);
+    expect(v.now.rows.map(r => r.timeText)).toEqual(['進站', '6 分', '每 12 分']);
     expect(v.steps).toBe(STEPS);
     const en = tripView(armed, ROWS, INDEX, 'en', { now: T });
     if (en.now.kind !== 'armed') throw new Error(en.now.kind);
@@ -260,9 +262,39 @@ describe('armed trip (trip detail)', () => {
     if (v.now.kind !== 'walk') throw new Error(v.now.kind);
     expect([v.now.distance, v.now.minutes]).toEqual(['~100 m', '~3 min']);
     // From a fix: the straight line's estimate (about 600 m away).
-    const away = tripView({ ...walk, last: { lat: 25.001 - 600 / 111_195, lon: 121.5, at: T } }, [], INDEX, 'zh-Hant');
+    const from = new WalkNow().of({ ...walk, last: { lat: 25.001 - 600 / 111_195, lon: 121.5, at: T } }, undefined, {
+      indexOf: new Map(),
+    } as unknown as TransitNetwork);
+    const away = tripView(from, [], INDEX, 'zh-Hant');
     if (away.now.kind !== 'walk') throw new Error(away.now.kind);
     expect([away.now.distance, away.now.minutes]).toEqual(['~600 m', '約 10 分']);
+  });
+  it('a bus the plan says the rider may miss stays marked: and so is every row the walk above is too long for, but none at the stop', () => {
+    const legs = IT.legs.map((l, i) =>
+      i === 1 ? { ...l, tight: true, departAt: T + 6 * 60_000 } : i === 0 ? { ...l, arriveAt: T + 5 * 60_000 } : l,
+    ) as Itinerary['legs'];
+    const walk: TripState = { ...base, stage: 'walk', itinerary: { ...IT, legs } };
+    const at = (min: number): BusRow[] => [{ ...ROWS[0]!, time: { kind: 'live', min } }, { ...ROWS[1]! }];
+    const tights = (s: TripState, rows: BusRow[]) => {
+      const n = tripView(s, rows, INDEX, 'en', { now: T }).now;
+      return n.kind === 'walk' || n.kind === 'wait' ? n.rows.map(r => !!r.tight) : null;
+    };
+    expect(tights(walk, at(6))).toEqual([true, true]); // both 6 min away, a 5 min walk
+    expect(tights(walk, at(2))).toEqual([true, true]);
+    expect(tights(walk, at(15))).toEqual([false, true]);
+    expect(tights(walk, [ROWS[2]!, ROWS[3]!])).toEqual([false, false]); // no time to judge by
+    // The plan's own mark stays, whatever the walk.
+    const near = { ...walk, itinerary: { ...IT, legs: legs.map((l, i) => (i === 0 ? { ...l, arriveAt: T } : l)) } };
+    expect(tights(near, at(6))).toEqual([true, false]);
+    expect(tights({ ...walk, stage: 'wait' }, at(6))).toEqual([false, false]);
+    const zh = tripSheetHtml(tripView(walk, at(6), INDEX, 'zh-Hant', { now: T }), 'zh-Hant');
+    expect(zh.match(/tp-tight/g)).toHaveLength(2);
+    expect(zh).toContain('可能趕不上</span>');
+    expect(zh).toContain('6 分鐘後到站，可能趕不上');
+    // By the timetable, with no row for it: on the timeline, beside its clock time.
+    const when = { kind: 'sched' as const, min: 6, clock: '19:06', tight: true as const };
+    const steps = STEPS.map(s => (s.kind === 'ride' ? { ...s, ride: { ...s.ride, when } } : s)) as PlanStep[];
+    expect(tripSheetHtml(tripView(walk, [], INDEX, 'en', { now: T, steps }), 'en', UI)).toMatch(/~19:06.*might miss it/);
   });
   it('the sheet turns its buttons into Start now and turning location on', () => {
     const sheet = document.createElement('div');

@@ -4,9 +4,9 @@
 import { passBysBetween } from '../../core/pass-by';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
+import { CATCH_MARGIN_S } from '../../core/planner/live';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
-import { WALK_DETOUR, WALK_M_PER_MIN } from '../../core/walk';
 import type { PlanStep } from '../plan/model';
 import { distM } from '../../core/geo';
 import type { StaticIndex } from '../../core/types';
@@ -22,7 +22,9 @@ export interface Badge {
 export interface RowView {
   badge: Badge;
   time: BusTime;
-  /** "6 分", "進站", "~12 分", "" (nothing known). */
+  /** Reached with little time to spare, or too late: the rider may miss it. */
+  tight?: true;
+  /** "6 分", "進站", "每 12 分", "" (nothing known). */
   timeText: string;
   /** Spoken: "信義幹線, 6 分鐘後到站". */
   label: string;
@@ -77,7 +79,7 @@ export type TripNow =
   | {
       kind: 'walk';
       distance: string;
-      /** "約 4 分" / "~4 min": the walk's time (from here when there is a fix, else the plan's). */
+      /** "約 4 分" / "~4 min": the walk's time (from here when there is a fix, else the plan's); to an MRT station, to its platform. */
       minutes: string;
       place: string;
       rows: RowView[];
@@ -189,7 +191,7 @@ export function timeText(t: BusTime, lang: Lang): string {
     case 'listed':
       return tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
     case 'every':
-      return tr(lang, `~${t.min} 分`, `~${t.min} min`);
+      return tr(lang, `每 ${t.min} 分`, `every ${t.min} min`);
     case 'none':
       return '';
   }
@@ -210,6 +212,22 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
   }
 }
 
+/** A row's bus is the planned one when their times are this close: a row and the plan are read up to a poll apart. */
+const SAME_BUS_MS = 2 * 60_000;
+/**
+ * Whether the rider may miss a row's bus: it is the one the plan says so of (`tight`, as its option said before Start), or, walking, it
+ * comes before the walk shown above it is done with CATCH_MARGIN_S to spare. Judged for every row, so an unmarked one can be caught.
+ */
+function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | undefined): boolean {
+  if (leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
+  const t = r.time;
+  const at = t.kind === 'arriving' ? now : t.kind === 'live' ? now + t.min * 60_000 : t.kind === 'listed' ? t.at : null;
+  if (at === null) return false;
+  if (leg.tight && r.routeId === leg.routeId && r.direction === leg.direction && Math.abs(at - leg.departAt) <= SAME_BUS_MS) return true;
+  const walk = s.itinerary.legs[s.bus - 1];
+  return s.stage === 'walk' && walk?.kind === 'walk' && at < now + (walk.arriveAt - walk.departAt) + CATCH_MARGIN_S * 1000;
+}
+
 /** At most this many bus rows: the soonest. */
 export const MAX_ROWS = 3;
 
@@ -225,18 +243,21 @@ export function tripView(
   const rowViews = (): RowView[] =>
     rows.slice(0, MAX_ROWS).map(r => {
       const name = routeName(index, r.routeId, lang);
+      const tight = mayMiss(s, leg, r, ctx.now);
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
         timeText: timeText(r.time, lang),
-        label: spoken(name, r.time, lang),
+        ...(tight ? { tight: true as const } : {}),
+        label: spoken(name, r.time, lang) + (tight ? tr(lang, '，可能趕不上', ', you might miss it') : ''),
       };
     });
   const here = s.last;
   const target = tripTarget(s);
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
-  const pill = { place: s.destination.name, arrive: `~${taipeiClock(s.itinerary.arriveAt)}`, steps: before ? (ctx.steps ?? []) : [] };
+  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
+  const pill = { place: s.destination.name, arrive, steps: before ? (ctx.steps ?? []) : [] };
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -279,19 +300,19 @@ export function tripView(
     case 'walk': {
       const fromLeg = leg ? s.itinerary.legs[s.itinerary.legs.indexOf(leg) - 1] : undefined;
       const planned = fromLeg?.kind === 'walk' ? fromLeg : undefined;
-      const m = away ?? planned?.straightM ?? 0;
-      // From here: the straight line's estimate; with no fix, the plan's own minutes (along the walking map when it had one).
-      const min =
-        away === null && planned
-          ? Math.round((planned.arriveAt - planned.departAt) / 60_000)
-          : Math.round((m * WALK_DETOUR) / WALK_M_PER_MIN);
+      // One walk for this and the timeline's first step (the controller starts it at the rider: core/trip/walk-now).
+      const m = (planned?.walk?.source === 'routed' ? planned.walk.m : planned?.straightM) ?? away ?? 0;
+      const min = Math.max(1, planned ? Math.round((planned.arriveAt - planned.departAt) / 60_000) : 0);
       const train = leg && trainView(leg, lang);
       return {
         ...pill,
         now: {
           kind: 'walk',
           distance: distanceText(m),
-          minutes: tr(lang, `約 ${Math.max(1, min)} 分`, `~${Math.max(1, min)} min`),
+          minutes:
+            train && planned?.platformS
+              ? tr(lang, `到月台約 ${min} 分`, `~${min} min to the platform`)
+              : tr(lang, `約 ${min} 分`, `~${min} min`),
           place: leg ? endName(index, leg.from, lang) : '',
           rows: rowViews(),
           ...(train ? { train } : {}),
