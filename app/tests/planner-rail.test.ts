@@ -771,8 +771,8 @@ describe('step 4 review fixes', () => {
     const q = fareQuote(itineraryFare(fareRegistry([]), NET, it0, DEFAULT_RIDER));
     expect(q.kind).toBe('unknown');
     expect(fareRowText(q, 'en')).toBeNull();
-    expect(fareRowText({ kind: 'partial', min: 0, unknownRides: 1 }, 'zh-Hant')).toBeNull();
-    expect(fareSummaryText({ kind: 'partial', min: 0, unknownRides: 1 }, 'zh-Hant')).toBe('1 段車資未知');
+    expect(fareRowText({ kind: 'partial', min: 0, max: 0, unknownRides: 1 }, 'zh-Hant')).toBeNull();
+    expect(fareSummaryText({ kind: 'partial', min: 0, max: 0, unknownRides: 1 }, 'zh-Hant')).toBe('1 段車資未知');
   });
 
   it('times a ride the same way the network and the station sheet do (dwell included)', () => {

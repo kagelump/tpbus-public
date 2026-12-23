@@ -5,6 +5,7 @@ import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type
 import { planSheetHtml, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, pickOption, type OptionRow } from '../src/features/plan/model';
 import { fareRegistry } from '../src/core/fares/engine';
+import type { FareScheme } from '../src/core/fares/scheme';
 import type { PlanEndpoint } from '../src/core/navigation';
 import type { ArrivalsResult, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 import { WalkGraph } from '../src/core/walking/graph';
@@ -488,7 +489,7 @@ describe('PlanController', () => {
   it('prices the plan once fares load, and tries again after a failed load', async () => {
     let calls = 0;
     let fail = true;
-    const reg = fareRegistry([]); // no scheme: every ride is unknown, which the sheet shows as nothing
+    const reg = fareRegistry([]); // no scheme: every ride is unknown, which the row leaves out and the timeline says
     const c = controller({
       loadFares: async () => {
         calls++;
@@ -505,8 +506,98 @@ describe('PlanController', () => {
     await new Promise(r => setTimeout(r, 0));
     expect(calls).toBe(2);
     await c.start(TRIP);
-    expect(calls).toBe(2); // loaded once for this index
+    expect(calls).toBe(2); // loaded once
     expect(c.view.get().rows[0]!.fareText).toBeNull();
+    expect(c.view.get().fareSummary).toBe('車資未知');
+  });
+
+  /** A price from the route's first stop to its last, and no other price: a ride counted on the wrong stop list has none. */
+  const priced = (nt: number): FareScheme => ({
+    id: 'test',
+    version: '1',
+    authorities: ['tpe'],
+    transfers: [],
+    passes: [],
+    legFare: leg => {
+      const from = leg.stopIds[leg.boarding],
+        to = leg.stopIds[leg.alighting];
+      const known = from === 'tpe:R:0' && to === 'tpe:R:3';
+      return known
+        ? { status: 'exact', price: { min: nt, max: nt }, reasons: [], provenance: null }
+        : { status: 'unknown', reasons: ['noFareData'], provenance: null };
+    },
+  });
+  const perStop = priced(15);
+  /** The index with one more stop before the ride's first: every position moves by one. */
+  const longer = (): StaticIndex => {
+    const i = index();
+    i.locations['tpe:Z'] = { ...i.locations['tpe:A']!, id: 'tpe:Z', name: 'Z站', ...at(-5000) };
+    const seq = i.sequences['tpe:R:0']!;
+    i.sequences['tpe:R:0'] = [{ ...seq[0]!, stopId: 'tpe:R:z', locationId: 'tpe:Z', name: 'Z站' }, ...seq].map((v, n) => ({
+      ...v,
+      seq: n,
+    }));
+    return i;
+  };
+
+  it('keeps the fare when a fresh index replaces the one the fares were loaded with', async () => {
+    let idx = index();
+    let loads = 0;
+    let lang: 'zh-Hant' | 'en' = 'zh-Hant';
+    const c = controller({ index: () => idx, lang: () => lang, loadFares: async () => (loads++, fareRegistry([perStop])) });
+    await c.start(TRIP);
+    await new Promise(r => setTimeout(r, 0));
+    expect(c.view.get().rows[0]!.fareText).toBe('$15');
+    // The fresh index comes in under the plan shown: a redraw prices the same rides on the stop lists they were planned on.
+    idx = longer();
+    lang = 'en';
+    c.relabel();
+    expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
+    expect(c.view.get().fareSummary).toBe('NT$15 · adult, card');
+    // Planned again on the fresh index: the fares already in price it.
+    await c.start(TRIP);
+    expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
+    expect(loads).toBe(1);
+  });
+
+  it('prices the plan when the index was replaced while the fares were loading', async () => {
+    let idx = index();
+    let release!: () => void;
+    const gate = new Promise<void>(r => (release = r));
+    const c = controller({ index: () => idx, loadFares: async () => (await gate, fareRegistry([perStop])) });
+    await c.start(TRIP);
+    idx = longer();
+    release();
+    await new Promise(r => setTimeout(r, 0));
+    expect(c.view.get().rows[0]!.fareText).toBe('$15');
+  });
+
+  it('loads day-old fares again with the next plan, keeping the old ones if that fails', async () => {
+    const clock = { now: T0 };
+    let loads = 0;
+    const c = controller(
+      {
+        loadFares: async () => {
+          if (++loads === 2) throw new Error('feed down');
+          return fareRegistry([priced(loads === 1 ? 15 : 16)]);
+        },
+      },
+      clock,
+    );
+    await c.start(TRIP);
+    await new Promise(r => setTimeout(r, 0));
+    clock.now = T0 + 24 * 3600_000;
+    await c.start(TRIP);
+    await new Promise(r => setTimeout(r, 0));
+    expect(loads).toBe(2);
+    expect(c.view.get().rows[0]!.fareText).toBe('$15');
+    // The next plan asks once more; the new prices replace the old, and are kept.
+    for (let i = 0; i < 2; i++) {
+      await c.start(TRIP);
+      await new Promise(r => setTimeout(r, 0));
+      expect(loads).toBe(3);
+      expect(c.view.get().rows[0]!.fareText).toBe('$16');
+    }
   });
 
   it('keeps the shown option when the live pass moves its boarding by a stop', () => {
