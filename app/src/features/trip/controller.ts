@@ -93,7 +93,7 @@ export class TripController {
   private steps: TripSteps | null = null;
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
-  private readonly walkNow = new WalkNow();
+  private walkNow = new WalkNow();
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -124,6 +124,7 @@ export class TripController {
     };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
+    this.walkNow = new WalkNow();
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
     if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
@@ -266,13 +267,16 @@ export class TripController {
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     // Walking: the walk from here, in "now" and in the timeline alike.
-    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network());
+    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now());
+    // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
+    const fromYou =
+      !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
     this.s.set(
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now: this.d.now(),
             location: locationOf(this.d.here?.()),
-            steps: before && this.steps ? this.steps(shown.itinerary, lang, shown.itinerary !== this.planned) : [],
+            steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
           })
         : null,
     );
@@ -297,6 +301,7 @@ export class TripController {
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
+      if (s?.stage === 'walk') this.publish(); // standing still, the arrival moves on
       if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
       return;
     }
