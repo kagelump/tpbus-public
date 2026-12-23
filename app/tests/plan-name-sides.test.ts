@@ -2,9 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { nameSides, nameSize, PlanNames } from '../src/backends/gl-js/plan-name-sides';
 
-const visible = { x0: 0, y0: 112, x1: 390, y1: 390 };
+const around = {
+  screen: { x0: 0, y0: 0, x1: 390, y1: 780 },
+  sheet: { x0: 0, y0: 390, x1: 390, y1: 780 },
+  top: 112,
+  pins: [],
+  rings: [],
+};
 const side = (x: number, y: number, name = 'Taipei City Hall', pins: { x: number; y: number }[] = []) =>
-  nameSides([{ x, y, name }], { visible, pins })[0]?.[0];
+  nameSides([{ x, y, name }], { ...around, pins })[0]?.[0];
 
 describe('nameSides', () => {
   it('hangs a name below its mark where there is room', () => {
@@ -30,21 +36,32 @@ describe('nameSides', () => {
       { x: 265, y: 278, name: 'Taipei Main' },
       { x: 350, y: 288, name: 'Taipei City Hall' },
     ];
-    expect(nameSides(marks, { visible, pins: [{ x: 350, y: 280 }] }).map(s => s?.[0])).toEqual(['bottom', 'top-right']);
+    expect(nameSides(marks, { ...around, pins: [{ x: 350, y: 280 }], rings: marks }).map(s => s?.[0])).toEqual(['bottom', 'top-right']);
   });
   it('names stops in the trip’s order where they cannot all be named', () => {
     const marks = ['One', 'Two', 'Three', 'Four', 'Five', 'Six'].map(n => ({ x: 200, y: 250, name: `${n} Long Street Junction` }));
-    const sides = nameSides(marks, { visible, pins: [] });
+    const sides = nameSides(marks, { ...around, rings: marks });
     expect(sides[0]).not.toBeNull();
     expect(sides.at(-1)).toBeNull();
   });
   it('keeps a name off another stop’s ring and off the rider’s dot', () => {
+    const marks = [{ x: 200, y: 250, name: 'City Hall' }],
+      below = { x: 200, y: 268 };
+    expect(nameSides(marks, { ...around, rings: [below] })[0]![0]).toBe('bottom');
+    expect(nameSides(marks, { ...around, you: below })[0]![0]).toBe('bottom');
+  });
+  it('does not put a name beside another stop, whose name it would seem to be', () => {
     const marks = [
-      { x: 200, y: 250, name: 'City Hall' },
-      { x: 200, y: 268, name: '' },
+      { x: 256, y: 243, name: 'Songjiang Nanjing' },
+      { x: 350, y: 248, name: 'Songshan' },
     ];
-    expect(nameSides(marks, { visible, pins: [] })[0]![0]).toBe('bottom');
-    expect(nameSides(marks.slice(0, 1), { visible, pins: [], you: { x: 200, y: 268 } })[0]![0]).toBe('bottom');
+    const sides = nameSides(marks, { ...around, pins: [{ x: 349, y: 246 }], rings: marks }).map(s => s?.[0]);
+    expect(sides[0]).toBeDefined();
+    expect(sides[1]).toMatch(/^top/);
+  });
+  it('keeps clear of a sheet at the side of a wide screen, and uses the whole height beside it', () => {
+    const wide = { ...around, screen: { x0: 0, y0: 0, x1: 844, y1: 390 }, sheet: { x0: 321, y0: 8, x1: 844, y1: 390 } };
+    expect(nameSides([{ x: 300, y: 340, name: 'Taipei City Hall' }], wide)[0]?.[0]).toBe('top-right');
   });
 });
 
@@ -75,14 +92,17 @@ describe('PlanNames', () => {
     const map = {
       moving: false,
       shift: 0,
+      sheetTop: 390,
       on: (type: string, f: () => void) => void (on[type] = f),
       project: ([x, y]: [number, number]) => ({ x: x + map.shift, y }),
       getPadding: () => ({ top: 112, bottom: 390, left: 0, right: 0 }),
-      getCanvas: () => ({ clientWidth: 390, clientHeight: 780 }),
+      getCanvas: () => ({ clientWidth: 390, clientHeight: 780, getBoundingClientRect: () => ({ left: 0, top: 0 }) }),
       isMoving: () => map.moving,
     };
     const sent: GeoJSON.FeatureCollection[] = [];
-    const names = new PlanNames(map as never, m => void sent.push(m));
+    const names = new PlanNames(map as never, m => void sent.push(m), {
+      getBoundingClientRect: () => ({ left: 0, right: 390, width: 390, top: map.sheetTop, bottom: 780 }) as DOMRect,
+    });
     const sides = () => sent.at(-1)!.features.map(f => f.properties!.sides as unknown[] | undefined);
     return { on, map, sent, names, sides };
   };
@@ -122,5 +142,15 @@ describe('PlanNames', () => {
     on.moveend!();
     vi.advanceTimersByTime(1000);
     expect(sent).toHaveLength(n);
+  });
+  it('moves a name off the sheet when that has moved and the map has not', () => {
+    const { names, map, sides } = setup();
+    names.set(marks(['City Hall', 200, 104]));
+    vi.advanceTimersByTime(1000);
+    expect(sides()[0]![0]).toBe('top');
+    map.sheetTop = 118; // at full
+    names.schedule();
+    vi.advanceTimersByTime(1000);
+    expect(sides()[0]![0]).not.toMatch(/^top/);
   });
 });

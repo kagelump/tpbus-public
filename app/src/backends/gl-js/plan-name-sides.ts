@@ -18,8 +18,8 @@ const CLOSER = 0.08;
 export const PIN_R = 11,
   PIN_EDGE = 2,
   PIN_SIZE = { w: (PIN_R + PIN_EDGE) * 2, h: Math.ceil(PIN_EDGE + PIN_R * (1 + Math.SQRT2)) };
-/** What a name keeps to the edge of the visible map, in px: its halo, and a little air. */
-const EDGE = 4;
+/** What a name keeps to the edge of the visible map, in px: its halo. */
+const EDGE = 2;
 /** The room MapLibre keeps around a name (the layer's `text-padding`) and around the pin (`icon-padding`'s default), in px. */
 export const NAME_PAD = 3;
 const PIN_PAD = 2;
@@ -113,33 +113,44 @@ interface Spot {
 }
 /** What the names have to share the map with. */
 interface Around {
-  /** The map above the sheet and below what floats at its top. */
-  visible: Rect;
+  /** The whole map: a name must not leave it. */
+  screen: Rect;
+  /** The sheet over the map: along the bottom, or a column at the side on a short wide screen. */
+  sheet?: Rect | null;
+  /** Below what floats at the top of the map (the ⋯ button, a trip's pill). */
+  top: number;
   /** The destination's pins. */
   pins: readonly Point[];
+  /** The rings of the trip's stops, named or not, and of its start. */
+  rings: readonly Point[];
   /** The rider's own dot, which is drawn over names. */
   you?: Point | null;
 }
-/** The sides for the `i`th mark's name that are clear of `taken` and leave it whole on the screen above the sheet, first choice first.
- *  Better where no button floats, off the rider's dot, not over another stop's ring, where it would read as that stop's name, and near. */
-function spots(marks: readonly NamedMark[], i: number, { visible, you }: Around, taken: readonly Rect[]): Spot[] {
-  const m = marks[i]!,
-    { w, h } = nameSize(m.name),
-    over = (box: Rect, p: Point) => meet(box, grown({ x0: p.x, y0: p.y, x1: p.x, y1: p.y }, DOT_R));
+const pointRect = (p: Point): Rect => ({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+const gapTo = (box: Rect, p: Point) => Math.hypot(Math.max(box.x0 - p.x, 0, p.x - box.x1), Math.max(box.y0 - p.y, 0, p.y - box.y1));
+/** The sides for a mark's name that are clear of `taken` and leave it whole on the screen, first choice first. Better where no button
+ *  floats, off the rider's dot, not as near another ring as its own, where it would read as that stop's name, and near its own. */
+function spots(m: NamedMark, { screen, top, you, rings }: Around, taken: readonly Rect[]): Spot[] {
+  const { w, h } = nameSize(m.name),
+    others = rings.filter(o => Math.hypot(o.x - m.x, o.y - m.y) > DOT_R * 2);
   return SIDES.map((side, k): Spot => {
     const [anchor, [dx, dy]] = side,
       x0 = m.x + dx * NAME_SIZE - (anchor.includes('left') ? 0 : anchor.includes('right') ? w : w / 2),
       y0 = m.y + (dy - Math.sign(dy) * CLOSER) * NAME_SIZE - (anchor.startsWith('top') ? 0 : anchor.startsWith('bottom') ? h : h / 2),
-      box = { x0, y0, x1: x0 + w, y1: y0 + h };
-    const rings = marks.filter((o, j) => j !== i && Math.hypot(o.x - m.x, o.y - m.y) > DOT_R * 2 && over(box, o)).length;
-    const cost = Math.max(0, visible.y0 - box.y0) + (you && over(box, you) ? 8 : 0) + rings * 10 + (k < NEAR.length ? 0 : 4);
+      box = { x0, y0, x1: x0 + w, y1: y0 + h },
+      own = gapTo(box, m);
+    const cost =
+      Math.max(0, top - box.y0) +
+      (you && meet(box, grown(pointRect(you), DOT_R)) ? 8 : 0) +
+      others.filter(o => gapTo(box, o) <= own).length * 10 +
+      (k < NEAR.length ? 0 : 4);
     return { side, box, cost };
   }).filter(
     ({ box }) =>
-      box.x0 >= visible.x0 + EDGE &&
-      box.x1 <= visible.x1 - EDGE &&
-      box.y0 >= EDGE &&
-      box.y1 <= visible.y1 - EDGE &&
+      box.x0 >= screen.x0 + EDGE &&
+      box.x1 <= screen.x1 - EDGE &&
+      box.y0 >= screen.y0 + EDGE &&
+      box.y1 <= screen.y1 - EDGE &&
       !taken.some(t => meet(grown(box, NAME_PAD), t)),
   );
 }
@@ -148,31 +159,38 @@ export interface NamedMark extends Point {
   name: string;
 }
 /**
- * A side for each name, by index, clear of the pins and of the other names; null (the name is not drawn) where it has none. Names are placed
- * in the trip's order; if that leaves one out, those with the fewest sides to choose from go first, where that names more of them: one at the
- * edge is then not shut in by a neighbour that could go anywhere.
+ * A side for each name, by index, clear of the sheet, the pins and the other names; null (the name is not drawn) where it has none. Names
+ * are placed in the trip's order, and again with the fewest sides to choose from first, so one at the edge is not shut in by a neighbour that
+ * could go anywhere: the order that names more of them wins, then the one with the better sides.
  */
 export function nameSides(marks: readonly NamedMark[], around: Around): (Side | null)[] {
-  const pins = around.pins.map(p => grown({ x0: p.x - PIN_SIZE.w / 2, y0: p.y - PIN_SIZE.h, x1: p.x + PIN_SIZE.w / 2, y1: p.y }, PIN_PAD)),
-    order = marks.map((_, i) => i),
-    named = (sides: (Side | null)[]) => sides.filter(s => s).length;
+  const { sheet } = around,
+    fixed = [
+      ...around.pins.map(p => grown({ x0: p.x - PIN_SIZE.w / 2, y0: p.y - PIN_SIZE.h, x1: p.x + PIN_SIZE.w / 2, y1: p.y }, PIN_PAD)),
+      ...(sheet ? [sheet] : []),
+    ],
+    order = marks.map((_, i) => i);
   const place = (indices: number[]) => {
-    const taken = [...pins],
-      out = marks.map((): Side | null => null);
+    const taken = [...fixed],
+      sides = marks.map((): Side | null => null);
+    let named = 0,
+      cost = 0;
     for (const i of indices) {
-      const clear = spots(marks, i, around, taken);
+      const clear = spots(marks[i]!, around, taken);
       if (!clear.length) continue;
       const best = clear.reduce((a, s) => (s.cost < a.cost ? s : a));
       taken.push(grown(best.box, NAME_PAD));
-      out[i] = best.side;
+      sides[i] = best.side;
+      named++;
+      cost += best.cost;
     }
-    return out;
+    return { sides, named, cost };
   };
   const inOrder = place(order);
-  if (named(inOrder) === marks.length) return inOrder;
-  const choices = marks.map((_, i) => spots(marks, i, around, pins).length),
-    tightFirst = place([...order].sort((a, b) => choices[a]! - choices[b]! || a - b));
-  return named(tightFirst) > named(inOrder) ? tightFirst : inOrder;
+  if (inOrder.named === marks.length && !inOrder.cost) return inOrder.sides;
+  const choices = marks.map(m => spots(m, around, fixed).length),
+    tight = place([...order].sort((a, b) => choices[a]! - choices[b]! || a - b));
+  return tight.named > inOrder.named || (tight.named === inOrder.named && tight.cost < inOrder.cost) ? tight.sides : inOrder.sides;
 }
 
 type Marks = GeoJSON.FeatureCollection<GeoJSON.Point>;
@@ -190,6 +208,8 @@ export class PlanNames {
   constructor(
     private map: Pick<MapLibreMap, 'on' | 'project' | 'getPadding' | 'getCanvas' | 'isMoving'>,
     private send: (marks: Marks) => void,
+    /** Read as it lies when the names are placed: the map's padding does not follow it to full height, nor to the side of a wide screen. */
+    private sheet: Pick<HTMLElement, 'getBoundingClientRect'> | null = document.getElementById('sheet'),
   ) {
     map.on('moveend', () => this.schedule());
     map.on('resize', () => this.schedule());
@@ -201,28 +221,31 @@ export class PlanNames {
     this.schedule();
   }
 
-  private schedule() {
+  /** Place the names again, once things rest: also called when the sheet has moved. */
+  schedule() {
     clearTimeout(this.timer);
     if (this.marks.features.some(f => f.properties!.label)) this.timer = setTimeout(() => this.place(), REST_MS);
   }
 
   private place() {
     if (this.map.isMoving()) return; // the move's own end comes back here
-    const { clientWidth, clientHeight } = this.map.getCanvas(),
-      pad = this.map.getPadding(),
-      visible = {
-        x0: pad.left ?? 0,
-        y0: pad.top ?? 0,
-        x1: clientWidth - (pad.right ?? 0),
-        y1: clientHeight - (pad.bottom ?? 0),
-      };
-    if (visible.y1 <= visible.y0) return; // the sheet covers the map
-    const at = (kind: string) =>
+    const canvas = this.map.getCanvas(),
+      { left, top } = canvas.getBoundingClientRect(),
+      sheet = this.sheet?.getBoundingClientRect(),
+      points = (...kinds: string[]) =>
         this.marks.features
-          .filter(f => f.properties!.kind === kind && (kind !== 'planStop' || f.properties!.label))
+          .filter(f => kinds.includes(f.properties!.kind))
           .map(f => ({ id: idOf(f), name: String(f.properties!.label), ...this.pointOf(f.geometry.coordinates) })),
-      stops = at('planStop'),
-      sides = nameSides(stops, { visible, pins: at('planDestination'), you: this.you && this.pointOf(this.you) });
+      stops = points('planStop').filter(s => s.name),
+      sides = nameSides(stops, {
+        screen: { x0: 0, y0: 0, x1: canvas.clientWidth, y1: canvas.clientHeight },
+        // Hidden, its rectangle is empty, at the corner.
+        sheet: sheet?.width ? { x0: sheet.left - left, y0: sheet.top - top, x1: sheet.right - left, y1: sheet.bottom - top } : null,
+        top: this.map.getPadding().top ?? 0,
+        pins: points('planDestination'),
+        rings: points('planStop', 'planStart'),
+        you: this.you && this.pointOf(this.you),
+      });
     this.sides = new Map(stops.map((s, i) => [s.id, sides[i] ?? null]));
     this.write();
   }
