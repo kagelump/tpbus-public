@@ -1,8 +1,8 @@
 // Device control for the native regression gate: build, find or boot a device, install clean, set permissions, capture logs. Maestro
 // drives the UI; everything that needs the OS (install, permissions, logs, screenshots) goes through simctl or adb here.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 export const APP_ID = 'org.hinoka.tpbus';
@@ -110,11 +110,22 @@ export const ios = {
     );
     return join(derived, `Build/Products/${config}-iphonesimulator/App.app`);
   },
-  /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. */
-  install(dev, app) {
+  /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. `approximate`: a copy
+   *  of the app that asks for an approximate location (simctl cannot turn Precise Location off, and the Simulator's prompt may not offer it). */
+  install(dev, app, { approximate = false } = {}) {
     quiet('xcrun', ['simctl', 'terminate', dev.id, APP_ID]);
     quiet('xcrun', ['simctl', 'uninstall', dev.id, APP_ID]);
-    sh('xcrun', ['simctl', 'install', dev.id, app]);
+    if (!approximate) return void sh('xcrun', ['simctl', 'install', dev.id, app]);
+    const tmp = mkdtempSync(join(tmpdir(), 'tpbus-approximate-'));
+    try {
+      const copy = join(tmp, 'App.app');
+      cpSync(app, copy, { recursive: true, verbatimSymlinks: true });
+      sh('plutil', ['-replace', 'NSLocationDefaultAccuracyReduced', '-bool', 'YES', join(copy, 'Info.plist')]);
+      sh('codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements', copy]); // the edit broke the seal
+      sh('xcrun', ['simctl', 'install', dev.id, copy]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   },
   /** `location`: granted (always, as the reminder asks) or denied. Otherwise the app's first request shows the OS prompt. */
   permissions(dev, { location }) {

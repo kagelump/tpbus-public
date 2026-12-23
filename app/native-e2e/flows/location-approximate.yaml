@@ -1,7 +1,8 @@
 # Only an approximate location allowed (Android's "Approximate", iPhone's Precise Location off): fixes are a kilometre or more wide, so ◎
 # must not wait for a good one and call it a timeout. It shows the area and says what is off, with the way to Settings.
-# On Android the runner grants the permission (coarse only). simctl has no such setting, so on iOS ◎ asks, and the flow turns "Precise"
-# off in the system's own prompt. The app is launched without permissions here: Maestro would grant the precise one.
+# On Android the runner grants the permission (coarse only). simctl has no such setting, so on iOS the runner installs a copy of
+# the app that asks for an approximate location (NSLocationDefaultAccuracyReduced), and the flow allows it in the system's prompt.
+# The app is launched without permissions here: Maestro would grant the precise one.
 appId: org.hinoka.tpbus
 name: location-approximate
 ---
@@ -17,12 +18,8 @@ name: location-approximate
       platform: iOS
     commands:
       - extendedWaitUntil:
-          visible: 'Precise: On'
-          timeout: 15000
-      - tapOn: 'Precise: On'
-      - extendedWaitUntil:
-          visible: 'Precise: Off'
-          timeout: 5000
+          visible: 'Allow While Using App'
+          timeout: 30000
       - tapOn: 'Allow While Using App'
 - extendedWaitUntil:
     visible: 'Precise Location is off\. Turn it on in Settings\.'

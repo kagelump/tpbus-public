@@ -327,7 +327,7 @@ export const FLOWS = [
     file: 'location-approximate.yaml',
     covers: 'only an approximate location allowed: ◎ shows the area and says Precise Location is off, with Open Settings, not a timeout',
     platforms: ['ios', 'android'],
-    permissions: { location: 'approximate' }, // iOS: not set, and the flow answers the system's prompt
+    permissions: { location: 'approximate' }, // iOS: the app asks for no more than this (devices.mjs install), and the flow answers the prompt
     at: XINYI_DUNHUA,
   },
   {
