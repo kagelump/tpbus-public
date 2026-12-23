@@ -7,7 +7,8 @@ import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
-import type { PlanStep } from '../plan/model';
+import { withBuilding, type PlanStep } from '../plan/model';
+import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { StaticIndex } from '../../core/types';
 import type { Itinerary, RideLeg } from '../../core/planner/router';
@@ -107,13 +108,18 @@ export type TripNow =
        */
       next: { kind: 'bus'; label: string; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
     }
+  /** The day's last train or bus left without the rider: nothing to follow. The planner can look for another way. */
+  | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView }
   | { kind: 'finalWalk'; distance: string; place: string }
   | { kind: 'arrived'; place: string; title: string; time: string };
 
 export interface TripView {
   /** The destination pill: "士林夜市" and "~19:20". */
   place: string;
+  /** Empty while no arrival holds (a last train missed). */
   arrive: string;
+  /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace. */
+  late?: string;
   now: TripNow;
   /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
   steps: PlanStep[];
@@ -125,6 +131,8 @@ export interface TripViewContext {
   /** Location on, off (or unsupported), or not allowed. */
   location?: 'on' | 'off' | 'denied';
   steps?: PlanStep[];
+  /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
+  missed?: Missed | null;
 }
 
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -137,7 +145,7 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
 };
 /** A ride end's name: a station's own, else the bus stop's. */
 const endName = (index: Pick<StaticIndex, 'locations'>, e: RideLeg['from'], lang: Lang) =>
-  e.station ? nameFor(lang, e.station.zh, e.station.en) : stopName(index, e.locationId, lang);
+  e.station ? withBuilding(nameFor(lang, e.station.zh, e.station.en), e.locationId, lang) : stopName(index, e.locationId, lang);
 /** A ride's name: a train's line code, a bus's route name. */
 const rideName = (index: Pick<StaticIndex, 'routes'>, l: RideLeg, lang: Lang) =>
   l.kind === 'rail' ? l.line : routeName(index, l.routeId, lang);
@@ -257,7 +265,33 @@ export function tripView(
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
   const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
-  const pill = { place: s.destination.name, arrive, steps: before ? (ctx.steps ?? []) : [] };
+  const steps = before ? (ctx.steps ?? []) : [];
+  const { missed } = ctx;
+  if (missed?.gone) {
+    const { ride } = missed;
+    // Its row names the last one's time.
+    const train = trainView(ride.kind === 'rail' && ride.lastTrainAt ? { ...ride, readyAt: ride.lastTrainAt } : ride, lang);
+    return {
+      place: s.destination.name,
+      arrive: '',
+      steps: [],
+      now: {
+        kind: 'missed',
+        title: train ? tr(lang, '末班車已過', 'Last train gone') : tr(lang, '末班已過', 'Last bus gone'),
+        place: endName(index, ride.from, lang),
+        ...(train ? { train } : { badge: { label: rideName(index, ride, lang), main: true } }),
+      },
+    };
+  }
+  const pill = missed
+    ? {
+        place: s.destination.name,
+        arrive: '',
+        late: lateText(missed.ride, missed.ride.from.locationId !== leg?.from.locationId && endName(index, missed.ride.from, lang), lang),
+        // No arrival time holds: the last row is only where to.
+        steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
+      }
+    : { place: s.destination.name, arrive, steps };
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -376,6 +410,14 @@ export function tripView(
         now: { kind: 'arrived', place: s.destination.name, title: tr(lang, '到了', 'You’re here'), time: taipeiClock(s.arrivedAt ?? 0) },
       };
   }
+}
+
+/** "可能趕不上末班車": the last service that this pace misses; `at`: where, when it is not the next ride's. */
+function lateText(ride: RideLeg, at: string | false, lang: Lang): string {
+  const what = ride.kind === 'rail' ? tr(lang, '末班車', 'the last train') : tr(lang, '末班公車', 'the last bus');
+  return at
+    ? tr(lang, `可能趕不上 ${at} 的${what}`, `You might miss ${what} at ${at}`)
+    : tr(lang, `可能趕不上${what}`, `You might miss ${what}`);
 }
 
 /** The stop strip: up to two passed stops, where the bus is, the stops ahead and the get-off stop (5 dots at most). */

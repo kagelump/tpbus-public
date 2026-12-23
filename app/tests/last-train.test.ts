@@ -1,0 +1,215 @@
+// @vitest-environment happy-dom
+// After Start, the day's last train or bus leaves without the rider: the trip says so and offers a new plan, with no arrival time. And a
+// station's name says which of its two buildings. On the real MRT network (metro.json) and a bus with a last departure.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { distM } from '../src/core/geo';
+import type { Lang } from '../src/core/i18n';
+import { isSecondBuilding, parseMetroNetwork } from '../src/core/metro';
+import { buildTransitNetwork, SAME_STATION_M } from '../src/core/planner/network';
+import { plan, type Itinerary, type PlanEnd, type RailLeg } from '../src/core/planner/router';
+import type { TripFix } from '../src/core/trip/trip';
+import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+import { NAMED_TWICE, optionSteps } from '../src/features/plan/model';
+import { TripController } from '../src/features/trip/controller';
+import { tripPillHtml, tripSheetHtml, TripSheetView } from '../src/features/trip/view';
+
+const metro = parseMetroNetwork(JSON.parse(readFileSync('public/geo/metro.json').toString('utf8')))!;
+const st = (id: string) => {
+  const { lat, lon } = metro.stationById.get(id)!;
+  return { lat, lon };
+};
+const north = (p: { lat: number; lon: number }, m: number) => ({ lat: p.lat + m / 111_195, lon: p.lon });
+const clock = (hhmm: string) => Date.parse(`2026-12-16T${hhmm}:00+08:00`);
+
+/** One bus route past two stops, 05:00 to 23:00 by the timetable, every 10 minutes. */
+const STOPS = { P: { lat: 25.2, lon: 121.7 }, Q: { lat: 25.23, lon: 121.7 } };
+const visits = Object.keys(STOPS).map((s, i) => ({
+  routeId: 'tpe:B',
+  direction: 0,
+  stopId: `tpe:B:${i}`,
+  seq: i + 1,
+  locationId: `tpe:${s}`,
+  name: s,
+}));
+const SVC = { first: '05:00', last: '23:00', peakHeadway: '1010', offPeakHeadway: '1010', note: null };
+const INDEX = {
+  version: 1,
+  builtAt: 0,
+  sourceUpdatedAt: '',
+  locations: Object.fromEntries(
+    Object.entries(STOPS).map(([s, p]) => [`tpe:${s}`, { id: `tpe:${s}`, name: s, address: '', bearing: '', ...p }]),
+  ),
+  routes: { 'tpe:B': { id: 'tpe:B', name: 'B', departure: '', destination: '', operator: '', service: { 0: SVC } } },
+  sequences: { 'tpe:B:0': visits },
+  visitsByLocation: Object.fromEntries(visits.map(v => [v.locationId, [v]])),
+  stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+} as unknown as StaticIndex;
+const NET = buildTransitNetwork(INDEX, metro);
+
+function start(from: PlanEnd, to: PlanEnd, hhmm: string, o: { arm?: boolean; pick?: (it: Itinerary) => boolean; lang?: Lang } = {}) {
+  let now = clock(hhmm);
+  let fix: TripFix | null = null;
+  let onFix: (f: TripFix) => void = () => {};
+  let timers: { at: number; fn: () => void }[] = [];
+  const lang = o.lang ?? 'en';
+  const c = new TripController({
+    index: () => INDEX,
+    network: () => NET,
+    lang: () => lang,
+    now: () => now,
+    arrivals: () => Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult),
+    fix: () => fix,
+    onFix: fn => ((onFix = fn), () => {}),
+    after: (ms, fn) => {
+      const t = { at: now + ms, fn };
+      timers.push(t);
+      return () => void (timers = timers.filter(x => x !== t));
+    },
+  });
+  const it = plan(NET, { from, to, departAt: now }).itineraries.find(o.pick ?? (i => i.legs.some(l => l.kind !== 'walk')))!;
+  expect(it, 'a plan').toBeTruthy();
+  c.start({ name: 'There', ...to }, it, {
+    steps: (i, l, you) => optionSteps(i, INDEX, l, { origin: 'Here', originYou: you, destination: 'There' }),
+    ...(o.arm ? { arm: { origin: from, departAt: null } } : {}),
+  });
+  /** Until `hhmm`, polls every 20 s, with a fix at `p` each time (null: none comes). */
+  const until = async (hhmm: string, p: { lat: number; lon: number } | null) => {
+    while (now < clock(hhmm)) {
+      now += 20_000;
+      if (p) onFix((fix = { ...p, at: now, accuracy: 10 }));
+      const due = timers.filter(t => t.at <= now);
+      timers = timers.filter(t => t.at > now);
+      for (const t of due) t.fn();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    return c.view.get()!;
+  };
+  return { c, it, until };
+}
+const station = (id: string): PlanEnd => ({ ...st(id), station: id });
+const last = (it: Itinerary) => (it.legs.find(l => l.kind === 'rail') as RailLeg).lastTrainAt!;
+
+describe('the last train', () => {
+  it('stays behind: first the walk may miss it, then it has gone; no arrival time either way', async () => {
+    const t = start(station('A1'), station('A12'), '23:20');
+    expect(last(t.it)).toBe(clock('23:38'));
+    const near = north(st('A1'), 700);
+    let v = await t.until('23:22', near);
+    expect([v.now.kind, v.arrive === '', v.late]).toEqual(['walk', false, undefined]);
+    v = await t.until('23:35', near);
+    expect([v.now.kind, v.arrive, v.late]).toEqual(['walk', '', 'You might miss the last train']);
+    const end = v.steps.at(-1)!;
+    expect(end).toMatchObject({ kind: 'place', role: 'destination', time: null, aria: 'There' });
+    v = await t.until('23:41', near);
+    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last train gone', train: { line: 'A' } });
+    expect([v.arrive, v.steps]).toEqual(['', []]);
+    // Planned again, in the sheet; no time in the pill.
+    expect(tripPillHtml(v, 'en')).not.toMatch(/\d\d:\d\d/);
+    expect(tripSheetHtml(v, 'en')).toContain('data-act="again"');
+    expect(tripSheetHtml(v, 'en')).toContain('last 23:38');
+  });
+  it('still on the platform after it left (a fix says so); with no fix since, the rider may be on it', async () => {
+    const seen = start(station('A1'), station('A12'), '23:20');
+    await seen.until('23:37', st('A1'));
+    expect(seen.c.trip!.stage).toBe('wait');
+    expect(seen.c.view.get()!.now.kind).toBe('wait');
+    expect((await seen.until('23:42', st('A1'))).now.kind).toBe('missed');
+
+    const silent = start(station('A1'), station('A12'), '23:20');
+    await silent.until('23:30', st('A1'));
+    const v = await silent.until('23:59', null);
+    expect(v.now.kind).toBe('wait');
+    expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
+  it('caught, it is not missed: on board after its time, the arrival stands', async () => {
+    const t = start(station('A1'), station('A12'), '23:20');
+    await t.until('23:37', st('A1'));
+    const path = (t.it.legs.find(l => l.kind === 'rail') as RailLeg).path;
+    const mid = path[Math.floor(path.length / 3)]!;
+    const v = await t.until('23:50', { lon: mid[0]!, lat: mid[1]! });
+    expect(v.now.kind).toMatch(/ride|getOff/);
+    expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
+  it('an armed trip, away from its start', async () => {
+    const t = start(station('A1'), station('A12'), '23:20', { arm: true });
+    const far = north(st('A1'), 5000);
+    expect((await t.until('23:30', far)).now.kind).toBe('armed');
+    expect((await t.until('23:41', far)).now.kind).toBe('missed');
+  });
+  it('of the line changed to: a late start says where it may be missed, in the walk and on board', async () => {
+    const pick = (i: Itinerary) => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA';
+    const t = start(station('R16'), station('A12'), '23:00', { pick });
+    const v = await t.until('23:20', north(st('R16'), 600));
+    expect([v.arrive, v.late]).toEqual(['', 'You might miss the last train at Taipei Main (Airport MRT)']);
+  });
+});
+
+it('no "first train" once it has left: the next one’s frequency, and an arrival by it', async () => {
+  const t = start(station('A1'), station('A12'), '05:20');
+  const rail = t.it.legs.find(l => l.kind === 'rail') as RailLeg;
+  expect(rail.headwayS, 'the plan waits for the first train').toBeUndefined();
+  const at = (v: { now: { kind: string } }) => (v.now as { train?: { every: string } }).train?.every;
+  const first = new Date(rail.departAt + 8 * 3_600_000).toISOString().slice(11, 16);
+  expect(at(await t.until(first, st('A1')))).toBe('first train');
+  const later = new Date(rail.departAt + 5 * 60_000 + 8 * 3_600_000).toISOString().slice(11, 16);
+  const v = await t.until(later, st('A1'));
+  expect(at(v)).toMatch(/^every \d+ min$/);
+  expect(v.arrive).not.toBe(`~${new Date(t.it.arriveAt + 8 * 3_600_000).toISOString().slice(11, 16)}`);
+});
+
+describe('the last bus', () => {
+  it('gone while the rider stays at the stop: said two minutes on, not as it pulls out', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50');
+    expect(t.it.legs.some(l => l.kind === 'bus')).toBe(true);
+    expect((await t.until('23:00', STOPS.P)).now.kind).toBe('wait');
+    const v = await t.until('23:06', STOPS.P);
+    expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus gone', badge: { label: 'B' } });
+    expect(v.arrive).toBe('');
+  });
+  it('before the day’s first bus: not gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '04:40');
+    expect((await t.until('04:55', STOPS.P)).now.kind).toBe('wait');
+  });
+});
+
+it('Plan again asks the screen for it', () => {
+  const sheet = document.createElement('div');
+  const view = new TripSheetView(sheet, document.createElement('div'), { end: () => {} });
+  let asked = 0;
+  view.again = () => void asked++;
+  view.render({ place: 'X', arrive: '', steps: [], now: { kind: 'missed', title: 'Last bus gone', place: 'P' } }, 'en');
+  sheet.querySelector<HTMLElement>('[data-act="again"]')!.click();
+  expect(asked).toBe(1);
+});
+
+describe('which building of a station', () => {
+  it('is said for every second building that shares the other one’s name', () => {
+    const name = (n: string) => n.replace(/站$/, '');
+    const shared = metro.stations.filter(
+      s =>
+        isSecondBuilding(s.id) &&
+        metro.stations.some(
+          o =>
+            o.complex === s.complex &&
+            !isSecondBuilding(o.id) &&
+            name(o.nameZh) === name(s.nameZh) &&
+            distM(o.lat, o.lon, s.lat, s.lon) > SAME_STATION_M,
+        ),
+    );
+    expect(Object.keys(NAMED_TWICE).sort()).toEqual(shared.map(s => `metro:${s.id}`).sort());
+  });
+  it('in the plan’s steps and after Start, in both languages; the metro line’s building keeps the plain name', async () => {
+    const names = (it: Itinerary, lang: Lang) =>
+      optionSteps(it, INDEX, lang, { origin: 'Here', originYou: false, destination: 'There' }).flatMap(s =>
+        s.kind === 'ride' ? [s.fromStopName] : s.kind === 'place' && s.role === 'alight' ? [s.name] : [],
+      );
+    const out = start(station('A1'), station('A12'), '10:30');
+    expect(names(out.it, 'zh-Hant')[0]).toBe('台北車站（機場捷運）');
+    expect(names(out.it, 'en')[0]).toBe('Taipei Main (Airport MRT)');
+    const v = await out.until('10:32', st('A1'));
+    expect(v.now).toMatchObject({ kind: 'wait', place: 'Taipei Main (Airport MRT)' });
+    expect(names(start(station('BL12'), station('BL18'), '10:30').it, 'zh-Hant')[0]).toBe('台北車站');
+  });
+});

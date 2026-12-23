@@ -494,3 +494,27 @@ body.is-trip #menubtn {
   text-decoration: none;
   display: inline-block;
 }
+/* The day's last train or bus is missed, or will be at this pace: no arrival time, and a way to plan again. */
+#trip-sheet .tp-missed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+#trip-sheet .tp-again {
+  align-self: flex-start;
+}
+#trip-sheet .tp-late {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #a2520f;
+}
+#trip-sheet .tp-late > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
