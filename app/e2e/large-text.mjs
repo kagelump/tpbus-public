@@ -111,6 +111,54 @@ async function check(locale, scale) {
     assert.ok(Math.abs(off) < 2, `${run}: the arrow of #${id} is in the middle of its button (${off} px off)`);
   };
 
+  // ---- search: the keypad's words fit their keys, and an MRT line's disc holds its letters
+  /** The texts of `selector` that run out of their own box, or (`words`) break inside a word. */
+  const outOfBox = (selector, words = false) =>
+    page.locator(selector).evaluateAll(
+      (els, words) =>
+        els
+          .filter(el => el.checkVisibility() && el.textContent.trim())
+          .filter(el => {
+            const box = el.getBoundingClientRect(),
+              range = document.createRange();
+            range.selectNodeContents(el);
+            const r = range.getBoundingClientRect();
+            if (r.top < box.top - 1 || r.bottom > box.bottom + 1 || r.left < box.left - 1 || r.right > box.right + 1) return true;
+            const text = el.firstChild;
+            if (!words || text.nodeType !== Node.TEXT_NODE) return false;
+            return [...text.data.matchAll(/[A-Za-z]+/g)].some(m => {
+              range.setStart(text, m.index);
+              range.setEnd(text, m.index + m[0].length);
+              return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size > 1;
+            });
+          })
+          .map(el => el.textContent),
+      words,
+    );
+  await page.locator('#q').tap();
+  await page.locator('#routekeys.is-up .rk-trunk').waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(600); // the home sheet has faded out of the picture
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad.png`, outDir).pathname });
+  // (A digit's line is taller than its key at 2.0, but not the digit.)
+  assert.deepEqual(await outOfBox('#routekeys .rk-key:not(.rk-digit)', true), [], `${run}: the keypad's words fit their keys`);
+  for (const panel of ['trunks', 'more']) {
+    await page
+      .locator(panel === 'trunks' ? '#routekeys .rk-trunk' : '#routekeys .rk-pad .rk-fn')
+      .first()
+      .tap();
+    await page.locator('#routekeys .rk-grid .rk-key').first().waitFor({ timeout: 15_000 });
+    await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad-${panel}.png`, outDir).pathname });
+    assert.deepEqual(await outOfBox('#routekeys .rk-key', true), [], `${run}: the words of "${panel}" fit their keys`);
+    await page.locator('#routekeys .rk-back').tap();
+    await page.locator('#routekeys .rk-trunk').waitFor();
+  }
+  await page.locator('#q').fill(locale === 'en-US' ? 'zhongxiao' : '忠孝');
+  await page.locator('#results .ms-disc').first().waitFor({ timeout: 15_000 });
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-search.png`, outDir).pathname });
+  assert.deepEqual(await outOfBox('#results .ms-disc'), [], `${run}: a line's letters are inside its disc`);
+  await page.locator('#q-back').tap();
+  await page.waitForFunction(() => !/search-(full|text|leaving)|keys-up/.test(document.body.className));
+
   // ---- a stop
   await page.evaluate(() => {
     const app = window.__tpbus;

@@ -25,12 +25,70 @@ html[data-text] #route-sheet .rd-back {
   font-size: calc(26px * var(--grow-title));
 }
 
-/* ---- the search box's hint; what a rider types keeps the full size */
-html[data-text] #q::placeholder {
-  font-size: calc(16px * var(--grow-title));
+/* ---- the search boxes' hints; what a rider types keeps the full size */
+html[data-text] :is(#q, #plan-picker .pk-input)::placeholder {
+  font-size: calc(16px * var(--grow-map));
 }
-html[data-text] #q:placeholder-shown {
+html[data-text] :is(#q, #plan-picker .pk-input):placeholder-shown {
   text-overflow: ellipsis;
+}
+/* An MRT line's disc grows with its letters. */
+html[data-text] .ms-disc {
+  min-width: 2.35em;
+  height: 1.8em;
+  border-radius: 0.9em;
+  font-size: calc(11px * var(--grow-title));
+}
+html[data-text] .ms-disc:is(.is-small, .is-hit) {
+  min-width: 2.2em;
+  height: 1.6em;
+  font-size: calc(10px * var(--grow-title));
+}
+
+/* ---- the route keypad: its height is fixed, so its words fit their keys. Digits, one to a key, grow in full. Chinese names are two or
+   three letters and stay larger than English ones ("Zhongxiao" is one word in a third of the panel). */
+html[data-text] #routekeys {
+  --grow-key: var(--grow-time);
+  --grow-name: var(--grow-time);
+}
+html[data-text]:lang(en) #routekeys {
+  --grow-key: var(--grow-title);
+  --grow-name: var(--grow-map);
+}
+html[data-text] .rk-main .rk-key,
+html[data-text] .rk-prefix .rk-key,
+html[data-text] .rk-grid .rk-key {
+  padding-inline: 2px;
+}
+html[data-text] .rk-pre {
+  font-size: calc(17px * var(--grow-key));
+}
+html[data-text] .rk-fn {
+  font-size: calc(16px * var(--grow-key));
+}
+html[data-text] .rk-trunk {
+  font-size: calc(16px * var(--grow-name));
+}
+html[data-text] .rk-slot {
+  font-size: calc(18px * var(--grow-name));
+}
+html[data-text] :is(.rk-trunk-key, .rk-word) {
+  font-size: calc(17px * var(--grow-name));
+}
+html[data-text] :is(.rk-slot, .rk-trunk-key, .rk-word).is-long {
+  font-size: calc(14px * var(--grow-name));
+}
+html[data-text] .rk-word.is-xlong {
+  font-size: calc(12.5px * var(--grow-name));
+}
+html[data-text] .rk-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+html[data-text] .rk-panel-head h2 {
+  font-size: calc(17px * var(--grow-key));
+}
+html[data-text] .rk-back {
+  font-size: calc(16px * var(--grow-key));
 }
 
 /* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
