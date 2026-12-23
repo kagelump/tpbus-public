@@ -163,12 +163,12 @@ async function quickBackKeepsTheOrder() {
       const box = cards.getBoundingClientRect();
       const buses = [...document.querySelectorAll('#card-content .bus:not(.ph)')];
       const card = buses.find(b => b.getBoundingClientRect().top >= box.top);
-      card.focus({ preventScroll: true });
-      const state = { scroll: cards.scrollTop, order: buses.map(b => b.dataset.focusKey) };
-      card.click();
-      return state;
+      const { left, top, width } = card.getBoundingClientRect();
+      return { scroll: cards.scrollTop, order: buses.map(b => b.dataset.focusKey), x: left + width / 2, y: top + 20 };
     });
     assert.ok(before.scroll > 0, 'the busy stop must overflow at full');
+    // A real press, not click(): the touch on the way out must hold nothing either.
+    await page.mouse.click(before.x, before.y);
     await page.waitForFunction(() => window.__tpbus.screen === 'route');
     // Every order the cards are painted in from here on, not only the last.
     await page.evaluate(() => {

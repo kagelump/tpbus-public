@@ -64,9 +64,10 @@ export class StopTiles {
     const touched = () => (this.touchAt = this.now());
     cards.addEventListener('pointerdown', () => ((this.down = true), touched()), { passive: true });
     for (const type of ['wheel', 'keydown']) cards.addEventListener(type, touched, { passive: true });
-    // Only a scroll that follows the person's own touch on this side: the app scrolls the cards too (to the top as a stop opens, back to
-    // where they were left on Back), and closing a stop that was scrolled sends a scroll event of its own.
-    cards.addEventListener('scroll', () => this.touchAt > -Infinity && touched(), { passive: true });
+    // Before a side's first sort only a scroll that follows the person's own touch on it: the app scrolls the cards too (to the top as a
+    // stop opens, back to where they were left on Back), and closing a stop that was scrolled sends a scroll event of its own. Once
+    // sorted, any scroll: a screen reader's sends no touch.
+    cards.addEventListener('scroll', () => (this.sorted || this.touchAt > -Infinity) && touched(), { passive: true });
     // The finger may lift anywhere (or the browser takes it for a scroll): the hold runs HOLD_MS from then.
     for (const type of ['pointerup', 'pointercancel'])
       cards.ownerDocument.addEventListener(type, () => this.down && ((this.down = false), touched()), { passive: true });
