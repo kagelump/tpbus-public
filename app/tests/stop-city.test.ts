@@ -1,6 +1,6 @@
 // core/stop-city: which city or county a stop stands in, from the thinned outlines.
 import { describe, expect, it } from 'vitest';
-import { cityOf, onePerPlace } from '../src/core/stop-city';
+import { cityOf, onePerPlace, streetEn } from '../src/core/stop-city';
 import type { Place } from '../src/core/types';
 
 const at = (id: string, lat: number, lon: number) => cityOf({ lat, lon, locations: [{ id }] } as unknown as Place);
@@ -38,5 +38,27 @@ describe('onePerPlace', () => {
     const shops = [row('7-Eleven', 25.034), row('7-Eleven', 25.03445), row('7-Eleven', 25.0351)];
     expect(onePerPlace(shops)).toHaveLength(3);
     expect(onePerPlace(shops, 200)).toHaveLength(1);
+  });
+});
+
+describe('streetEn', () => {
+  it('gives the street up to its number, without the note after it', () => {
+    expect(streetEn('中山路一段51號同向')).toBe('中山路一段51號');
+    expect(streetEn('仁愛路四段上近逸仙路同向')).toBe('仁愛路四段');
+    expect(streetEn('瑞芳區金光路保民堂牌樓前')).toBe('瑞芳區金光路');
+    expect(streetEn('民族街12巷3弄65對面')).toBe('民族街12巷3弄');
+    expect(streetEn('介壽路三段')).toBe('介壽路三段');
+    expect(streetEn('Zhonghua Rd. Sec. 1')).toBe('Zhonghua Rd. Sec. 1');
+  });
+  it('makes no street of a word that only has 路, 街 or 大道 in it', () => {
+    expect(streetEn('三重區車路頭街111號')).toBe('三重區車路頭街111號');
+    expect(streetEn('大道路91號對面')).toBe('大道路91號');
+    expect(streetEn('市民大道一段209號旁')).toBe('市民大道一段209號');
+    expect(streetEn('坪頂路59116號路燈旁')).toBe('坪頂路');
+    for (const lamp of ['淡水路燈', '永興村路燈', '路燈定位編號546021旁']) expect(streetEn(lamp), lamp).toBe('');
+  });
+  it('leaves out an address that names its city, or the side of a terminal', () => {
+    expect(streetEn('新北市板橋區文化路')).toBe('');
+    expect(streetEn('站前路下車處')).toBe('');
   });
 });

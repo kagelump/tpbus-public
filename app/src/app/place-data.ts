@@ -4,11 +4,32 @@
 import type { Lang } from '../core/i18n';
 import { addPack, readSource } from '../core/places/address-book';
 import { districtAt } from '../core/places/gazetteer';
-import { addressSources, searchPlaces, type AddressRank } from '../core/places/place-search';
+import { addressSources, searchPlaces, type AddressRank, type PlaceHit } from '../core/places/place-search';
 import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
 import { placeRows } from '../features/search/place-rows';
 import type { PlaceRow } from '../features/search/places';
 import { fetchPlaceFile } from './places-fetch';
+
+/** A train station asked for with the other words for "station" (台北火車站: 台北車站); none when the query names no such station. */
+export function otherStation(q: string): string[] {
+  if (/.火車站/u.test(q)) return [q.replace('火車站', '車站')];
+  if (/[^火公汽]車站/u.test(q)) return [q.replace('車站', '火車站')];
+  const en = /^(?!(?:rail(?:way)?|train)\s+sta)(.*?\S)\s+((?:rail(?:way)?|train)\s+)?sta(?:tion|\.)?\s*$/i.exec(q);
+  return en ? ['', 'Railway ', 'Train '].map(w => `${en[1]} ${w}Station`).filter(o => o.toLowerCase() !== q.trim().toLowerCase()) : [];
+}
+
+/** `find`'s hits for a query, and for the other words for a train station: places wholly named by either first, then the query's own. */
+export function findStation(q: string, limit: number, find: (q: string) => PlaceHit[]): PlaceHit[] {
+  const hits = find(q);
+  const seen = new Set(hits.flatMap(h => (h.kind === 'poi' ? [h.id] : [])));
+  const more = otherStation(q)
+    .flatMap(find)
+    .filter(h => h.kind === 'poi' && !seen.has(h.id) && seen.add(h.id));
+  if (!more.length) return hits;
+  const whole = (h: PlaceHit) => h.kind !== 'poi' || h.match === 0;
+  const rest = (h: PlaceHit) => !whole(h);
+  return [...hits.filter(whole), ...more.filter(whole), ...hits.filter(rest), ...more.filter(rest)].slice(0, limit);
+}
 
 export class PlaceData {
   private readonly places: Places;
@@ -36,7 +57,8 @@ export class PlaceData {
     this.rankOf.delete(key);
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
-    return placeRows(this.places, searchPlaces(this.places.index, q, rank), lang, from);
+    const hits = findStation(q, limit, o => searchPlaces(this.places.index, o, rank));
+    return placeRows(this.places, hits, lang, from);
   }
 
   /** The district a point is in (大安區, "Da'an District"); '' outside Taiwan. */
