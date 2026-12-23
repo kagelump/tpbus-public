@@ -116,7 +116,8 @@ not at all), so every screenshot a flow names `map-*` must show detail in the ma
 the map 0.6), the loading screen 0.12, a white page 0.
 
 Before each `map-*` screenshot a flow runs `common/map-drawn.yaml`: it asks the runner (over local http, `MAP_WAIT`) until the map area
-passes that same test, for at most about 48 s, then waits for the screen to stop changing. Basemap tiles come from the network and
+passes that same test, for at most about 48 s, then waits for the screen to stop changing, then
+asks once more (a map that moves to the rider's place can look drawn first and go blank after). Basemap tiles come from the network and
 `waitForAnimationToEnd` alone returns while they are still downloading (a loading map does not change on screen); on a CI emulator
 they took longer than a flow's own steps. A map that never draws still fails the screenshot check. `maestro.out` notes each wait
 (`map wait: detail … after … s`). Run by hand without the runner, the flow skips the ask.
