@@ -25,6 +25,7 @@ export const FLOW_COST_S = {
   'back-vs-close': 27,
   'route-rows': 25,
   'ota-hold-back': 25,
+  'search-composing': 25,
   'route-keypad': 24,
   'a11y-axe': 20,
 };

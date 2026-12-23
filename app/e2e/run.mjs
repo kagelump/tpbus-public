@@ -55,6 +55,7 @@ const FLOWS = [
   ['home-offline', 'e2e/home-offline.mjs', '/'], // no signal: home's times stay and say how old they are; back online it asks at once; a finger resting after a scroll holds it
   ['ota-hold-back', 'e2e/ota-hold-back.mjs', '/'], // Android: an OTA bundle needing a newer binary is never downloaded; the bilingual update note with the Play link, Later, gone after the store update; a compatible one is taken
   ['route-keypad', 'e2e/route-keypad.mjs', '/'], // bus route keypad keys, suffix/⌫, 幹線 picker, Escape order, keyboard switch, side setting, nearby
+  ['search-composing', 'e2e/search-composing.mjs', '/'], // search and the planner's search while an input method composes: Latin letters are searched, 注音 and 倉頡 wait for the character, 拼音 settles; the composition and the focus stay
   ['focus-loss', 'e2e/focus-loss.mjs', '/'], // focus survives refresh
   ['keyboard-journey', 'e2e/keyboard-journey.mjs', '/'], // keyboard-only journey via the ⋯ menu, 44 px targets, 320 px / 200% reflow, both languages
   ['a11y-axe', 'e2e/a11y-axe.mjs', '/?fixture'], // #10: axe-core (no serious/critical) on home, search, stop, route, ⋯, favourites, About, reminder in both languages; keyboard walk with focus rings
