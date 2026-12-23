@@ -244,8 +244,15 @@ function stopsFailedNote(v: HomeView, pane: 'glance' | 'panel'): string {
   const btn = busy ? tr(lang, '重試中…', 'Retrying…') : tr(lang, '重試', 'Retry');
   return `<div class="home-note" role="note"><span class="hn-text"><b>${stopsFailedText(lang)}</b><small>${tr(lang, '最近的站牌可能沒有列出', 'The closest stops may not be listed')}</small></span><button type="button" class="hn-btn" data-home-action="retry-stops" data-focus-key="home:action:retry-stops:${pane}"${busy ? ' aria-busy="true"' : ''}>${btn}</button></div>`;
 }
-const missingStops = ({ model, stopsFailed }: HomeView): boolean =>
-  !!stopsFailed && model.nearby.filter(s => isScheduledId(s.locationId)).length * 2 >= model.nearby.length;
+/** Most of the stops listed are other counties', which load on demand; or none is listed. */
+const mostlyScheduled = ({ model }: HomeView): boolean =>
+  model.nearby.filter(s => isScheduledId(s.locationId)).length * 2 >= model.nearby.length;
+const missingStops = (v: HomeView): boolean => !!v.stopsFailed && mostlyScheduled(v);
+/** Under the cards while the county is still loading: a coach stop the app always has can be the only card, and is not the nearest stop. */
+const moreStopsNote = (v: HomeView): string =>
+  v.moreArriving && !missingStops(v) && mostlyScheduled(v)
+    ? `<p class="home-hint">${tr(v.lang, '正在載入附近更多站牌…', 'Loading more stops near you…')}</p>`
+    : '';
 
 /**
  * What stands where the cards would. Nothing when stops did not load: the note above says so, and "no stops" would not be true. While
@@ -297,6 +304,8 @@ export interface HomeView extends EtaContext {
   staleData?: { builtAt: number } | null;
   /** Stops for where the map is may still arrive: an empty list is not the answer yet. */
   stopsArriving?: boolean;
+  /** The origin's own county is still loading: cards already up may not be the nearest stops. */
+  moreArriving?: boolean;
   /** Stops around the origin did not load: the list is not all there is. */
   stopsFailed?: boolean;
   /** A newer version needs an app update from the store: which store, and its page. */
@@ -337,7 +346,7 @@ export function renderHomeGlance(v: HomeView): string {
       ? `<div class="hc-dots" aria-hidden="true">${model.carousel.map((_, i) => `<i data-i="${i}"${i === 0 ? ' class="on"' : ''}></i>`).join('')}</div>`
       : '';
   const carousel = slots
-    ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}`
+    ? `<div class="hc-track" role="list" aria-label="${esc(tr(lang, '已加星號與最近的站位', 'Starred and nearest boarding sides'))}">${slots}</div>${dots}${moreStopsNote(v)}`
     : model.origin
       ? emptyNearby(v)
       : noOriginHint(model, v.location, lang);

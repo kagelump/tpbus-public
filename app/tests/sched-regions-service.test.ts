@@ -82,6 +82,7 @@ describe('SchedRegions', () => {
     s.adopt(['aaa']);
     expect(s.svc.arriving).toBe(false);
     s.svc.near({ lat: 24.55, lon: 121.15 });
+    expect(s.svc.arrivingNear).toBe(true);
     expect(s.svc.arriving).toBe(true); // at once: the sheet that is painting says loading, not that there are none
     await s.clock.advanceAsync(REGION_VIEW_DEBOUNCE_MS);
     await flushMicrotasks();
@@ -103,6 +104,8 @@ describe('SchedRegions', () => {
     await flushMicrotasks();
     expect(s.asked).toHaveLength(1);
     expect(s.svc.arriving).toBe(false);
+    await s.rest(inBbb); // nor does a pan elsewhere ask for it again
+    expect(s.asked[1]).toEqual(['bbb']);
   });
 
   it('is loading while an ask for a region not yet laid is in flight, and says when none is any more', async () => {

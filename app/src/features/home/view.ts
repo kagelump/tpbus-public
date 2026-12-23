@@ -67,7 +67,13 @@ export interface HomePanelDeps {
   staleData?(): { builtAt: number } | null;
   /** The counties' stops, loaded on demand (services/sched-regions): where the sheet ranks from, whether some may
    *  still arrive or did not load, and asking again. */
-  regions?: { readonly arriving: boolean; near?(at: LatLon | null): void; failedAt(at: LatLon): boolean; retry(): Promise<void> };
+  regions?: {
+    readonly arriving: boolean;
+    readonly arrivingNear?: boolean;
+    near?(at: LatLon | null): void;
+    failedAt(at: LatLon): boolean;
+    retry(): Promise<void>;
+  };
   /** A newer version needs an app update from the store, or null. */
   nativeUpdate?(): { store: 'ios' | 'android'; href: string } | null;
   /** The person put the update note away. */
@@ -561,6 +567,7 @@ export class HomePanel {
       deviceClock: this.deps.deviceClock?.() ?? null,
       staleData: this.deps.staleData?.() ?? null,
       stopsArriving: this.deps.regions?.arriving ?? false,
+      moreArriving: this.deps.regions?.arrivingNear ?? false,
       stopsFailed: !!o && (this.deps.regions?.failedAt(o) ?? false),
       nativeUpdate: this.deps.nativeUpdate?.() ?? null,
       location: this.location,

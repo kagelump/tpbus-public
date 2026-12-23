@@ -71,6 +71,8 @@ export interface ScenePresenterCallbacks {
     point: { x: number; y: number },
     stop: { placeId: Id; locationId: Id } | null,
   ) => void;
+  /** The person touched the map: a tap (on anything, or on nothing), a long press or the start of a gesture. */
+  onTouched?: () => void;
   onGestureStarted?: (axes: readonly ('center' | 'zoom' | 'bearing' | 'tilt')[], camera: CameraAxes) => void;
   onGestureEnded?: (axes: readonly ('center' | 'zoom' | 'bearing' | 'tilt')[], camera: CameraAxes) => void;
   onCameraSettled?: (camera: CameraAxes, userInitiated: boolean) => void;
@@ -503,6 +505,7 @@ export class ScenePresenter {
 
     if (event.generation !== this.generation) return;
 
+    if (event.kind === 'tap' || event.kind === 'longPress' || event.kind === 'cameraGestureStarted') this.callbacks.onTouched?.();
     switch (event.kind) {
       case 'sceneApplied':
         return;

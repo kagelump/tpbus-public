@@ -330,6 +330,8 @@ export class RendererMapHost implements MapHost, CameraHostPort {
   onLocationTap: (locationId: string) => void = () => {};
   onStopChoose: (options: TapDot[]) => void = () => {};
   onEmptyTap: () => boolean = () => false;
+  /** The person touched the map. A native map keeps these touches from the page, which hears no `pointerdown`. */
+  onTouched: () => void = () => {};
   /** A long press on the map (the GL JS renderer only, for now): the planner's dropped pin. */
   onLongPress: (
     coordinate: readonly [number, number],
@@ -541,6 +543,7 @@ export class RendererMapHost implements MapHost, CameraHostPort {
           if (hidden.length && coordinate && absorbedByHiddenFocus(hidden, [coordinate[0], coordinate[1]], this.camera().zoom)) return;
           if (!this.onEmptyTap()) this.onEmptyMapTap();
         },
+        onTouched: () => this.onTouched(),
         onGestureStarted: (axes, cam) => {
           this.gestureStart = toCamera(cam);
           this.cam.gestureStarted();

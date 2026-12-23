@@ -411,6 +411,19 @@ describe('zero-state sheet markup', () => {
     expect(cards).not.toContain('載入站牌資料…');
   });
 
+  it('with only a coach stop listed while its county loads, says that more are coming; among city stops it says nothing', () => {
+    const html = (id: string, o = {}) => {
+      const s = side({ locationId: id });
+      return renderHomeGlance(
+        view({ model: model({ carousel: [s], nearby: [s] }), lang: 'en', stopsArriving: true, moreArriving: true, ...o }),
+      );
+    };
+    expect(html('thb:L1')).toContain('Loading more stops near you…');
+    expect(html('thb:L1', { moreArriving: false })).not.toContain('Loading more');
+    expect(html('thb:L1', { stopsFailed: true })).not.toContain('Loading more'); // the retry note says it
+    expect(html('tpe:L1')).not.toContain('Loading more');
+  });
+
   it('when stops here did not load, says so with a retry and never that there are none', () => {
     const coach = side({ locationId: 'thb:L1', distanceM: 1200 }),
       city = side({ locationId: 'tpe:L1' });

@@ -459,6 +459,7 @@ export function bootstrap(env: AppEnv): void {
     bikeTap: new Channel<[stationId: string]>(),
     /** A tap on bare map: a subscriber that closes a card claims it (the host then skips its own empty-map handling). */
     emptyTap: new ClaimChannel<[]>(),
+    touched: new Channel<[]>(),
     /** A long press on the map (the GL JS renderer): the planner's dropped pin. */
     longPress: new Channel<
       [coordinate: readonly [number, number], point: { x: number; y: number }, stop: { placeId: string; locationId: string } | null]
@@ -485,6 +486,7 @@ export function bootstrap(env: AppEnv): void {
     onStopChoose: mapEvents.stopChoose,
     onBikeStationTap: mapEvents.bikeTap,
     onEmptyTap: mapEvents.emptyTap,
+    onTouched: mapEvents.touched,
     onLongPress: mapEvents.longPress,
   });
   bindSlots(ctl, { onFrame: sheetEvents.frame, onReleaseToPeek: sheetEvents.releaseToPeek });
@@ -4290,6 +4292,7 @@ export function bootstrap(env: AppEnv): void {
     now: () => Date.now(),
   });
   const stopLaunchOnTouch = () => launch.stop();
+  mapEvents.touched.on(stopLaunchOnTouch); // a native map's touches never reach the page
   for (const ev of ['pointerdown', 'wheel', 'keydown'])
     document.addEventListener(ev, stopLaunchOnTouch, { capture: true, once: true, passive: true }); // someone is already using the map: never yank it away
   trackInputModality(); // no focus rings after a touch or click until a key moves focus

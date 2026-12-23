@@ -113,12 +113,19 @@ export class SchedRegions {
     const laid = this.d.laid();
     return [...this.inView(this.known), ...this.around(this.known)].some(id => !laid.includes(id));
   }
-  private inView({ regions }: Regions, max?: number): string[] {
-    return this.view ? regionsInView(regions, this.view.bounds, this.view.zoom, max) : [];
+  /** As `arriving`, for the place the sheet ranks from alone: its own county is not all there yet. */
+  get arrivingNear(): boolean {
+    const laid = this.d.laid();
+    return this.arriving && this.around(this.known).some(id => !laid.includes(id));
   }
-  /** The regions whose box holds the place the sheet ranks from. */
+  private inView({ regions }: Regions): string[] {
+    return this.view ? regionsInView(regions, this.view.bounds, this.view.zoom) : [];
+  }
+  /** The regions whose box holds the place the sheet ranks from, without those that did not load: the retry has them. */
   private around({ regions }: Regions, max?: number): string[] {
-    return this.at ? regionsInView(regions, pointBounds(this.at.lon, this.at.lat), REGION_MIN_ZOOM, max) : [];
+    if (!this.at) return [];
+    const open = regions.filter(r => !this.failed.has(r.id));
+    return regionsInView(open, pointBounds(this.at.lon, this.at.lat), REGION_MIN_ZOOM, max);
   }
 
   /** Stops at `at` may be missing: a region whose box holds it did not load, or which regions there are could not be read. */
@@ -189,8 +196,7 @@ export class SchedRegions {
   near(at: LatLon | null): void {
     this.at = at;
     const laid = this.d.laid();
-    if (!this.viewTimer && this.around(this.known).some(id => !laid.includes(id) && !this.wanted.includes(id) && !this.failed.has(id)))
-      this.askSoon();
+    if (!this.viewTimer && this.around(this.known).some(id => !laid.includes(id) && !this.wanted.includes(id))) this.askSoon();
   }
   private askSoon() {
     this.viewTimer?.();
@@ -246,7 +252,8 @@ export class SchedRegions {
     const pinned = [...new Set([...extra, ...regionsOfIds(rs, this.d.pinnedIds(), this.d.laid())])];
     const room = (used: number) => Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - used));
     const kept = [...new Set([...pinned, ...this.around(rs, room(pinned.length))])];
-    const ids = [...new Set([...kept, ...this.inView(rs, room(kept.length))])];
+    const inView = this.inView(rs).filter(id => !kept.includes(id));
+    const ids = [...kept, ...inView.slice(0, room(kept.length))];
     if (!ids.length) {
       const first = !this.answered;
       this.answered = true;
