@@ -190,6 +190,21 @@ function arrowInButton() {
   const off = (at.top + at.bottom - box.top - box.bottom) / 2;
   return box.height > 0 && Math.abs(off) < 2 ? '' : `the Back arrow is ${off} px off the middle of its button (${box.height} px high)`;
 }
+/** At the largest text size, an MRT line's letters are inside its disc (made here: the station rows are in search). */
+function lettersInDisc() {
+  const disc = document.createElement('span');
+  disc.className = 'ms-disc is-hit';
+  disc.style.cssText = 'position: fixed; display: inline-grid; place-items: center; line-height: 1; box-sizing: border-box';
+  disc.textContent = 'BL';
+  document.body.append(disc);
+  const text = document.createRange();
+  text.selectNodeContents(disc);
+  const letters = text.getBoundingClientRect(),
+    box = disc.getBoundingClientRect();
+  disc.remove();
+  const fits = letters.height > 12 && letters.top >= box.top && letters.bottom <= box.bottom && letters.width <= box.width;
+  return fits ? '' : `an MRT disc is ${box.width} x ${box.height} px around letters of ${letters.width} x ${letters.height} px`;
+}
 /** The planner has no bus to time at night (the emulator runs on the real clock). */
 const atNight = { noTimes: true };
 /** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
@@ -377,7 +392,7 @@ export const FLOWS = [
       // The largest size: a next arrival is whole with no drag (ui/large-text.css)
       { display: { fontScale: 2 } },
       {
-        page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})() || (${arrowInButton})()`,
+        page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})() || (${arrowInButton})() || (${lettersInDisc})()`,
         shot: 'stop-largest-text',
       },
       { display: { fontScale: 1.3 } },

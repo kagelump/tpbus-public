@@ -2,8 +2,9 @@
 
 /**
  * The text size an Android rider set (Settings → Display → Font size), as the app's WebView applies it: `WebSettings.textZoom` multiplies
- * every font size and every fixed line height, and nothing else. Chromium has no switch for it on a desktop, so this rewrites those two in
- * each stylesheet, and in those the app adds later (a screen's chunk brings its own). The native flow checks the real one.
+ * every font size and every fixed line height, and nothing else. A box sized in `em` does not grow: it is measured from the font size
+ * before the zoom. Chromium has no switch for it on a desktop, so this rewrites them in each stylesheet, and in those the app adds later
+ * (a screen's chunk brings its own). The native flow checks the real one.
  * Self-contained: it runs in the page, from its source.
  */
 export function zoomText(scale) {
@@ -13,8 +14,23 @@ export function zoomText(scale) {
     const v = style.getPropertyValue(prop);
     if (LENGTH.test(v)) style.setProperty(prop, `calc((${v}) * ${scale})`, style.getPropertyPriority(prop));
   };
+  const BOX =
+    /^((min-|max-)?(width|height|inline-size|block-size)|(margin|padding|inset)(-.+)?|top|right|bottom|left|(row|column)-gap|border-.+-radius)$/;
+  const unzoomBoxes = style => {
+    for (const prop of [...style]) {
+      if (!BOX.test(prop)) continue;
+      const v = style.getPropertyValue(prop);
+      if (/\dem\b/.test(v))
+        style.setProperty(
+          prop,
+          v.replace(/-?[\d.]+em\b/g, em => `calc(${em} / ${scale})`),
+          style.getPropertyPriority(prop),
+        );
+    }
+  };
   const walk = rules => {
     for (const rule of rules) {
+      if (rule.style) unzoomBoxes(rule.style);
       if (rule.style) for (const prop of ['font-size', 'line-height']) zoom(rule.style, prop);
       if (rule.cssRules) walk(rule.cssRules);
     }

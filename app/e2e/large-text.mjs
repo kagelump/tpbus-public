@@ -93,6 +93,10 @@ async function check(locale, scale) {
     return { text: pen.measureText(q.placeholder).width, room: q.clientWidth };
   });
   if (locale === 'en-US') assert.ok(hint.text <= hint.room, `${run}: the search hint is whole (${JSON.stringify(hint)})`);
+  const short = await page
+    .locator('#home .hc >> nth=0 >> .he .r')
+    .evaluateAll(els => els.filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.textContent));
+  assert.deepEqual(short, [], `${run}: the first card's route names are whole`);
   const handle = page.locator('#home-handle');
   await handle.click();
   await whole('home', 'mid');
@@ -152,8 +156,15 @@ async function check(locale, scale) {
     await page.locator('#routekeys .rk-back').tap();
     await page.locator('#routekeys .rk-trunk').waitFor();
   }
+  // Digits bring other names to the keys beside them ("212 直", "Express").
+  await page.locator('#q').fill('212');
+  await page.waitForFunction(() => document.querySelector('#routekeys .rk-slot:not(.is-empty)')?.textContent.trim());
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-keypad-digits.png`, outDir).pathname });
+  assert.deepEqual(await outOfBox('#routekeys .rk-key:not(.rk-digit)', true), [], `${run}: the keys after two digits`);
   await page.locator('#q').fill(locale === 'en-US' ? 'zhongxiao' : '忠孝');
   await page.locator('#results .ms-disc').first().waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(400); // the results have faded in
   await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-search.png`, outDir).pathname });
   assert.deepEqual(await outOfBox('#results .ms-disc'), [], `${run}: a line's letters are inside its disc`);
   await page.locator('#q-back').tap();
