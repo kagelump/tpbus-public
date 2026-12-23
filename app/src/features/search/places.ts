@@ -45,7 +45,8 @@ export interface PlaceRow {
   approx: boolean;
   /** Its county's house numbers are still loading: the row waits, disabled. */
   pending: boolean;
-  /** `pending`, and they just failed to load: the row stays disabled, and the list offers to try again. */
+  /** House numbers this search needs just failed to load: a `pending` row stays disabled, nearer addresses may be missing from the
+   *  list, and it offers to try again. */
   failed?: boolean;
   /** In Taipei or New Taipei, where the planner works. */
   inArea: boolean;

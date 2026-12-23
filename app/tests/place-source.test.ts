@@ -213,13 +213,29 @@ describe('house numbers', () => {
     expect(await data.refine(q, 8)).toBe(true);
     const asked = fetched.mock.calls.length;
     expect(asked).toBeGreaterThan(1);
-    expect(
-      data
-        .search(q, 'zh-Hant', null, 8)
-        .filter(r => r.pending)
-        .every(r => r.failed),
-    ).toBe(true);
+    expect(data.search(q, 'zh-Hant', null, 8).every(r => r.failed)).toBe(true);
     expect(await data.refine(q, 8)).toBe(false);
     expect(fetched).toHaveBeenCalledTimes(asked);
+  });
+
+  it('says so when a nearer county failed, though every row shown is another county\u2019s', async () => {
+    const amb = (region: string) => ({ layer: 'osm' as const, region, tar: file(`ambiguous.osm.${region}.addresses.tar`) });
+    const [cha, nwt] = [amb('CHA'), amb('NWT')];
+    const data = new PlaceData(
+      await wire([cha, nwt]),
+      'http://x/places/',
+      () => {},
+      () => 0,
+    );
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (String(url).includes('NWT')) throw new TypeError('offline');
+      return new Response(cha.tar as BodyInit);
+    });
+    const q = '中正路100號';
+    const rows = () => data.search(q, 'zh-Hant', { lat: 25.0143, lon: 121.4672 }, 1); // in 板橋
+    rows();
+    await data.refine(q, 1);
+    expect(rows()).toMatchObject([{ pending: false, failed: true }]);
+    expect(rows()[0]!.sub).toContain('員林');
   });
 });

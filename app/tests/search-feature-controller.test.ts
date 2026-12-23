@@ -380,6 +380,12 @@ describe('SearchController', () => {
     expect(shown).toHaveBeenCalledTimes(1);
     ctl.render(); // a later redraw leaves the list where the rider scrolled it
     expect(shown).toHaveBeenCalledTimes(1);
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    d.results.dispatchEvent(new Event('touchmove')); // reading on while it loads
+    state = 'failed';
+    ctl.render();
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
+    expect(shown).toHaveBeenCalledTimes(1);
     shown.mockRestore();
   });
 

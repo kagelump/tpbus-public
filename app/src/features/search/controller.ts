@@ -114,7 +114,7 @@ export class SearchController {
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
   private composing = false;
-  /** The query 再試一次 was tapped for. */
+  /** The query 再試一次 was tapped for, until its failed line is back or the rider scrolls. */
   private retriedFor = '';
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
@@ -188,6 +188,8 @@ export class SearchController {
     });
     // Scrolling the results is incidental state, not a new destination: the caller keeps the current search frame current.
     results.addEventListener('scroll', () => d.onScroll(), { passive: true });
+    // a rider who scrolls on after 再試一次 is reading: the list stays where they put it
+    for (const ev of ['touchmove', 'wheel']) results.addEventListener(ev, () => (this.retriedFor = ''), { passive: true });
     // 再試一次 leaves focus (and the keyboard) in the box: the button goes with the redraw.
     results.addEventListener('mousedown', e => isRetry(e) && e.preventDefault());
     results.addEventListener('click', e => {
@@ -355,8 +357,7 @@ export class SearchController {
     const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
     /** Why places, or an address's house numbers, are missing from the list. */
-    const problem =
-      placeState === 'failed' || this.placeRows.slice(0, MAX_PLACE_ROWS).some(r => r.failed) ? placeNote(lang, placeState!) : '';
+    const problem = placeState === 'failed' || this.placeRows.some(r => r.failed) ? placeNote(lang, placeState!) : '';
     /** The places are not in: with no other match, that is what the list says, not "no match". */
     const unread = placeState === 'loading' || (placeState === 'failed' && !none.loading);
     const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;

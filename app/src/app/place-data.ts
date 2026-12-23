@@ -44,10 +44,9 @@ export class PlaceData {
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
     const rows = placeRows(this.places, searchPlaces(this.places.index, q, rank), lang, from);
-    if (!rows.some(r => r.pending)) return rows;
-    // still pending with nothing left to wait for: they could not be loaded
-    const failed = this.missing(q, rank).every(src => this.failed(src));
-    return failed ? rows.map(r => (r.pending ? { ...r, failed } : r)) : rows;
+    // every row, not only the pending ones: those come last, so a nearer address may not be among `limit` rows at all
+    const missing = this.missing(q, rank);
+    return missing.length && missing.every(src => this.failed(src)) ? rows.map(r => ({ ...r, failed: true })) : rows;
   }
 
   /** `rows` for the search list. */

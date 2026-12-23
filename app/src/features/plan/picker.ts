@@ -195,7 +195,7 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
   });
   const q = i.query.trim();
   if (q && i.placeState === 'loading') items.push(`<li class="pk-note"><span role="status">${placeNote(lang, i.placeState)}</span></li>`);
-  else if (q && (i.placeState === 'failed' || rows.some(r => r.kind === 'end' && r.pending?.failed)))
+  else if (q && (i.placeState === 'failed' || i.places.some(r => r.failed)))
     items.push(`<li class="pk-note"><span role="status">${placeFailedHtml(lang, i.placeState as PlaceState)}</span></li>`);
   else if (q && !rows.length)
     items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</span></li>`);
