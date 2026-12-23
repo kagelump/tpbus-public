@@ -35,7 +35,7 @@ name: trip-names
 - waitForAnimationToEnd
 - takeScreenshot: names-sheet-up
 - swipe:
-    start: 50%, 17%
+    start: 50%, 23%
     end: 50%, 52%
     duration: 400
 - waitForAnimationToEnd
