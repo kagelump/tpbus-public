@@ -248,6 +248,8 @@ async function check(locale, scale) {
   // ---- a route from it
   await page.locator('#cards .bus[data-route-id="tpe:R10832"]').click();
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
+  // Its times come after its stops (a slow machine shows the placeholders first).
+  await page.locator('#route-sheet .rd-eta:visible').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
   await arrowCentred('routeback');
   // The selected stop's next-bus line (empty on fixture data): its slot holds the text, above the tags.
