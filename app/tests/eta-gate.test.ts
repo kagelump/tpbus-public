@@ -471,6 +471,24 @@ describe('reconnect fast path', () => {
     void gate.get();
     expect(net.calls).toHaveLength(4);
   });
+  it('a device clock set back after a failure: a healthy feed is still asked after clearBackoff', async () => {
+    for (const hint of [undefined, 30_000]) {
+      const net = network(),
+        gate = new EtaGate(net.download);
+      const bad = gate.get();
+      net.calls[0]!.reject(Object.assign(new Error('down'), { retryAfterMs: hint }));
+      await bad.catch(() => {});
+      vi.advanceTimersByTime(30_000);
+      const good = gate.get();
+      net.calls[1]!.resolve({ clock: 1 });
+      await good;
+      vi.setSystemTime(Date.now() - 600_000);
+      gate.clearBackoff();
+      expect(gate.retryAt).toBeNull();
+      void gate.get();
+      expect(net.calls).toHaveLength(3);
+    }
+  });
   it('online while a request hangs: when that one fails, the waits still start from the first step', async () => {
     const net = network(),
       errors: PollErrorMeta[] = [];

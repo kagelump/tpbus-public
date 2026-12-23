@@ -111,7 +111,9 @@ describe('IntercityService', () => {
     await ask();
     expect(calls).toHaveLength(1);
     svc.retry();
-    await ask();
+    const asking = await svc.augment(empty(), idx, ['tpe:L1']);
+    expect(asking).toMatchObject({ intercityPending: true, arrivals: [{ fallback: 'loading' }] }); // the poller comes back in 2 s
+    await settle();
     expect(calls).toHaveLength(2);
     advance(2 * FAIL_BACKOFF_MS - 1000);
     await ask();

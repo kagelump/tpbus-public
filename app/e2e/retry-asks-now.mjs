@@ -50,7 +50,7 @@ try {
   line = 'slow';
   let n = asked;
   await page.locator('#route-sheet .rd-arrival-retry').click();
-  await text(NOTE, /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料 · 更新中…$/, true, 2000);
+  await text(NOTE, /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料 · 更新中… · 重試$/, true, 2000);
   assert.equal(asked, n + 1, 'a press on 重試 downloads at once');
   assert.ok((await page.locator('#route-sheet .rd-eta').count()) > 0, 'the rows stay while it asks');
   await shot(page, 'route-asking');

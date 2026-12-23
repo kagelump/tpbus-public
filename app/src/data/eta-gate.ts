@@ -97,7 +97,7 @@ export class EtaGate<T> {
         feed => {
           const at = this.now();
           this.fails = 0;
-          this.backoffUntil = 0;
+          this.backoffUntil = this.askedUntil = 0;
           this.lastError = null;
           this.last = { feed, at };
           return { feed, fetchedAt: at, fromReuse: false };
@@ -108,7 +108,7 @@ export class EtaGate<T> {
           const rawHint = (e as { retryAfterMs?: unknown })?.retryAfterMs;
           const hint = typeof rawHint === 'number' && Number.isFinite(rawHint) ? Math.max(0, rawHint) : 0;
           const wait = Math.max(Math.min(this.max, this.base * 2 ** this.fails), hint);
-          this.askedUntil = this.now() + hint;
+          this.askedUntil = hint && this.now() + hint; // 0 without a hint: a past time could be ahead once the clock is set back
           this.backoffUntil = this.now() + wait;
           throw new BackoffError(this.backoffUntil, this.now(), e);
         },
