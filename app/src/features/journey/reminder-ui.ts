@@ -76,8 +76,8 @@ export class RideReminderUi {
   private replied: JourneyProblem | null = null;
   private repliedWords = '';
   private replyRetried = false;
-  /** The refusal whose Open Settings the rider tapped; `left` once the app went to the background for it. */
-  private settingsAsked: { problem: JourneyProblem; left?: boolean } | undefined;
+  /** The refusal whose Open Settings the rider tapped, and what follows once they are back. */
+  private back: InstanceType<Reply['SettingsReturn']> | undefined;
 
   constructor(
     private readonly journey: JourneyRuntime,
@@ -107,10 +107,10 @@ export class RideReminderUi {
   async connect() {
     if (!(await this.session.connect())) return;
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden) void this.session.reconcile().then(() => this.backFromSettings());
+      if (!document.hidden) void (this.back ? this.back.visible() : this.session.reconcile());
       else {
         this.session.pageHidden(); // the last moment the app watched the bus
-        if (this.settingsAsked) this.settingsAsked.left = true;
+        this.back?.hidden();
       }
     });
     addEventListener('pageshow', () => {
@@ -257,11 +257,13 @@ export class RideReminderUi {
       if (!stop || !row) continue;
       const on = occurrence === related;
       const key = stopKey(routeKey, occurrence);
-      const busy = starting === key;
+      // Back from Open Settings: the alert is being turned on, or is on, in place of the refusal and the caption.
+      const back = this.back?.markup(key, on, lang);
+      const busy = starting === key || (!!back && !on);
       const actions = li.querySelector<HTMLElement>('.rd-expand-actions');
       const showBell = bellable(occurrence) && (placement === 'list' || (occurrence === selected && !!actions));
       if (showBell && !reply && !this.replyFailed) this.loadReply();
-      const mine = shownProblem?.occurrence === occurrence && shownProblem.key === key ? shownProblem : undefined;
+      const mine = !back && shownProblem?.occurrence === occurrence && shownProblem.key === key ? shownProblem : undefined;
       // A refused tap, or a stop no alert can ever work for: the bell is dimmed and struck, and names the reason line under the stop
       // (not while Retry checks again: that line is not drawn then).
       const never = !!reply && !validRideStopLocation(detail, direction, occurrence);
@@ -270,7 +272,7 @@ export class RideReminderUi {
         !mine?.checking &&
         ((never && !mine?.selection) || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
       const caption =
-        showBell && !refused && (placement === 'row' || on || busy)
+        showBell && !refused && !back && (placement === 'row' || on || busy)
           ? `<small class="rr-caption">${
               this.host.simulated
                 ? tr(lang, '模擬模式：沒有背景追蹤或通知。', 'Simulation: background tracking and alerts are unavailable.')
@@ -287,19 +289,21 @@ export class RideReminderUi {
           )}</span>${bellIcon(on)}</button>`
         : '';
       // Without the reply module (its load failed) a problem still answers the tap: a short line from this bundle and Retry.
-      const problem = !reply
-        ? this.replyFailed && mine && !mine.checking
-          ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p>${
-              mine.draft
-                ? `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm">${tr(lang, '在此站通知我', 'Notify me here')}</button>`
-                : ''
-            }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
-          : ''
-        : mine
-          ? reply.replyMarkup(mine, lang, never, document.documentElement.dataset.platform) // ios, android, web (app/bootstrap)
-          : never && showBell
-            ? reply.neverMarkup(occurrence, lang)
-            : '';
+      const problem = back
+        ? back
+        : !reply
+          ? this.replyFailed && mine && !mine.checking
+            ? `<span class="rr-problem"><p class="rr-why">${tr(lang, '無法開始到站通知。', 'The alert couldn’t start.')}</p>${
+                mine.draft
+                  ? `<button type="button" data-ride-action="confirm" data-focus-key="rr:confirm">${tr(lang, '在此站通知我', 'Notify me here')}</button>`
+                  : ''
+              }<button type="button" data-ride-action="retry" data-focus-key="rr:retry">${tr(lang, '重試', 'Retry')}</button></span>`
+            : ''
+          : mine
+            ? reply.replyMarkup(mine, lang, never, document.documentElement.dataset.platform) // ios, android, web (app/bootstrap)
+            : never && showBell
+              ? reply.neverMarkup(occurrence, lang)
+              : '';
       // Row variant: the bell joins the row's actions, the caption and any problem follow them. List variant: the bell sits at the
       // row's right edge, and the caption and problem go under the row.
       const host = placement === 'row' ? actions : li;
@@ -454,28 +458,23 @@ export class RideReminderUi {
     event.stopPropagation();
     const problem = this.state.problem;
     if (action === 'bell') {
-      this.settingsAsked = undefined;
-      void this.journey.bell(Number(button.dataset.occurrence));
+      const occurrence = Number(button.dataset.occurrence);
+      if (this.back?.tap(occurrence)) return;
+      this.back = undefined;
+      void this.journey.bell(occurrence);
     }
     if (action === 'confirm') void this.journey.confirm();
     if (action === 'settings' && problem?.reason) {
-      this.settingsAsked = { problem };
+      this.back = new this.reply!.SettingsReturn(problem, this.journey, {
+        view: () => this.currentView,
+        language: this.host.language,
+        paint: () => this.paintRoute(),
+        announce: this.host.announce,
+      });
       this.journey.openSettings(problem.reason);
     }
     if (action === 'retry') this.loadReply();
     if (action === 'retry' && problem) void this.journey.bell(problem.occurrence, true);
-  }
-
-  /**
-   * Back in the app after Open Settings: the bell is tapped again for the rider, so a permission they just turned on starts the alert
-   * they asked for without a second trip to the stop (a refusal still standing shows its reply again). Only for the reply still showing.
-   */
-  private backFromSettings() {
-    const asked = this.settingsAsked;
-    if (!asked?.left) return;
-    this.settingsAsked = undefined;
-    // The same problem object: a repaint keeps it, a new tap or another stop's reply replaces it.
-    if (this.state.problem === asked.problem) void this.journey.bell(asked.problem.occurrence);
   }
 
   /** End the journey (the bar's End); Undo restarts it for a few seconds, and focus moves to Undo. */
