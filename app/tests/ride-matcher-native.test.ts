@@ -634,9 +634,9 @@ describe.skipIf(!hasCc)('tracking by stop order, without a road shape', () => {
 
 describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
   /** The bus comes from the west (or along `path`) to a stop at 0, 0. The stop before is `gap` metres west. One word per fix: the alert, or the state. */
-  const near = (fixes: Row[], { gap = 158, within = 'nan' as number | string, from = true } = {}) => {
+  const near = (fixes: Row[], { gap = 158, stop = [-gap, 0] as [number, number], within = 'nan' as number | string, from = true } = {}) => {
     const lines = [
-      `proximity ${frame.lon(0)} ${frame.lat(0)} ${from ? `${frame.lon(-gap)} ${frame.lat(0)}` : 'nan nan'}`,
+      `proximity ${frame.lon(0)} ${frame.lat(0)} ${from ? `${frame.lon(stop[0])} ${frame.lat(stop[1])}` : 'nan nan'}`,
       `within ${within}`,
       ...fixes.map(
         ([s, x, y, accuracy]) => `fix ${frame.lon(x)} ${frame.lat(y)} ${accuracy ?? 8} ${EPOCH + s * 1000} ${EPOCH + s * 1000} nan nan`,
@@ -722,6 +722,20 @@ describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
       expect(rows[i]![2]).toBe(0);
       expect(rows[i]![1]).toBeGreaterThan(-gap);
     }
+  });
+  it('does not take the stop before, close by, for the stop where the bus drives on and comes back', () => {
+    for (const gap of [40, 50, 80])
+      for (const on of [150, 300]) {
+        const rows: Row[] = [];
+        let s = 0;
+        for (let x = -600; x <= on; x += 16) rows.push([(s += 2), x, -gap]);
+        for (let y = -gap; y <= 0; y += 10) rows.push([(s += 2), on, y]);
+        for (let x = on; x >= -300; x -= 16) rows.push([(s += 2), x, 0]);
+        const lines = near(rows, { gap: 0, stop: [0, -gap], within: 20 });
+        const end = lines.findIndex(r => r.alert || r.state === 'missed');
+        expect(rows[end]![2], `${gap} m, ${on} m on`).toBe(0);
+        if (lines[end]!.state === 'missed') expect(rows[end]![1]).toBeLessThan(0);
+      }
   });
   it('does not take a way round the block, not seen, for a pass', () => {
     const rows: Row[] = [];
