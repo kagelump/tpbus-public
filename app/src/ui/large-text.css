@@ -11,7 +11,7 @@ html[data-text] {
 html[data-text] .tag {
   font-size: calc(13px * var(--grow-map));
 }
-html[data-text] .tag.sel {
+html[data-text] .tag.sel:not(.rt-pill) {
   font-size: calc(15px * var(--grow-map));
 }
 
