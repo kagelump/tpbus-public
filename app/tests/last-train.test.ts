@@ -58,7 +58,12 @@ const INDEX = {
 } as unknown as StaticIndex;
 const NET = buildTransitNetwork(INDEX, metro);
 
-function start(from: PlanEnd, to: PlanEnd, hhmm: string, o: { arm?: boolean; pick?: (it: Itinerary) => boolean; lang?: Lang } = {}) {
+function start(
+  from: PlanEnd,
+  to: PlanEnd,
+  hhmm: string,
+  o: { arm?: boolean; departAt?: number; pick?: (it: Itinerary) => boolean; lang?: Lang } = {},
+) {
   let now = clock(hhmm);
   let fix: TripFix | null = null;
   let onFix: (f: TripFix) => void = () => {};
@@ -78,7 +83,7 @@ function start(from: PlanEnd, to: PlanEnd, hhmm: string, o: { arm?: boolean; pic
       return () => void (timers = timers.filter(x => x !== t));
     },
   });
-  const it = plan(NET, { from, to, departAt: now }).itineraries.find(o.pick ?? (i => i.legs.some(l => l.kind !== 'walk')))!;
+  const it = plan(NET, { from, to, departAt: o.departAt ?? now }).itineraries.find(o.pick ?? (i => i.legs.some(l => l.kind !== 'walk')))!;
   expect(it, 'a plan').toBeTruthy();
   c.start({ name: 'There', ...to }, it, {
     steps: (i, l, you) => optionSteps(i, INDEX, l, { origin: 'Here', originYou: you, destination: 'There' }),
@@ -175,12 +180,35 @@ describe('the last train', () => {
     expect((await silent.until('23:45', null)).now.kind).toBe('armed');
     expect((await silent.until('23:46', along(silent.it, 0.4))).now.kind).not.toBe('missed');
   });
-  it('a warning is dropped once the train has left and no fix says who is on it', async () => {
-    const t = start(station('A1'), station('A12'), '23:20');
-    expect((await t.until('23:29', st('BL12'))).late).toBe('You might miss the last train');
-    const v = await t.until('23:55', null);
+  it('in silence after it left, the last fix decides: a warned rider stays warned, one in time may be on it', async () => {
+    const warned = start(station('A1'), station('A12'), '23:20');
+    const why = 'You might miss the last train';
+    expect((await warned.until('23:29', st('BL12'))).late).toBe(why);
+    let v = await warned.until('23:55', null);
+    expect([v.late, v.now.kind, v.arrive]).toEqual([why, 'walk', '']);
+    expect((await warned.until('23:56', st('BL12'))).now.kind).toBe('missed');
+
+    const inTime = start(station('A1'), station('A12'), '23:20');
+    expect((await inTime.until('23:22', north(st('A1'), 700))).late).toBeUndefined();
+    v = await inTime.until('23:55', null);
     expect([v.late, v.now.kind]).toEqual([undefined, 'walk']);
     expect(v.arrive).toMatch(/^~00:\d\d$/);
+  });
+  it('of the line changed to, caught with no fix below ground: a fix on its way brings the arrival back', async () => {
+    const pick = (i: Itinerary) => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA';
+    const t = start(station('R16'), station('A12'), '23:05', { pick });
+    const why = 'You might miss the last train from Taipei Main (Airport MRT)';
+    expect((await t.until('23:20', north(st('R16'), 600))).late).toBe(why);
+    await t.until('23:21', st('R16'));
+    // Below ground nobody knows: it is not said to have left.
+    expect((await t.until('23:51', null)).late).toBe(why);
+    const path = (t.it.legs.filter(l => l.kind === 'rail').at(-1) as RailLeg).path;
+    for (const [i, time] of ['23:51:20', '23:51:40', '23:52:20'].entries()) {
+      const p = path[Math.floor(path.length * (0.4 + i * 0.02))]!;
+      const v = await t.until(time, { lon: p[0]!, lat: p[1]! });
+      expect(v.late).toBeUndefined();
+      expect(v.arrive).toMatch(/^~00:\d\d$/);
+    }
   });
   it('of the line changed to: a late start says where it may be missed, in the walk and on board', async () => {
     const pick = (i: Itinerary) => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA';
@@ -220,6 +248,10 @@ it('a long wait on the platform stays in the arrival on board', async () => {
 });
 
 describe('the last bus', () => {
+  it('set for tomorrow, tonight’s last bus is not the one', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { arm: true, departAt: clock('08:00') + 86_400_000 });
+    expect((await t.until('23:30', north(STOPS.P, 400))).now.kind).toBe('armed');
+  });
   it('with no fix since it left: the rider may be on it', async () => {
     const t = start(STOPS.P, STOPS.Q, '22:50');
     await t.until('22:58', STOPS.P);
