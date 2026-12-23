@@ -29,7 +29,7 @@ name: route-stop-back
     timeout: 10000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route-selected
-# On the CI simulator a tap now and then does not take (as in open-stop.yaml): tapped again while the button is still there.
+# On the CI simulator a tap now and then does not take (as in common/search.yaml): tapped again while the button is still there.
 - retry:
     maxRetries: 2
     commands:
