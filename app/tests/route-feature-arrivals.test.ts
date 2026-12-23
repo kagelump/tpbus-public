@@ -216,7 +216,7 @@ describe('RouteArrivalsController: the poll', () => {
     expect(second.loopByOccurrence).toEqual(first.loopByOccurrence);
   });
 
-  it('an error shows the retry countdown; the next attempt shows loading only while there are no arrivals', async () => {
+  it('an error shows the retry countdown; the next attempt shows loading, or beside kept arrivals that it is retrying', async () => {
     const t = setup();
     t.ctl.start(frame(), t.detail());
     const p = t.pollers[0]!;
@@ -231,8 +231,8 @@ describe('RouteArrivalsController: the poll', () => {
     await p.poll();
     p.onError(new Error('down'), { retryAt: t0 + 60_000 });
     t.calls.length = 0;
-    p.onState({ phase: 'loading' }); // arrivals are on screen: the retry clears the error without a loading state
-    expect(t.ctl.current(frame())?.phase).toBeUndefined();
+    p.onState({ phase: 'loading' }); // arrivals are on screen: they stay, under a note
+    expect(t.ctl.current(frame())).toMatchObject({ phase: 'retrying', retryAt: null });
     expect(t.calls).toEqual(['render']);
   });
 
@@ -258,7 +258,7 @@ describe('RouteArrivalsController: the poll', () => {
     expect(t.pollers).toHaveLength(3);
   });
 
-  it('retry: nothing offline or with no current poll; a poll in backoff shows the scheduled retry', () => {
+  it('retry: nothing offline or with no current poll; one pressed again too soon leaves the note as it is', () => {
     const t = setup();
     t.ctl.retry();
     t.ctl.start(frame(), t.detail());
@@ -271,10 +271,8 @@ describe('RouteArrivalsController: the poll', () => {
     expect(p.log.at(-1)).toBe('refresh');
     expect(t.calls).toEqual([]); // started: the poller's own state callbacks paint
     p.refreshAnswer = 'backoff';
-    p.retryAt = t0 + 9000;
     t.ctl.retry();
-    expect(t.ctl.current(frame())).toMatchObject({ phase: 'retry-scheduled', retryAt: t0 + 9000 });
-    expect(t.calls).toEqual(['render']);
+    expect(t.calls).toEqual([]);
   });
 
   it('a connection change pauses or resumes the poll, retrying at once when back online', () => {

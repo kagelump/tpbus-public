@@ -142,7 +142,7 @@ describe('TaipeiProvider.connectionRestored', () => {
     expect(feed.tpe?.BusInfo).toHaveLength(1);
     expect(feed.ntpc?.estimates.size).toBe(1);
   });
-  it('keeps the failure count: a city still down after a reconnect backs off longer', async () => {
+  it('starts the count again: a city still down after a reconnect waits the first step, not longer', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: T });
     net();
     const p = new TaipeiProvider();
@@ -151,6 +151,6 @@ describe('TaipeiProvider.connectionRestored', () => {
     const second = await p.fetchFeed().catch((e: BackoffError) => e);
     expect(first).toBeInstanceOf(BackoffError);
     expect(second).toBeInstanceOf(BackoffError);
-    expect((second as BackoffError).retryAfterMs).toBe(2 * (first as BackoffError).retryAfterMs);
+    expect((second as BackoffError).retryAfterMs).toBe((first as BackoffError).retryAfterMs);
   });
 });

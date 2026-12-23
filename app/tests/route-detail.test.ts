@@ -960,12 +960,11 @@ describe('route sheet failure note', () => {
     expect(html).not.toContain('秒前取得');
   });
 
-  it('a Retry tap during the backoff shows the countdown without a Retry button; a passed deadline says it will retry', () => {
-    const scheduled = note(
-      renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'retry-scheduled', retryAt: t0 + 50_000 }, kept, 'zh-Hant'),
-    );
-    expect(scheduled).toContain('約 8 秒後自動重試');
-    expect(scheduled).not.toContain('rd-arrival-retry');
+  it('a retry that is running says so, beside the age, and keeps the Retry button (the list does not move, focus stays); a passed deadline says it will retry', () => {
+    const retrying = note(renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'retrying', retryAt: null }, kept, 'zh-Hant'));
+    expect(retrying).toMatch(/前取得的資料/);
+    expect(retrying).toContain('更新中…');
+    expect(retrying).toContain('rd-arrival-retry');
     const due = note(renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'error', retryAt: t0 }, kept, 'en'));
     expect(due).toContain('<span class="rd-retry-countdown">Retrying automatically</span>');
   });

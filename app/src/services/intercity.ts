@@ -214,6 +214,16 @@ export class IntercityService {
     await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
   }
 
+  /** The rider pressed Retry, or the device is back online: ask every failed direction at the next answer, as if for the first time (so
+   *  that answer is `intercityPending` and the poller fetches the rows soon after). A feed's own hold (FEED_LIMITS) stands. */
+  retry(): void {
+    for (const s of this.paths.values())
+      if (s.failed) {
+        s.failed = false;
+        s.fetchedAt = null;
+      }
+  }
+
   /** The live state of one pattern from the held rows. */
   private live(index: StaticIndex, key: string): IntercityLive {
     const paths = index.intercity?.live[key] ?? [];

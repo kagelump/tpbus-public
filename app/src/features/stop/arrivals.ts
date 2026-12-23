@@ -166,7 +166,7 @@ export class StopArrivalsController {
   setPaused(paused: boolean): void {
     this.poller?.setPaused(paused);
   }
-  /** The ↻ button: never overlaps a request and never bypasses a backoff. False without a watch (nothing to paint). */
+  /** The ↻ button: asks now, also during a backoff, unless it was pressed a moment ago (`backoff`); never overlaps a request. False without a watch (nothing to paint). */
   manualRefresh(): boolean {
     const poller = this.poller;
     if (!poller) return false;

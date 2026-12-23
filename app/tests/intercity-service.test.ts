@@ -101,6 +101,25 @@ describe('IntercityService', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('Retry asks a failed direction at the next answer instead of waiting out its backoff, which goes on growing', async () => {
+    const { svc, calls, advance, idx } = setup({ fail: true });
+    const ask = async () => {
+      await svc.augment(empty(), idx, ['tpe:L1']);
+      await settle();
+    };
+    await ask();
+    await ask();
+    expect(calls).toHaveLength(1);
+    svc.retry();
+    const asking = await svc.augment(empty(), idx, ['tpe:L1']);
+    expect(asking).toMatchObject({ intercityPending: true, arrivals: [{ fallback: 'loading' }] }); // the poller comes back in 2 s
+    await settle();
+    expect(calls).toHaveLength(2);
+    advance(2 * FAIL_BACKOFF_MS - 1000);
+    await ask();
+    expect(calls).toHaveLength(2);
+  });
+
   it('reports the feed down once, on the third failure in a row', async () => {
     const down: string[] = [];
     const { svc, calls, advance, idx } = setup({ fail: true, down: f => void down.push(f) });

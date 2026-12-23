@@ -32,7 +32,7 @@ export interface ArrivalsLoop {
   start(): void;
   stop(): void;
   setPaused(paused: boolean): void;
-  refresh(manual?: boolean): ArrivalsRefresh;
+  refresh(manual?: boolean, clearFeeds?: () => void): ArrivalsRefresh;
   retryNow(): ArrivalsRefresh;
 }
 
@@ -41,7 +41,7 @@ export interface ArrivalsDeps {
   fetch(locationIds: Id[], scope?: ArrivalScope): Promise<ArrivalsResult>;
   /** Start the ETA downloads for these locations early; nothing is awaited. */
   prefetch(locationIds: Id[]): void;
-  /** The device is back online: clear the feeds' failure backoff (the worker's gates). */
+  /** The device is back online, or the rider pressed Retry: clear the feeds' failure backoff (the worker's gates). */
   connectionRestored(): void;
   /** A poll loop around `fetch` (data/poller's `new Poller(fetch, onResult, onError, onState, minimumDelayMs, ports, city)`). `city` dates a
    *  result with no rows for the loop's cadence and its "unchanged" verdict, as it does for the watch's clocks. */
@@ -102,7 +102,7 @@ export interface ArrivalsWatch {
   start(): void;
   stop(): void;
   setPaused(paused: boolean): void;
-  /** User pull or Retry: never overlaps a request and never bypasses a backoff. */
+  /** ↻ or Retry: asks now, also during a backoff, at most once every few seconds (data/poller PRESS_MS). Never overlaps a request. */
   refresh(manual?: boolean): ArrivalsRefresh;
   /** Back online (after `ArrivalsService.connectionRestored`): poll now. */
   retryNow(): ArrivalsRefresh;
@@ -122,7 +122,7 @@ class Watch implements ArrivalsWatch {
     private readonly city: City | undefined,
     h: ArrivalsHandlers,
     minimumDelayMs: number,
-    d: ArrivalsDeps,
+    private readonly d: ArrivalsDeps,
     private readonly seed?: () => void,
   ) {
     this.state = { get: this.view.get, subscribe: this.view.subscribe };
@@ -167,7 +167,7 @@ class Watch implements ArrivalsWatch {
     this.loop.setPaused(paused);
   }
   refresh(manual?: boolean) {
-    return this.loop.refresh(manual);
+    return this.loop.refresh(manual, () => this.d.connectionRestored());
   }
   retryNow() {
     return this.loop.retryNow();

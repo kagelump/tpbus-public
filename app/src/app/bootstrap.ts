@@ -368,7 +368,7 @@ export function bootstrap(env: AppEnv): void {
             }),
         ),
       prefetch: locationIds => data.prefetch(locationIds),
-      connectionRestored: () => data.connectionRestored(),
+      connectionRestored: () => (intercity.retry(), data.connectionRestored()),
       loop: (fetch, onResult, onError, onState, minimumDelayMs, city) =>
         new Poller(fetch, onResult, feedDown(onError, failed, city), onState, minimumDelayMs, LIVE_POLLER_PORTS, city),
       routeFloorMs: MIN_DELAY_MS,
