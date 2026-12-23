@@ -8,6 +8,7 @@ import {
   firstLastAt,
   formatServiceMinute,
   headwayAt,
+  isSecondBuilding,
   metroStationName,
   serviceTime,
   type MetroLine,
@@ -343,10 +344,11 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
 }
 
 /** The mark a complex is chosen as when none of its discs was tapped: its biggest (台北車站: the BL/R one, not the Airport MRT's 400 m
- *  off), else its first station's. */
+ *  off), else the metro line's (三重: the orange line's), else its first station's. */
 function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: string): MetroMark | null {
   let best: MetroMark | null = null;
-  for (const s of net.complexes.get(complex) ?? []) {
+  const members = net.complexes.get(complex) ?? [];
+  for (const s of [...members.filter(s => !isSecondBuilding(s.id)), ...members.filter(s => isSecondBuilding(s.id))]) {
     const m = marks.find(x => x.stations.includes(s.id));
     if (m && m.stations.length > (best?.stations.length ?? 0)) best = m;
   }

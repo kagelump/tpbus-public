@@ -573,6 +573,8 @@ export type PlanStep =
       fromStopName: string;
       /** The station exit to go in by (a train boarded from the street). */
       fromExit?: string;
+      /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
+      note?: string;
       aria: string;
     };
 
@@ -692,6 +694,9 @@ export function optionSteps(
     }
     const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
     const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
+    const far = l.kind === 'rail' && !names.originYou ? l.notCounted : undefined;
+    const farMin = far ? minutesOf(far.s) : 0;
+    const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
     out.push({
       kind: 'ride',
       ride,
@@ -703,11 +708,19 @@ export function optionSteps(
       fromLocationId: l.from.locationId,
       fromStopName: from,
       ...(fromExit ? { fromExit } : {}),
+      ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +
         rideSpoken(ride, lang) +
         tr(lang, `，在 ${from} 上車`, `, board at ${from}`) +
         exitWords(fromExit, lang) +
+        (far
+          ? tr(
+              lang,
+              `，從 ${farLines}走來步行約 ${farMin} 分，未計入行程時間`,
+              `, about ${farMin} min walk from ${farLines}, not included in the trip time`,
+            )
+          : '') +
         tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`),
     });
     lastRide = l;

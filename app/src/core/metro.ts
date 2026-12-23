@@ -73,6 +73,12 @@ export interface MetroHeadways {
   windows: readonly HeadwayWindow[];
 }
 
+/**
+ * Whether a station (its TDX StationID) is on the Airport MRT, the Circular line or the Danhai light rail. Of a station's two buildings
+ * (台北車站, 三重, 板橋, 新埔, 紅樹林), that line's is the second: the name alone means the metro line's.
+ */
+export const isSecondBuilding = (station: string): boolean => /^[AYV]\d/.test(station);
+
 export interface MetroFirstLast {
   station: string;
   /** The terminus trains run towards. */

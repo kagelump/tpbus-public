@@ -189,8 +189,8 @@ describe('台北車站: two buildings, ten minutes apart', () => {
   const firstWalk = (it: Itinerary) => it.legs[0] as WalkLeg;
   const M4 = exitOf('BL12', 'M4');
 
-  it('from the red and blue lines’ building to the airport: the published 10 minutes first, tapped or by name', () => {
-    for (const from of [disc('BL12'), disc('R10'), byName('台北車站')]) {
+  it('from the red and blue lines’ building to the airport: the published 10 minutes first', () => {
+    for (const from of [disc('BL12'), disc('R10')]) {
       const it0 = planTo(from, A12).itineraries[0]!;
       expect(lines(it0)).toEqual(['A']);
       const w = firstWalk(it0);
@@ -218,7 +218,7 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     expect(planTo(byName('新埔民生'), disc('Y14')).itineraries[0]!.legs[0]!.kind).toBe('rail');
   });
   it('after Start, on the way there: the walk left from where the rider is, not still 10 minutes', () => {
-    const it0 = planTo(byName('台北車站'), A12).itineraries[0]!;
+    const it0 = planTo(disc('BL12'), A12).itineraries[0]!;
     const near = { ...north(st('A1'), 120), at: T0 };
     const s = { ...startTrip({ name: A12.name, ...st('A12') }, it0, null), last: near };
     const w = firstWalk(new WalkNow().of(s, undefined, NET).itinerary);
@@ -227,7 +227,7 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     const down = NET.rail!.platformS[NET.indexOf.get('metro:A1')!]!;
     expect((w.arriveAt - w.departAt) / 1000).toBeGreaterThan(walkSeconds(120) + down - 5);
     // And no jump down to a street estimate with the first steps (板橋: 11 minutes, then 6).
-    const banqiao = planTo(byName('板橋'), disc('Y14')).itineraries[0]!;
+    const banqiao = planTo(disc('BL07'), disc('Y14')).itineraries[0]!;
     const off = { ...north(st('BL07'), 20), at: T0 };
     const first = new WalkNow().of({ ...startTrip({ name: 'Y14', ...st('Y14') }, banqiao, null), last: off }, undefined, NET);
     const left = firstWalk(first.itinerary);
@@ -264,5 +264,51 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     ride(t, it0);
     expect(t.outAt(M4)).not.toContain('arrived');
     expect(t.outAt(exitOf('A1', 'A1-E2'), 420).at(-1)).toBe('arrived');
+  });
+});
+
+describe('a start at a station of two buildings, by its name or by its disc', () => {
+  // name, the metro line's trip (station, destination), the second building's (station, destination), minutes between them, its lines
+  const FIVE = [
+    ['台北車站', 'R10', 'R14', 'A1', 'A12', 10, 'R/BL'],
+    ['三重', 'O15', 'O12', 'A2', 'A8', 7, 'O'],
+    ['板橋', 'BL07', 'BL10', 'Y16', 'Y14', 11, 'BL'],
+    ['新埔', 'BL08', 'BL10', 'Y17', 'Y19', 9, 'BL'],
+    ['紅樹林', 'R27', 'R22', 'V01', 'V05', 6, 'R'],
+  ] as const;
+  const best = (from: PlanPoint, to: string) => planTo(from, disc(to)).itineraries[0]!;
+  const steps = (it: Itinerary, lang: 'en' | 'zh-Hant', you = false) =>
+    optionSteps(it, INDEX, lang, { origin: 'x', originYou: you, destination: 'y' }).find(s => s.kind === 'ride')!;
+  const old = (name: string, station: string): PlanPoint => ({ kind: 'place', name: metroFullName(name, 'zh-Hant'), ...st(station) });
+
+  it.each(FIVE)('%s', (name, main, mainTo, second, secondTo, min, from) => {
+    // By name (also as saved before rows carried the station, pinned at either building): on at either building, no walk counted.
+    for (const start of [byName(name), old(name, main), old(name, second)]) {
+      const a = best(start, mainTo);
+      expect((a.legs[0] as RailLeg).from.locationId).toBe(`metro:${main}`);
+      expect(steps(a, 'en')).not.toHaveProperty('note');
+      const b = best(start, secondTo);
+      expect((b.legs[0] as RailLeg).from.locationId).toBe(`metro:${second}`);
+      // The second building's train says how far it is from the metro line's, unless the trip starts where the rider is.
+      const lines = from.includes('/') ? `the ${from} lines` : `the ${from} line`;
+      expect(steps(b, 'en')).toMatchObject({ note: `~${min} min walk from ${lines}, not included` });
+      expect(steps(b, 'zh-Hant')).toMatchObject({ note: `從 ${from} 線走來約 ${min} 分，未計入` });
+      expect(steps(b, 'en').aria).toContain(`, about ${min} min walk from ${lines}, not included in the trip time`);
+      expect(steps(b, 'en', true)).not.toHaveProperty('note');
+    }
+    // By its disc: that building, and the walk to the other one's train.
+    const walk = (it: Itinerary) => (it.legs[0]!.kind === 'walk' ? (it.legs[0]!.arriveAt - it.legs[0]!.departAt) / 60_000 : 0);
+    expect([walk(best(disc(main), mainTo)), walk(best(disc(second), secondTo))]).toEqual([0, 0]);
+    expect([walk(best(disc(main), secondTo)), walk(best(disc(second), mainTo))]).toEqual([min, min]);
+    expect(steps(best(disc(main), secondTo), 'en')).not.toHaveProperty('note');
+  });
+  it('the second building named itself (新埔民生, A2): it, with the walk to the other one', () => {
+    for (const [q, to, min] of [
+      ['新埔民生', 'BL10', 9],
+      ['A2', 'O12', 7],
+    ] as const) {
+      const w = best(byName(q), to).legs[0] as WalkLeg;
+      expect([w.kind, (w.arriveAt - w.departAt) / 60_000]).toEqual(['walk', min]);
+    }
   });
 });
