@@ -52,7 +52,7 @@ interface Followed {
   before?: { ride: RideLeg; lat: number; lon: number };
   /** How much later than planned the train waited for at `leg` leaves, as last seen from its platform: it stays so on board. */
   left?: { leg: number; ms: number };
-  /** The time of the latest fix, and the ride whose last service it said the rider may miss. */
+  /** The time of the latest fix, and the ride whose last service the rider may miss by it. */
   fixAt?: number;
   warned?: RideLeg | undefined;
 }
@@ -70,7 +70,7 @@ export class WalkNow {
     if (this.trip && s.last && this.trip.fixAt !== s.last.at) {
       this.trip.fixAt = s.last.at;
       this.trip.warned = this.missed?.ride;
-    }
+    } else if (this.trip) this.trip.warned ??= this.missed?.ride;
     return shown;
   }
 
@@ -162,7 +162,9 @@ export class WalkNow {
         const ahead = l !== ride;
         // That a later ride's last one has left without them takes a fix as well. One on its way says that they are on it.
         const gone = wait === null && ahead && i > taken && lastGone(net, l, s.last!.at);
-        const caught = i <= taken || (gone && !stayedBehind(net, l, s.last!, null, OFF_WAY_M));
+        // But not one where the next ride is boarded or goes: the two can share a street.
+        const onNext = () => !!ride && (whereBoarded(ride, s.last!) || !stayedBehind(net, ride, s.last!, null));
+        const caught = i <= taken || (gone && !stayedBehind(net, l, s.last!, null, OFF_WAY_M) && !onNext());
         if (wait === null && !caught) this.missed ??= { ride: l, gone, ahead };
         // Caught all the same: it was the last one, at the latest.
         if (wait === null && caught) ms = l.kind === 'rail' && l.lastTrainAt ? Math.max(0, l.lastTrainAt - l.departAt) : 0;

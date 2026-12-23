@@ -194,6 +194,28 @@ describe('the last train', () => {
     expect([v.late, v.now.kind]).toEqual([undefined, 'walk']);
     expect(v.arrive).toMatch(/^~00:\d\d$/);
   });
+  it('of the line changed to, along the same streets: a rider still waiting for the first one is not on it', async () => {
+    const t = start(station('G13'), station('BL16'), '00:36');
+    let v = await t.until('00:47', st('G13'));
+    expect([v.arrive, v.late]).toEqual(['', 'You might miss the last train from Ximen']);
+    for (const time of ['00:48', '00:49']) {
+      v = await t.until(time, st('G13'));
+      expect([time, v.arrive, v.late]).toEqual([time, '', 'The last train from Ximen has left']);
+    }
+    // Then the last one of the first line as well.
+    v = await t.until('00:51', st('G13'));
+    expect([v.now.kind, v.arrive]).toEqual(['missed', '']);
+  });
+  it('a warning that comes a moment after the last fix stays in silence', async () => {
+    const t = start(station('A1'), station('A12'), '23:20');
+    await t.until('23:27', north(st('A1'), 500));
+    let warned = false;
+    for (let m = 28; m < 59; m++) {
+      const v = await t.until(`23:${m}`, null);
+      if (warned) expect([m, v.arrive]).toEqual([m, '']);
+      warned ||= v.arrive === '';
+    }
+  });
   it('of the line changed to, caught with no fix below ground: a fix on its way brings the arrival back', async () => {
     const pick = (i: Itinerary) => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA';
     const t = start(station('R16'), station('A12'), '23:05', { pick });
