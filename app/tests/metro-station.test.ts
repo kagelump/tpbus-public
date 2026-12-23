@@ -9,6 +9,7 @@ import {
   metroMarksNear,
   metroRowView,
   metroSearchKey,
+  metroSectionAt,
   metroStationSheet,
   searchMetroStations,
   wantsMetro,
@@ -95,6 +96,30 @@ describe('MRT stations in search', () => {
     expect(names('中山').slice(0, 2)).toEqual(['中山', expect.stringMatching(/^中山國/)]);
     expect(names('ximen')[0]).toBe('西門');
     expect(searchMetroStations(net, marks, 'R11', 'zh-Hant')[0]).toMatchObject({ name: '中山', score: 3 });
+  });
+  it('"MRT" and "Sta." say a station, not which', () => {
+    expect(metroSearchKey('MRT Shilin Sta.')).toBe('shilin');
+    expect(names('mrt shilin')[0]).toBe('士林');
+    expect(names('mrt')).toEqual([]);
+  });
+  it('a name that holds every typed word goes near the top, one that only contains the letters last', () => {
+    const at = (q: string) => {
+      const rows = searchMetroStations(net, marks, q, 'en');
+      return [rows[0]?.name, metroSectionAt(rows)];
+    };
+    expect(at('taipei city hall')).toEqual(['Taipei City Hall', 'first']);
+    expect(at('city hall')).toEqual(['Taipei City Hall', 'near']);
+    expect(at('hall city')).toEqual(['Taipei City Hall', 'near']);
+    expect(at('mrt city hall')).toEqual(['Taipei City Hall', 'near']);
+    expect(at('紀念堂')[1]).toBe('near');
+    expect(at('ilong')).toEqual(['Huilong', 'last']);
+    expect(at('R11')[1]).toBe('last');
+    expect(at('city hospital')[0]).toBeUndefined();
+  });
+  it('finds the airport terminals as people call the airport', () => {
+    for (const q of ['taoyuan airport', 'Taoyuan International Airport', '桃園機場', '桃園國際機場', '桃園機場第一航廈'])
+      expect(names(q)[0], q).toBe('機場第一航廈');
+    expect(names('songshan airport')).toEqual(['松山機場']);
   });
   it('a single character or a number alone is not a station search', () => {
     expect(wantsMetro('2')).toBe(false);
@@ -216,7 +241,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
   it('a search row puts the line discs on the title line after the name, not on a second line', () => {
     const { s } = make(13);
     const sec = s.section('西門')!;
-    expect(sec.top).toBe(true);
+    expect(sec.at).toBe('first');
     const text = sec.html.match(/<span class="search-hit-text"[^>]*>(.*?)<\/button>/)![1]!;
     expect(text).toMatch(/^西門<span class="ms-hit-lines">/);
     expect(text).not.toContain('<small');

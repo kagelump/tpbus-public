@@ -151,7 +151,7 @@ describe('plan picker searches', () => {
     const picks: unknown[] = [];
     const p = new PlanPicker(el, {
       lang: () => 'zh-Hant',
-      stops: q => (q === '市府' ? [{ kind: 'place', name: '市府', lat: 25, lon: 121.5 }] : []),
+      stops: q => (q === '市府' ? [{ place: { id: 'p1', name: '市府', lat: 25, lon: 121.5, locations: [] }, starts: true }] : []),
       storage: null,
       pick: (_end, e) => void picks.push(e),
       mapMode: () => {},

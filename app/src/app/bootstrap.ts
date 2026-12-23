@@ -36,7 +36,7 @@ import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
-import { search, type SearchIndex } from '../core/search';
+import { search, startsWithQuery, type SearchIndex } from '../core/search';
 import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, routeNameText, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
@@ -2207,11 +2207,10 @@ export function bootstrap(env: AppEnv): void {
       const picker = new PlanPicker($('plan-picker'), {
         lang: () => uiLang(),
         stops: q =>
-          search(searchIndex(), q, 20, uiLang())
-            .flatMap(h => (h.kind === 'place' ? [placeOf(h.placeId)] : []))
-            .flatMap(p =>
-              p ? [{ kind: 'stop' as const, name: nameFor(uiLang(), p.name, p.nameEn), lat: p.lat, lon: p.lon, locationId: p.id }] : [],
-            ),
+          search(searchIndex(), q, 40, uiLang()).flatMap(h => {
+            const place = h.kind === 'place' && placeOf(h.placeId);
+            return place ? [{ place, starts: startsWithQuery(h) }] : [];
+          }),
         metro: metroMap.network,
         places: {
           get state() {
@@ -2224,6 +2223,7 @@ export function bootstrap(env: AppEnv): void {
             return placeSource.search(q, uiLang(), f ? { lat: f.lat, lon: f.lon } : null, 16);
           },
           refine: q => placeSource.refine(q, 16),
+          district: (lat, lon) => placeSource.district(lat, lon, uiLang()),
         },
         storage: homeStorage,
         pick: (end, e) => {

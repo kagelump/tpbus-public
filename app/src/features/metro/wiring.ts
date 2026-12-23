@@ -18,7 +18,7 @@ export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'sele
 export interface MetroStationWiring {
   /** The layer shows in full (true) or not: taps and search follow; the card closes when it goes. */
   setLive(live: boolean): void;
-  section(q: string): { html: string; count: number; top: boolean } | null;
+  section(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
   choose(i: number): void;
 }
 
