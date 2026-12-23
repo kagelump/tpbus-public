@@ -427,6 +427,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
   });
 
   it('passes a long press on, with the stop under it when there is one, and ignores an old generation', async () => {
+    let touched = 0;
     const r = new FakeRenderer();
     const presses: unknown[] = [];
     const presenter = new ScenePresenter({
@@ -440,7 +441,7 @@ describe('ScenePresenter over TPBusRenderer', () => {
           stops: [{ placeId: 'p1', locationId: 'l1', coordinate: [121.5171, 25.0478], label: 'Xinyi', role: 'relevant' }],
         },
       },
-      callbacks: { onLongPress: (c, pt, stop) => presses.push([c, pt, stop]) },
+      callbacks: { onLongPress: (c, pt, stop) => presses.push([c, pt, stop]), onTouched: () => touched++ },
     });
     await presenter.start();
     const press = (generation: number, candidates: TapEvent['candidates']) =>
@@ -455,6 +456,26 @@ describe('ScenePresenter over TPBusRenderer', () => {
       [[121.5, 25.04], { x: 10, y: 20 }, { placeId: 'p1', locationId: 'l1' }],
       [[121.5, 25.04], { x: 10, y: 20 }, null],
     ]);
+    // A touch on the map is told whatever it hits: a native map keeps it from the page.
+    expect(touched).toBe(2);
+    r['emit']({
+      kind: 'tap',
+      interactionId: 't',
+      generation: 1,
+      sceneRevision: 0,
+      contextEpoch: 1,
+      coordinate: [121.5, 25.04],
+      candidates: [],
+    });
+    r['emit']({
+      kind: 'cameraGestureStarted',
+      generation: 1,
+      contextEpoch: 1,
+      gestureId: 'g1',
+      axes: ['center'],
+      checkpoint: { contextEpoch: 1, axes: taipeiCamera },
+    });
+    expect(touched).toBe(4);
   });
 
   it('does not let a vehicle nobody acts on swallow a tap on the stop beneath it', async () => {

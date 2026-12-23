@@ -1,7 +1,8 @@
 // The page's side of the scheduled regions (core/sched-regions.ts, docs/architecture/data-services.md "Scheduled regions on demand"):
 // which regions to ask the data core for, and when. Every ask names the pinned regions, those serving what the rider has on screen or
 // saved (`pinnedIds`: the favourites, the open route, the open stop), plus the regions of the map's view (when it comes to rest,
-// debounced, from REGION_MIN_ZOOM up, at most REGION_VIEW_MAX and never more than MAX_REGIONS with the pinned ones). The core drops
+// debounced, from REGION_MIN_ZOOM up, at most REGION_VIEW_MAX and never more than MAX_REGIONS with the pinned ones) and those of the place
+// the zero-state sheet ranks from (`near`), which need not be on the map: the sheet lists you while the map shows another city. The core drops
 // only regions an ask does not name, so a pinned region is never dropped from under the screen. Boot asks once the data is there; a
 // deep link's region is asked with the rest and the link waits a bounded time for it to reach the catalog before it is resolved. The
 // index with the regions laid arrives like any refreshed index, through the catalog adoption gate. A restarted worker has no regions:
@@ -11,6 +12,7 @@
 import {
   MAX_REGIONS,
   NO_REGIONS,
+  REGION_MIN_ZOOM,
   REGION_VIEW_MAX,
   regionManifest,
   regionsInView,
@@ -34,6 +36,8 @@ export const REGION_RETRY_SHOWN_MS = 600;
 /** The manifest in an answer to its download: none where there is no such file; a server's own failure rejects, to be asked again. */
 export const manifestOf = (r: Response): Promise<unknown> | null =>
   r.ok ? r.json().catch(() => null) : r.status < 500 ? null : Promise.reject(new Error(`HTTP ${r.status}`));
+
+const pointBounds = (lon: number, lat: number): Bounds => ({ west: lon, south: lat, east: lon, north: lat });
 
 export interface SchedRegionsDeps {
   /** The manifest, raw (`geo/sched/regions.json`); a missing file is no regions. Rejects on a network failure (asked again later). */
@@ -59,6 +63,8 @@ export class SchedRegions {
   private viewTimer: Cancel | null = null;
   /** The map's view at its last rest. */
   private view: { bounds: Bounds | null; zoom: number } | null = null;
+  /** Where the zero-state sheet ranks from (`near`). */
+  private at: LatLon | null = null;
   /** The regions the last ask named: asked again when the catalog in use lacks one (a restarted worker). Kept when an ask fails. */
   private wanted: string[] = [];
   private asking = 0;
@@ -98,13 +104,28 @@ export class SchedRegions {
   }
 
   /**
-   * Stops may still arrive for where the map is: boot's first ask is not answered yet, the view waits out its debounce over a region not
-   * yet laid, or an ask is in flight. False again once an ask failed, so nothing says "loading" for ever.
+   * Stops may still arrive for where the map is, or where the sheet ranks from: boot's first ask is not answered yet, an ask for a region
+   * not yet laid waits out the debounce, or one is in flight. False again once an ask failed, so nothing says "loading" for ever.
    */
   get arriving(): boolean {
     if (!this.answered || this.loading || this.retrying) return true;
+    if (!this.viewTimer) return false;
     const laid = this.d.laid();
-    return !!this.viewTimer && regionsInView(this.known.regions, this.view!.bounds, this.view!.zoom).some(id => !laid.includes(id));
+    return [...this.inView(this.known), ...this.around(this.known)].some(id => !laid.includes(id));
+  }
+  /** As `arriving`, for the place the sheet ranks from alone: its own county is not all there yet. */
+  get arrivingNear(): boolean {
+    const laid = this.d.laid();
+    return this.arriving && this.around(this.known).some(id => !laid.includes(id));
+  }
+  private inView({ regions }: Regions): string[] {
+    return this.view ? regionsInView(regions, this.view.bounds, this.view.zoom) : [];
+  }
+  /** The regions whose box holds the place the sheet ranks from, without those that did not load: the retry has them. */
+  private around({ regions }: Regions, max?: number): string[] {
+    if (!this.at) return [];
+    const open = regions.filter(r => !this.failed.has(r.id));
+    return regionsInView(open, pointBounds(this.at.lon, this.at.lat), REGION_MIN_ZOOM, max);
   }
 
   /** Stops at `at` may be missing: a region whose box holds it did not load, or which regions there are could not be read. */
@@ -157,15 +178,32 @@ export class SchedRegions {
 
   /** The map came to rest: after REGION_VIEW_DEBOUNCE_MS without another move, ask for the pinned regions and those in view. */
   viewChanged(bounds: Bounds | null, zoom: number, center?: readonly [number, number]): void {
-    // The map reports no bounds until its first scene is applied, which the launch's centring can beat: the region under the centre then.
-    const at = center && { west: center[0], south: center[1], east: center[0], north: center[1] };
-    this.view = { bounds: bounds ?? at ?? null, zoom };
+    // The region under the centre when the bounds are not this view's: the map reports none until its first scene is applied, which the
+    // launch's centring can beat, and on the web map a move's end is heard before its bounds are, so they can still be the last place's.
+    const [lon, lat] = center ?? [];
+    const here =
+      lon === undefined ||
+      lat === undefined ||
+      (bounds && bounds.west <= lon && lon <= bounds.east && bounds.south <= lat && lat <= bounds.north)
+        ? bounds
+        : pointBounds(lon, lat);
+    this.view = { bounds: here, zoom };
+    this.askSoon();
+    if (this.arriving) this.d.onArriving?.();
+  }
+  /** The zero-state sheet ranks from `at` now (null: from nowhere): ask for the regions there too, wherever the map is. Called while the
+   *  sheet paints, so it paints nothing itself: `arriving` already says that they are on their way. */
+  near(at: LatLon | null): void {
+    this.at = at;
+    const laid = this.d.laid();
+    if (!this.viewTimer && this.around(this.known).some(id => !laid.includes(id) && !this.wanted.includes(id))) this.askSoon();
+  }
+  private askSoon() {
     this.viewTimer?.();
     this.viewTimer = this.d.scheduler.after(REGION_VIEW_DEBOUNCE_MS, () => {
       this.viewTimer = null;
       void this.ask();
     });
-    if (this.arriving) this.d.onArriving?.();
   }
 
   /** Ask now for the pinned regions and those of the last view (boot). */
@@ -206,14 +244,16 @@ export class SchedRegions {
     if (this.wanted.some(id => !laid.includes(id))) void this.send(this.wanted);
   }
 
-  /** The pinned regions, `extra` and the view's, the view's capped so all of them stay within MAX_REGIONS (at least one for the view). */
+  /** The pinned regions, `extra`, those around the sheet's place and the view's, the last two capped so all of them stay within MAX_REGIONS
+   *  (at least one for each). */
   private async ask(extra: readonly string[] = []): Promise<{ loaded: string[] }> {
     const unread = this.manifestFailed;
     const rs = await this.regions();
     const pinned = [...new Set([...extra, ...regionsOfIds(rs, this.d.pinnedIds(), this.d.laid())])];
-    const room = Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - pinned.length));
-    const inView = this.view ? regionsInView(rs.regions, this.view.bounds, this.view.zoom, room) : [];
-    const ids = [...new Set([...pinned, ...inView])];
+    const room = (used: number) => Math.max(1, Math.min(REGION_VIEW_MAX, MAX_REGIONS - used));
+    const kept = [...new Set([...pinned, ...this.around(rs, room(pinned.length))])];
+    const inView = this.inView(rs).filter(id => !kept.includes(id));
+    const ids = [...kept, ...inView.slice(0, room(kept.length))];
     if (!ids.length) {
       const first = !this.answered;
       this.answered = true;
