@@ -68,6 +68,23 @@ describe('the picker’s stop rows', () => {
     expect(rows(bare, 'zh-Hant').map(r => r[1])).toEqual(['北', '東南']);
   });
 
+  it('one road and one side: by house number', () => {
+    const lj = [
+      at('l1', '龍江路口', 'Longjiang Rd. Entrance', 25.047, 121.54, '臺北市中山區龍江路108號(向北)', 'N'),
+      at('l2', '龍江路口', 'Longjiang Rd. Entrance', 25.055, 121.54, '臺北市中山區龍江路289號(向北)', 'N'),
+    ];
+    expect(rows(lj, 'zh-Hant', () => '中山區').map(r => r[1])).toEqual(['龍江路108號 · 中山區', '龍江路289號 · 中山區']);
+  });
+
+  it('one name however its brackets are written, and one terminal whichever platform', () => {
+    const a = at('n1', '源遠路76-1號(暖暖火車站)', 'Yuanyuan Rd.', 25.1, 121.74);
+    const b = at('n2', '源遠路76-1號（暖暖火車站）', 'Yuanyuan Rd.', 25.1015, 121.74);
+    expect(rows([a, b], 'zh-Hant')).toHaveLength(1);
+    const off = at('p1', '第一航廈(下客站)', 'Taoyuan Airport Terminal 1', 25.08208, 121.23816);
+    const p8 = at('p2', '第一航廈(第8月台)', 'Taoyuan Airport Terminal 1', 25.0808, 121.2367);
+    expect(rows([off, p8], 'zh-Hant')).toEqual([['第一航廈', '', 'p1']]);
+  });
+
   it('splits the road from a name', () => {
     expect(stopLines('捷運台北101/世貿站(信義)')).toEqual(['捷運台北101/世貿站', '信義']);
     expect(stopLines('士林')).toEqual(['士林', '']);

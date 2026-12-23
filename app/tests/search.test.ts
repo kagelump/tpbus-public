@@ -327,7 +327,7 @@ describe('stop rows riders can tell apart', () => {
     expect(search(airport, 'taoyuan airport', 20, 'en', { spotEn }).map(h => h.sub)).toEqual([
       'Pick-up area · 1 boarding side · N',
       'Platform 8 · 1 boarding side · NW',
-      'Drop-off area · 1 boarding side · SE',
+      'Drop-off area · SE',
     ]);
   });
 

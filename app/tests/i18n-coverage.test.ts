@@ -37,7 +37,7 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
   'core/metro-station.ts': {
     reason: 'MRT station search folds 臺 to 台, and finds the airport terminals’ source names by the name people say',
-    texts: ['台', '機場第'],
+    texts: ['台', '機場第', '桃園', '桃園國際'],
   },
   'core/ty-eta.ts': {
     reason: 'Taoyuan bus site status text the app matches on (each becomes a status code; never shown as written)',

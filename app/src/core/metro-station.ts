@@ -305,20 +305,27 @@ export function wantsMetro(q: string): boolean {
   return /\p{Script=Han}/u.test(k) || (k.match(/[a-z]/g) ?? []).length >= 2 || /^[a-z]{1,2}\d{1,2}a?$/.test(k);
 }
 
-const words = (s: string) =>
-  s
-    .normalize('NFKC')
-    .toLowerCase()
-    .match(/[\p{L}\p{N}]+/gu) ?? [];
 /** Words that say "a station", not which. */
 const STATION_WORDS = new Set(['mrt', 'station', 'sta']);
+const words = (s: string) =>
+  (
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).filter(w => !STATION_WORDS.has(w));
 
-/** A station's names to search: the airport terminals' (機場第一航廈, "Airport Terminal 1") also as people say it, 桃園機場 / Taoyuan Airport. */
-function searchNames(s: MetroStation): { zh: string[]; en: string[] } {
-  const { nameZh: zh, nameEn: en } = s;
-  return zh.startsWith('機場第')
-    ? { zh: [zh, `桃園${zh}`, `桃園國際${zh}`], en: [en, `Taoyuan ${en}`, `Taoyuan International ${en}`] }
-    : { zh: [zh], en: [en] };
+/** A station's names to search for the key `k`: its own, each side of a slash (台北101/世貿 is also 世貿), and the airport terminals'
+ *  (機場第一航廈, "Airport Terminal 1") as people say them, 桃園機場 / Taoyuan Airport. Typing only the city is not asking for the airport. */
+function searchNames(s: MetroStation, k: string): { zh: string[]; en: string[] } {
+  const parts = (name: string) => [...new Set([name, ...name.split('/')])];
+  const zh = parts(s.nameZh),
+    en = parts(s.nameEn);
+  if (s.nameZh.startsWith('機場第') && !'桃園'.startsWith(k) && !'taoyuan'.startsWith(k)) {
+    zh.push(`桃園${s.nameZh}`, `桃園國際${s.nameZh}`);
+    en.push(`Taoyuan ${s.nameEn}`, `Taoyuan International ${s.nameEn}`);
+  }
+  return { zh, en };
 }
 
 /** Where the station rows go among the stops and routes: first when a station's name is or starts with the query, after the ones whose
@@ -332,14 +339,14 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
 export function searchMetroStations(net: MetroNetwork, marks: readonly MetroMark[], q: string, lang: Lang, limit = 3): MetroSearchRow[] {
   const k = metroSearchKey(q);
   if (!k) return [];
-  const typed = words(q).filter(w => !STATION_WORDS.has(w));
+  const typed = words(q);
   const holdsAll = (name: string) => {
     const ws = words(name);
     return typed.length > 0 && typed.every(t => ws.some(w => w.startsWith(t)));
   };
   const best = new Map<string, number>();
   for (const s of net.stations) {
-    const { zh, en } = searchNames(s);
+    const { zh, en } = searchNames(s, k);
     let score = Infinity;
     // Chinese has no spaces: any part of a name counts as words of it.
     const match = (name: string, inside: number) => {

@@ -33,34 +33,45 @@ export function stopLines(name: string): [string, string] {
   return m ? [m[1]!, m[2]!] : [name, ''];
 }
 
+/** A bracket that says which part of a terminal (第8月台, 下客站): a trip end is the terminal. */
+const PART = /\s*[(（][^()（）]*(?:月台|[上下]客)[^()（）]*[)）]$/;
+
 /** `district`: a point's district, '' when not known (yet). */
 export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
-  const rows: { p: Place; full: string; starts: boolean; city: string; tell: string[] }[] = [];
+  const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
   for (const { place: p, starts } of found) {
-    const full = nameFor(lang, p.name, p.nameEn);
+    const full = nameFor(lang, p.name, p.nameEn).replace(PART, '');
+    // The feeds write one name with half and full width brackets, and with or without spaces.
+    const key = full.normalize('NFKC').replace(/\s+/g, '');
     // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.
-    if (rows.some(r => r.full === full && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
+    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
     const c = cityOf(p);
-    rows.push({ p, full, starts, city: (c && (lang === 'en' ? c.en : c.zh)) ?? '', tell: [] });
+    rows.push({ p, full, key, starts, city: (c && (lang === 'en' ? c.en : c.zh)) ?? '', tell: [] });
     if (rows.length === MAX_STOPS) break;
   }
   const cities = new Set(rows.map(r => r.city).filter(Boolean)).size > 1;
+  type Row = (typeof rows)[number];
   /** Another row still reads the same. */
-  const alike = (r: (typeof rows)[number]) =>
-    rows.some(o => o !== r && o.full === r.full && (!cities || o.city === r.city) && o.tell.join() === r.tell.join());
-  const name = (r: (typeof rows)[number]) => district(r.p.lat, r.p.lon);
-  // Each step looks at all rows first, so two namesakes both get what tells them apart.
-  const tell = (what: (r: (typeof rows)[number]) => string) => {
-    const same = rows.filter(alike);
-    for (const [r, t] of same.map(r => [r, what(r)] as const)) if (t) r.tell.unshift(t);
+  const alike = (r: Row) => rows.some(o => o !== r && o.key === r.key && (!cities || o.city === r.city) && o.tell.join() === r.tell.join());
+  // Each step looks at all rows first, so two namesakes both get what tells them apart. `last`: it replaces the step before's.
+  const tell = (what: (r: Row) => string, last?: (r: Row) => string) => {
+    for (const r of rows.filter(alike)) {
+      const t = what(r);
+      if (!t) continue;
+      if (last?.(r)) r.tell.shift();
+      r.tell.unshift(t);
+    }
   };
-  tell(name);
+  const area = (r: Row) => district(r.p.lat, r.p.lon);
+  const address = (r: Row, cut = (a: string) => a) => {
+    const a = cut(localAddress(r.p.locations[0]?.address ?? ''));
+    return area(r) ? a.replace(/^.{1,3}?[區鄉鎮市](?=.)/u, '') : a;
+  };
+  const street = (r: Row) => address(r, road);
+  tell(area);
   // The feeds' addresses are Chinese only: in English too a street sign shows it, and nothing else tells these two apart.
-  tell(r => {
-    const a = road(localAddress(r.p.locations[0]?.address ?? ''));
-    const d = /^.{1,3}[區鄉鎮市]/u.exec(a)?.[0];
-    return d && r.tell.length ? a.slice(d.length) : a;
-  });
+  tell(street);
+  tell(r => address(r), street);
   tell(r =>
     [...new Set(r.p.locations.map(l => l.bearing).filter(Boolean))].map(b => (lang === 'en' ? b : (COMPASS[b]?.[0] ?? b))).join(' '),
   );

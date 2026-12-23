@@ -120,6 +120,18 @@ describe('MRT stations in search', () => {
     for (const q of ['taoyuan airport', 'Taoyuan International Airport', '桃園機場', '桃園國際機場', '桃園機場第一航廈'])
       expect(names(q)[0], q).toBe('機場第一航廈');
     expect(names('songshan airport')).toEqual(['松山機場']);
+    // Only the city: the stations named after it, not the airport.
+    for (const q of ['桃', '桃園', '桃園站', 'tao', 'taoyuan', 'taoyuan station'])
+      expect(
+        names(q).filter(n => n.startsWith('機場')),
+        q,
+      ).toEqual([]);
+    expect(names('桃園')).toEqual(expect.arrayContaining(['桃園體育園區', '高鐵桃園']));
+  });
+  it('finds a station by either side of a slash, and not by the word "Station"', () => {
+    expect(searchMetroStations(net, marks, '世貿', 'zh-Hant')[0]).toMatchObject({ name: '台北101/世貿', score: 0 });
+    expect(searchMetroStations(net, marks, 'world trade', 'en')[0]).toMatchObject({ score: 1 });
+    expect(searchMetroStations(net, marks, 'stat', 'en').filter(r => r.score <= 2)).toEqual([]);
   });
   it('a single character or a number alone is not a station search', () => {
     expect(wantsMetro('2')).toBe(false);

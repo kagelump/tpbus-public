@@ -409,6 +409,12 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
     if (en && !h.subEn.includes(en)) h.subEn = `${en} · ${h.subEn}`;
   };
+  const spot = (h: SearchHit) => {
+    const s = opts.spotEn?.(placeOf.get(h)!) ?? '';
+    // "Drop-off area · 1 boarding side" would contradict itself.
+    if (s.startsWith('Drop')) h.subEn = h.sub = h.subEn.replace(/^\d+ boarding sides? · /, '');
+    return s;
+  };
   const cities = new Map<SearchHit, CityName>();
   for (const h of out) {
     const p = placeOf.get(h),
@@ -416,7 +422,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (c) cities.set(h, c);
   }
   if (new Set([...cities.values()].map(c => c.zh)).size < 2) cities.clear();
-  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? (opts.spotEn?.(placeOf.get(h)!) ?? '') : a);
+  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? (lang === 'en' ? spot(h) : '') : a);
   // Two English rows that still read the same (two 加油站, both NE SW, in one city): the Chinese street is the only thing that tells
   // them apart (unless it still names a city, which an English row never does in Chinese).
   if (lang === 'en')
