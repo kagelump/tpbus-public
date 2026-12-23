@@ -15,7 +15,8 @@
 // exit. The rider is on the train (its line is known from the start) once a fix places them at a later station of the ride, or two
 // fixes in a row are away from the boarding station (one stray fix from a platform, by Wi-Fi or cell, is not enough). The ride ends as
 // a bus ride does, near the get-off station's exit (any exit, for a trip to that station, which is then over); at a change of line inside a station (no fix underground) the trip moves on to
-// the next train as soon as a fix places the rider along it. Between fixes nothing moves.
+// the next train as soon as a fix places the rider along it. Between fixes nothing moves. A train held beside an exit, short of the
+// station, has not ended the ride (`offTrainAt`).
 //
 // Armed (trip detail): Start is always accepted. A plan that cannot be followed yet (it starts somewhere the rider is not, or leaves
 // later) is held in `armed` in front of those stages: the same page, no guidance. It becomes active by itself (`armedReady`, then
@@ -71,13 +72,15 @@ export interface TripState {
   reached: number | null;
   /** Walking: the rider has come close to the boarding stop (so leaving it at bus speed means boarding). */
   nearBoard: boolean;
-  /** The rider has been near the get-off stop on this ride, and right at it (where the bus stops). */
+  /** The rider has been near the get-off stop on this ride, and right at it (where the bus stops; for a train see `offTrainAt`). */
   atGetOff: boolean;
   atPole: boolean;
   /** Riding: since when, and from where, every fix has been at walking pace or slower (null: moving faster now). */
   slow: { since: number; from: TripFix } | null;
   /** The last usable fix, for speed. */
   last: TripFix | null;
+  /** The first fix after a silence (TRIP.upGapMs, or none before it): where a rider comes up from below ground. */
+  upFrom?: TripFix | null;
   /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
   railAway?: TripFix | null;
   /** When the rider arrived. */
@@ -114,6 +117,11 @@ export const TRIP = {
   offSlowMs: 45_000,
   /** ...and either was right at the stop, or walked this far meanwhile (not a bus crawling in traffic). */
   offWalkedM: 40,
+  /** Off a train: up from below ground, seen again after no fix for this long and this far from the last one... */
+  upGapMs: 2 * 60_000,
+  upMovedM: 150,
+  /** ...and at an exit this near that first fix (which may be a poor one, or from the platform; exits are up to 200 m from it). */
+  upExitM: 250,
   /** Off the bus anywhere else (a stop early or late, or poor fixes at the stop): walking this long and this far. */
   strayMs: 90_000,
   strayM: 60,
@@ -238,6 +246,15 @@ const endsOnTrain = (s: TripState): boolean =>
 const atRideEnd = (s: TripState, b: RideLeg, f: TripFix, m: number): boolean =>
   near(f, b.to, m) || near(f, street(b.to), m) || (endsOnTrain(s) && s.destination.exits!.some(x => near(f, x, m)));
 
+/**
+ * Where a rider who then stands still is off the train: at the station itself, or at an exit near where they came up from below ground
+ * (`upFrom`). Beside an exit is not enough: exits lie along the track, up to 200 m from the platforms, and a train held short of the
+ * station stands there too, its fixes leading up to it. A rider followed all the way to an exit has mostly walked TRIP.offWalkedM; one
+ * who has not is off once they do. Known limit: a train first seen again already held beside an exit looks like a rider who came up.
+ */
+const offTrainAt = (s: TripState, b: RideLeg, f: TripFix): boolean =>
+  near(f, b.to, TRIP.atStopMaxM) || (!!s.upFrom && near(f, s.upFrom, TRIP.upExitM) && atRideEnd(s, b, f, TRIP.atStopMaxM));
+
 /** A train known from the plan: its line and stations (no feed to name it). */
 const onTrain = (b: RideLeg): OnBus => ({
   routeId: b.routeId,
@@ -339,7 +356,8 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   if (!Number.isFinite(f.lat) || !Number.isFinite(f.lon) || (f.accuracy != null && f.accuracy > TRIP.maxAccuracyM)) return s;
   if (s.last && f.at <= s.last.at) return s;
   const v = speed(s.last, f);
-  let n: TripState = { ...s, last: f };
+  const up = !s.last || (f.at - s.last.at >= TRIP.upGapMs && !near(f, s.last, TRIP.upMovedM));
+  let n: TripState = { ...s, last: f, ...(up ? { upFrom: f } : {}) };
   const b = currentBus(n);
   if (n.stage === 'armed') {
     const a = n.armed;
@@ -360,7 +378,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   // A train: on board once a fix is at a later station of the ride (the get-off one included), or, having been at the boarding station,
   // two good fixes in a row away from it.
   if (b?.kind === 'rail' && (n.stage === 'walk' || n.stage === 'wait')) {
-    if (atRideEnd(n, b, f, TRIP.getOffM)) return { ...ride(n, onTrain(b)), atGetOff: true };
+    if (atRideEnd(n, b, f, TRIP.getOffM)) return { ...ride(n, onTrain(b)), atGetOff: true, atPole: offTrainAt(n, b, f) };
     const away = !near(f, b.from, TRIP.leftStopM) && !near(f, street(b.from), TRIP.leftStopM);
     if (away && nearRide(net, b, f, TRIP.railStationM)) return trainProgress(ride(n, onTrain(b)), b, f, net);
     if ((n.stage === 'wait' || n.nearBoard) && away && (f.accuracy ?? 0) <= TRIP.railAwayAccuracyM) {
@@ -402,7 +420,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
       if (atRideEnd(n, b, f, TRIP.getOffM)) n = { ...n, atGetOff: true };
-      if (near(f, b.to, TRIP.poleM) || (b.kind === 'rail' && atRideEnd(n, b, f, TRIP.atStopMaxM))) n = { ...n, atPole: true };
+      if (near(f, b.to, TRIP.poleM) || (b.kind === 'rail' && offTrainAt(n, b, f))) n = { ...n, atPole: true };
       // Walking pace or slower since when (a faster fix, or none to tell, starts it again).
       const slow = v !== null && v <= TRIP.walkMps ? (n.slow ?? { since: s.last!.at, from: s.last! }) : null;
       n = { ...n, slow };

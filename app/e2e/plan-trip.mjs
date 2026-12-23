@@ -387,7 +387,8 @@ try {
   await page.waitForFunction(() => ['ride', 'getOff'].includes(window.__tpbus.tripState?.stage), null, { timeout: 15000 });
   const stages = [];
   for (let k = 0; k < 8 && stages.at(-1) !== 'arrived'; k++) {
-    await go([25.09291 - k * 0.00005, 121.52654], 15_000);
+    // 940 m on by train, then out of the exit at walking pace.
+    await go([25.09291 - k * 0.00015, 121.52654], k ? 15_000 : 90_000);
     stages.push(await page.evaluate(() => window.__tpbus.tripState?.stage));
   }
   assert.equal(stages.at(-1), 'arrived', `the trip ends at the exit (${stages})`);

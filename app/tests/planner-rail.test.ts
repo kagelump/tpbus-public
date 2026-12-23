@@ -36,7 +36,7 @@ import {
   rideSpoken,
 } from '../src/features/plan/model';
 import { WalkNow } from '../src/core/trip/walk-now';
-import { remainingLegs, startTrip, stopsLeft, tripFix, tripTarget } from '../src/core/trip/trip';
+import { remainingLegs, startTrip, stopsLeft, tripFix, tripTarget, type TripState } from '../src/core/trip/trip';
 import { tripView } from '../src/features/trip/model';
 import { tripSheetHtml } from '../src/features/trip/view';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -544,6 +544,60 @@ describe('the active trip to a station', () => {
   it('is not over while the train is still moving past an exit', () => {
     let s = riding();
     for (let k = 0; k <= 6; k++) s = tripFix(s, fix(3700 + k * 60, 0, 900 + k * 5), net);
+    expect(['ride', 'getOff']).toContain(s.stage);
+  });
+  // A third exit, beside the track 170 m before the platforms: where a train held short of the station stands.
+  const early = { ...dest, exits: [...dest.exits, at(3830, 20)] };
+  /** A train up to x = 3830 with a fix every 5 s, held there for `holdS`. */
+  const held = (start: TripState, holdS: number) => {
+    let s = tripFix(start, fix(2000, 0, 300), net);
+    let t = 400;
+    for (let x = 3130; x <= 3830; x += 70) s = tripFix(s, fix(x, 0, (t += 5)), net);
+    for (let k = 0; k < holdS / 5; k++) s = tripFix(s, fix(3830 + (k % 2) * 3, 0, (t += 5)), net);
+    return { s, t };
+  };
+  it('is not over on a train held beside an exit, short of the station; it is once that train is in and the rider off it', () => {
+    let { s, t } = held(startTrip(early, it0, fix(0, 305, 0)), 240);
+    expect(['ride', 'getOff']).toContain(s.stage);
+    for (const x of [3890, 3950, 4000]) s = tripFix(s, fix(x, 0, (t += 5)), net);
+    expect(['ride', 'getOff']).toContain(s.stage);
+    for (let k = 0; k < 11; k++) s = tripFix(s, fix(4000, k * 5, (t += 5)), net);
+    expect(s.stage).toBe('arrived');
+  });
+  it('is over for a rider who walked to that exit and stands there', () => {
+    let { s, t } = held(startTrip(early, it0, fix(0, 305, 0)), 20);
+    for (let x = 3830; x >= 3770; x -= 6) s = tripFix(s, fix(x, 20, (t += 5)), net);
+    expect(s.stage).toBe('arrived');
+  });
+  it('is over for a rider who comes up at an exit after no fix below ground and stands still', () => {
+    let s = startTrip(dest, it0, fix(0, 305, 0));
+    for (let k = 0; k <= 10; k++) s = tripFix(s, fix(4000, 200 + (k % 2) * 3, 900 + k * 5), net);
+    expect(s.stage).toBe('arrived');
+  });
+  it('is over too when the first fix above ground is a poor one, or there was none before it', () => {
+    const settle = (start: TripState) => {
+      let s = start;
+      [90, 60, 30, 10, 0, 3, 0, 3, 0, 3, 0, 3, 0, 3].forEach((off, k) => (s = tripFix(s, fix(4000 + off, 200, 900 + k * 5), net)));
+      return s.stage;
+    };
+    expect(settle(startTrip(dest, it0, fix(0, 305, 0)))).toBe('arrived');
+    expect(settle(startTrip(dest, it0, null))).toBe('arrived');
+  });
+  it('up at an exit with a poor first fix, then waiting at a bus stop beside it: the bus is next', () => {
+    const rail = rails(it0.legs)[0]!;
+    const bus = { ...rail, kind: 'bus', routeId: 'b', from: { ...rail.to, ...at(4000, 215) }, to: { ...rail.to, ...at(4000, 3000) } };
+    const legs = [{ ...rail, to: { ...rail.to, exitAt: at(4000, 200) } }, bus] as Itinerary['legs'];
+    let s = startTrip({ name: 'End', ...at(4000, 3050) }, { ...it0, legs }, fix(0, 305, 0));
+    s = tripFix(s, fix(4080, 200, 900), null);
+    for (let k = 1; k <= 14; k++) s = tripFix(s, fix(4000, 200 + (k % 2) * 3, 900 + k * 5), null);
+    expect([s.stage, s.bus]).toEqual(['wait', 1]);
+  });
+  it('a trip that walks on by an exit beside the track does not leave a train held there either', () => {
+    const walksOn = plan(net, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }).itineraries.find(
+      it => rails(it.legs).length === 1,
+    )!;
+    const legs = walksOn.legs.map(l => (l.kind === 'rail' ? { ...l, to: { ...l.to, exitAt: at(3830, 20) } } : l));
+    const { s } = held(startTrip({ name: 'End', ...at(4000, -400) }, { ...walksOn, legs }, fix(0, 305, 0)), 240);
     expect(['ride', 'getOff']).toContain(s.stage);
   });
   it('off the train somewhere else: the walk goes to the nearest exit, and ends there', () => {
