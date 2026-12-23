@@ -520,7 +520,7 @@ export class DataCore {
     );
   }
 
-  /** Clear the ETA gates' failure backoff; the pollers then retry at once (bootstrap.ts 'online'). Failure counts are kept. */
+  /** Clear the ETA gates' failure backoff; the pollers then retry at once (back online, or the rider pressed Retry). Failure counts start again. */
   connectionRestored(): void {
     this.gate.clearBackoff();
     if (this.provider instanceof TaipeiProvider) this.provider.connectionRestored();

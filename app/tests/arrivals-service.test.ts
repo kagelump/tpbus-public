@@ -3,7 +3,7 @@
 // and that requests reach the client at call time.
 import { describe, expect, it, vi } from 'vitest';
 import { ArrivalsService, type ArrivalsDeps, type ArrivalsView } from '../src/services/arrivals';
-import { MIN_DELAY_MS, Poller } from '../src/data/poller';
+import { MIN_DELAY_MS, Poller, PRESS_MS } from '../src/data/poller';
 import type { Arrival, ArrivalScope, ArrivalsResult, Id } from '../src/core/types';
 import { FakePresence, MemoryLog, VirtualClock, flushMicrotasks } from '../src/sim';
 
@@ -159,7 +159,14 @@ describe('ArrivalsService', () => {
     expect(errors).toHaveLength(1);
     expect(w.retryAt).toBe(errors[0]);
     expect(w.state.get()).toMatchObject({ phase: 'error', result: ok, retryAt: errors[0], manual: true });
-    expect(w.refresh()).toBe('backoff');
+    expect(w.refresh()).toBe('backoff'); // pressed again at once
+    expect(s.restored).toHaveLength(1);
+    s.clock.advance(PRESS_MS);
+    fail = false;
+    expect(w.refresh()).toBe('started'); // well inside the 20 s wait: the feeds' own waits are cleared first
+    expect(s.restored).toHaveLength(2);
+    await flushMicrotasks();
+    expect(w.state.get()).toMatchObject({ phase: 'result', retryAt: null });
     w.stop();
   });
 

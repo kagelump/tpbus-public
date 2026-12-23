@@ -145,6 +145,9 @@ export interface PollerPorts {
 }
 export const LIVE_POLLER_PORTS: PollerPorts = { clock: liveClock, scheduler: liveScheduler, presence: livePresence };
 
+/** Presses on Retry or ↻ closer together than this start one request, so tapping cannot hammer a feed that is down. */
+export const PRESS_MS = 3_000;
+
 export class Poller {
   private t: Cancel | undefined;
   private prev: number | null = null;
@@ -157,6 +160,7 @@ export class Poller {
   private prevSourcePending = false;
   private active = false;
   private fail = 0;
+  private pressedAt = 0;
   private gen = 0;
   private inFlight = false;
   private paused = false;
@@ -241,13 +245,18 @@ export class Poller {
     this.unlisten();
   }
   /**
-   * Manual refresh/retry on the existing instance. It never overlaps an in-flight request, never
-   * bypasses a failure backoff, and keeps the failure count/deadline and previous source clock.
+   * Manual refresh/retry on the existing instance. It never overlaps an in-flight request and keeps the previous source clock. A press
+   * (`clearFeeds` given: it ends the feeds' own waits) asks now whatever the backoff, at most once in PRESS_MS; otherwise a failure
+   * backoff, its count and its deadline stand.
    */
-  refresh(manual = true): RefreshResult {
+  refresh(manual = true, clearFeeds?: () => void): RefreshResult {
     if (!this.active || this.paused || this.hidden()) return 'inactive';
     if (this.inFlight) return 'busy';
-    if (this.backoffUntil !== null && this.now() < this.backoffUntil) return 'backoff';
+    if (clearFeeds && Math.abs(this.now() - this.pressedAt) >= PRESS_MS) {
+      this.pressedAt = this.now();
+      clearFeeds();
+      this.fail = 0;
+    } else if (this.backoffUntil !== null && this.now() < this.backoffUntil) return 'backoff';
     this.clear();
     this.tick(manual);
     return 'started';
@@ -255,10 +264,11 @@ export class Poller {
   /**
    * Connectivity came back: poll now instead of waiting out a backoff earned while offline. Like refresh() it never
    * overlaps an in-flight request and sends nothing while stopped, paused or hidden; unlike it, it clears this poller's own backoff
-   * deadline. The failure count stays, so if the feed is still down the next backoff is longer, not reset. The worker gate's
+   * deadline and its failure count, so if the feed is still down the waits grow again from the first step. The worker gate's
    * backoff must be cleared first (DataClient.connectionRestored), or this poll just gets the gate's BackoffError back.
    */
   retryNow(): RefreshResult {
+    this.fail = 0;
     if (this.inFlight) return 'busy';
     this.backoffUntil = null; // also while hidden or paused: coming back then polls at once (a phone unlocked after the signal returned)
     if (!this.active || this.paused || this.hidden()) return 'inactive';

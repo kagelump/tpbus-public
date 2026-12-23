@@ -81,13 +81,13 @@ export function refreshStatusText(state: RefreshState | null, now: number, clock
         ? tr(lang, `部分來源更新失敗 · 資料時間 ${clock}`, `Some sources failed to update · source time ${clock}`)
         : tr(lang, '部分來源更新失敗', 'Some sources failed to update');
     case 'error':
-      return seconds !== null && seconds > 0
-        ? tr(lang, `更新失敗，約 ${seconds} 秒後自動重試`, `Update failed; retrying automatically in about ${seconds} seconds`)
-        : tr(lang, '更新失敗，將自動重試', 'Update failed; retrying automatically');
-    case 'backoff':
-      return seconds !== null && seconds > 0
-        ? tr(lang, `更新暫停，約 ${seconds} 秒後自動重試`, `Updates paused; retrying automatically in about ${seconds} seconds`)
-        : tr(lang, '更新暫停，將自動重試', 'Updates paused; retrying automatically');
+    case 'backoff': {
+      // `backoff`: pressed again within a moment of the last try (data/poller PRESS_MS), so nothing was asked
+      const [zh, en] = state.phase === 'error' ? ['更新失敗', 'Update failed'] : ['剛剛試過', 'Just tried'];
+      return seconds
+        ? tr(lang, `${zh}，約 ${seconds} 秒後自動重試`, `${en}; retrying automatically in about ${seconds} seconds`)
+        : tr(lang, `${zh}，將自動重試`, `${en}; retrying automatically`);
+    }
     case 'inactive':
       return tr(lang, '目前無法更新到站時間', 'Arrival times cannot be updated right now');
   }

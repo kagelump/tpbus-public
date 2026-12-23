@@ -250,7 +250,7 @@ Read from code on 2026-11-30 (`app/src`); unit-tested where noted.
 - **Coalescing and backoff:** one `EtaGate` per city in the data worker: concurrent callers share one download, results reused 12 s, one
   shared failure backoff 10 s × 2ⁿ ≤ 5 min honouring transport hints (`tests/eta-gate.test.ts`). The poller backs off with the gate and
   pauses when the page is hidden or the sheet collapsed (`tests/poller.test.ts`; static refresh in `tests/cache.test.ts`). Bus pollers back off their period × 2ⁿ ≤ 120 s and stop when
-  hidden. The worker call itself times out after 60 s (`ARRIVALS_TIMEOUT_MS`), and the `online` event clears the gate and poller backoff deadlines for one immediate request per applicable city (failure counts kept, so a still-down feed backs off longer; `tests/client.test.ts`).
+  hidden. The worker call itself times out after 60 s (`ARRIVALS_TIMEOUT_MS`), and the `online` event clears the gate and poller backoff deadlines for one immediate request per applicable city (failure counts start again; a rider's press on Retry or ↻ does the same, at most once in 3 s per screen; `tests/client.test.ts`).
 - **Static refresh:** stale-while-revalidate from IndexedDB or the shipped seed; a refresh replaces the index only if `validateRefresh`
   accepts it (counts within ±20 %, no source lost); failures retry 1 min doubling ≤ 1 h, rejections after 6 h. Verified live: today's
   truncated New Taipei stops are rejected and the previous index kept. Gap: the failure/rejection back-off is in the data worker's memory

@@ -58,15 +58,20 @@ describe('L3: refresh failure and recovery', () => {
     k.dispose();
   });
 
-  it('↻ during a backoff says when it will retry instead of fetching', async () => {
+  it('↻ during a backoff asks at once; pressed again within a moment it says it just tried', async () => {
     const k = await fixtureKernel();
     k.http.fail(ETA);
     k.actions.openStop(busiest(k).id);
     await k.settle();
     k.actions.refreshStop();
+    expect(k.stop()!.refresh).toEqual({ phase: 'loading' });
+    await k.settle();
+    expect(k.stop()!.refresh).toMatchObject({ phase: 'error' });
+    expect(k.http.calls(ETA)).toHaveLength(2);
+    k.actions.refreshStop();
     expect(k.stop()!.refresh).toMatchObject({ phase: 'backoff', retryAt: expect.any(Number) });
-    expect(k.stop()!.status).toMatch(/^更新暫停，約 \d+ 秒後自動重試/);
-    expect(k.http.calls(ETA)).toHaveLength(1);
+    expect(k.stop()!.status).toMatch(/^剛剛試過，約 \d+ 秒後自動重試/);
+    expect(k.http.calls(ETA)).toHaveLength(2);
     k.dispose();
   });
 

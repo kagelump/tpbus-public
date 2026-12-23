@@ -3,11 +3,11 @@
 // and 10 s display tick run unchanged. Steps:
 //   1. a stop shows rows;
 //   2. a failed poll keeps the rows, says 更新失敗 with the fetch age and a retry countdown, and made exactly one request;
-//   3. a refresh tap during the backoff makes no request and shows the countdown;
+//   3. a second refresh tap within a moment makes no request and shows the countdown (retry-asks-now covers a later one, which asks);
 //   4. offline then online: one new request within ~2 s of `online` (not after the backoff), and the error clears;
 //   5. stop A → B → C with A's reply held 3 s: the late reply never repaints, the screen shows C's rows;
 //   6. route sheet: a failed poll keeps the rows and says 更新失敗 with the fetch age and a retry countdown, a Retry tap
-//      during the backoff makes no request; offline reads 離線中, online recovers with one prompt request;
+//      asks at once; offline reads 離線中, online recovers with one prompt request;
 //   7. a lost worker reply: the stop leaves "updating" for an error after DataClient's 60 s timeout (slow: ~60 s).
 //   8. a dead worker (terminated without an error event): the stop shows 更新失敗 after the timeout, the app starts a new worker,
 //      and its polls succeed again with the rows kept (slow: ~100 s).
@@ -82,13 +82,13 @@ try {
   assert.doesNotMatch(await banner(), /已更新/);
   console.log(`2. failure keeps ${rowsBefore} rows: "${await banner()}" / "${await status()}"`);
 
-  // 3. refresh tap during the backoff: no request, countdown shown
+  // 3. a second refresh tap at once: no request, countdown shown
   n = await requests();
   await page.evaluate(() => document.getElementById('stoprefresh').click());
   await page.waitForTimeout(500);
-  assert.equal(await requests(), n, 'a refresh tap never bypasses the failure backoff');
-  assert.match(await status(), /更新暫停，約 \d+ 秒後自動重試/);
-  console.log(`3. refresh tap during backoff: no request, "${await status()}"`);
+  assert.equal(await requests(), n, 'two refresh taps in a moment are one request');
+  assert.match(await status(), /剛剛試過，約 \d+ 秒後自動重試/);
+  console.log(`3. a second refresh tap: no request, "${await status()}"`);
 
   // 4. offline, then online: an immediate retry instead of waiting out the backoff
   await context.setOffline(true);
@@ -102,7 +102,7 @@ try {
   await page.waitForFunction(() => !/更新失敗/.test(document.getElementById('banner').textContent), null, { timeout: 5000 });
   await idle();
   assert.equal(await requests(), n + 1, 'reconnecting makes exactly one request');
-  assert.doesNotMatch(await status(), /更新失敗|更新暫停/);
+  assert.doesNotMatch(await status(), /更新失敗|剛剛試過/);
   console.log(`4. online → one request and recovery in ${Date.now() - tOnline} ms`);
 
   // 5. A → B → C with A's reply held for 3 s
@@ -134,8 +134,8 @@ try {
   );
   console.log(`5. A → B → C with a held reply for A: ${stops[2].name} shows only its own ${shown.locations.length} rows`);
 
-  // 6. route sheet: a failed poll keeps the rows with their fetch age and a retry countdown; a Retry tap during the
-  //    backoff makes no request; offline → 離線中, online → recovers
+  // 6. route sheet: a failed poll keeps the rows with their fetch age and a retry countdown; a Retry tap
+  //    asks at once; offline → 離線中, online → recovers
   await closeAndWait();
   await page.evaluate(() => window.__tpbus.openRouteDetail('tpe:R11411', 0));
   await page.locator('#route-sheet .rd-eta').first().waitFor({ timeout: 20000 });
@@ -156,10 +156,11 @@ try {
   assert.match(await routeNote(), /約 \d+ 秒後自動重試/);
   assert.equal(await page.locator('#route-sheet .rd-eta').count(), routeRows, 'the route rows stay on screen after a failure');
   n = await requests();
+  await page.waitForTimeout(3000); // past PRESS_MS since the refresh above
   await page.locator('#route-sheet .rd-arrival-retry').click();
   await page.waitForTimeout(500);
-  assert.equal(await requests(), n, 'a Retry tap never bypasses the route failure backoff');
-  assert.match(await routeNote(), /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料 · 約 \d+ 秒後自動重試$/);
+  assert.equal(await requests(), n + 1, 'a Retry tap asks at once, and once');
+  assert.match(await routeNote(), /更新失敗，顯示 \d+ (?:秒|分鐘)前取得的資料 · 約 \d+ 秒後自動重試 · 重試$/);
   console.log(`6a. route failure keeps ${routeRows} rows: "${await routeNote()}"`);
   await setControl({ failAll: false });
   await context.setOffline(true);
