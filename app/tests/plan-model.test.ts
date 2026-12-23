@@ -265,14 +265,16 @@ describe('trip setup helpers', () => {
     expect(fareRowText(null, 'zh-Hant')).toBeNull();
     expect(fareRowText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30');
     expect(fareRowText({ kind: 'range', min: 15, max: 30 }, 'en')).toBe('NT$15–30');
-    expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBe('$15 起');
+    expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBeNull();
     expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBeNull();
-    expect(fareSummaryText(null, 'zh-Hant')).toBe('票價未知');
+    expect(fareSummaryText({ kind: 'unknown' }, 'zh-Hant')).toBe('車資未知');
+    expect(fareSummaryText({ kind: 'unknown' }, 'en')).toBe('Fare unknown');
     expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30 · 全票・電子票證');
     expect(fareSummaryText({ kind: 'range', min: 15, max: 30, maybeLess: true }, 'zh-Hant')).toBe(
       '$15–30 · 全票・電子票證 · 可能有轉乘優惠',
     );
-    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'en')).toBe('At least NT$15 · 1 ride unknown');
+    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'en')).toBe('Known fares NT$15 · fare unknown for 1 ride');
+    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 2 }, 'zh-Hant')).toBe('已知車資 $15 · 另 2 段車資未知');
   });
   it("reads the fare engine's answer as one figure, a range, a floor or nothing", () => {
     const t = (total: TripFare['total'], possible: TripFare['possible'] = []): TripFare =>

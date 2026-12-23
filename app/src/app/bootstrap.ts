@@ -2109,7 +2109,7 @@ export function bootstrap(env: AppEnv): void {
         online: () => navigator.onLine,
         // Loaded with the first plan, each in its own chunk: the walking map (about 6.4 MB gzipped, shipped in the app), fares, ride times, today's departures. A failed load is tried again.
         walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')).catch(rethrow(failed('data', 'walk'))),
-        loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex())),
+        loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex)),
         metro: metroMap.network,
         rideTimes: () => import('./ride-times-load').then(m => m.loadRideTimes()),
         departures: q => import('./departures-load').then(m => m.load(q, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null)),
