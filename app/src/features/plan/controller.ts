@@ -492,22 +492,27 @@ export class PlanController {
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
     const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
-    if (!mayWait(p, last.req.departAt)) return this.apply(p, v.status, v.liveNote);
+    if (!mayWait(p, last.req.departAt)) {
+      this.search++; // one still running looked for a trip that had no way to go
+      return this.apply(p, v.status, v.liveNote);
+    }
     void this.findFirst(p, last.req, last.run).then(found => {
+      if (!found || this.last !== last) return;
       const now = this.s.get();
-      if (found && this.last === last) this.apply(p, now.status, now.liveNote);
+      // Planned again: more may have come in during the search.
+      this.apply(this.planOn(this.planning(last.req.departAt), last.req, last.wait), now.status, now.liveNote);
     });
   }
 
   /**
    * Look for the first departure of the morning for a night plan without a way to go now, with that day's departures: each plan is a
-   * slice of its own. False when another search or trip took over.
+   * slice of its own. False when another search or trip took over; the caller plans again after it, with what came in meanwhile.
    */
   private async findFirst(p: Plan, req: PlanRequest, run: number): Promise<boolean> {
     const mine = ++this.search;
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
     const waited = new Set<string>();
-    const ride = await firstMorningRide(p, req, async at => {
+    const on = async (at: number) => {
       await pause();
       const day = taipeiServiceDay(at).date;
       this.departuresOf(day, at);
@@ -517,6 +522,12 @@ export class PlanController {
         await Promise.race([load, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
       }
       return this.planning(at);
+    };
+    const top = (q: Plan) =>
+      presentPlan(q, this.d.index(), this.d.lang()).options.find(o => o.itinerary.legs.some(l => l.kind !== 'walk'))?.itinerary;
+    const ride = await firstMorningRide(p, req, on, top).catch(err => {
+      console.warn('[tpbus] first departure not found', err);
+      return null;
     });
     if (run !== this.run || mine !== this.search) return false;
     this.first = { run, ride };
@@ -651,9 +662,12 @@ export class PlanController {
     const wait = liveWait(liveArrivals(live), at);
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
-    const refined = this.planOn(this.planning(at), liveReq, wait);
-    if (this.first?.run !== run && mayWait(refined, at)) await this.findFirst(refined, liveReq, run);
-    if (run !== this.run) return;
+    let refined = this.planOn(this.planning(at), liveReq, wait);
+    while (this.first?.run !== run && mayWait(refined, at)) {
+      await this.findFirst(refined, liveReq, run);
+      if (run !== this.run) return;
+      refined = this.planOn(this.planning(at), liveReq, wait);
+    }
     this.apply(refined, 'live', 'updated');
   }
 

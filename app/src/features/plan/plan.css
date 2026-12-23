@@ -596,7 +596,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-weight: 400;
 }
 /* The timetable's clock mark, at the size of this small text. */
-:is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
+:is(#plan-sheet, #trip-sheet) :is(.pl-rwhen, .pl-first) .tier {
   width: 0.85em;
   height: 0.85em;
   margin-left: 3px;

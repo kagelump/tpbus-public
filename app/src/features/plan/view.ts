@@ -22,6 +22,7 @@ import {
   type OptionRow,
   type PlanStep,
   rideColour,
+  rideNames,
   farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
@@ -277,11 +278,23 @@ function stateHtml(head: string, line: string, buttons: [string, string][], masc
   }</div>`;
 }
 
-/** At night with no way to go: that, and the first departure that gets there (a timetable's time, so with the clock mark). */
+/**
+ * At night with no way to go: that, and the first departure that gets there. Its time is a timetable's: the clock mark, and in words for
+ * screen readers.
+ */
 function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
-  return `<div class="pl-state has-mascot" role="status">${mascotSvg('puzzled')}<p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'Nothing useful runs at this hour')}</p>
-<p class="pl-state-line pl-first">${tr(lang, '最早可搭', 'First one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`))}${tierMark('scheduled')}</b></p>
-<p class="pl-state-line">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `From ${f.stop}, arriving ~${f.arrive}`))}</p>
+  const route = rideNames(f.ride, lang);
+  const spoken = tr(
+    lang,
+    `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車，約 ${f.arrive} 到達`,
+    `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}, arriving about ${f.arrive}`,
+  );
+  return `<div class="pl-state" role="status"><p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')}</p>
+<p class="sr-only">${esc(spoken)}</p>
+<p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(
+    tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
+  )}${tierMark('scheduled')}</b></p>
+<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `Board at ${f.stop}, arriving ~${f.arrive}`))}</p>
 <p class="pl-state-actions"><button type="button" class="pl-state-btn is-main" data-act="first">${tr(lang, '看這班路線', 'See this trip')}</button><button type="button" class="pl-state-btn" data-act="${leaveAt ? 'now' : 'time'}">${
     leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
   }</button></p></div>`;

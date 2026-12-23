@@ -50,12 +50,14 @@ const firstRide = (it: Itinerary) => it.legs.find((l): l is RideLeg => l.kind !=
 
 /**
  * For a night trip whose `now` plan has no way, or only ones over LONG_TRIP_MS: the later departure that arrives soonest, when that is
- * well before the best way now does. Null: go by `now`. `on` gives the network timed for a moment (and lets the page breathe).
+ * well before the best way now does. Null: go by `now`. `on` gives the network timed for a moment (and lets the page breathe); `top` is
+ * the option of a plan the rider will be shown first, so that the ride named is the one they find when they plan for `leaveAt`.
  */
 export async function firstMorningRide(
   now: Plan,
   req: PlanRequest,
   on: (at: number) => Promise<{ net: TransitNetwork; walks?: PlannerWalks }>,
+  top: (p: Plan) => Itinerary | undefined = p => p.itineraries.find(firstRide),
 ): Promise<FirstRide | null> {
   if (!mayWait(now, req.departAt)) return null;
   const nowAt = soonest(now) - SOONER_MS;
@@ -75,8 +77,8 @@ export async function firstMorningRide(
   const round = Math.ceil(at / 300_000) * 300_000;
   const from = round - at <= waitMs / 2 ? round : Math.ceil(at / 60_000) * 60_000;
   const leaveAt = Math.max(from, Math.floor((at + waitMs - IN_HAND_MS) / 300_000) * 300_000);
-  // As the sheet will show it for that time, with the shorter walks weighed too.
   const { net, walks } = await on(leaveAt);
-  const shown = plan(net, { ...req, departAt: leaveAt }, { wait: published, walks }).itineraries.find(firstRide);
-  return shown ? { leaveAt, itinerary: shown, ride: firstRide(shown)! } : { leaveAt, itinerary, ride };
+  const shown = top(plan(net, { ...req, departAt: leaveAt }, { wait: published, walks }));
+  const first = shown && firstRide(shown);
+  return first ? { leaveAt, itinerary: shown, ride: first } : { leaveAt, itinerary, ride };
 }

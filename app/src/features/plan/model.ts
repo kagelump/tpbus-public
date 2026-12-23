@@ -244,16 +244,22 @@ export function firstOption(f: FirstRide, index: Pick<StaticIndex, 'routes' | 'l
   };
 }
 
-/** The ride in words: "搭 903 或 212，3 分後到站（即時）". */
-export function rideSpoken(r: Ride, lang: Lang): string {
+/** The routes of a ride in words: "903 或 212", or the train's line and direction. */
+export function rideNames(r: Ride, lang: Lang): string {
   const rail = r.rail;
-  const who = rail
+  return rail
     ? tr(
         lang,
         `捷運 ${r.routes[0]} 線${rail.express ? '直達車' : ''}往 ${rail.toward}`,
         `MRT ${r.routes[0]} line${rail.express ? ' express' : ''} toward ${rail.toward}`,
       )
     : r.routes.join(tr(lang, ' 或 ', ' or '));
+}
+
+/** The ride in words: "搭 903 或 212，3 分後到站（即時）". */
+export function rideSpoken(r: Ride, lang: Lang): string {
+  const rail = r.rail;
+  const who = rideNames(r, lang);
   const w = r.when;
   const when = !w
     ? ''
