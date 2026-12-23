@@ -63,6 +63,7 @@ describe('place search in the search box', () => {
   });
   it('makes a row a trip end, keeping an estimated point marked', () => {
     expect(placeEndpoint(ROW)).toEqual({ kind: 'place', name: '台北101', lat: 25.034, lon: 121.5645, poiId: 'n1' });
+    expect(placeEndpoint({ ...ROW, area: '信義區 · 台北市' })).toMatchObject({ where: '信義區 · 台北市' });
     expect(placeEndpoint({ ...ROW, poiId: undefined, approx: true })).toEqual({
       kind: 'place',
       name: '台北101',
@@ -164,6 +165,42 @@ describe('the trip end picker', () => {
       ]),
     );
     expect(readRecents(st).map(e => e.name)).toEqual(['B']);
+  });
+});
+
+describe('a picked place keeps what told it apart', () => {
+  const m = new Map<string, string>();
+  const st = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  const gas = (id: string, where?: string): PlanPoint => ({
+    kind: 'stop',
+    name: '加油站',
+    lat: 25,
+    lon: 121.5,
+    locationId: id,
+    ...(where ? { where } : {}),
+  });
+  const shown = () =>
+    pickerRows({ query: '', offerYou: false, recents: readRecents(st), stops: [], places: [], placeState: null }, 'zh-Hant').flatMap(r =>
+      r.kind === 'end' ? [[r.name, r.sub]] : [],
+    );
+  it('two of one name read differently in the recent ends, and one saved by an older version still shows', () => {
+    m.set('tpbus.plan.recents', JSON.stringify([gas('old')]));
+    rememberRecent(st, gas('a', '寶橋路 · 新店區'));
+    rememberRecent(st, gas('b', '瑞芳區'));
+    expect(shown()).toEqual([
+      ['加油站', '瑞芳區'],
+      ['加油站', '寶橋路 · 新店區'],
+      ['加油站', ''],
+    ]);
+    // Damaged text is not shown.
+    const kept = m.get('tpbus.plan.recents')!;
+    m.set('tpbus.plan.recents', JSON.stringify([{ ...gas('bad'), where: 5 }, gas('ok')]));
+    expect(shown()).toEqual([['加油站', '']]);
+    m.set('tpbus.plan.recents', kept);
+    // Picked again where nothing shared its name; and the old one, once a search says where it is.
+    rememberRecent(st, gas('a'));
+    rememberRecent(st, gas('old', '汐止區'));
+    expect(shown().map(r => r[1])).toEqual(['汐止區', '寶橋路 · 新店區', '瑞芳區']);
   });
 });
 

@@ -461,3 +461,20 @@ describe('stop rows riders can tell apart', () => {
     ).not.toMatch(/source|R307/i);
   });
 });
+
+describe('a district office without its 區', () => {
+  const find = (q: string, ...names: string[]) =>
+    search(
+      buildSearchIndex(
+        { routes: {}, visitsByLocation: {} } as unknown as StaticIndex,
+        names.map(n => place(n, n)),
+      ),
+      q,
+    ).map(h => h.kind === 'place' && h.label);
+  it('is found, and other names keep their 區', () => {
+    expect(find('士林行政中心', '士林區行政中心(中正)', '士林')).toEqual(['士林區行政中心(中正)']);
+    expect(find('新店公所', '捷運新店區公所站(北新)')).toEqual(['捷運新店區公所站(北新)']);
+    expect(find('士林區行政中心', '士林區行政中心')).toEqual(['士林區行政中心']);
+    expect(find('工業一路', '工業區一路')).toEqual([]);
+  });
+});

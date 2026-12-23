@@ -46,6 +46,8 @@ export interface PlaceRow {
   name: string;
   /** Where it is: 大安區 · 台北市 (with 約略位置 for an estimated door). */
   sub: string;
+  /** Only the place of `sub`: 大安區 · 台北市 ('' or absent: not known). */
+  area?: string;
   /** Degrees. */
   lat: number;
   lon: number;
@@ -85,6 +87,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         kind: 'poi',
         name: poiName(places.index.pois, h.poi, lang),
         sub: w.text,
+        area: w.text,
         lat,
         lon,
         approx: false,
@@ -115,6 +118,7 @@ export function placeRows(places: Places, hits: readonly PlaceHit[], lang: Lang,
         // a number the street doesn't have shows as the closest one it does: where the row points, and what the planner names
         name: tr(lang, `${h.name}${h.nearest ?? h.number}號`, `No. ${h.nearest ?? h.number}, ${h.name}`), // the street's name is the source's Chinese either way
         sub,
+        area,
         lat,
         lon,
         // the closest number is a real door, but far from the asked one it is only a guess at where the rider means
@@ -149,6 +153,7 @@ export function placeEndpoint(r: PlaceRow): PlanPoint {
     lon: r.lon,
     ...(r.poiId ? { poiId: r.poiId } : {}),
     ...(r.approx ? { approx: true } : {}),
+    ...(r.area ? { where: r.area } : {}),
   };
 }
 
