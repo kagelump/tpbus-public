@@ -195,6 +195,11 @@ export interface Itinerary {
 export interface Plan {
   /** Pareto-optimal on (arrival, transfers, walking), sooner first; a walk-only option when it is short enough. */
   itineraries: Itinerary[];
+  /**
+   * Beside those, a rare bus leaving about now, which the rider may just miss (its first ride is `tight`) and which would get them there
+   * far sooner (LEAVING_GAIN_S, LEAVING_WALK_GAIN_S). Never one to count on: it is shown below them.
+   */
+  leaving?: Itinerary;
   /** Why there is nothing, when there is nothing. */
   empty?: 'noStopsNearOrigin' | 'noStopsNearDestination' | 'noRoute';
 }
@@ -407,6 +412,11 @@ const WALK_SAME_S = 60;
  */
 const SAME_BUS_S = 30;
 
+/** A bus the rider may just miss is worth showing beside the options they can count on when it arrives this much sooner than every ride. */
+const LEAVING_GAIN_S = 60 * 60;
+/** And this much sooner than the walk, where the whole trip can be walked. */
+const LEAVING_WALK_GAIN_S = 10 * 60;
+
 export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = {}): Plan {
   const wait = opts.wait ?? headwayWait;
   const accessM = req.accessM ?? ACCESS_MAX_M;
@@ -435,13 +445,20 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty && first.empty !== 'noRoute') return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
-  // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`). It never
-  // stands beside a surer option: it may be gone already, and would come first.
-  if (!rides.length && !itineraries.length) {
-    const lastChance: WaitProvider = (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true });
-    rides.push(...raptor(net, req, lastChance, accessM, INF, opts.walks).itineraries);
-  }
-  if (!rides.length) return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
+  const leavingNow = (beat: number) =>
+    raptor(net, req, (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true }), accessM, beat, opts.walks).itineraries;
+  // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`).
+  if (!rides.length && !itineraries.length) rides.push(...leavingNow(INF));
+  if (!rides.length && !itineraries.length) return { itineraries, empty: 'noRoute' };
+  // Beside surer options it stands apart (`leaving`): it may be gone already, and among them it would come first.
+  const beat = Math.min(
+    ...rides.map(it => it.arriveAt / 1000 - LEAVING_GAIN_S),
+    ...itineraries.map(it => it.arriveAt / 1000 - LEAVING_WALK_GAIN_S),
+  );
+  // The fewest changes first; a trip too short to save that much is not searched again.
+  const leaving = beat > t0 ? leavingNow(beat).find(it => it.legs.some(l => l.kind === 'bus' && l.tight)) : undefined;
+  const beside = leaving ? { leaving } : {};
+  if (!rides.length) return { itineraries, ...beside };
   // Walking on the street only: a station's street-to-platform time is not a walk a shorter-walk search could save.
   const leastWalk = Math.min(...rides.map(it => it.walkS - platformSeconds(it)));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
@@ -456,7 +473,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   }
   itineraries.push(...paretoFront(rides));
   itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
-  return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
+  return { itineraries, ...beside };
 }
 
 const itineraryKey = (it: Itinerary) =>

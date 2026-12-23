@@ -36,7 +36,7 @@ export interface WaitContext {
   rides?: number;
   /** When the live bus they miss leaves this stop (epoch ms). */
   goneAt?: number;
-  /** Nothing surer gets them there: on the first ride, a listed bus they may just miss will do (`tight`). */
+  /** On the first ride, the next listed bus even if they may just miss it (`tight`). */
   lastChance?: boolean;
 }
 
@@ -183,8 +183,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
  * - Rarer ones, and the day's last: always the bus itself, for "every 180 min" would hide the one about to leave. After another ride
  *   (whose arrival is a guess too) one with under RARE_MARGIN_MIN in hand is left out.
  *
- * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. `lastChance`: with none to count on, the next one
- * still to come by its estimate. Null: none left today. Undefined: the departures are for another day.
+ * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. `lastChance`: the next one still to come by its
+ * estimate, however soon. Null: none left today. Undefined: the departures are for another day.
  */
 function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx: WaitContext): WaitEstimate | null | undefined {
   const left = leftFirstStop(d, fromStartS, readyAt);
@@ -199,7 +199,11 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx:
   let best: WaitEstimate | null = null;
   for (let i = from; i < d.leave.length; i++) {
     const inHand = d.leave[i]! - left;
-    if (inHand < (fromStartS / 60 + d.outMin[i]!) * EARLY_SHARE + EARLY_MIN) continue;
+    if (inHand < (fromStartS / 60 + d.outMin[i]!) * EARLY_SHARE + EARLY_MIN) {
+      if (ctx.lastChance && !ctx.rides && inHand >= 0)
+        return { waitS: inHand * 60, maxS: inHand * 60, listed: true, tight: true, source: 'timetable' };
+      continue;
+    }
     const gap = i + 1 < d.leave.length ? d.leave[i + 1]! - d.leave[i]! : Infinity;
     if (gap > RARE_GAP_MIN && ctx.rides && inHand < RARE_MARGIN_MIN) continue;
     best =
@@ -216,11 +220,7 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx:
     if (best && best.waitS <= waitS) continue;
     best = untilS ? { waitS, maxS: waitS, listed: true, source: 'timetable' } : { waitS, maxS: w.max * 60, headwayS, source: 'headway' };
   }
-  if (best && best.waitS <= MAX_LISTED_WAIT_S) return best;
-  const close = ctx.lastChance && !ctx.rides ? d.leave.find((t, i) => i >= from && t >= left) : undefined;
-  if (close === undefined || close - left > MAX_LISTED_WAIT_S / 60) return null;
-  const waitS = (close - left) * 60;
-  return { waitS, maxS: waitS, listed: true, tight: true, source: 'timetable' };
+  return best && best.waitS <= MAX_LISTED_WAIT_S ? best : null;
 }
 
 /** When a bus now at a stop `fromStartS` along left its first stop, in minutes of the departures' day; undefined on another day. */
