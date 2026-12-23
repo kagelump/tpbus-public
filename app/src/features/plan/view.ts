@@ -44,10 +44,16 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
   const seq = r.seq
     .map(i => (i.kind === 'walk' ? walkMarkHtml(i.min, lang, 'compact') : rideCompactHtml(i.ride, lang)))
     .join('<span class="pl-then" aria-hidden="true">›</span>');
+  // A listed bus the rider may miss: said in words before the tap (its row names it too), for the next one can be hours later.
+  const when = r.seq.find(i => i.kind === 'ride')?.ride.when;
+  const label =
+    when?.kind === 'sched' && when.tight
+      ? `<span class="pl-label is-tight">${tr(lang, '可能趕不上', 'Might miss it')}</span>`
+      : r.labelText
+        ? `<span class="pl-label">${esc(r.labelText)}</span>`
+        : '';
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
-<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${
-    r.labelText ? `<span class="pl-label">${esc(r.labelText)}</span>` : ''
-  }</span><span class="pl-sub" aria-hidden="true"><span class="pl-arrive">${esc(r.arriveText)}</span>${
+<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${label}</span><span class="pl-sub" aria-hidden="true"><span class="pl-arrive">${esc(r.arriveText)}</span>${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
@@ -95,7 +101,7 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   // opening a route there would leave the trip.
   if (rail || still)
     return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria)}</span>${body}</span></div>`;
-  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria)}">${body} ›</span></button>`;
+  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>`;
 }
 
 function walkRowHtml(min: number, aria: string, lang: Lang, maps: string): string {

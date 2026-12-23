@@ -400,6 +400,8 @@ export function optionRow(
 ): OptionRow {
   const minutes = minutesOf((it.arriveAt - it.departAt) / 1000);
   const buses = busesOf(it);
+  // A listed bus they may miss is praised for nothing: the card says so where the label goes (view.ts optionHtml).
+  if (buses[0]?.kind === 'bus' && buses[0].tight && buses[0].wait === 'timetable') label = null;
   const seq: SeqItem[] = [];
   const spoken: string[] = [];
   let ri = 0;
@@ -687,9 +689,7 @@ export function optionSteps(
         rideSpoken(ride, lang) +
         tr(lang, `，在 ${from} 上車`, `, board at ${from}`) +
         exitWords(fromExit, lang) +
-        (l.kind === 'rail'
-          ? tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`)
-          : tr(lang, `，搭 ${stops} 站。查看路線`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}. Open the route`)),
+        tr(lang, `，搭 ${stops} 站。`, `, ${stops} ${stops === 1 ? 'stop' : 'stops'}.`),
     });
     lastRide = l;
     lastColour = l.kind === 'rail' ? l.colour : undefined;
