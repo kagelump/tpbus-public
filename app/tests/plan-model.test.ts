@@ -265,7 +265,7 @@ describe('trip setup helpers', () => {
     expect(fareRowText(null, 'zh-Hant')).toBeNull();
     expect(fareRowText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30');
     expect(fareRowText({ kind: 'range', min: 15, max: 30 }, 'en')).toBe('NT$15–30');
-    expect(fareRowText({ kind: 'partial', min: 15, unknownRides: 1 }, 'zh-Hant')).toBeNull();
+    expect(fareRowText({ kind: 'partial', min: 15, max: 15, unknownRides: 1 }, 'zh-Hant')).toBeNull();
     expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBeNull();
     expect(fareSummaryText({ kind: 'unknown' }, 'zh-Hant')).toBe('車資未知');
     expect(fareSummaryText({ kind: 'unknown' }, 'en')).toBe('Fare unknown');
@@ -273,10 +273,18 @@ describe('trip setup helpers', () => {
     expect(fareSummaryText({ kind: 'range', min: 15, max: 30, maybeLess: true }, 'zh-Hant')).toBe(
       '$15–30 · 全票・電子票證 · 可能有轉乘優惠',
     );
-    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 1 }, 'en')).toBe('Known fares NT$15 · fare unknown for 1 ride');
-    expect(fareSummaryText({ kind: 'partial', min: 15, unknownRides: 2 }, 'zh-Hant')).toBe('已知車資 $15 · 另 2 段車資未知');
+    expect(fareSummaryText({ kind: 'partial', min: 15, max: 15, unknownRides: 1 }, 'en')).toBe(
+      'Known fares NT$15 · fare unknown for 1 ride',
+    );
+    expect(fareSummaryText({ kind: 'partial', min: 15, max: 15, unknownRides: 2 }, 'zh-Hant')).toBe('已知車資 $15 · 另 2 段車資未知');
+    // The known part may itself be a range (a fare zone, 0 with a transfer discount): never only its low end.
+    const range = { kind: 'partial', min: 15, max: 30, unknownRides: 1 } as const;
+    expect(fareRowText(range, 'en')).toBeNull();
+    expect(fareSummaryText(range, 'en')).toBe('Known fares NT$15–30 · fare unknown for 1 ride');
+    expect(fareSummaryText(range, 'zh-Hant')).toBe('已知車資 $15–30 · 另 1 段車資未知');
+    expect(fareSummaryText({ ...range, min: 0, max: 7 }, 'en')).toBe('Known fares NT$0–7 · fare unknown for 1 ride');
   });
-  it("reads the fare engine's answer as one figure, a range, a floor or nothing", () => {
+  it("reads the fare engine's answer as one figure, a range, the known part or nothing", () => {
     const t = (total: TripFare['total'], possible: TripFare['possible'] = []): TripFare =>
       ({ rider: { fareClass: 'adult', payment: 'card' }, legs: [], total, applied: [], possible }) as TripFare;
     expect(fareQuote(t({ status: 'exact', amount: { min: 30, max: 30 }, known: { min: 30, max: 30 }, unknownLegs: 0 }))).toEqual({
@@ -294,7 +302,13 @@ describe('trip setup helpers', () => {
           { kind: 'transfer', leg: 1, rule: 'x' } as TripFare['possible'][0],
         ]),
       ),
-    ).toEqual({ kind: 'partial', min: 15, unknownRides: 1, maybeLess: true });
+    ).toEqual({ kind: 'partial', min: 15, max: 15, unknownRides: 1, maybeLess: true });
+    expect(fareQuote(t({ status: 'partial', known: { min: 15, max: 30 }, unknownLegs: 1 }))).toEqual({
+      kind: 'partial',
+      min: 15,
+      max: 30,
+      unknownRides: 1,
+    });
     expect(fareQuote(t({ status: 'unknown', known: { min: 0, max: 0 }, unknownLegs: 2 }))).toEqual({ kind: 'unknown' });
   });
   it('builds walking links with both ends, or only the end when the start is the rider', () => {

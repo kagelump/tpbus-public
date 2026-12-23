@@ -427,20 +427,20 @@ export function optionRow(
 
 /**
  * An option's adult e-ticket fare in whole NT dollars (trip setup design 2.5). `known`: every ride priced; `range`: a ride's sections
- * depend on a buffer zone; `partial`: some rides have no fare (`min` sums the known ones); `unknown`: none priced. A tariff, not an
+ * depend on a buffer zone; `partial`: some rides have no fare (`min` to `max` sums the known ones); `unknown`: none priced. A tariff, not an
  * estimate, so it is never "約".
  */
 export type FareQuote = (
   | { kind: 'known'; total: number }
   | { kind: 'range'; min: number; max: number }
-  | { kind: 'partial'; min: number; unknownRides: number }
+  | { kind: 'partial'; min: number; max: number; unknownRides: number }
   | { kind: 'unknown' }
 ) & {
   /** A discount may apply that the app cannot confirm (a designated transfer, a cross-city welfare rule): the price may be lower. */
   maybeLess?: boolean;
 };
 
-/** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, a floor, or nothing. */
+/** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, the known part, or nothing. */
 export function fareQuote(t: TripFare): FareQuote {
   const maybeLess = t.possible.length > 0 ? { maybeLess: true } : {};
   const { status, amount, known, unknownLegs } = t.total;
@@ -448,7 +448,7 @@ export function fareQuote(t: TripFare): FareQuote {
     return amount.min === amount.max
       ? { kind: 'known', total: amount.min, ...maybeLess }
       : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess };
-  if (status === 'partial') return { kind: 'partial', min: known.min, unknownRides: unknownLegs, ...maybeLess };
+  if (status === 'partial') return { kind: 'partial', min: known.min, max: known.max, unknownRides: unknownLegs, ...maybeLess };
   return { kind: 'unknown' };
 }
 
@@ -478,11 +478,12 @@ export function fareSummaryText(q: FareQuote, lang: Lang): string {
   else {
     const n = q.unknownRides;
     const rides = n === 1 ? 'ride' : 'rides';
+    const part = q.min === q.max ? `$${q.min}` : `$${q.min}–${q.max}`;
     // A known part of $0 (a transfer discount took it to nothing) is left out: it would read as a free trip.
     base =
-      q.min <= 0
+      q.max <= 0
         ? tr(lang, `${n} 段車資未知`, `Fare unknown for ${n} ${rides}`)
-        : tr(lang, `已知車資 $${q.min} · 另 ${n} 段車資未知`, `Known fares NT$${q.min} · fare unknown for ${n} ${rides}`);
+        : tr(lang, `已知車資 ${part} · 另 ${n} 段車資未知`, `Known fares NT${part} · fare unknown for ${n} ${rides}`);
   }
   return q.maybeLess ? `${base}${tr(lang, ' · 可能有轉乘優惠', ' · a transfer discount may apply')}` : base;
 }
