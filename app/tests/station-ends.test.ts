@@ -3,16 +3,16 @@
 // walk, before Start too. On the real network (metro.json), through the planner and the trip controller.
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseMetroNetwork } from '../src/core/metro';
+import { metroStationName, parseMetroNetwork } from '../src/core/metro';
 import { metroFullName, searchMetroStations } from '../src/core/metro-station';
-import { metroMarks } from '../src/core/metro-style';
+import { metroMarks, metroShortName } from '../src/core/metro-style';
 import type { PlanPoint } from '../src/core/navigation';
 import { buildAddressBook } from '../src/core/places/address-book';
 import { buildPlaceIndex, searchPlaces } from '../src/core/places/place-search';
 import { parsePois } from '../src/core/places/pois';
 import type { Places } from '../src/core/places/transfer';
-import { buildTransitNetwork } from '../src/core/planner/network';
-import { plan, stationEnd, type Itinerary, type RailLeg, type WalkLeg } from '../src/core/planner/router';
+import { buildTransitNetwork, walkSeconds } from '../src/core/planner/network';
+import { plan, stationEnd, stationOf, type Itinerary, type RailLeg, type WalkLeg } from '../src/core/planner/router';
 import { startTrip, type TripFix } from '../src/core/trip/trip';
 import { WalkNow } from '../src/core/trip/walk-now';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
@@ -125,7 +125,10 @@ describe('a trip to 士林 (R16) ends at its exit 2, about 70 m from its middle,
     ['that row from the recents (stored, read back)', () => JSON.parse(JSON.stringify(byName('士林'))) as PlanPoint],
     [
       'a recent kept before rows said which station they are',
-      () => ({ kind: 'place', name: metroFullName('士林', 'zh-Hant'), ...st('R16') }),
+      () => {
+        const { kind, name, lat, lon } = byName('士林');
+        return { kind, name, lat, lon };
+      },
     ],
     ['the station as a place in the main search', () => place('士林', 'public_transport=station', north(st('R16'), 60))],
     ['its building as a place', () => place('捷運士林站', 'building=train_station', st('R16'))],
@@ -148,6 +151,20 @@ describe('a trip to 士林 (R16) ends at its exit 2, about 70 m from its middle,
     const hospital = await place('萬芳醫院', 'amenity=hospital', north(st('BR04'), 78));
     for (const p of [dock, hospital]) expect(stationEnd(p)).toEqual({});
     expect(planTo(disc('BR01'), hospital).itineraries.every(i => i.legs.at(-1)!.kind === 'walk')).toBe(true);
+  });
+  it('every station’s row kept from before is still that station', () => {
+    for (const s of metro.stations)
+      for (const lang of ['zh-Hant', 'en'] as const) {
+        const m = marks.find(x => x.stations.includes(s.id))!;
+        const old = {
+          kind: 'place' as const,
+          name: metroFullName(metroShortName(metroStationName(s, lang)), lang),
+          lat: m.lat,
+          lon: m.lon,
+        };
+        const end = stationOf(NET, { ...old, ...stationEnd(old) });
+        expect(metro.stationById.get(end.station ?? '')?.complex, `${s.id} ${old.name}`).toBe(s.complex);
+      }
   });
   it('a place beside a station’s middle, left by a far exit: the walk to it is still shown', async () => {
     const shop = await place('公館商店', 'shop=books', north(st('BL12'), 40));
@@ -206,6 +223,9 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     const s = { ...startTrip({ name: A12.name, ...st('A12') }, it0, null), last: near };
     const w = firstWalk(new WalkNow().of(s, undefined, NET).itinerary);
     expect((w.arriveAt - w.departAt) / 60_000).toBeLessThan(7);
+    // 120 m of street and the way down.
+    const down = NET.rail!.platformS[NET.indexOf.get('metro:A1')!]!;
+    expect((w.arriveAt - w.departAt) / 1000).toBeGreaterThan(walkSeconds(120) + down - 5);
     // And no jump down to a street estimate with the first steps (板橋: 11 minutes, then 6).
     const banqiao = planTo(byName('板橋'), disc('Y14')).itineraries[0]!;
     const off = { ...north(st('BL07'), 20), at: T0 };

@@ -37,15 +37,17 @@ export interface PlanEnd extends LatLon {
   onMap?: boolean;
 }
 
+/** A station row's name, as the planner's recents kept it before rows carried the StationID (metroFullName; place rows have a POI id). */
+const STATION_ROW = /^捷運.+站$| Station$/;
+
 /** What a trip end says about being a station, when it does (any shape: a plan endpoint, a search row). */
-export const stationEnd = (e: object | null | undefined): Omit<PlanEnd, keyof LatLon> =>
-  e && 'station' in e && typeof e.station === 'string' && e.station
-    ? { station: e.station, ...('anyPlatform' in e && e.anyPlatform === true ? { anyPlatform: true } : {}) }
-    : e && 'transit' in e && e.transit === true
-      ? { transit: true }
-      : e && 'kind' in e && (e.kind === 'pin' || e.kind === 'stop')
-        ? { onMap: true }
-        : {};
+export function stationEnd(
+  e: { station?: string; anyPlatform?: boolean; transit?: boolean; kind?: string; name?: string; poiId?: string } | null | undefined,
+): Omit<PlanEnd, keyof LatLon> {
+  if (e?.station) return { station: e.station, ...(e.anyPlatform ? { anyPlatform: true } : {}) };
+  if (e?.transit || (e?.kind === 'place' && !e.poiId && STATION_ROW.test(e.name ?? ''))) return { transit: true };
+  return e?.kind === 'pin' || e?.kind === 'stop' ? { onMap: true } : {};
+}
 
 export interface PlanRequest {
   from: PlanEnd;
@@ -283,8 +285,6 @@ const served = (net: TransitNetwork, s: number) => net.patternsAt[s + 1]! > net.
 export const AT_STATION_M = 50;
 /** A train station of the place data this close to an MRT station's building or exit is that station (its point is off by up to 90 m). */
 const PLACE_STATION_M = 100;
-/** A point this close to a station's own is the station: only an end saved from its row before rows carried the StationID is. */
-const SAVED_STATION_M = 1;
 /** The exits a pin or a bus stop at a station's building ends a trip at: those this close to it. By a farther one it is walked to. */
 const PIN_EXIT_M = 100;
 
@@ -337,11 +337,11 @@ export interface StationExit extends LatLon {
 
 /**
  * The street exits of a trip end that is a station: those filed under it or its complex's stations that are it too. A pin or a bus stop
- * at a station's building (AT_STATION_M) has that station's near it, an old saved row (SAVED_STATION_M) all: a train there ends its trip too.
+ * at a station's building (AT_STATION_M) has that station's near it: a train there ends its trip too.
  */
 export function stationExits(net: TransitNetwork, p: PlanEnd): StationExit[] {
   const end = stationOf(net, p);
-  const at = end.station ? end : nearestStation(net, p, p.onMap ? AT_STATION_M : SAVED_STATION_M, false);
+  const at = end.station ? end : p.onMap ? nearestStation(net, p, AT_STATION_M, false) : {};
   const exits = stationStops(net, at).flatMap(s => {
     const st = net.rail!.stations[net.rail!.stationOf[s]!]!;
     const of = stationStops(net, { station: st.id }).map(i => net.ids[i]!);

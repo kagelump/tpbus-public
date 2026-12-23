@@ -42,20 +42,27 @@ export class WalkNow {
   ): WalkLeg {
     const to = street(ride.from);
     const straightM = distM(here.lat, here.lon, to.lat, to.lon);
+    // Down to the platform of the station ahead. The plan's own figure also holds the way up out of a station already left.
+    const platformS = ride.kind === 'rail' ? (net.rail?.platformS[net.indexOf.get(ride.from.locationId) ?? -1] ?? 0) : 0;
     if (planned?.change) {
       // A change of line inside a station keeps its published minutes: no street leads to that platform.
       if (planned.from.kind !== 'origin') return { ...planned, straightM };
-      // At the trip's start it is the way between a station's two buildings: what is left of those minutes, at least the straight walk.
+      // At the trip's start it is the way between a station's two buildings: what is left of those minutes, at least the straight walk and
+      // the way down to the platform.
       if (straightM <= planned.straightM * 1.5) {
         const left = ((planned.arriveAt - planned.departAt) / 1000) * Math.min(1, straightM / planned.straightM);
         const from = { kind: 'origin' as const, lat: here.lat, lon: here.lon };
-        return { ...planned, from, straightM, departAt: here.at, arriveAt: here.at + Math.max(left, walkSeconds(straightM)) * 1000 };
+        return {
+          ...planned,
+          from,
+          straightM,
+          departAt: here.at,
+          arriveAt: here.at + Math.max(left, walkSeconds(straightM) + platformS) * 1000,
+        };
       }
     }
     let walk: WalkInfo | null = null;
     if (walks && straightM <= ROUTE_MAX_M) walk = walks.provider.walk({ lat: here.lat, lon: here.lon }, { lat: to.lat, lon: to.lon });
-    // Down to the platform of the station ahead. The plan's own figure also holds the way up out of a station already left.
-    const platformS = ride.kind === 'rail' ? (net.rail?.platformS[net.indexOf.get(ride.from.locationId) ?? -1] ?? 0) : 0;
     return {
       kind: 'walk',
       from: { kind: 'origin', lat: here.lat, lon: here.lon },
