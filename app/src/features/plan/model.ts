@@ -9,6 +9,7 @@ import { taipeiClock } from '../../core/intercity-schedule';
 import { distM } from '../../core/geo';
 import { inCoverage } from '../../core/nearby';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
+import type { FirstRide } from '../../core/planner/first';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
 import type { TripFare } from '../../core/fares/types';
@@ -215,6 +216,31 @@ function railRide(l: RailLeg, lang: Lang, colorIndex: number): Ride {
     colorIndex,
     when,
     rail: { colour: l.colour, pale: isPaleLine(l.line), toward: nameFor(lang, l.toward.zh, l.toward.en), express: l.express },
+  };
+}
+
+/** At night, the first departure that gets there, for the screen that says nothing runs now. */
+export interface FirstOption {
+  /** Plan the trip for this time to see it (epoch ms). */
+  leaveAt: number;
+  ride: Ride;
+  /** "明天" / "tomorrow" (empty today), and "05:20". */
+  day: string;
+  clock: string;
+  /** Where it is boarded, and when the trip arrives. */
+  stop: string;
+  arrive: string;
+}
+
+export function firstOption(f: FirstRide, index: Pick<StaticIndex, 'routes' | 'locations'>, lang: Lang, now: number): FirstOption {
+  const { dayOffset, hhmm } = leaveAtParts(f.ride.departAt, now);
+  return {
+    leaveAt: f.leaveAt,
+    ride: rideOf(f.ride, index, lang, busColor(0), true, f.itinerary.departAt),
+    day: dayOffset === 1 ? tr(lang, '明天', 'tomorrow') : dayOffset > 1 ? dayChip(dayOffset, now, lang).text : '',
+    clock: hhmm,
+    stop: endStopName(index, f.ride.from, lang),
+    arrive: taipeiClock(f.itinerary.arriveAt),
   };
 }
 

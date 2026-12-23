@@ -24,6 +24,7 @@ import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { MetroNetwork } from '../../core/metro';
+import { beats, firstMorningRide, mayWait, type FirstRide } from '../../core/planner/first';
 import { withDepartures, type CityDays } from '../../core/planner/departures';
 import { rideBucket, timedNetwork, type RideTimes } from '../../core/planner/ride-times';
 import { taipeiServiceDay } from '../../core/timetable';
@@ -33,6 +34,8 @@ import {
   fareQuote,
   pickOption,
   type FareQuote,
+  type FirstOption,
+  firstOption,
   optionSteps,
   presentPlan,
   type FareOf,
@@ -106,6 +109,8 @@ export interface PlanView {
   /** When the plan was made (epoch ms). */
   plannedAt: number;
   plan: Plan | null;
+  /** At night with no way to go now (the plan is then empty): the first departure that gets there. */
+  first: FirstOption | null;
   /** The options shown (near-duplicates hidden unless `showAll`), and their itineraries, index for index. */
   rows: OptionRow[];
   itineraries: Itinerary[];
@@ -208,6 +213,7 @@ const IDLE: PlanView = {
   close: false,
   plannedAt: 0,
   plan: null,
+  first: null,
   rows: [],
   itineraries: [],
   hidden: 0,
@@ -274,6 +280,10 @@ export class PlanController {
    */
   private fares: { at: number; reg: FareRegistry } | null = null;
   private faresLoading = false;
+  /** For a night trip with no way to go now: the first departure of the morning, once looked for (null: none found). */
+  private first: { run: number; ride: FirstRide | null } | null = null;
+  /** The latest search for it. */
+  private search = 0;
   /** The network the shown plan was made on: its rides are positions in that network's stop lists, which a later index may change. */
   private plannedOn: TransitNetwork | null = null;
 
@@ -372,7 +382,8 @@ export class PlanController {
           mine.load = null;
           if (!city) return;
           mine.city = { ...mine.city, ...city };
-          if (this.last && taipeiServiceDay(this.last.req.departAt).date === date && this.s.get().plan) this.replanWithWalks();
+          const asked = this.last && (taipeiServiceDay(this.last.req.departAt).date === date || this.first?.run === this.last.run);
+          if (asked && this.s.get().plan) this.replanWithWalks();
         });
     }
     return d.city;
@@ -480,7 +491,36 @@ export class PlanController {
     const v = this.s.get();
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
-    this.apply(this.planOn(this.planning(last.req.departAt), last.req, last.wait), v.status, v.liveNote);
+    const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
+    if (!mayWait(p, last.req.departAt)) return this.apply(p, v.status, v.liveNote);
+    void this.findFirst(p, last.req, last.run).then(found => {
+      const now = this.s.get();
+      if (found && this.last === last) this.apply(p, now.status, now.liveNote);
+    });
+  }
+
+  /**
+   * Look for the first departure of the morning for a night plan without a way to go now, with that day's departures: each plan is a
+   * slice of its own. False when another search or trip took over.
+   */
+  private async findFirst(p: Plan, req: PlanRequest, run: number): Promise<boolean> {
+    const mine = ++this.search;
+    const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
+    const waited = new Set<string>();
+    const ride = await firstMorningRide(p, req, async at => {
+      await pause();
+      const day = taipeiServiceDay(at).date;
+      this.departuresOf(day, at);
+      const load = this.departures.get(day)?.load;
+      if (load && !waited.has(day)) {
+        waited.add(day);
+        await Promise.race([load, new Promise<void>(r => setTimeout(r, WALK_WAIT_MS))]);
+      }
+      return this.planning(at);
+    });
+    if (run !== this.run || mine !== this.search) return false;
+    this.first = { run, ride };
+    return true;
   }
 
   /** "Your location" now, without waiting. */
@@ -583,7 +623,14 @@ export class PlanController {
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
     this.last = { run, req };
-    this.apply(this.planOn(planning, req), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
+    let p = this.planOn(planning, req);
+    // Nothing to go by now, late at night: still "planning" until the first departure of the morning is found.
+    if (mayWait(p, req.departAt)) {
+      await this.findFirst(p, req, run);
+      if (run !== this.run) return;
+      p = this.planOn(this.planning(planAt), req); // the walking map may have come in meanwhile
+    }
+    this.apply(p, 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
     let live: ArrivalsResult;
     try {
@@ -604,11 +651,17 @@ export class PlanController {
     const wait = liveWait(liveArrivals(live), at);
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
-    this.apply(this.planOn(this.planning(at), liveReq, wait), 'live', 'updated');
+    const refined = this.planOn(this.planning(at), liveReq, wait);
+    if (this.first?.run !== run && mayWait(refined, at)) await this.findFirst(refined, liveReq, run);
+    if (run !== this.run) return;
+    this.apply(refined, 'live', 'updated');
   }
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
+    const ride = this.first?.run === this.run ? this.first.ride : null;
+    const first = ride && this.last && mayWait(p, this.last.req.departAt) && beats(ride, p) ? ride : null;
+    if (first && p.itineraries.length) p = { itineraries: [], empty: 'noRoute' };
     const onFoot = v.close ? p.itineraries.find(it => it.legs.every(l => l.kind === 'walk')) : undefined;
     let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
     // Very close: the walk, and only what beats it.
@@ -632,6 +685,7 @@ export class PlanController {
       status,
       liveNote,
       plan: p,
+      first: first && firstOption(first, this.d.index(), this.d.lang(), this.d.now()),
       rows,
       itineraries: shown.options.map(o => o.itinerary),
       hidden: shown.hidden,

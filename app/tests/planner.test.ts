@@ -346,7 +346,7 @@ describe('headwayWait', () => {
   it('marks a route with no published headway as unknown', () => {
     const none = { ...pattern, service: { ...ALL_DAY, peakHeadway: null, offPeakHeadway: null } };
     // Hourly as far as anyone knows, and most of an hour's wait: half would be a bet that one comes soon.
-    expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 2700, maxS: 3600, source: 'unknown' });
+    expect(headwayWait(none, 0, WED_10)).toEqual({ waitS: 2700, maxS: 3600, guess: true, source: 'unknown' });
     expect(headwayWait({ ...none, measuredHeadwayMin: 255 }, 0, WED_10)?.maxS).toBe(255 * 60); // seen once a day: planned as that
   });
 });

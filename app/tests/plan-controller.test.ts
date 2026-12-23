@@ -190,6 +190,37 @@ describe('PlanController', () => {
     expect(plans).toBe(settled); // today's departures say nothing about tomorrow's plan
   });
 
+  it("says at night that nothing runs, with the first departure of the morning by that day's timetable", async () => {
+    const night = Date.UTC(2026, 11, 9, 18, 30); // Thursday 02:30 in Taipei
+    const asked: string[] = [];
+    const seen: string[] = [];
+    const c = controller(
+      {
+        departures: async ({ at }) => (
+          asked.push(new Date(at + 8 * 3600_000).toISOString().slice(0, 10)),
+          { tpe: new Map(), ntpc: new Map() }
+        ),
+      },
+      { now: night },
+    );
+    c.view.subscribe(v => seen.push(`${v.status} ${v.plan?.empty ?? ''} ${v.first?.clock ?? ''}`.trim()));
+    await c.start(TRIP);
+    const v = c.view.get();
+    expect(v.first).toMatchObject({ clock: '05:32', day: '', stop: 'B站', ride: { routes: ['綠1'] } });
+    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:32'))).toBe(true); // never the bare "nothing" first
+    expect(new Set(asked)).toEqual(new Set(['2026-12-10']));
+    const html = planSheetHtml(v, 'zh-Hant', UI);
+    expect(html).toContain('約 05:32');
+    expect(html).toContain('data-act="first"');
+    // The evening before, that is tomorrow.
+    const evening = controller({}, { now: night - 2.6 * 3600_000 });
+    await evening.start(TRIP);
+    expect(planSheetHtml(evening.view.get(), 'zh-Hant', UI)).toContain('明天約 05:');
+    await c.start({ ...TRIP, departAt: v.first!.leaveAt });
+    expect(c.view.get().first).toBeNull();
+    expect(c.view.get().rows.length).toBeGreaterThan(0);
+  });
+
   it('keeps the headway plan when the live arrivals fail, and says so', async () => {
     const c = controller({ arrivals: () => Promise.reject(new Error('offline')) });
     await c.start(TRIP);
@@ -680,6 +711,7 @@ describe('planSheetHtml', () => {
     close: false,
     plannedAt: T0,
     plan: null,
+    first: null,
     rows: [],
     itineraries: [],
     hidden: 0,

@@ -16,6 +16,7 @@ import {
   leaveAtText,
   mapsWalkUrl,
   otherTimeZone,
+  type FirstOption,
   type MapsTarget,
   type MapsWalk,
   type OptionRow,
@@ -24,6 +25,7 @@ import {
   farYouEnd,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
+import { tierMark } from '../../ui/icons';
 import { exitRingHtml, ICON, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
@@ -275,6 +277,16 @@ function stateHtml(head: string, line: string, buttons: [string, string][], masc
   }</div>`;
 }
 
+/** At night with no way to go: that, and the first departure that gets there (a timetable's time, so with the clock mark). */
+function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
+  return `<div class="pl-state has-mascot" role="status">${mascotSvg('puzzled')}<p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'Nothing useful runs at this hour')}</p>
+<p class="pl-state-line pl-first">${tr(lang, '最早可搭', 'First one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`))}${tierMark('scheduled')}</b></p>
+<p class="pl-state-line">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `From ${f.stop}, arriving ~${f.arrive}`))}</p>
+<p class="pl-state-actions"><button type="button" class="pl-state-btn is-main" data-act="first">${tr(lang, '看這班路線', 'See this trip')}</button><button type="button" class="pl-state-btn" data-act="${leaveAt ? 'now' : 'time'}">${
+    leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
+  }</button></p></div>`;
+}
+
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
     switch (v.problem) {
@@ -333,6 +345,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         '',
         [['pick-to', tr(lang, '更改目的地', 'Change destination')]],
       );
+    if (v.first) return firstHtml(v.first, leaveAt, lang);
     return leaveAt
       ? stateHtml(
           m
@@ -489,6 +502,7 @@ export class PlanSheetView {
       if (act === 'locate') return a.locate();
       if (act === 'settings') return a.settings();
       if (act === 'replan') return a.replan();
+      if (act === 'first') return a.setDepartAt(this.v?.first?.leaveAt ?? null);
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
     }

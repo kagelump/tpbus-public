@@ -308,6 +308,20 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 14px;
   color: #146d50;
 }
+:is(#plan-sheet, #trip-sheet) .pl-state-btn.is-main {
+  background: #146d50;
+  color: #fff;
+}
+/* At night, the first departure: its route and time stand out from the lines around them. */
+:is(#plan-sheet, #trip-sheet) .pl-first {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 15px;
+  color: inherit;
+}
 :is(#plan-sheet, #trip-sheet) .pl-fare {
   font-size: 13px;
   font-weight: 600;
