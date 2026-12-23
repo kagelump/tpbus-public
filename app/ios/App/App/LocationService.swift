@@ -142,8 +142,8 @@ final class LocationService: NSObject, CLLocationManagerDelegate {
    */
   private func knownLocation() -> CLLocation? {
     guard isApproximate, let last = manager.location else { return latestLocation }
-    guard let latestLocation, latestLocation.timestamp > last.timestamp else { return last }
-    return latestLocation
+    guard let ours = latestLocation, ours.timestamp > last.timestamp else { return last }
+    return ours
   }
 
   // MARK: - Requirement Reconciliation

@@ -250,6 +250,8 @@ export function nearestWithin<T extends { lat: number; lon: number }>(
   return best;
 }
 
-/** The zoom that shows a whole approximate fix: a circle of `accuracyM` (2 km when the phone gave none) about 280 px across (it fits between the hint card and the home sheet), never closer
- *  than ◎ goes for a precise one. */
+/**
+ * The zoom that shows an approximate fix: a circle of `accuracyM` (2 km when the phone gave none) about 280 px across, which almost fits
+ * between the hint card and the home sheet. Never closer than ◎ goes for a precise one.
+ */
 export const areaZoom = (accuracyM: number | null): number => Math.min(16, 23.25 - Math.log2(accuracyM || 2000));
