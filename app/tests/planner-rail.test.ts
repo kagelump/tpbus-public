@@ -7,7 +7,17 @@ import { parseMetroNetwork, type MetroNetwork } from '../src/core/metro';
 import { timedNetwork } from '../src/core/planner/ride-times';
 import { buildTransitNetwork, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
 import { allRail, PLATFORM_S, railExitLabel, railPath, railServiceTime, railWait } from '../src/core/planner/rail';
-import { plan, RAIL_KEEP_S, type BusLeg, type Itinerary, type Leg, type RailLeg, type WalkLeg } from '../src/core/planner/router';
+import {
+  plan,
+  RAIL_KEEP_S,
+  stationExits,
+  type BusLeg,
+  type Itinerary,
+  type Leg,
+  type PlannerWalks,
+  type RailLeg,
+  type WalkLeg,
+} from '../src/core/planner/router';
 import { headwayWait } from '../src/core/planner/timing';
 import { railTrips } from '../scripts/planner-replay';
 import { fareLegs, itineraryFare } from '../src/core/planner/fares';
@@ -25,7 +35,8 @@ import {
   rideOf,
   rideSpoken,
 } from '../src/features/plan/model';
-import { startTrip, stopsLeft, tripFix, tripTarget } from '../src/core/trip/trip';
+import { WalkNow } from '../src/core/trip/walk-now';
+import { remainingLegs, startTrip, stopsLeft, tripFix, tripTarget } from '../src/core/trip/trip';
 import { tripView } from '../src/features/trip/model';
 import { tripSheetHtml } from '../src/features/trip/view';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
@@ -495,6 +506,136 @@ describe('the active trip on a train', () => {
     // Up at the exit, then walking on (a fix every 20 s, slow for 45 s and more).
     for (let k = 0; k <= 4; k++) s = tripFix(s, fix(4000, -290 - k * 10, 900 + k * 20), NET);
     expect(s.stage).toBe('finalWalk');
+  });
+});
+
+describe('the active trip to a station', () => {
+  // R5: its building at y = 0, exit 2 300 m south of it, exit 3 200 m north.
+  const json = metroJson();
+  json.exits.push(['R5', '3', ...ll(4000, 200), 0]);
+  const net = buildTransitNetwork(INDEX, parseMetroNetwork(json) as MetroNetwork);
+  const to = { ...at(4000, 0), station: 'R5' };
+  const fix = (x: number, y: number, t: number) => ({ ...at(x, y), at: WED_10 + t * 1000, accuracy: 10 });
+  const dest = { name: 'R5 Station', ...to, exits: stationExits(net, 'R5') };
+  const it0 = plan(net, { from: at(0, 400), to, departAt: WED_10 }).itineraries.find(it => rails(it.legs).length === 1)!;
+  const riding = () => tripFix(startTrip(dest, it0, fix(0, 305, 0)), fix(2000, 0, 300), net);
+
+  it('knows the exits of its station, and only those', () => {
+    expect(dest.exits.map(e => e.lat)).toEqual([at(0, -300).lat, at(0, 200).lat]);
+    expect(stationExits(net, undefined)).toEqual([]);
+  });
+  it('is over once the rider is off the train and out of any exit, not sent back to the middle of the station', () => {
+    for (const [exitY, step] of [
+      [-300, -10],
+      [200, 10],
+    ] as const) {
+      let s = riding();
+      expect(s.stage).toBe('ride');
+      const seen: string[] = [];
+      for (let k = 0; k <= 4; k++) {
+        s = tripFix(s, fix(4000, exitY + k * step, 900 + k * 20), net);
+        seen.push(s.stage);
+      }
+      expect(s.stage).toBe('arrived');
+      expect(seen).not.toContain('finalWalk');
+      expect(remainingLegs(s)).toEqual([]);
+    }
+  });
+  it('is not over while the train is still moving past an exit', () => {
+    let s = riding();
+    for (let k = 0; k <= 6; k++) s = tripFix(s, fix(3700 + k * 60, 0, 900 + k * 5), net);
+    expect(['ride', 'getOff']).toContain(s.stage);
+  });
+  it('off the train somewhere else: the walk goes to the nearest exit, and ends there', () => {
+    let s = riding();
+    for (let k = 0; k <= 8; k++) s = tripFix(s, fix(3000, 600 + k * 20, 900 + k * 20), net);
+    expect(s.stage).toBe('finalWalk');
+    expect(tripTarget(s).lat).toBeCloseTo(at(0, 200).lat, 6);
+    s = tripFix(s, fix(4000, 230, 2000), net);
+    expect(s.stage).toBe('arrived');
+  });
+  it('a trip to a place beyond the station still walks there', () => {
+    const beyond = plan(net, { from: at(0, 400), to: at(4000, -400), departAt: WED_10 }).itineraries.find(
+      it => rails(it.legs).length === 1,
+    )!;
+    let s = tripFix(startTrip({ name: 'End', ...at(4000, -400) }, beyond, fix(0, 305, 0)), fix(2000, 0, 300), net);
+    for (let k = 0; k <= 3; k++) s = tripFix(s, fix(4000, -290 - k * 10, 900 + k * 20), net);
+    expect(s.stage).toBe('finalWalk');
+  });
+});
+
+describe('the walk to a train, from where the rider is', () => {
+  const it0 = plan(NET, { from: at(0, 1000), to: at(4000, -400), departAt: WED_10 }).itineraries.find(it => rails(it.legs).length === 1)!;
+  const walk = (y: number) => {
+    const s = startTrip({ name: 'End', ...at(4000, -400) }, it0, { ...at(0, y), at: WED_10, accuracy: 10 });
+    expect(s.stage).toBe('walk');
+    return s;
+  };
+  const shown = (s: ReturnType<typeof walk>, walks?: PlannerWalks) => {
+    const from = new WalkNow().of(s, walks, NET);
+    const steps = optionSteps(from.itinerary, INDEX, 'en', { origin: 'You', originYou: true, destination: 'End' });
+    const { now } = tripView(from, [], INDEX, 'en', { now: WED_10, steps });
+    if (now.kind !== 'walk') throw new Error(now.kind);
+    const step = steps.find(x => x.kind === 'walk')!;
+    return { distance: now.distance, minutes: now.minutes, step: step.kind === 'walk' ? step.min : null };
+  };
+  it('one time in "now" and in the first step, the way down to the platform in it', () => {
+    const a = shown(walk(1000)); // where the plan starts
+    expect(a.minutes).toBe(`~${a.step} min to the platform`);
+    const b = shown(walk(600)); // 300 m from the exit
+    expect(b.distance).toBe('~300 m');
+    expect(b.minutes).toBe(`~${b.step} min to the platform`);
+    expect(b.step).toBe(Math.round((walkSeconds(300) + PLATFORM_S.underground) / 60));
+  });
+  it('from a station: the way down is still in it', () => {
+    const from = plan(NET, { from: { ...at(0, 0), station: 'R1' }, to: at(4000, -400), departAt: WED_10 }).itineraries.find(
+      it => it.legs[0]!.kind === 'rail',
+    )!;
+    const s = startTrip({ name: 'End', ...at(4000, -400) }, from, { ...at(0, 110), at: WED_10, accuracy: 10 });
+    const { now } = tripView(new WalkNow().of(s, undefined, NET), [], INDEX, 'en');
+    const min = Math.round((walkSeconds(110) + PLATFORM_S.underground) / 60);
+    expect(now.kind === 'walk' && now.minutes).toBe(`~${min} min to the platform`);
+  });
+  it('off a train to a bus: only the walk left, no platform', () => {
+    const p = plan(NET, { from: at(0, 400), to: at(4100, 3000), departAt: WED_10 });
+    const it1 = p.itineraries.find(it => it.legs.some((l, i) => l.kind === 'bus' && it.legs[i - 2]?.kind === 'rail'))!;
+    const bus = it1.legs.findIndex(l => l.kind === 'bus');
+    const planned = it1.legs[bus - 1] as WalkLeg;
+    expect(planned.platformS).toBeGreaterThan(0);
+    const s = { ...startTrip({ name: 'End', ...at(4100, 3000) }, it1, null), bus };
+    const minutes = (x: typeof s) => {
+      const { now } = tripView(new WalkNow().of(x, undefined, NET), [], INDEX, 'en');
+      return now.kind === 'walk' ? now.minutes : now.kind;
+    };
+    const to = (it1.legs[bus] as BusLeg).from;
+    expect(minutes({ ...s, last: { lat: to.lat - 100 / 111_195, lon: to.lon, at: WED_10 } })).toBe(
+      `~${Math.round(walkSeconds(100) / 60)} min`,
+    );
+    expect(minutes(s)).not.toContain('platform');
+  });
+  it('along the walking map when it is there, for both', () => {
+    const asked: number[] = [];
+    const provider = {
+      reachTimes: () => ({ target: [], s: [], walkOf: () => null as never }),
+      walk: () => {
+        asked.push(1);
+        return { s: 480, m: 600, source: 'routed' as const, uncertaintyS: 60 };
+      },
+    };
+    const walks: PlannerWalks = { targets: null, provider };
+    const a = shown(walk(600), walks);
+    expect(a.distance).toBe('~600 m');
+    expect(a.step).toBe(Math.round((480 + PLATFORM_S.underground) / 60));
+    expect(a.minutes).toBe(`~${a.step} min to the platform`);
+    // Asked again only once the rider has moved on.
+    const w = new WalkNow();
+    asked.length = 0;
+    const s = walk(600);
+    w.of(s, walks, NET);
+    w.of({ ...s, last: { ...at(0, 595), at: WED_10 + 5000 } }, walks, NET);
+    expect(asked).toHaveLength(1);
+    w.of({ ...s, last: { ...at(0, 580), at: WED_10 + 9000 } }, walks, NET);
+    expect(asked).toHaveLength(2);
   });
 });
 

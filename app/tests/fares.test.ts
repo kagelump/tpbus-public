@@ -139,7 +139,10 @@ describe('Greater Taipei scheme: one ride', () => {
   });
   it('accepts the note when any branch and direction matches it, counting turnaround zones for a through ride', () => {
     const dirs = feed('tpe', { 'tpe:R1': [branch('1', [ZONE_DF, { direction: 0, seq: 2, from: 'tpe:SG', to: 'tpe:SH' }])] }); // 3 going, 1 back
-    expect(greaterTaipeiScheme({ feeds: [dirs], notes: () => ['三段票'] }).legFare(ride('tpe:R1', 4, 9), rider()).status).toBe('exact');
+    const g = greaterTaipeiScheme({ feeds: [dirs], notes: () => ['三段票'] });
+    expect(g.legFare(ride('tpe:R1', 4, 9), rider()).status).toBe('exact');
+    // Coming back, the feed lists none of the note's boundaries: up to three sections.
+    expect(g.legFare(ride('tpe:R1', 0, 9, { direction: 1 }), rider())).toMatchObject({ status: 'estimated', price: { min: 15, max: 45 } });
     const loop = feed('tpe', { 'tpe:R1': [branch('1', [ZONE_DF], { loopZones: 1 })] }); // at most 2 one way, 3 through the turnaround
     expect(greaterTaipeiScheme({ feeds: [loop], notes: () => ['三段票'] }).legFare(ride('tpe:R1', 0, 9), rider())).toMatchObject({
       status: 'exact',
@@ -153,7 +156,28 @@ describe('Greater Taipei scheme: one ride', () => {
   });
   it('is an estimate when the note’s section count disagrees with the feed’s boundaries', () => {
     const g = greaterTaipeiScheme({ feeds: [TPE], notes: () => ['三段票'] });
-    expect(g.legFare(ride('tpe:R1', 0, 9), rider()).reasons).toEqual(['sourcesDisagree']);
+    expect(g.legFare(ride('tpe:R1', 0, 9), rider())).toMatchObject({ price: { min: 30, max: 45 }, reasons: ['sourcesDisagree'] });
+    // Fewer sections in the note than in the feed: the feed's boundaries stand.
+    const fewer = greaterTaipeiScheme({ feeds: [TPE], notes: () => ['一段票'] });
+    expect(fewer.legFare(ride('tpe:R1', 0, 9), rider())).toMatchObject({ price: { min: 30, max: 30 } });
+  });
+  it('runs up to the note’s sections on a route whose boundaries the feed does not list (968, 969)', () => {
+    // As the feeds had them on 2026-12-23: section fares, <BufferZones/> empty on both branches, 六段票 and 五段票.
+    const freeway = feed('ntpc', {
+      'ntpc:R19812': [branch('162661', []), branch('162662', [])],
+      'ntpc:R19813': [branch('162663', []), branch('162664', [])],
+    });
+    const g = greaterTaipeiScheme({ feeds: [freeway], notes: id => (id === 'ntpc:R19812' ? ['六段票'] : ['五段票']) });
+    // 市政府(松壽) → 坪林茶業博物館, and 坪林國中 → 礁溪轉運站: one hop between served stops, four boundaries in it.
+    const S968 = [226346, 226347, 226348, 226349, 226350, 226351, 226352, 226374, 226375, 226353, 226354].map(n => `ntpc:S${n}`);
+    const S969 = [226364, 226365, 226370, 226371, 226366].map(n => `ntpc:S${n}`);
+    expect(g.legFare(ride('ntpc:R19812', 4, 10, { stopIds: S968 }), rider())).toMatchObject({
+      status: 'estimated',
+      price: { min: 15, max: 90 },
+      sections: { min: 1, max: 6 },
+      reasons: ['sourcesDisagree'],
+    });
+    expect(g.legFare(ride('ntpc:R19813', 1, 4, { stopIds: S969 }), rider()).price).toEqual({ min: 15, max: 75 });
   });
   it('gives a range when branches disagree or a boundary is not on the sequence', () => {
     expect(fare(ride('tpe:R2', 0, 9))).toMatchObject({ status: 'estimated', price: { min: 15, max: 30 }, reasons: ['branchesDisagree'] });

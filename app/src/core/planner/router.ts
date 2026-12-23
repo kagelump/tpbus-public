@@ -281,6 +281,12 @@ function stationStops(net: TransitNetwork, id: string | undefined): number[] {
   return out;
 }
 
+/** The street exits of the station `id` names, for a trip that ends there: those filed under it or its complex's stations in its building. */
+export function stationExits(net: TransitNetwork, id: string | undefined): LatLon[] {
+  const own = stationStops(net, id).map(s => net.rail!.stations[net.rail!.stationOf[s]!]!);
+  return own.flatMap(st => st.exits.filter(x => x.station === undefined || x.station === st.id).map(pick));
+}
+
 /** A trip end at the station itself: nothing to walk, no time to the platform. */
 const atStop = (stop: number): EndStop => ({ stop, s: 0, straightM: 0 });
 

@@ -1,0 +1,87 @@
+// features/plan/picker-stops: the stop rows of the trip planner's picker, pure. A trip end is a place, not a kerb: stops of one name
+// close together (the two sides of a road, a boarding side and a drop-off-only one) are one row. Rows left with one name say where they
+// are: the city when the rows span more than one (as the main search does, core/stop-city), and for namesakes the district, then the road.
+import { distM } from '../../core/geo';
+import { nameFor, type Lang } from '../../core/i18n';
+import { COMPASS } from '../../core/label';
+import type { PlanPoint } from '../../core/navigation';
+import { localAddress, road } from '../../core/search';
+import { cityOf } from '../../core/stop-city';
+import type { Place } from '../../core/types';
+
+/** A stop the query found; `starts`: its name is or starts with the query (core/search `startsWithQuery`). */
+export interface FoundStop {
+  place: Place;
+  starts: boolean;
+}
+export interface PickStop {
+  end: PlanPoint;
+  /** The name without its bracket, and the second line. */
+  name: string;
+  sub: string;
+  starts: boolean;
+}
+
+/** Stop rows shown while typing. */
+export const MAX_STOPS = 6;
+/** Stops of one name this close (metres) are one place to start or end a trip at: the widest stop a map pin groups is 250 m. */
+export const ONE_PLACE_M = 300;
+
+/** A stop's name and the road in its brackets, for the second line: 「捷運台北101/世貿站(信義)」 → 捷運台北101/世貿站 · 信義. */
+export function stopLines(name: string): [string, string] {
+  const m = /^(.+?)\s*[(（]([^()（）]+)[)）]$/.exec(name);
+  return m ? [m[1]!, m[2]!] : [name, ''];
+}
+
+/** A bracket that says which part of a terminal (第8月台, 下客站): a trip end is the terminal. */
+const PART = /\s*[(（][^()（）]*(?:月台|[上下]客)[^()（）]*[)）]$/;
+
+/** `district`: a point's district, '' when not known (yet). */
+export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
+  const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
+  for (const { place: p, starts } of found) {
+    const full = nameFor(lang, p.name, p.nameEn).replace(PART, '');
+    // The feeds write one name with half and full width brackets, and with or without spaces.
+    const key = full.normalize('NFKC').replace(/\s+/g, '');
+    // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.
+    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
+    const c = cityOf(p);
+    rows.push({ p, full, key, starts, city: (c && (lang === 'en' ? c.en : c.zh)) ?? '', tell: [] });
+    if (rows.length === MAX_STOPS) break;
+  }
+  const cities = new Set(rows.map(r => r.city).filter(Boolean)).size > 1;
+  type Row = (typeof rows)[number];
+  /** Another row still reads the same. */
+  const alike = (r: Row) => rows.some(o => o !== r && o.key === r.key && (!cities || o.city === r.city) && o.tell.join() === r.tell.join());
+  // Each step looks at all rows first, so two namesakes both get what tells them apart. `last`: it replaces the step before's.
+  const tell = (what: (r: Row) => string, last?: (r: Row) => string) => {
+    for (const r of rows.filter(alike)) {
+      const t = what(r);
+      if (!t) continue;
+      if (last?.(r)) r.tell.shift();
+      r.tell.unshift(t);
+    }
+  };
+  const area = (r: Row) => district(r.p.lat, r.p.lon);
+  const address = (r: Row, cut = (a: string) => a) => {
+    const a = cut(localAddress(r.p.locations[0]?.address ?? ''));
+    return area(r) ? a.replace(/^.{1,3}?[區鄉鎮市](?=.)/u, '') : a;
+  };
+  const street = (r: Row) => address(r, road);
+  tell(area);
+  // The feeds' addresses are Chinese only: in English too a street sign shows it, and nothing else tells these two apart.
+  tell(street);
+  tell(r => address(r), street);
+  tell(r =>
+    [...new Set(r.p.locations.map(l => l.bearing).filter(Boolean))].map(b => (lang === 'en' ? b : (COMPASS[b]?.[0] ?? b))).join(' '),
+  );
+  return rows.map(({ p, full, starts, city, tell }) => {
+    const [name, bracket] = stopLines(full);
+    return {
+      end: { kind: 'stop', name: full, lat: p.lat, lon: p.lon, locationId: p.id },
+      name,
+      sub: [bracket, ...tell, cities ? city : ''].filter(Boolean).join(' · '),
+      starts,
+    };
+  });
+}

@@ -1,5 +1,6 @@
 // Trip setup's ways in (features/search/places, features/plan/picker, features/plan/pin-card): which queries search places, place
 // rows and their section, the picker's rows and recents, the dropped pin's card.
+import type { PickStop } from '../src/features/plan/picker-stops';
 import { describe, expect, it } from 'vitest';
 import { isRouteShaped, placeEndpoint, placeSectionHtml, wantsPlaces, type PlaceRow } from '../src/features/search/places';
 import {
@@ -75,6 +76,7 @@ describe('place search in the search box', () => {
 describe('the trip end picker', () => {
   const recent: PlanPoint = { kind: 'stop', name: '市政府', lat: 25.04, lon: 121.56, locationId: 'p9' };
   const base: PickerInput = { query: '', offerYou: true, recents: [recent], stops: [], places: [], placeState: null };
+  const row = (end: PlanPoint, name = end.name, sub = '', starts = true): PickStop => ({ end, name, sub, starts });
   it('offers your location, the map and recent ends before typing', () => {
     expect(pickerRows(base, 'zh-Hant').map(r => r.kind)).toEqual(['you', 'map', 'end']);
     expect(pickerRows({ ...base, offerYou: false }, 'zh-Hant').map(r => r.kind)).toEqual(['map', 'end']);
@@ -87,7 +89,7 @@ describe('the trip end picker', () => {
     const typing: PickerInput = {
       ...base,
       query: '台北',
-      stops: [recent],
+      stops: [row(recent)],
       places: [ROW, { ...ROW, key: 'x', name: '新竹101', inArea: false }],
       placeState: 'ready',
     };
@@ -103,7 +105,8 @@ describe('the trip end picker', () => {
   const place = (key: string, name: string, lat = 25.034): PlaceRow => ({ ...ROW, key, name, lat, poiId: key });
   it('shows a station as one row, the main search’s, first, with its stops below it and their road on the second line', () => {
     const stop: PlanPoint = { kind: 'stop', name: '捷運台北101/世貿站(信義)', lat: 25.033, lon: 121.563, locationId: 'p1' };
-    const typing: PickerInput = { ...base, query: '台北101', stops: [stop], places: [ROW], placeState: 'ready', stations: [STATION] };
+    const bus = row(stop, '捷運台北101/世貿站', '信義', false);
+    const typing: PickerInput = { ...base, query: '台北101', stops: [bus], places: [ROW], placeState: 'ready', stations: [STATION] };
     const rows = pickerRows(typing, 'zh-Hant');
     expect(rows.map(r => r.kind)).toEqual(['station', 'end', 'end']);
     const [st, sp] = rows;
@@ -115,8 +118,12 @@ describe('the trip end picker', () => {
     expect(html).toContain('ms-disc is-hit');
     expect(html).toContain('捷運台北101/世貿站，淡水信義線');
     expect(pickerRowsHtml(pickerRows(typing, 'en'), typing, 'en')).toContain('<em aria-hidden="true">MRT</em>');
-    // Only contained in a station's name (or its code): after the stops.
-    expect(pickerRows({ ...typing, stations: [{ ...STATION, score: 2 }] }, 'zh-Hant').map(r => r.kind)).toEqual(['end', 'station', 'end']);
+    // Its code, or letters inside a word of its name: after the stops. Every typed word in its name: after the stops whose name starts so.
+    const order = (score: number) =>
+      pickerRows({ ...typing, stops: [row(recent), bus], places: [], stations: [{ ...STATION, score }] }, 'zh-Hant').map(r => r.kind);
+    expect(order(3)).toEqual(['end', 'end', 'station']);
+    expect(order(2)).toEqual(['end', 'station', 'end']);
+    expect(order(1)).toEqual(['station', 'end', 'end']);
   });
   it('folds a station’s exits and same-named places under its row, merges names that differ by spacing, and puts lockers last', () => {
     const places = [

@@ -17,6 +17,9 @@
 //
 // The route's own fare note (GetRoute ticketPriceDescriptionZh, kept as `Route.fareNotes`) cross-checks the feed: it catches routes the
 // fare feed prices as ordinary sections that are free, distance-priced (1717) or night buses at 1.5 sections (212夜, 265夜, 39夜).
+// Where the note states more sections than the feed lists boundaries for (about one route in ten on 2026-12-23, mostly freeway routes:
+// 969 坪林-礁溪 is 五段票 with none listed), the unlisted boundaries may fall anywhere, several between two stops: any ride may cross
+// them, so its fare runs up to that many more sections.
 import type { Id } from '../types';
 import type { FareScheme } from './scheme';
 import { provenanceOf } from './scheme';
@@ -27,7 +30,7 @@ export const GREATER_TAIPEI_AUTHORITIES = ['tpe', 'ntpc'] as const;
 /** Train lines (TDX LineID) whose rides get the bus ↔ MRT transfer discount: all but the Airport MRT (A). */
 export const BUS_TRANSFER_LINES = ['BL', 'BR', 'G', 'O', 'R', 'Y', 'LB', 'V', 'K'] as const;
 /** Bump when the rules below change (not when the feeds' data does). */
-export const GREATER_TAIPEI_VERSION = 'gtp-2026-12-11';
+export const GREATER_TAIPEI_VERSION = 'gtp-2026-12-23';
 
 /** What a route's fare note says, in the cases that matter to pricing. */
 export type FareNote = { kind: 'sections'; n: number } | { kind: 'free' } | { kind: 'distance' } | { kind: 'special' } | { kind: 'other' };
@@ -121,6 +124,12 @@ export function greaterTaipeiScheme(input: GreaterTaipeiInput): FareScheme {
     if (noteFree && !notePaid) return unknown('freeBus', 'sourcesDisagree');
     if (freeBranches) return unknown('freeBus', 'branchesDisagree');
 
+    // Boundaries of this direction the note counts and the feed does not list. A turnaround zone (loopZones) is listed, though no
+    // one-direction ride crosses it.
+    const declared = notes.flatMap(n => (n.kind === 'sections' ? [n.n] : []));
+    const listed = Math.max(...table.branches.map(b => maxSections(b, leg.direction) + (b.loopZones ?? 0)));
+    const unlisted = Math.max(0, ...declared.map(n => n - listed));
+
     let price: Range | undefined, sections: Range | undefined;
     let unplaced = 0;
     for (const b of table.branches) {
@@ -128,15 +137,16 @@ export function greaterTaipeiScheme(input: GreaterTaipeiInput): FareScheme {
       if (perSection === undefined) return unknown('noPriceForClass');
       const c = sectionsCrossed(b.zones, leg.direction, leg.stopIds, leg.boarding, leg.alighting);
       unplaced += c.unplaced;
-      sections = widen(sections, c.sections);
-      price = widen(price, { min: c.sections.min * perSection, max: c.sections.max * perSection });
+      const max = c.sections.max + unlisted;
+      sections = widen(sections, { min: c.sections.min, max });
+      price = widen(price, { min: c.sections.min * perSection, max: max * perSection });
     }
     if (unplaced) reasons.push('zoneNotOnPattern');
-    else if (sections!.min !== sections!.max) reasons.push('branchesDisagree');
+    else if (sections!.min !== sections!.max - unlisted) reasons.push('branchesDisagree');
 
     // The note's section count must match the feed's boundaries on some branch and direction.
-    const declared = notes.flatMap(n => (n.kind === 'sections' ? [n.n] : []));
-    if (declared.length) {
+    if (unlisted) reasons.push('sourcesDisagree');
+    else if (declared.length) {
       // A through ride also crosses the turnaround zones (feed Direction 2) that no one-direction ride can.
       const counts = table.branches.flatMap((b: BranchFare) =>
         [maxSections(b, 0), maxSections(b, 1)].map(n => [n, n + (b.loopZones ?? 0)]).flat(),

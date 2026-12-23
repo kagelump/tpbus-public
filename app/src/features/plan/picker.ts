@@ -6,12 +6,20 @@
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
 import type { MetroNetwork } from '../../core/metro';
-import { metroFullName, metroSearchKey, searchMetroStations, wantsMetro, type MetroSearchRow } from '../../core/metro-station';
+import {
+  metroFullName,
+  metroSearchKey,
+  metroSectionAt,
+  searchMetroStations,
+  wantsMetro,
+  type MetroSearchRow,
+} from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
 import type { PlaceRow, PlaceState } from '../search/places';
+import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
 import type { AnalyticsEvent } from '../../analytics';
 
 type SearchEnded = Extract<AnalyticsEvent, { name: 'search_ended' }>['properties'];
@@ -36,7 +44,7 @@ export interface PickerInput {
   /** Offer 你的位置 (not when the other end already is it). */
   offerYou: boolean;
   recents: readonly PlanPoint[];
-  stops: readonly PlanPoint[];
+  stops: readonly PickStop[];
   places: readonly PlaceRow[];
   placeState: PlaceState | 'idle' | null;
   /** MRT stations matching the query, best first (absent: none, or the network is not in yet). */
@@ -72,12 +80,6 @@ export function pickerPlaces(places: readonly PlaceRow[], stations: readonly Met
   return [...keep.filter(r => !FACILITY.test(r.name)), ...keep.filter(r => FACILITY.test(r.name))];
 }
 
-/** A stop's name and the road in its brackets, for the second line: 「捷運台北101/世貿站(信義)」 → 捷運台北101/世貿站 · 信義. */
-function stopLines(name: string): [string, string] {
-  const m = /^(.+?)\s*[(（]([^()（）]+)[)）]$/.exec(name);
-  return m ? [m[1]!, m[2]!] : [name, ''];
-}
-
 /** The rows to show, in order. */
 export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
   const q = i.query.trim();
@@ -99,16 +101,14 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
     row,
     end: { kind: 'place' as const, name: metroFullName(row.name, lang), lat: row.lat, lon: row.lon },
   }));
-  const stops = i.stops.map(end => {
-    const [name, sub] = stopLines(end.name);
-    return { kind: 'end' as const, chip: 'stop' as const, name, sub, end };
-  });
-  // First when a station's name is (or starts with) the query, as in the main search; else after the stops.
-  const top = !!found.length && found[0]!.score <= 1;
+  const stops = i.stops.map(({ name, sub, end }) => ({ kind: 'end' as const, chip: 'stop' as const, name, sub, end }));
+  // Where the main search puts them (core/metro-station metroSectionAt).
+  const at = metroSectionAt(found);
+  const before = at === 'first' ? 0 : at === 'near' ? i.stops.map(s => s.starts).lastIndexOf(true) + 1 : stops.length;
   return [
-    ...(top ? stations : []),
-    ...stops,
-    ...(top ? [] : stations),
+    ...stops.slice(0, before),
+    ...stations,
+    ...stops.slice(before),
     ...pickerPlaces(i.places, found, q)
       .slice(0, MAX_PLACES)
       .map(r => ({
@@ -201,8 +201,8 @@ export function rememberRecent(storage: Pick<Storage, 'getItem' | 'setItem'> | n
 
 export interface PlanPickerDeps {
   lang(): Lang;
-  /** Stops matching `q`, as trip ends. */
-  stops(q: string): PlanPoint[];
+  /** Stops matching `q`, best first. */
+  stops(q: string): FoundStop[];
   /** The MRT network, for station rows (null: not available; absent: none). */
   metro?(): Promise<MetroNetwork | null>;
   places?: {
@@ -210,6 +210,8 @@ export interface PlanPickerDeps {
     ensure(): Promise<void>;
     rows(q: string): PlaceRow[];
     refine(q: string): Promise<boolean>;
+    /** A point's district ('' until the data is in). */
+    district(lat: number, lon: number): string;
   };
   storage: Pick<Storage, 'getItem' | 'setItem'> | null;
   pick(end: 'from' | 'to', e: PlanEndpoint): void;
@@ -500,7 +502,7 @@ export class PlanPicker {
       query: q,
       offerYou: this.offerYou,
       recents: readRecents(this.d.storage),
-      stops: q ? this.d.stops(q).slice(0, 6) : [],
+      stops: q ? pickerStops(this.d.stops(q), lang, (lat, lon) => places?.district(lat, lon) ?? '') : [],
       places: placeRows,
       placeState,
       stations: q ? this.stations(q, lang) : [],
