@@ -148,7 +148,7 @@ const sheetKept = (
   if (Math.abs(devicePixelRatio - ${dpi} / 160) > 0.01) return 'the page is not at ${dpi} dpi (' + devicePixelRatio + ')';
   const grown = (${textHeight})() / window.__e2eText;
   if (${larger ? 'grown < 1.2' : 'Math.abs(grown - 1) > 0.05'}) return 'the text is ' + grown.toFixed(2) + ' times its first size';
-  const lines = [...document.querySelectorAll('#tabs .tab i')].filter(i => i.checkVisibility() && Math.abs(i.clientHeight / parseFloat(getComputedStyle(i).lineHeight) - 2) > 0.1);
+  const lines = [...document.querySelectorAll('#tabs .tab > i')].filter(i => i.checkVisibility() && Math.abs(i.clientHeight / parseFloat(getComputedStyle(i).lineHeight) - 2) > 0.1);
   if (lines.length) return 'a side tab does not keep two whole lines';
   const { seen, cut } = (${cutTimes})(${JSON.stringify(times)});
   return seen || ${noTimes} ? cut.join('; ') : 'no time to look at';
@@ -164,6 +164,17 @@ function textHeight() {
   return height;
 }
 const rememberText = `(() => { window.__e2eText = (${textHeight})(); return ''; })()`;
+/** Why no next arrival is whole on the open stop's sheet at the largest text, or ''. Self-contained: it runs in the page. */
+function arrivalInView() {
+  const scale = getComputedStyle(document.documentElement).getPropertyValue('--text-scale');
+  if (Math.abs(scale - 2) > 0.05) return `the page measures the text at ${scale || 'its normal size'}`;
+  const box = document.querySelector('#cards').getBoundingClientRect();
+  const whole = [...document.querySelectorAll('#cards .bus')].some(el => {
+    const card = el.getBoundingClientRect();
+    return card.height > 0 && card.top >= box.top - 1 && card.bottom <= box.bottom + 1;
+  });
+  return whole ? '' : 'no arrival is whole on the sheet';
+}
 /** The planner has no bus to time at night (the emulator runs on the real clock). */
 const atNight = { noTimes: true };
 /** From the open place picker to a plan: its box and rows have no name Android's accessibility tree keeps. Asked again until it holds. */
@@ -357,6 +368,11 @@ export const FLOWS = [
       { page: rememberText, shot: 'stop-before' },
       { display: { fontScale: 1.3 } },
       { page: sheetKept('#cards', TIMES.stop, { larger: true }), shot: 'stop-large-text' },
+      // The largest size: a next arrival is whole with no drag (ui/large-text.css)
+      { display: { fontScale: 2 } },
+      { page: `${sheetKept('#cards', TIMES.stop, { larger: true })} || (${arrivalInView})()`, shot: 'stop-largest-text' },
+      { display: { fontScale: 1.3 } },
+      { page: sheetKept('#cards', TIMES.stop, { larger: true }) },
       'display-route.yaml',
       // Display size, one step larger (the gate's screen is 420 dpi)
       { display: { density: 480 } },

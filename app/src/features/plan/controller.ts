@@ -119,7 +119,7 @@ export interface PlanView {
   optionGone: boolean;
   /** The selected option's timeline: walks, rides and the changes between them. */
   steps: PlanStep[];
-  /** The selected option's fare line ("票價　未知" without fare data); null for a walk. */
+  /** The selected option's fare line; null for a walk, and until fares are loaded. */
   fareSummary: string | null;
   /** The plan included the MRT (its network was in): the empty states speak of trains as well as buses. */
   withMetro: boolean;
@@ -140,7 +140,10 @@ export interface PlanControllerDeps {
   online(): boolean;
   /** Fares, once fare data ships. */
   fareOf?: FareOf;
-  /** Load the fare registry (both cities' fare feeds). Rejects when a feed fails: fares stay unknown and the next plan tries again. */
+  /**
+   * Load the fare registry (both cities' fare feeds), good for whatever index comes later. Rejects when a feed fails: fares stay as they
+   * were and the next plan tries again.
+   */
   loadFares?: () => Promise<FareRegistry>;
   /**
    * The walking map (core/walking, loaded on the first plan). Until it is in, or if it fails, walks are straight-line estimates and
@@ -181,8 +184,16 @@ type WalkTransfers = Parameters<typeof withWalkTransfers>[1];
 /** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
 const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
 const WALK_TRANSFER_MAX_M = TRANSFER_MAX_M * 1.3;
+/** Fares older than this are loaded again with the next plan (the feeds are updated daily); until then the old ones stand. */
+const FARES_MAX_AGE_MS = 24 * 3600_000;
 /** Days of published departures kept: today's, and those the rider plans for. */
 const MAX_DEPARTURE_DAYS = 3;
+
+/** A network to plan on, and the walking map for it once ready (absent: straight-line walks). */
+interface Planning {
+  net: TransitNetwork;
+  walks?: PlannerWalks;
+}
 
 const IDLE: PlanView = {
   trip: { from: null, to: null, departAt: null },
@@ -255,9 +266,14 @@ export class PlanController {
   /** The last plan's request and live waits, to plan again once walks are ready. */
   private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
 
-  /** The fare registry for an index, once loaded; a failed load is not kept, so the next plan tries again. */
-  private fares: { index: StaticIndex; reg: FareRegistry } | null = null;
+  /**
+   * The fare registry, once loaded, and when. It outlives the index: the fresh index that replaces the launch one must not take the
+   * prices off the plan shown. A failed load is not kept, so the next plan tries again.
+   */
+  private fares: { at: number; reg: FareRegistry } | null = null;
   private faresLoading = false;
+  /** The network the shown plan was made on: its rides are positions in that network's stop lists, which a later index may change. */
+  private plannedOn: TransitNetwork | null = null;
 
   constructor(private readonly d: PlanControllerDeps) {}
 
@@ -274,24 +290,22 @@ export class PlanController {
   /** An option's fare: the given pricer (tests), else the loaded registry for an adult paying by card; null until fares load. */
   private readonly fareOf: FareOf = it => {
     if (this.d.fareOf) return this.d.fareOf(it);
-    const f = this.fares;
-    if (!f || f.index !== this.d.index()) return null;
-    // Fares go by the stops passed, not by times: pricing loads nothing.
-    return fareQuote(itineraryFare(f.reg, this.untimed().net, it, DEFAULT_RIDER));
+    if (!this.fares || !this.plannedOn) return null;
+    return fareQuote(itineraryFare(this.fares.reg, this.plannedOn, it, DEFAULT_RIDER));
   };
 
-  /** Start loading fares if they are not in for this index; when they arrive, the shown plan is priced. */
+  /** Start loading fares if they are not in, or are a day old; when they arrive, the shown plan is priced. */
   private ensureFares(): void {
     const load = this.d.loadFares;
-    const index = this.d.index();
-    if (!load || this.faresLoading || this.fares?.index === index) return;
+    const now = this.d.now();
+    if (!load || this.faresLoading || (this.fares && now - this.fares.at < FARES_MAX_AGE_MS)) return;
     this.faresLoading = true;
     load().then(
       reg => {
         this.faresLoading = false;
-        this.fares = { index, reg };
+        this.fares = { at: now, reg };
         const v = this.s.get();
-        if (v.plan && index === this.d.index()) this.apply(v.plan, v.status, v.liveNote);
+        if (v.plan) this.apply(v.plan, v.status, v.liveNote);
       },
       () => {
         this.faresLoading = false;
@@ -303,9 +317,16 @@ export class PlanController {
    * The network for the current index, built once per index (about 0.1 s and 3 MB for Taipei and New Taipei), and the walking map
    * once it is ready for it (asking for it starts preparing it).
    */
-  private planning(at: number): { net: TransitNetwork; walks?: PlannerWalks } {
+  private planning(at: number): Planning {
     const { net, walks } = this.untimed();
     return { net: this.timedFor(net, at), ...(walks ? { walks } : {}) };
+  }
+
+  /** Plan on this network, and remember it for pricing the plan. */
+  private planOn({ net, walks }: Planning, req: PlanRequest, wait?: WaitProvider): Plan {
+    const p = plan(net, req, { wait, walks });
+    this.plannedOn = net;
+    return p;
   }
 
   /** The network with each bus route's ride times as measured for `at`'s time of day, and its day's departures, once those are in. */
@@ -372,7 +393,7 @@ export class PlanController {
       });
   }
 
-  private untimed(): { net: TransitNetwork; walks?: PlannerWalks } {
+  private untimed(): Planning {
     const index = this.d.index();
     const metro = this.metro;
     if (this.net?.index !== index || this.net.metro !== metro) {
@@ -457,8 +478,7 @@ export class PlanController {
     const v = this.s.get();
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
-    const { net, walks } = this.planning(last.req.departAt);
-    this.apply(plan(net, last.req, { wait: last.wait, walks }), v.status, v.liveNote);
+    this.apply(this.planOn(this.planning(last.req.departAt), last.req, last.wait), v.status, v.liveNote);
   }
 
   /** "Your location" now, without waiting. */
@@ -544,7 +564,7 @@ export class PlanController {
       if (run !== this.run) return;
       planning = this.planning(planAt);
     }
-    const { net, walks } = planning;
+    const { net } = planning;
     const now = d.now();
     const req: PlanRequest = {
       from: { lat: from.lat, lon: from.lon, ...stationEnd(trip.from) },
@@ -555,7 +575,7 @@ export class PlanController {
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
     this.last = { run, req };
-    this.apply(plan(net, req, { walks }), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
+    this.apply(this.planOn(planning, req), 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
     let live: ArrivalsResult;
     try {
@@ -576,8 +596,7 @@ export class PlanController {
     const wait = liveWait(liveArrivals(live), at);
     this.last = { run, req: liveReq, wait };
     // The walking map may have come in while the arrivals were on their way.
-    const now2 = this.planning(at);
-    this.apply(plan(now2.net, liveReq, { wait, walks: now2.walks }), 'live', 'updated');
+    this.apply(this.planOn(this.planning(at), liveReq, wait), 'live', 'updated');
   }
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
@@ -714,6 +733,7 @@ export class PlanController {
     this.run++;
     this.wanted = null;
     this.walkWaited = false;
+    this.plannedOn = null;
     this.s.set(IDLE);
   }
 }
@@ -730,7 +750,7 @@ function sameTrip(a: PlanTrip, b: PlanTrip): boolean {
   return endpointKey(a.from) === endpointKey(b.from) && endpointKey(a.to) === endpointKey(b.to) && a.departAt === b.departAt;
 }
 
-/** The fare line under the timeline: hidden until the app knows something about the fare. */
+/** The fare line under the timeline: hidden until fares are loaded, then it says so when none is known (the row's slot is just empty). */
 function fareLine(q: FareQuote | null, lang: Lang): string | null {
-  return q && q.kind !== 'unknown' ? fareSummaryText(q, lang) : null;
+  return q && fareSummaryText(q, lang);
 }

@@ -125,6 +125,12 @@ html.native-map body,
 html.native-map #map {
   background: transparent !important;
 }
+/* One line of 100 px text, to measure the system's text size with (ui/text-size). */
+#text-probe {
+  position: fixed;
+  visibility: hidden;
+  font: 100px/1 monospace;
+}
 #map {
   position: fixed;
   inset: 0;

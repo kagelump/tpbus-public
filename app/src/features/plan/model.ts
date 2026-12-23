@@ -85,7 +85,7 @@ export interface OptionRow {
   durationText: string;
   /** "18:16 到" / "Arrive 18:16". */
   arriveText: string;
-  /** The fare slot: "$30", "$15–30", "$15 起"; null with no fare data or an unknown fare (the row then shows nothing). */
+  /** The fare slot: "$30", "$15–30"; null unless every ride's fare is known (the row then shows nothing). */
   fareText: string | null;
   /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
   seq: SeqItem[];
@@ -427,20 +427,20 @@ export function optionRow(
 
 /**
  * An option's adult e-ticket fare in whole NT dollars (trip setup design 2.5). `known`: every ride priced; `range`: a ride's sections
- * depend on a buffer zone; `partial`: some rides have no fare (`min` sums the known ones); `unknown`: none priced. A tariff, not an
+ * depend on a buffer zone; `partial`: some rides have no fare (`min` to `max` sums the known ones); `unknown`: none priced. A tariff, not an
  * estimate, so it is never "約".
  */
 export type FareQuote = (
   | { kind: 'known'; total: number }
   | { kind: 'range'; min: number; max: number }
-  | { kind: 'partial'; min: number; unknownRides: number }
+  | { kind: 'partial'; min: number; max: number; unknownRides: number }
   | { kind: 'unknown' }
 ) & {
   /** A discount may apply that the app cannot confirm (a designated transfer, a cross-city welfare rule): the price may be lower. */
   maybeLess?: boolean;
 };
 
-/** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, a floor, or nothing. */
+/** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, the known part, or nothing. */
 export function fareQuote(t: TripFare): FareQuote {
   const maybeLess = t.possible.length > 0 ? { maybeLess: true } : {};
   const { status, amount, known, unknownLegs } = t.total;
@@ -448,11 +448,14 @@ export function fareQuote(t: TripFare): FareQuote {
     return amount.min === amount.max
       ? { kind: 'known', total: amount.min, ...maybeLess }
       : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess };
-  if (status === 'partial') return { kind: 'partial', min: known.min, unknownRides: unknownLegs, ...maybeLess };
+  if (status === 'partial') return { kind: 'partial', min: known.min, max: known.max, unknownRides: unknownLegs, ...maybeLess };
   return { kind: 'unknown' };
 }
 
-/** The option row's fare slot; null for no fare data (the slot stays empty rather than say 票價未知 on every row). */
+/**
+ * The option row's fare slot: what the whole trip costs, so options compare by it. Null when any ride's fare is unknown: the known part
+ * alone ("$20 起" for an MRT ride before a coach) reads as the trip's price. The timeline's fare line says what is known and what is not.
+ */
 export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
   if (!q) return null;
   switch (q.kind) {
@@ -461,28 +464,27 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
     case 'range':
       return tr(lang, `$${q.min}–${q.max}`, `NT$${q.min}–${q.max}`);
     case 'partial':
-      // A floor of $0 (a transfer discount took the known part to nothing) would read as a free trip: leave the slot empty.
-      return q.min <= 0 ? null : tr(lang, `$${q.min} 起`, `from NT$${q.min}`);
     case 'unknown':
       return null;
   }
 }
 
-/** The timeline's fare line: always there for a trip with a bus, "票價　未知" without fare data. */
-export function fareSummaryText(q: FareQuote | null, lang: Lang): string {
-  if (!q || q.kind === 'unknown') return tr(lang, '票價未知', 'Fare unknown');
-  const base =
-    q.kind === 'known'
-      ? tr(lang, `$${q.total} · 全票・電子票證`, `NT$${q.total} · adult, card`)
-      : q.kind === 'range'
-        ? tr(lang, `$${q.min}–${q.max} · 全票・電子票證`, `NT$${q.min}–${q.max} · adult, card`)
-        : q.min <= 0
-          ? tr(lang, `${q.unknownRides} 段車資未知`, `${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} fare unknown`)
-          : tr(
-              lang,
-              `至少 $${q.min} · ${q.unknownRides} 段車資未知`,
-              `At least NT$${q.min} · ${q.unknownRides} ${q.unknownRides === 1 ? 'ride' : 'rides'} unknown`,
-            );
+/** The timeline's fare line: the fare, or the known part of it and how many rides have no known fare. */
+export function fareSummaryText(q: FareQuote, lang: Lang): string {
+  if (q.kind === 'unknown') return tr(lang, '車資未知', 'Fare unknown');
+  let base: string;
+  if (q.kind === 'known') base = tr(lang, `$${q.total} · 全票・電子票證`, `NT$${q.total} · adult, card`);
+  else if (q.kind === 'range') base = tr(lang, `$${q.min}–${q.max} · 全票・電子票證`, `NT$${q.min}–${q.max} · adult, card`);
+  else {
+    const n = q.unknownRides;
+    const rides = n === 1 ? 'ride' : 'rides';
+    const part = q.min === q.max ? `$${q.min}` : `$${q.min}–${q.max}`;
+    // A known part of $0 (a transfer discount took it to nothing) is left out: it would read as a free trip.
+    base =
+      q.max <= 0
+        ? tr(lang, `${n} 段車資未知`, `Fare unknown for ${n} ${rides}`)
+        : tr(lang, `已知車資 ${part} · 另 ${n} 段車資未知`, `Known fares NT${part} · fare unknown for ${n} ${rides}`);
+  }
   return q.maybeLess ? `${base}${tr(lang, ' · 可能有轉乘優惠', ' · a transfer discount may apply')}` : base;
 }
 
