@@ -18,7 +18,8 @@ import { WalkNow } from '../src/core/trip/walk-now';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { optionSteps } from '../src/features/plan/model';
 import { pickerRows } from '../src/features/plan/picker';
-import { placeEndpoint, placeRows } from '../src/features/search/places';
+import { placeRows } from '../src/features/search/place-rows';
+import { placeEndpoint } from '../src/features/search/places';
 import { TripController, type TripSteps } from '../src/features/trip/controller';
 
 const INDEX = {
