@@ -106,8 +106,9 @@ export class TripController {
   /** The last poll, and when polls came back after a gap (the phone slept). */
   private polledAt = 0;
   private wokeAt = 0;
-  /** Polls in a row in which the feed said that no bus of this ride is coming. */
+  /** Answers in a row in which the feed said that no bus of this ride is coming, and when it last did: an old one is not counted again. */
   private unservedPolls = 0;
+  private unservedAt = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
@@ -368,7 +369,10 @@ export class TripController {
       // Keep the last rows; their times age out to frequency on their own.
     }
     if (run !== this.run) return;
-    this.unservedPolls = this.noneServed() ? this.unservedPolls + 1 : 0;
+    const at = this.noneServed();
+    if (!at) this.unservedPolls = 0;
+    else if (at > this.unservedAt) this.unservedPolls++;
+    this.unservedAt = at;
     this.refreshRows();
     this.publish();
     this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
@@ -413,8 +417,8 @@ export class TripController {
     this.sync();
   }
 
-  /** The feed says that no bus of the ride ahead is coming. */
-  private noneServed(): boolean {
-    return !!this.detector && noneServed(this.d.network(), this.detector.candidates, this.arrivals, this.d.now());
+  /** When the feed said that no bus of the ride ahead is coming; 0 when it does not. */
+  private noneServed(): number {
+    return this.detector ? noneServed(this.d.network(), this.detector.candidates, this.arrivals, this.d.now()) : 0;
   }
 }

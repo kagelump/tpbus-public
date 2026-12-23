@@ -72,16 +72,17 @@ const notHere = (a: LiveArrival | undefined, now: number): boolean =>
   Math.abs(now - a.sourceUpdatedAt) <= FRESHNESS.planEtaMs &&
   NOT_HERE.has(a.status);
 
-/** Whether the feed says so of every bus that would do. */
-export const noneServed = (net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): boolean =>
-  cands.length > 0 &&
-  cands.every(c => {
+/** When the feed said so of every bus that would do (its oldest such row); 0 when it does not. */
+export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): number {
+  let at = Infinity;
+  for (const c of cands) {
     const stopId = net.patterns[c.pattern]!.stopIds[c.boarding];
-    return notHere(
-      arrivals.find(a => a.routeId === c.routeId && a.stopId === stopId),
-      now,
-    );
-  });
+    const a = arrivals.find(a => a.routeId === c.routeId && a.stopId === stopId);
+    if (!notHere(a, now)) return 0;
+    at = Math.min(at, a!.sourceUpdatedAt!);
+  }
+  return cands.length ? at : 0;
+}
 
 /**
  * The rows for a stop: candidates with their times, soonest first (at the stop, then by live minutes, listed times and

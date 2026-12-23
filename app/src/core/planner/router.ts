@@ -747,7 +747,8 @@ function raptor(
     if (k === rounds - 1) break;
 
     // Ready for the next ride: where this round's rides arrived (after a buffer), and the stops a short walk from there.
-    const next = Float64Array.from(prevReady);
+    // By `way` only from this ride's end: not on foot past it to the next.
+    const next = way ? new Float64Array(n).fill(INF) : Float64Array.from(prevReady);
     const nextFrom = readyFrom[k]!.slice();
     const improve = (t: number, at: number, parent: ReadyParent) => {
       if (at < next[t]! && at < bestTarget) {

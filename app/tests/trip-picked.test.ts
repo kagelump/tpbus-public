@@ -18,12 +18,17 @@ const STOPS = {
   z: at(12000), // on from q: by B, or by the later but quicker C from across the road
   far: at(9000, 5000),
   q2: at(6000, 60),
+  hop: at(0, -80), // one stop to `m`, which is also a walk away, and on from there
+  m: at(0, -900),
+  end: at(0, -9000),
 };
 const ROUTES: Record<string, (keyof typeof STOPS)[]> = {
   Slow: ['slow2', 'slow', 'north', 'q'],
   Fast: ['fast', 'q'],
   B: ['q', 'far', 'z'],
   C: ['q2', 'z'],
+  Hop: ['hop', 'm'],
+  On: ['m', 'end'],
 };
 const SVC = { first: '00:00', last: '23:59', peakHeadway: '0808', offPeakHeadway: '0808', note: null };
 function indexOf(names: string[]): StaticIndex {
@@ -126,6 +131,12 @@ describe('a started trip', () => {
     expect(t.picked.arriveAt - t.best.arriveAt).toBeGreaterThan(5 * 60_000);
     expect((await t.polls(8)).by).toEqual(['Slow', 'B']);
   });
+  it('keeps its first ride, though walking to the second has become quicker', async () => {
+    const t = start(['Hop', 'On'], STOPS.end, () => [eta('Hop', 'hop', 25)]);
+    const before = t.c.trip!.itinerary.arriveAt;
+    expect((await t.polls(3)).by).toEqual(['Hop', 'On']);
+    expect(t.c.trip!.itinerary.arriveAt - before).toBeGreaterThan(10 * 60_000); // with the time of its late bus
+  });
   it('turns to another stop of the same bus only where that is clearly sooner, or its own is out of reach', async () => {
     const t = start(['Slow'], STOPS.q);
     await t.polls(3, at(-250));
@@ -156,6 +167,12 @@ describe('when the feed says that its bus is not coming', () => {
     let n = 0;
     const t = start(['Slow'], STOPS.q, () => (n++ === 2 ? [gone] : [eta('Slow', 'slow', 9)]));
     for (let i = 0; i < 8; i++) expect(await t.polls(1)).toMatchObject({ by: ['Slow'], says: null });
+  });
+  it('nor for one odd answer and then an outage, or the same answer again and again', async () => {
+    let n = 0;
+    const lost = start(['Slow'], STOPS.q, () => (++n === 2 ? [gone] : n > 2 ? null : [eta('Slow', 'slow', 9)]));
+    const same = start(['Slow'], STOPS.q, () => [{ ...gone, sourceUpdatedAt: T0 }]);
+    for (let i = 0; i < 12; i++) for (const t of [lost, same]) expect((await t.polls(1)).says).toBeNull();
   });
   it('nor for an outage, or rows gone old', async () => {
     for (const feed of [() => null, () => [], (now: number) => [{ ...gone, sourceUpdatedAt: now - 3_600_000 }]])
