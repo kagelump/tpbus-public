@@ -340,9 +340,14 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
   return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
 }
 
-/** Stations matching `q`, best first (at most `limit`): by name in either language, or by a station code (`R11`, `BL12`). Of names that
- *  hold the query equally well, the nearest to `from` come first (醫院: the hospitals near you). Names that start with it keep one order
- *  wherever the rider is, the shortest first: 台北 is most often on its way to 台北車站. */
+/** How many stations that only hold the query are few enough to list whole. */
+const HOLDS_LIMIT = 6;
+
+/** Stations matching `q`, best first: by name in either language, or by a station code (`R11`, `BL12`). Of names that hold the query
+ *  equally well, the nearest to `from` come first (醫院: the hospitals near you). Names that start with it keep one order wherever the
+ *  rider is: a city's main station (台北, "taipei": 台北車站), then the shortest, in the language that is both typed and shown, else in
+ *  English. At most `limit`, but when no name starts with the query, up to `HOLDS_LIMIT` that hold it are all listed ("university": which
+ *  one is not said yet). */
 export function searchMetroStations(
   net: MetroNetwork,
   marks: readonly MetroMark[],
@@ -376,12 +381,17 @@ export function searchMetroStations(
   }
   const markOf = new Map<string, MetroMark>();
   for (const m of marks) for (const id of m.stations) if (!markOf.has(id)) markOf.set(id, m);
+  const by = lang !== 'en' && /\p{Script=Han}/u.test(k) ? lang : 'en';
+  /** Among equal matches: 0 for the main station of the place typed, else the name's length. */
+  const order = new Map<string, number>();
   const out: MetroSearchRow[] = [];
   for (const [complex, score] of best) {
     const members = net.complexes.get(complex) ?? [];
     if (!members.length) continue;
     const lines = net.lines.filter(l => members.some(s => s.lines.includes(l.id)));
     const m = markOf.get(members[0]!.id);
+    const main = members.some(s => /^(.+)車站$/u.exec(metroSearchKey(s.nameZh))?.[1] === k || metroSearchKey(s.nameEn) === `${k}main`);
+    order.set(complex, main ? 0 : metroShortName(metroStationName(members[0]!, by)).length);
     out.push({
       complex,
       name: metroShortName(metroStationName(members[0]!, lang)),
@@ -392,9 +402,11 @@ export function searchMetroStations(
     });
   }
   const far = (r: MetroSearchRow) => (from && r.score > 1 ? distM(from.lat, from.lon, r.lat, r.lon) : 0);
-  return out
-    .sort((a, b) => a.score - b.score || far(a) - far(b) || a.name.length - b.name.length || (a.complex < b.complex ? -1 : 1))
-    .slice(0, limit);
+  out.sort(
+    (a, b) => a.score - b.score || far(a) - far(b) || order.get(a.complex)! - order.get(b.complex)! || (a.complex < b.complex ? -1 : 1),
+  );
+  const holds = out[0]?.score === 2 ? out.filter(r => r.score === 2).length : 0;
+  return out.slice(0, holds <= HOLDS_LIMIT ? Math.max(limit, holds) : limit);
 }
 
 // ---- Taps ----

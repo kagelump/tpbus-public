@@ -3,6 +3,7 @@
 // live, fixture, later replay) or from a pipeline (scripts/build-seed.mjs), so the app and the seed build an index the same way, and a
 // change to how sources join (the duplicate-side fold) is a change here and in data/ntpc.ts only.
 import type { City, StaticIndex } from '../core/types';
+import { repairEnglishNames } from './english-names';
 import { mergeIndexes, parseNtpcStatic } from './ntpc';
 import { foldSameKerbLocations } from './same-kerb';
 import { parseStatic, type Feed, type RawLoc, type RawRoute, type RawStop } from './taipei-parse';
@@ -25,10 +26,12 @@ export function sourceIndex(source: City, t: StaticTables): StaticIndex {
 /**
  * The app's index from the required source's (Taipei) and an additive one's (New Taipei), which is null when it was unavailable: the
  * index is then the required one alone, and its `sources` says so. Either way one city's two records of one kerb are folded into one
- * (data/same-kerb.ts), after the two cities are joined. The inputs are not changed.
+ * (data/same-kerb.ts), after the two cities are joined, and the feeds' faulty English names are repaired (data/english-names.ts). The
+ * inputs are not changed.
  */
 export function mergeSources(required: StaticIndex, additive: StaticIndex | null): StaticIndex {
   const index = additive ? mergeIndexes(required, additive) : structuredClone(required);
   foldSameKerbLocations(index);
+  repairEnglishNames(index);
   return index;
 }
