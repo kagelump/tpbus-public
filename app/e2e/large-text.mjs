@@ -1,5 +1,5 @@
-// Large text: an Android rider raises the system's text size to 1.3 with the app open (the app stays open, MainActivity), then opens a
-// stop, a route and a plan. On each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
+// Large text: an Android rider raises the system's text size to 1.3, or to 2 (the largest), with the app open (the app stays open,
+// MainActivity), then opens a stop, a route and a plan. The next times show without a drag, and on each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
 // times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages,
 // at 08:00 on a weekday whatever the time is: the plan then leads with a long route name and "every 5 min", the widest line it has here.
 //   CHROME=... node e2e/large-text.mjs http://127.0.0.1:5199
@@ -20,7 +20,8 @@ const browser = await chromium.launch({
 });
 const errors = [];
 
-async function check(locale) {
+async function check(locale, scale) {
+  const run = `${locale} ${scale}`;
   const context = await browser.newContext({
     viewport: { width: 360, height: 740 },
     deviceScaleFactor: 2,
@@ -50,21 +51,35 @@ async function check(locale) {
       null,
       { timeout: 15_000 },
     );
-    await page.screenshot({ path: new URL(`large-text-${locale}-${screen}-${at}.png`, outDir).pathname });
+    await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-${screen}-${at}.png`, outDir).pathname });
     const { seen, cut } = await page.evaluate(cutTimes, TIMES[screen]);
-    assert.ok(seen > 0, `${locale} ${screen} at ${at}: times to look at`);
-    assert.deepEqual(cut, [], `${locale} ${screen} at ${at}`);
+    assert.ok(seen > 0, `${run} ${screen} at ${at}: times to look at`);
+    assert.deepEqual(cut, [], `${run} ${screen} at ${at}`);
   };
+  /** How many of `selector` a rider sees whole in the scroller `list`, with no drag. */
+  const inView = (selector, list) =>
+    page.evaluate(
+      ([selector, list]) => {
+        const box = document.querySelector(list).getBoundingClientRect();
+        return [...document.querySelectorAll(`${list} ${selector}`)].filter(el => {
+          const r = el.getBoundingClientRect();
+          return r.height > 0 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+        }).length;
+      },
+      [selector, list],
+    );
   const settle = p => page.evaluate(p => window.__tpbus.ctl.settle(p), p);
 
   // ---- home, open while the text grows
   await page.locator('#home .hc .he b').first().waitFor({ timeout: 15_000 });
-  await page.evaluate(zoomText, 1.3);
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.text), undefined, 'normal text: none of the large-text layout');
+  await page.evaluate(zoomText, scale);
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--grow-title')); // large-text.css is in
   const size = await page
     .locator('#home .hc .he b')
     .first()
     .evaluate(el => parseFloat(getComputedStyle(el).fontSize));
-  assert.ok(Math.abs(size - 19 * 1.3) < 0.1, `the text is larger (${size} px)`);
+  assert.ok(Math.abs(size - 19 * scale) < 0.1, `the text is larger (${size} px)`);
   // The peek shows the cards whole: it was measured again for the new size.
   await page.waitForFunction(() => {
     const card = document.querySelector('#home .hc').getBoundingClientRect();
@@ -84,11 +99,12 @@ async function check(locale) {
   });
   await page.locator('#cards .bus .time').first().waitFor({ timeout: 15_000 });
   await whole('stop', 'half');
+  assert.ok((await inView('.bus', '#cards')) >= 1, `${run}: a stop shows its next arrival whole`);
   const tabs = await page
-    .locator('#tabs .tab i')
+    .locator('#tabs .tab > i')
     .evaluateAll(els => els.map(el => ({ label: el.textContent, lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight) })));
   assert.ok(tabs.length > 1, 'side tabs');
-  for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${locale}: "${t.label}" keeps two whole lines (${t.lines})`);
+  for (const t of tabs) assert.ok(Math.abs(t.lines - 2) < 0.1, `${run}: "${t.label}" keeps two whole lines (${t.lines})`);
   await settle(-1);
   await whole('stop', 'full');
 
@@ -96,6 +112,7 @@ async function check(locale) {
   await page.locator('#cards .bus[data-route-id="tpe:R10832"]').click();
   await page.locator('#route-sheet .rd-stop').first().waitFor({ timeout: 15_000 });
   await whole('route', 'open');
+  assert.ok((await inView('.rd-eta', '.rd-stops')) >= 2, `${run}: a route shows its next times`);
   await settle(-1);
   await whole('route', 'full');
   await settle(1);
@@ -130,7 +147,7 @@ async function check(locale) {
       })
       .map(el => el.textContent),
   );
-  assert.deepEqual(under, [], `${locale}: no routes run under the stop count`);
+  assert.deepEqual(under, [], `${run}: no routes run under the stop count`);
 
   // ---- the same plan with route names as long as New Taipei's longest: shortened, with the time and "Start" whole
   await page.evaluate(() => {
@@ -153,7 +170,7 @@ async function check(locale) {
         .map(c => `${el.className}: ${c.textContent}`);
     }),
   );
-  assert.deepEqual(spill, [], `${locale}: nothing runs out of the options or the Start button`);
+  assert.deepEqual(spill, [], `${run}: nothing runs out of the options or the Start button`);
   const cutNames = await page
     .locator('#plan-sheet .pl-steps .pl-rseg')
     .evaluateAll(els =>
@@ -164,16 +181,16 @@ async function check(locale) {
         )
         .map(el => el.textContent),
     );
-  assert.deepEqual(cutNames, [], `${locale}: the steps give every route's name whole`);
+  assert.deepEqual(cutNames, [], `${run}: the steps give every route's name whole`);
   const word = await page
     .locator('#plan-sheet .pl-start > span:not(.pl-rp)')
     .evaluate(el => el.clientHeight / parseFloat(getComputedStyle(el).fontSize));
-  assert.ok(word < 2, `${locale}: "Start" stays on one line (${word.toFixed(1)} em)`);
+  assert.ok(word < 2, `${run}: "Start" stays on one line (${word.toFixed(1)} em)`);
   await context.close();
 }
 
 try {
-  await Promise.all(['en-US', 'zh-TW'].map(check));
+  for (const scale of [1.3, 2]) await Promise.all(['en-US', 'zh-TW'].map(locale => check(locale, scale)));
   assert.deepEqual(errors, [], 'no page errors');
   console.log('large-text: ok');
 } finally {
