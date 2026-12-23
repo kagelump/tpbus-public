@@ -504,7 +504,7 @@ describe('zero-state sheet tabs', () => {
     };
     const near = model({ carousel: [side()], nearby: [side()], starred: [side({ starred: true })] });
     const recents = [{ kind: 'stop' as const, side: side() }];
-    const words = 'Update failed; showing data fetched 90 seconds ago';
+    const words = 'Update failed; showing data fetched 1 min ago';
     const at = (over: Partial<HomeView>) => view({ lang: 'en', model: near, recents, ...old, ...over });
     expect(renderHomeGlance(at({}))).toContain(words);
     for (const tab of ['nearby', 'starred', 'recent'] as const) expect(renderHomePanel(at({ tab }))).toContain(words);
@@ -515,6 +515,27 @@ describe('zero-state sheet tabs', () => {
     expect(renderHomePanel(at({ tab: 'starred', model: model({ missingStarred: ['tpe:GONE'] }) }))).not.toContain('Update failed');
     const route = { kind: 'route' as const, routeId: 'R1', name: '307', toward: 'X', direction: 0 as const };
     expect(renderHomePanel(at({ tab: 'recent', recents: [route] }))).not.toContain('Update failed');
+  });
+
+  it('when one city’s download failed, names the city, only where its buses are listed', () => {
+    const row = (locationId: string, routeId: string) => ({
+      locationId,
+      routeId,
+      routeName: '1',
+      etaSeconds: null,
+      status: 'unknown',
+      key: routeId,
+    });
+    const result = {
+      arrivals: [row('L1', 'ntpc:1'), row('L2', 'tpe:1')],
+      sourceUpdatedAt: 1,
+      ntpcSourceUpdatedAt: 1,
+      fetchedAt: 1,
+      failedSources: ['ntpc'],
+    } as unknown as ArrivalsResult;
+    const at = (id: string) => renderHomeGlance(view({ model: model({ carousel: [side({ locationId: id })] }), result }));
+    expect(at('L1')).toContain('新北市到站資料更新失敗，顯示較早的資料');
+    expect(at('L2')).not.toContain('更新失敗');
   });
 
   it('explains how to star when there are no stars', () => {

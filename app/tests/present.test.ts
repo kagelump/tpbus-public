@@ -239,7 +239,7 @@ describe('presentation model (issue #8)', () => {
   });
   it('banner notices: simulated, fetch error with/without a previous result', () => {
     expect(run(res([a({})], t0, { simulated: true })).notices[0]).toMatchObject({ kind: 'sim', text: '模擬資料，非即時到站時間' });
-    expect(run(res([a({})]), t0 + 60_000, 'boom').notices[0]).toMatchObject({ kind: 'err', text: '更新失敗，顯示 65 秒前取得的資料' });
+    expect(run(res([a({})]), t0 + 60_000, 'boom').notices[0]).toMatchObject({ kind: 'err', text: '更新失敗，顯示 1 分鐘前取得的資料' });
     const noResult = run(null, t0 + 60_000, 'boom');
     expect(noResult.notices).toEqual([{ kind: 'err', text: '無法取得到站資料，將自動重試' }]);
     expect(noResult.emptyText).toBeNull(); // loading state is the app's job, not the model's
@@ -477,7 +477,7 @@ describe('data failures at one boarding side', () => {
   it('a fetch error keeps the previous rows and says how old the fetch is, in both languages', () => {
     const r = res([a({})]);
     expect(presentLocation({ result: r, locationId: 'L1', now: t0 + 60_000, lastError: 'x', lang: 'en' }).notices[0]!.text).toBe(
-      'Update failed; showing data fetched 65 seconds ago',
+      'Update failed; showing data fetched 1 min ago',
     );
   });
 

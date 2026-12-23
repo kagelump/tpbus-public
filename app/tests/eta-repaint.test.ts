@@ -100,6 +100,29 @@ const result = (etas: number[], at: number): ArrivalsResult =>
   }) as unknown as ArrivalsResult;
 
 describe('patchHtml', () => {
+  it('morph: another shape keeps every element that is still there, and ends as the new markup', () => {
+    const box = document.createElement('div');
+    const card = (k: string, body: string) => `<div class="slot"><button data-focus-key="${k}">${body}</button></div>`;
+    const steps = [
+      `<div class="track">${card('a', '<b>1</b><i>x</i>')}${card('b', '<b>2</b>')}</div><p class="hint">h</p>`,
+      `<p class="note">old</p><div class="track">${card('a', '<b>1</b>')}${card('b', 'none')}</div><p class="hint">h</p>`, // a note, fewer times
+      `<div class="track on">${card('a', '<b>1</b><b>3</b><i>y</i>')}${card('b', '<b>2</b>')}${card('c', '')}</div>`, // it goes, a card comes
+    ];
+    patchHtml(box, steps[0]!, { morph: true });
+    const kept = ['a', 'b'].map(k => box.querySelector(`[data-focus-key="${k}"]`)),
+      track = box.querySelector('.track');
+    for (const html of steps.slice(1)) {
+      expect(patchHtml(box, html, { morph: true })).toBe(false);
+      expect(box.innerHTML).toBe(html);
+      expect(['a', 'b'].map(k => box.querySelector(`[data-focus-key="${k}"]`))).toEqual(kept);
+      expect(box.querySelector('.track')).toBe(track);
+    }
+    expect(patchHtml(box, steps[2]!, { morph: true })).toBe(true); // the same again
+    // Another card in the same place is another element.
+    patchHtml(box, `<div class="track">${card('z', '')}</div>`, { morph: true });
+    expect(box.querySelector('button')).not.toBe(kept[0]);
+    expect(kept[0]!.isConnected).toBe(false);
+  });
   it('patches text and attributes in place when the shape is the same, and rebuilds when it is not', () => {
     document.body.innerHTML = '<div id="box"></div>';
     const box = document.getElementById('box')!;
