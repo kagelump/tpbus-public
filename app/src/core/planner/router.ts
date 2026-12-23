@@ -429,13 +429,13 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
   if (first.empty && first.empty !== 'noRoute') return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
-  // No way by a bus or train the rider can count on: one leaving about now is still worth running for (marked `tight`). It never stands
-  // beside a surer option: it may be gone already, and would come first.
-  if (!rides.length) {
+  // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`). It never
+  // stands beside a surer option: it may be gone already, and would come first.
+  if (!rides.length && !itineraries.length) {
     const lastChance: WaitProvider = (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true });
-    rides.push(...raptor(net, req, lastChance, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks).itineraries);
-    if (!rides.length) return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
+    rides.push(...raptor(net, req, lastChance, accessM, INF, opts.walks).itineraries);
   }
+  if (!rides.length) return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
   // Walking on the street only: a station's street-to-platform time is not a walk a shorter-walk search could save.
   const leastWalk = Math.min(...rides.map(it => it.walkS - platformSeconds(it)));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {

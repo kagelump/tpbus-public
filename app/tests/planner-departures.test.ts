@@ -324,6 +324,23 @@ describe('planning with a bus that rarely runs', () => {
     const all = plan(both, { ...soon, departAt }).itineraries.flatMap(it => it.legs.filter(l => l.kind === 'bus')) as BusLeg[];
     expect(all.map(l => l.routeId)).toEqual(['ntpc:862']);
   });
+  it('does not put a bus about to leave beside a walk the rider can count on', () => {
+    // Two stops 1.1 km apart: a 20-minute walk, and the day's last bus due in 2 minutes.
+    const near: Def = {
+      stops: [
+        ['甲站', 0],
+        ['乙站', 1100],
+      ],
+      service: [window('15:00', '15:00'), window('15:30', '15:30')],
+      branches: { 5: '甲站-乙站' },
+    };
+    const net = network({ near }, { 5: leaves('15:00') });
+    const trip = (hhmm: string, x: number) =>
+      plan(net, { from: at(0), to: at(x), departAt: taipei(hhmm) }).itineraries.map(it => it.legs.map(l => l.kind));
+    expect(trip('14:58', 1100)).toEqual([['walk']]);
+    // The same bus with time in hand is offered, so it is only the hurry that leaves it out above.
+    expect(trip('14:50', 1100).flat()).toContain('bus');
+  });
   it('still offers the rare one when it is the only way', () => {
     const { F137 } = defs;
     const bus = firstBus(network({ F137: F137! }, { 2: lists[2] }));

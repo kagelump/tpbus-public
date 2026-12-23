@@ -183,9 +183,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
  * - Rarer ones, and the day's last: always the bus itself, for "every 180 min" would hide the one about to leave. After another ride
  *   (whose arrival is a guess too) one with under RARE_MARGIN_MIN in hand is left out.
  *
- * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. `lastChance`: with none to count on, the next one still
- * to come by its estimate. Null: none left today. Undefined: the departures
- * are for another day.
+ * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. `lastChance`: with none to count on, the next one
+ * still to come by its estimate. Null: none left today. Undefined: the departures are for another day.
  */
 function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx: WaitContext): WaitEstimate | null | undefined {
   const left = leftFirstStop(d, fromStartS, readyAt);
