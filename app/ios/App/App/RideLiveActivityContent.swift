@@ -40,6 +40,8 @@ struct RideLiveActivityContent: Codable, Hashable {
     var passed: Bool? = nil
     /// Fresh progress only: where the bus is between the last stop passed and the next one, 0–1.
     var busFraction: Double? = nil
+    /// One stop left, but so far off that the alert still waits (`alertComesLater` in src/core/journey.ts).
+    var alertLater: Bool? = nil
 
     func hasExpired(at date: Date) -> Bool { validUntil.map { $0 <= date } ?? false }
 
@@ -87,7 +89,8 @@ struct RideLiveActivityContent: Codable, Hashable {
     static func make(
         destination: String, phase: RideLiveActivityPhase, nextStop: String?,
         remainingStops: Int?, estimatedSeconds: Double?, highConfidence: Bool,
-        fix: Date?, expires: Date, now: Date, locationOnly: Bool? = nil, passed: Bool = false, busFraction: Double? = nil
+        fix: Date?, expires: Date, now: Date, locationOnly: Bool? = nil, passed: Bool = false, busFraction: Double? = nil,
+        remainingDistance: Double? = nil
     ) -> (state: Self, staleDate: Date) {
         let stale = min(fix?.addingTimeInterval(15) ?? expires, expires)
         if phase == .tracking || phase == .approaching, highConfidence || locationOnly == true, let fix,
@@ -95,11 +98,14 @@ struct RideLiveActivityContent: Codable, Hashable {
             let minutes = estimatedSeconds.flatMap { seconds in
                 seconds.isFinite && (0...10_800).contains(seconds) ? max(1, Int((seconds / 60).rounded())) : nil
             }
+            let later = locationOnly != true && remainingStops == 1 && (remainingDistance ?? 0) > 2000 &&
+                !(estimatedSeconds.map { $0 <= 180 } ?? false)
             return (
                 Self(destination: destination, phase: phase, nextStop: locationOnly == true ? nil : nextStop,
                      remainingStops: locationOnly == true ? nil : remainingStops,
                      estimatedMinutes: locationOnly == true ? nil : minutes, validUntil: stale, locationOnly: locationOnly,
-                     passed: locationOnly != true && passed ? true : nil, busFraction: locationOnly == true ? nil : busFraction),
+                     passed: locationOnly != true && passed ? true : nil, busFraction: locationOnly == true ? nil : busFraction,
+                     alertLater: later ? true : nil),
                 stale
             )
         }
@@ -171,10 +177,8 @@ struct RideLiveActivityCopy {
         if isStale { return text("位置尚未更新", "Waiting for a location update") }
         if state.locationOnly == true { return text("GPS 地點提醒", "GPS location alert") }
         if let stops {
-            if let minutes = state.estimatedMinutes {
-                return remaining(stops) + " · " + text("約 \(minutes) 分鐘", "About \(minutes) min")
-            }
-            return remaining(stops)
+            let minutes = state.estimatedMinutes.map { text("約 \($0) 分鐘", "About \($0) min") }
+            return [remaining(stops), minutes, alertNote].compactMap { $0 }.joined(separator: " · ")
         }
         if state.phase == .acquiring { return text("正在確認位置", "Finding your position") }
         return text("位置尚不確定", "Position uncertain")
@@ -197,6 +201,9 @@ extension RideLiveActivityCopy {
         guard stops != nil, let minutes = state.estimatedMinutes else { return nil }
         return text("約 \(minutes) 分", "~\(minutes) min")
     }
+
+    /// Fresh progress on a long last leg: when the alert comes.
+    var alertNote: String? { stops != nil && state.alertLater == true ? text("接近時通知您", "Alert when you’re close") : nil }
 
     /// The next stop's name, under the line (the get-off stop itself is never "next").
     var nextStopName: String? { isStale ? nil : state.nextStop }

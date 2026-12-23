@@ -98,6 +98,17 @@ struct RideLiveActivityContentTests {
         precondition(movingCopy.label == "Destination. 2 stops left · About 2 min. Next stop: Next.")
         let movingZh = RideLiveActivityCopy(state: moving.state, isStale: false, chinese: true, now: now)
         precondition(movingZh.headline == "2 站" && movingZh.eta == "約 2 分")
+        // A long last leg: one stop left, and the alert comes near it.
+        func last(_ seconds: Double?, _ distance: Double, stops: Int = 1) -> RideLiveActivityContent {
+            RideLiveActivityContent.make(
+                destination: "Destination", phase: .tracking, nextStop: nil, remainingStops: stops, estimatedSeconds: seconds,
+                highConfidence: true, fix: now, expires: expiry, now: now, passed: true, busFraction: 0.1, remainingDistance: distance
+            ).state
+        }
+        let far = RideLiveActivityCopy(state: last(840, 12_000), isStale: false, chinese: false, now: now)
+        precondition(far.detail == "1 stop left · About 14 min · Alert when you’re close" && far.alertNote == "Alert when you’re close")
+        precondition(RideLiveActivityCopy(state: last(nil, 12_000), isStale: false, chinese: true, now: now).detail == "剩 1 站 · 接近時通知您")
+        precondition(last(170, 4_000).alertLater == nil && last(nil, 1_900).alertLater == nil && last(840, 12_000, stops: 2).alertLater == nil)
         var noEta = moving.state
         noEta = RideLiveActivityContent(destination: noEta.destination, phase: .tracking, nextStop: nil, remainingStops: 9, estimatedMinutes: nil,
                                         validUntil: noEta.validUntil, passed: true, busFraction: 0)

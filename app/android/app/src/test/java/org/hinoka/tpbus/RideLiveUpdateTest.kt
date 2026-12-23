@@ -13,8 +13,8 @@ class RideLiveUpdateTest {
     private fun card(
         state: String = "tracking", stops: Int? = 3, seconds: Double? = 360.0, high: Boolean = true, fix: Long? = now - 2_000,
         locationOnly: Boolean = false, passed: Boolean = true, fraction: Double? = 0.44, next: String? = "南京復興",
-        boarding: RideCard.Companion.Boarding? = null, ride: Int? = null,
-    ) = RideCard.make("中山國中", state, next, stops, seconds, high, fix, expires, now, locationOnly, passed, fraction, boarding, ride)
+        boarding: RideCard.Companion.Boarding? = null, ride: Int? = null, distance: Double? = null,
+    ) = RideCard.make("中山國中", state, next, stops, seconds, high, fix, expires, now, locationOnly, passed, fraction, boarding, ride, distance)
 
     @Test fun freshProgressReadsAsOnIOS() {
         val c = card()
@@ -49,6 +49,16 @@ class RideLiveUpdateTest {
         assertEquals("下一站下車 · 約 6 分鐘", none.body)
         assertEquals("下一站", none.chip)
         assertEquals("Get off next", RideCardCopy(card(stops = 0, next = null, seconds = null), zh = false).body)
+    }
+
+    @Test fun aLongLastLegSaysTheAlertComesNearTheStop() {
+        val far = card(stops = 1, next = null, seconds = 840.0, distance = 12_000.0)
+        assertEquals("1 stop left · About 14 min · Alert when you’re close", RideCardCopy(far, zh = false).body)
+        assertEquals("剩 1 站 · 約 14 分鐘 · 接近時通知您", RideCardCopy(far, zh = true).body)
+        assertEquals("剩 1 站 · 接近時通知您", RideCardCopy(card(stops = 1, next = null, seconds = null, distance = 12_000.0), zh = true).body)
+        assertFalse(card(stops = 1, seconds = null, distance = 1_900.0).alertLater)
+        assertFalse(card(stops = 1, seconds = 170.0, distance = 4_000.0).alertLater)
+        assertFalse(card(stops = 2, distance = 12_000.0).alertLater)
     }
 
     @Test fun unknownMinutesAreLeftOutNeverZero() {

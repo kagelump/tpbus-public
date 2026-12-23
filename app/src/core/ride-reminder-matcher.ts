@@ -51,12 +51,17 @@ const MIN_ADVANCE_M = 5;
 const ADVANCE_WINDOW_MS = 4_000;
 const MIN_ALERT_DISTANCE_M = 12;
 /**
- * Where points the bus only drives past (`passBy`) lie between the last stop and the destination, that leg is a freeway run of 4 to 27 km:
- * "get off next" as it starts would come up to half an hour early. It waits until the destination is this near, by distance or, at the
- * bus's present speed, by time, whichever comes first. A leg without such points alerts as it starts.
+ * On a long last leg (a freeway run can be 27 km) "get off next" as it starts would come up to half an hour early. It waits until the
+ * destination is this near, by distance or, at the bus's present speed, by time, whichever comes first. A shorter leg alerts as it starts.
  */
 const LONG_LEG_LEAD_M = 2_000;
 const LONG_LEG_LEAD_S = 180;
+/**
+ * While it waits, GPS can be lost until past the destination. Each good fix sets a time by which the alert goes out without another one:
+ * when the bus could be that near, at its speed or this one (60 km/h) if that is more, and never sooner than SILENT_MIN_MS.
+ */
+const SILENT_SPEED_MPS = 60 / 3.6;
+const SILENT_MIN_MS = 20_000;
 const MAX_CANDIDATES = 12;
 
 /** Deterministic reference matcher. The native runtime owns its location input and any alert side effects. */
@@ -72,6 +77,8 @@ export class RideReminderMatcher {
    * it, as before. True while a fix is set aside.
    */
   private setAside = false;
+  /** While the alert waits on a long last leg: when it goes out if no good fix comes, and what it would say. */
+  private waiting: { alertByMs: number; match: RideMatch } | undefined;
   private boardingOccurrence: number | undefined;
   private destinationOccurrence: number;
 
@@ -108,10 +115,24 @@ export class RideReminderMatcher {
       return false;
     }
     this.destinationOccurrence = occurrence;
+    this.waiting = undefined;
     return true;
   }
 
+  /** The alert that goes out without another good fix, once its time has come (`ride_matcher_silent`). */
+  silent(nowMs: number): RideMatch | null {
+    return this.waiting && nowMs >= this.waiting.alertByMs ? this.waiting.match : null;
+  }
+
   accept(fix: RideFix, nowMs: number): RideMatch {
+    const match = this.take(fix, nowMs);
+    if (match.state === 'missed' || (match.state === 'approaching' && match.alert)) this.waiting = undefined;
+    // A good fix has just moved the time on, so this one is not good and none has been for long.
+    else if (!('reason' in match && match.reason === 'location-stale')) return this.silent(fix.timestampMs) ?? match;
+    return match;
+  }
+
+  private take(fix: RideFix, nowMs: number): RideMatch {
     const { timestampMs, accuracyM, latitude, longitude, speedMps, headingDegrees } = fix;
     if (
       !Number.isFinite(nowMs) ||
@@ -261,12 +282,22 @@ export class RideReminderMatcher {
         : destination + this.departureMargin(this.destinationOccurrence);
     if (match.reliable && moving && match.progressM >= arrivalThreshold) return { ...progress, state: 'missed', remainingStops: 0 };
 
+    const lead = Math.max(LONG_LEG_LEAD_M, match.speedMps * LONG_LEG_LEAD_S);
+    const near = remainingDistanceM <= lead;
+    const lastLeg = match.progressM >= preceding + departureMargin;
+    // An imprecise fix can move the time on while the destination is far, but near it cannot give the alert, so the time then stands.
+    if (lastLeg && remainingDistanceM >= MIN_ALERT_DISTANCE_M && (match.reliable || (this.waiting && !near))) {
+      if (!near || this.waiting) {
+        const travelMs = ((remainingDistanceM - lead) / Math.max(match.speedMps, SILENT_SPEED_MPS)) * 1000;
+        this.waiting = {
+          alertByMs: timestampMs + Math.max(SILENT_MIN_MS, travelMs),
+          match: { ...progress, confidence: 'medium', state: 'approaching', alert: 'qualified' },
+        };
+      }
+    } else if (match.reliable) this.waiting = undefined;
+
     if (moving && remainingDistanceM >= MIN_ALERT_DISTANCE_M) {
-      const near =
-        (before === this.destinationOccurrence - 1 && !this.route.stops[before]!.passBy) ||
-        remainingDistanceM <= Math.max(LONG_LEG_LEAD_M, match.speedMps * LONG_LEG_LEAD_S);
-      if (match.reliable && near && match.progressM >= preceding + departureMargin)
-        return { ...progress, state: 'approaching', alert: 'next-stop' };
+      if (match.reliable && near && lastLeg) return { ...progress, state: 'approaching', alert: 'next-stop' };
       const imminent = remainingDistanceM <= Math.min(210, match.speedMps * 20);
       const approachingPrecedingStop = next >= before;
       if (approachingPrecedingStop && imminent && match.lateralM <= 22) return { ...progress, state: 'approaching', alert: 'qualified' };

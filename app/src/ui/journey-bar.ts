@@ -84,7 +84,7 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang): string {
   // the rough minutes come and go between fixes.
   const meta = view.big
     ? `<span class="jb-row jb-meta" aria-hidden="true">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
-        view.eta ? `<span class="jb-eta">${esc(view.eta)}</span>` : ''
+        view.eta || view.note ? `<span class="jb-eta">${esc([view.eta, view.note].filter(Boolean).join(' · '))}</span>` : ''
       }</span>`
     : '';
   return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(view.label)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}</button>${control}`;

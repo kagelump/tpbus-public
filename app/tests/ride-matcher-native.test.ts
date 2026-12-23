@@ -113,7 +113,7 @@ afterAll(() => {
 });
 
 /** Runs a ride through the compiled C matcher: one result line per fix. */
-function runC(ride: Ride): Said[] {
+function runC(ride: Ride, after: string[] = []): Said[] {
   const metres = cumulative(ride.line);
   const lines = [
     `route ${ride.line.vertices.length} ${ride.line.stops.length} ${ride.destination} ${ride.boarding ?? -1} ${ride.sequence ? 1 : 0}`,
@@ -124,6 +124,7 @@ function runC(ride: Ride): Said[] {
       ([s, x, y, accuracy, speed, heading, now]) =>
         `fix ${frame.lon(x)} ${frame.lat(y)} ${accuracy ?? 7} ${EPOCH + s * 1000} ${EPOCH + (now ?? s) * 1000} ${num(speed)} ${num(heading)}`,
     ),
+    ...after,
   ];
   const out = execFileSync(driver, { input: lines.join('\n') + '\n' })
     .toString()
@@ -134,7 +135,10 @@ function runC(ride: Ride): Said[] {
   return out.slice(setup).map(fromC);
 }
 function runTs(ride: Ride): Said[] {
-  const matcher = new RideReminderMatcher(snapshot(ride.line), ride.destination, ride.boarding);
+  return feed(tsMatcher(ride), ride);
+}
+const tsMatcher = (ride: Ride) => new RideReminderMatcher(snapshot(ride.line), ride.destination, ride.boarding);
+function feed(matcher: RideReminderMatcher, ride: Ride): Said[] {
   return ride.fixes.map(([s, x, y, accuracy, speed, heading, now]) =>
     fromTs(
       matcher.accept(
@@ -269,6 +273,69 @@ function firstAlert(ride: Ride, said = runC(ride)): { kind: string; left: number
     : { kind: said[i]!.alert!, left: cumulative(ride.line)[ride.line.stops[ride.destination]!]! - ride.fixes[i]![1] };
 }
 
+/** An ordinary last leg of 21 km. */
+const PLAIN: Line = { vertices: [0, 400, 800, 21_800].map((x): [number, number] => [x, 0]), stops: [0, 1, 2, 3] };
+
+describe.skipIf(!hasCc)('GPS lost while the alert waits on a long last leg', () => {
+  /** What both matchers say when asked at each second with no further fix. */
+  const silent = (ride: Ride, seconds: number[]) => {
+    const c = runC(ride, seconds.map(s => `silent ${EPOCH + s * 1000}`)); // prettier-ignore
+    const said = c.slice(ride.fixes.length);
+    if (!ride.sequence) {
+      const ts = tsMatcher(ride);
+      feed(ts, ride);
+      expect(seconds.map(s => (ts.silent(EPOCH + s * 1000) ? 'qualified' : undefined))).toEqual(said.map(x => x.alert));
+    }
+    return said.map(x => x.alert);
+  };
+  const upTo = (metres: number, speed: number, extra: Partial<Ride> = {}): Ride => ({
+    name: 'lost',
+    line: PLAIN,
+    destination: 3,
+    fixes: drive(300, metres, speed, 2),
+    ...extra,
+  });
+  it.each([false, true])('alerts without a fix once the bus could be near, not before (stop order: %s)', sequence => {
+    const ride = upTo(10_000, 25, { sequence });
+    const last = ride.fixes.at(-1)![0];
+    // 11,800 m left, alert due at 4,500 m: 292 s at 25 m/s.
+    expect(silent(ride, [last, last + 270, last + 310])).toEqual([undefined, undefined, 'qualified']);
+  });
+  it('takes a slow bus for one that may speed up to 60 km/h', () => {
+    const ride = upTo(5_000, 5);
+    const last = ride.fixes.at(-1)![0];
+    expect(silent(ride, [last + 870, last + 900])).toEqual([undefined, 'qualified']); // 14,800 m at 16.7 m/s: 888 s
+  });
+  it('alerts by itself on fixes that are no good, and stays quiet while good ones come', () => {
+    const ride = upTo(18_000, 5); // slower than the time was reckoned with
+    expect(firstAlert(ride)).toBeUndefined();
+    const bad = upTo(10_000, 25);
+    const last = bad.fixes.at(-1)![0];
+    bad.fixes.push(...Array.from({ length: 80 }, (_, i): Row => [last + 5 + i * 5, 10_000, 900, i % 2 ? 7 : 300]));
+    const said = runC(bad);
+    expect(said).toEqual(runTs(bad));
+    const at = said.findIndex(s => s.alert);
+    expect(said[at]).toMatchObject({ state: 'approaching', alert: 'qualified' });
+    expect(bad.fixes[at]![0] - last).toBeGreaterThan(280);
+    expect(bad.fixes[at]![0] - last).toBeLessThan(305);
+  });
+  it('does not alert from far out on imprecise fixes that still place the bus', () => {
+    const ride = upTo(8_000, 5, { fixes: drive(300, 18_000, 5, 2).map(([t, x, y]): Row => [t, x, y, x > 3_000 ? 30 : 7]) });
+    expect(runC(ride)).toEqual(runTs(ride));
+    expect(firstAlert(ride)).toBeUndefined();
+    const near = { ...ride, fixes: drive(300, 21_700, 20, 2).map(([t, x, y]): Row => [t, x, y, x > 3_000 ? 30 : 7]) };
+    expect(runC(near)).toEqual(runTs(near));
+    expect(firstAlert(near)).toMatchObject({ kind: 'qualified' });
+    expect(firstAlert(near)!.left).toBeGreaterThan(2_800);
+  });
+  it('is not armed before the last leg, nor on a short one', () => {
+    expect(silent(upTo(700, 10), [9_000])).toEqual([undefined]);
+    const line: Line = { vertices: [0, 400, 800, 2_700].map((x): [number, number] => [x, 0]), stops: [0, 1, 2, 3] };
+    const stopped: Row[] = Array.from({ length: 5 }, (_, i) => [60 + i * 2, 822, 0]);
+    expect(silent({ name: 'short', line, destination: 3, fixes: [...drive(300, 810, 10, 2), ...stopped] }, [9_000])).toEqual([undefined]);
+  });
+});
+
 describe.skipIf(!hasCc)('a freeway leg with points the bus only drives past', () => {
   const ride = (speed: number, line = FREEWAY, every = 2, extra: Partial<Ride> = {}): Ride => ({
     name: 'freeway',
@@ -292,17 +359,24 @@ describe.skipIf(!hasCc)('a freeway leg with points the bus only drives past', ()
     expect(firstAlert(ride(25, FREEWAY, 12))!.left).toBeGreaterThan(4_000);
     const lost = ride(25);
     lost.fixes = lost.fixes.filter(([, x]) => x < 10_000 || x > 21_000); // back 800 m before the stop
-    expect(firstAlert(lost)).toMatchObject({ kind: 'next-stop' });
-    expect(firstAlert(lost)!.left).toBeGreaterThan(600);
+    expect(runC(lost)).toEqual(runTs(lost));
+    expect(firstAlert(lost)).toMatchObject({ kind: 'qualified' }); // due long ago: the first fix back gives it
+    expect(firstAlert(lost)!.left).toBeGreaterThan(700);
   });
   it('an unmarked route, as an older page sends it, alerts as before: past the point 300 m out', () => {
     const { passBy: _, ...unmarked } = FREEWAY;
     const alert = firstAlert(ride(14, unmarked))!;
     expect(alert.left).toBeLessThanOrEqual(300);
   });
-  it('a leg between two stops with no such points alerts as it starts, however long', () => {
-    const plain: Line = { vertices: [0, 400, 800, 21_800].map((x): [number, number] => [x, 0]), stops: [0, 1, 2, 3] };
-    expect(firstAlert({ ...ride(25, plain), destination: 3 })!.left).toBeGreaterThan(20_800);
+  it('waits on a long leg without such points by the same rule, and not on a leg under 2 km', () => {
+    const long = { ...ride(25, PLAIN), destination: 3 };
+    expect(runC(long)).toEqual(runTs(long));
+    expect(firstAlert(long)).toMatchObject({ kind: 'next-stop' });
+    expect(firstAlert(long)!.left / 25).toBeCloseTo(180, -1);
+    const line: Line = { vertices: [0, 400, 800, 2_780].map((x): [number, number] => [x, 0]), stops: [0, 1, 2, 3] };
+    const short: Ride = { name: 'short', line, destination: 3, fixes: drive(300, 2_770, 8, 2) };
+    expect(runC(short)).toEqual(runTs(short));
+    expect(firstAlert(short)!.left).toBeGreaterThan(1_930);
   });
   it('waits on a leg that begins at such a point, as a service window can', () => {
     const line: Line = { vertices: [0, 14_000].map((x): [number, number] => [x, 0]), stops: [0, 1], passBy: [0] };

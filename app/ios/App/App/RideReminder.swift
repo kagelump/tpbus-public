@@ -15,6 +15,9 @@ private final class RideSession {
     var latestFix: (time: Double, result: RideMatchResult)?
     /// The fix that raised the alert: the alert goes out from it once the notification settings come back, whatever fixes came since.
     var alertFix: (time: Double, result: RideMatchResult)?
+    /// The alert that goes out without another good fix (`armSilentAlert`): when, and when the system's own copy of it is due.
+    var silentTimer: Timer?
+    var systemAlertAt: Double?
     /// The last fix's time, for the longest gap in `rideStats` (not kept across a relaunch: that first gap is not counted).
     var lastFixTime: Double?
     /// The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds).
@@ -123,6 +126,8 @@ private final class RideSession {
 final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     static let shared = RideReminderRuntime()
     private static let locationClientId = "ride-reminder"
+    /// How long after the app would raise the alert itself the system does, in case the app is suspended or gone by then.
+    private static let systemAlertDelayMs: Double = 20_000
     private let notifications = UNUserNotificationCenter.current()
     private let liveActivity = RideLiveActivity()
     private var ride: RideSession?
@@ -156,8 +161,11 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                 // A session from a process that ended (this runs at every launch). A recent ride comes back once the app is in front,
                 // where location can start again; the others end with a card that says so, but no notification.
                 if previous.active {
-                    switch RideResume.decide(submission: status["notificationSubmission"] as? String, expiresAtMs: previous.expiry,
-                                             savedAtMs: values["savedAtMs"] as? Double, now: rideNow()) {
+                    let fate = RideResume.decide(submission: status["notificationSubmission"] as? String, expiresAtMs: previous.expiry,
+                                                 savedAtMs: values["savedAtMs"] as? Double, now: rideNow())
+                    // Not resuming: the copy of the alert the ended process left with the system goes too (`armSilentAlert`).
+                    if fate != .resume { notifications.removePendingNotificationRequests(withIdentifiers: [previous.notificationId]) }
+                    switch fate {
                     case .resume:
                         // Nothing is written until it resumes: the saved time still says when it was last tracked.
                         previous.status["state"] = "acquiring"
@@ -200,6 +208,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                           final: RideLiveActivityContent? = nil, announce: Bool = true) {
         guard ride === session else { return }
         resumePending = false
+        disarmSilentAlert(session)
         let ended = state == "failed" || state == "missed"
         let destination = session.status["destinationName"] as? String ?? ""
         let final = final ?? (ended ? RideLiveActivityContent.ended(destination: destination, missed: state == "missed") : nil)
@@ -274,7 +283,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             fix: (session.status["lastFixAtMs"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) },
             expires: Date(timeIntervalSince1970: session.expiry / 1000), now: Date(),
             locationOnly: session.status["mode"] as? String == "proximity" ? true : nil,
-            passed: served.lastPassed != nil, busFraction: (fraction * 10).rounded() / 10
+            passed: served.lastPassed != nil, busFraction: (fraction * 10).rounded() / 10,
+            remainingDistance: session.status["remainingDistanceM"] as? Double
         )
         if starting { liveActivity.start(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
         else { liveActivity.update(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
@@ -326,6 +336,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         }
         session.matcher = matcher
         session.startedAt = rideNow()
+        // The copy of the alert the ended process left with the system: tracking is back.
+        notifications.removePendingNotificationRequests(withIdentifiers: [session.notificationId])
         guard persist(session) else { terminal(session, "failed", "start-failed"); return }
         track(session)
         showLiveActivity(session, starting: true)
@@ -403,6 +415,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         guard UIApplication.shared.applicationState == .active, candidate.expiry > rideNow(), persist(candidate) else {
             finishStart(call, "start-failed"); return
         }
+        if let previous = ride { disarmSilentAlert(previous) }
         ride?.releaseMatcher()
         // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
         if let previous = ride { notifications.removeDeliveredNotifications(withIdentifiers: [previous.notificationId]) }
@@ -499,6 +512,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         ride.latestFix = nil
         ride.alertFix = nil
         clearProgress(ride)
+        armSilentAlert(ride) // to the old stop: off
         if persist(ride) {
             showLiveActivity(ride)
             plugin?.publish(ride.status)
@@ -509,7 +523,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     private func handleLocations(_ fixes: [CLLocation]) {
         checkExpiry()
         // After the alert is submitted, nothing more is tracked (the activity is showing the alert until the session ends).
-        guard let ride, ride.active, let matcher = ride.matcher, ride.submission == "none" else { return }
+        guard let ride, ride.active, let matcher = ride.matcher, ride.submission == "none", !systemAlerted(ride) else { return }
         var matched: [(time: Double, result: RideMatchResult)] = []
         for fix in fixes {
             let time = fix.timestamp.timeIntervalSince1970 * 1000
@@ -557,7 +571,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         ride.status["lastFixAtMs"] = latest.time
         let sampling = RideReminderPolicy.sampling(state: state, highConfidence: result.highConfidence, remaining: result.remaining,
                                                    distance: result.distance, estimatedSeconds: result.estimatedSeconds)
-        setSampling(sampling.accuracy, sampling.distanceFilter)
+        // While silence would raise the alert, a bus standing in traffic must not be silent: fixes come however little it moves.
+        setSampling(sampling.accuracy, ride_matcher_alert_by(matcher) > 0 ? kCLDistanceFilterNone : sampling.distanceFilter)
         if let trace = ride.trace, ride.tracedSampling != sampling {
             ride.tracedSampling = sampling
             trace.write(["k": "sampling", "at": rideNow(), "accuracy": sampling.accuracy, "distanceFilter": sampling.distanceFilter])
@@ -565,7 +580,74 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if RideReminderPolicy.persistAfterFix(stateChanged: changed, now: rideNow(), lastWrite: lastWrite) { _ = persist(ride) }
         showLiveActivity(ride)
         plugin?.publish(ride.status)
-        if alerting != nil { alert(ride) }
+        if alerting != nil { alert(ride) } else { armSilentAlert(ride) }
+    }
+
+    /**
+     On a long last leg the alert waits until the stop is near, and GPS can be lost until past it. The matcher sets a time by which the
+     alert goes out without another good fix; each good fix moves it. A fix that is no good raises it by itself, the timer when none comes
+     at all. The system also holds a copy of the notification for a little later, in case the app is suspended or ended by then.
+     */
+    private func armSilentAlert(_ session: RideSession) {
+        session.silentTimer?.invalidate()
+        session.silentTimer = nil
+        let by = session.matcher.map { ride_matcher_alert_by($0) } ?? 0
+        guard by > 0 else { disarmSilentAlert(session); return }
+        session.silentTimer = Timer.scheduledTimer(withTimeInterval: max(0, by - rideNow()) / 1000 + 0.25, repeats: false) { [weak self] _ in
+            self?.alertInSilence(session)
+        }
+        let due = by + Self.systemAlertDelayMs
+        // Moved in steps, not at every fix; never left to come earlier than the timer.
+        if let at = session.systemAlertAt, at >= due - Self.systemAlertDelayMs / 2, at <= due + Self.systemAlertDelayMs { return }
+        session.systemAlertAt = due
+        let revision = session.revision
+        notificationSettings { settings in
+            guard self.ride === session, session.active, session.revision == revision, session.systemAlertAt == due,
+                  session.submission == "none", self.notificationsAllowed(settings), due > rideNow() else { return }
+            let text = RideReminderPolicy.alertText(.qualified, proximity: false, chinese: session.zh,
+                                                    destination: session.status["destinationName"] as? String ?? "")
+            self.notifications.add(UNNotificationRequest(
+                identifier: session.notificationId, content: self.alertContent(session, text, settings),
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, (due - rideNow()) / 1000), repeats: false)))
+        }
+    }
+
+    private func disarmSilentAlert(_ session: RideSession) {
+        session.silentTimer?.invalidate()
+        session.silentTimer = nil
+        guard session.systemAlertAt != nil else { return }
+        session.systemAlertAt = nil
+        notifications.removePendingNotificationRequests(withIdentifiers: [session.notificationId])
+    }
+
+    private func alertInSilence(_ session: RideSession) {
+        checkExpiry()
+        guard ride === session, session.active, let matcher = session.matcher, session.submission == "none", !systemAlerted(session) else { return }
+        let now = rideNow()
+        let result = ride_matcher_silent(matcher, now)
+        guard result.alert > 0 else { armSilentAlert(session); return }
+        session.alertFix = (now, result)
+        alert(session)
+    }
+
+    /// The app slept past the time of the system's copy, which has gone out: that was the ride's one alert.
+    private func systemAlerted(_ session: RideSession) -> Bool {
+        guard let at = session.systemAlertAt, at <= rideNow() else { return false }
+        session.systemAlertAt = nil
+        session.status["alert"] = "qualified"
+        terminal(session, "alerted", nil, "submitted", final: RideLiveActivityContent.alerted(
+            destination: session.status["destinationName"] as? String ?? "", qualified: true, locationOnly: false))
+        return true
+    }
+
+    private func alertContent(_ session: RideSession, _ text: RideReminderPolicy.Text, _ settings: UNNotificationSettings) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = text.title
+        content.body = text.body
+        content.subtitle = session.status["routeName"] as? String ?? ""
+        content.sound = .default
+        if settings.timeSensitiveSetting == .enabled { content.interruptionLevel = .timeSensitive }
+        return content
     }
 
     private func setSampling(_ accuracy: CLLocationAccuracy, _ distance: CLLocationDistance) {
@@ -592,6 +674,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                   let kind = RideReminderPolicy.alertKind(alert: Int(latest.result.alert), fixAtMs: latest.time, now: rideNow()) else { return }
             let next = kind == .next
             guard self.notificationsAllowed(settings) else { self.terminal(session, "failed", "permission-notification"); return }
+            self.disarmSilentAlert(session)
             session.status["notificationSubmission"] = "pending"
             guard self.persist(session) else { self.terminal(session, "failed", "notification-failed", "failed"); return }
             let destination = session.status["destinationName"] as? String ?? ""
@@ -635,12 +718,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     private func notify(_ session: RideSession, revision: Int, title: String, body: String, settings: UNNotificationSettings,
                         final: RideLiveActivityContent) {
         LocationService.shared.unregisterClient(id: Self.locationClientId)
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        content.subtitle = session.status["routeName"] as? String ?? ""
-        content.sound = .default
-        if settings.timeSensitiveSetting == .enabled { content.interruptionLevel = .timeSensitive }
+        let content = alertContent(session, .init(title: title, body: body), settings)
         let request = UNNotificationRequest(identifier: session.notificationId, content: content, trigger: nil)
         notifications.add(request) { error in
             DispatchQueue.main.async {

@@ -36,6 +36,8 @@ internal data class RideCard(
     val boardingStop: String? = null,
     /** Stops from where the ride began (the boarding stop, or where tracking found the bus) to the get-off stop: the bar's length. */
     val rideStops: Int? = null,
+    /** One stop left, but so far off that the alert still waits (`alertComesLater` in src/core/journey.ts). */
+    val alertLater: Boolean = false,
 ) {
     fun sameDisplay(other: RideCard) = copy(validUntilMs = null) == other.copy(validUntilMs = null)
 
@@ -74,6 +76,7 @@ internal data class RideCard(
             destination: String, state: String, nextStop: String?, remainingStops: Int?, estimatedSeconds: Double?,
             highConfidence: Boolean, fixMs: Long?, expiresMs: Long, nowMs: Long, locationOnly: Boolean = false,
             passed: Boolean = false, busFraction: Double? = null, boarding: Boarding? = null, rideStops: Int? = null,
+            remainingDistance: Double? = null,
         ): RideCard {
             val phase = phase(state)
             val stale = min(fixMs?.plus(RIDE_CARD_FRESH_MS) ?: expiresMs, expiresMs)
@@ -93,6 +96,8 @@ internal data class RideCard(
                     destination, phase, nextStop, remainingStops?.takeIf { it >= 0 }, minutes, passed,
                     busFraction?.let { (it.coerceIn(0.0, 1.0) * 10).roundToInt() / 10.0 }, validUntilMs = stale,
                     rideStops = rideStops?.takeIf { it >= 1 },
+                    alertLater = remainingStops == 1 && remainingDistance != null && remainingDistance > 2000 &&
+                        !(estimatedSeconds != null && estimatedSeconds <= 180),
                 )
             }
             return RideCard(destination, if (phase == RideCardPhase.ACQUIRING) phase else RideCardPhase.UNCERTAIN, locationOnly = locationOnly)
@@ -179,7 +184,8 @@ internal class RideCardCopy(val card: RideCard, private val zh: Boolean) {
             }
             if (left != null) {
                 val minutes = card.estimatedMinutes?.let { text("約 $it 分鐘", "About $it min") }
-                return listOfNotNull(remaining(left), minutes).joinToString(" · ")
+                val later = if (card.alertLater) text("接近時通知您", "Alert when you’re close") else null
+                return listOfNotNull(remaining(left), minutes, later).joinToString(" · ")
             }
             return when {
                 card.phase == RideCardPhase.WAITING -> text("位置尚未更新", "Waiting for a location update")

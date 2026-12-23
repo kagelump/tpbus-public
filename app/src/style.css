@@ -4386,6 +4386,7 @@ body.jb-bottom #home {
   color: #602f12;
 }
 #journey-bar .jb-state {
+  min-width: 0;
   font-size: 14px;
 }
 #journey-bar .jb-state.jb-alert {
