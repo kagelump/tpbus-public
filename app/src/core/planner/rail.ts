@@ -13,6 +13,7 @@
 // - Change of line: the published walking minutes (Taipei Metro's line-change table), or the build's estimate where none is published
 //   (flagged). A change between two stations of different complexes is an ordinary walk, out through one station and in at the other.
 // Pure: no DOM, no clock.
+import { serviceTime } from '../metro';
 import type { MetroFirstLast, MetroHeadways, MetroNetwork, MetroPattern, MetroShape, MetroStation } from '../metro';
 import type { WaitEstimate } from './timing';
 
@@ -252,23 +253,6 @@ export function railExitLabel(raw: string): string {
   return s === '0' ? '' : s;
 }
 
-const TAIPEI_OFFSET_S = 8 * 3600;
-/** Before 04:00 Taipei time a moment belongs to the previous service day. */
-const SERVICE_DAY_START_MIN = 240;
-
-/** The service day's weekday bit (bit 0 Monday) and minutes after its midnight (past 1440 before 04:00). Holidays plan as weekdays. */
-export function railServiceTime(ms: number): { dayBit: number; minute: number } {
-  const local = Math.floor(ms / 1000) + TAIPEI_OFFSET_S;
-  const days = Math.floor(local / 86400);
-  let minute = Math.floor((local - days * 86400) / 60);
-  let weekday = (days + 4) % 7; // 0 Sunday; 1970-01-01 was a Thursday
-  if (minute < SERVICE_DAY_START_MIN) {
-    minute += 1440;
-    weekday = (weekday + 6) % 7;
-  }
-  return { dayBit: 1 << ((weekday + 6) % 7), minute };
-}
-
 const forDay = <T extends { days: number }>(list: readonly T[], dayBit: number): T | undefined => list.find(x => x.days & dayBit);
 
 /** The headway window (minutes) of one service at a service-day minute; the nearest window when it runs but none covers the minute. */
@@ -341,7 +325,7 @@ function serviceNow(s: RailService, dayBit: number, minute: number): ServiceNow 
 }
 
 function railWaitAt(info: RailPatternInfo, pos: number, minuteAt: number): WaitEstimate | null {
-  const { dayBit, minute } = railServiceTime(minuteAt);
+  const { dayBit, minute } = serviceTime(minuteAt);
   const ownService: RailService = { headways: info.headways, firstLast: info.firstLast[pos] ?? [] };
   const services = [ownService, ...(info.sharers[pos] ?? [])].map(s => serviceNow(s, dayBit, minute));
   // Trains per minute over every service running here now (a sharer counts only while it runs at this station).
@@ -371,11 +355,9 @@ function railWaitAt(info: RailPatternInfo, pos: number, minuteAt: number): WaitE
   let firstWaitS = Infinity;
   for (const s of services) if (s.state === 'before') firstWaitS = Math.min(firstWaitS, (s.first - minute) * 60);
   if (services[0]!.state === 'done') {
-    const next = forDay(ownService.firstLast, nextDayBit(dayBit));
+    const next = forDay(ownService.firstLast, serviceTime(minuteAt + 86_400_000).dayBit);
     if (next) firstWaitS = Math.min(firstWaitS, (next.first + 1440 - minute) * 60);
   }
   if (firstWaitS > RAIL_MAX_FIRST_WAIT_S) return null;
   return { waitS: firstWaitS, source: 'headway' };
 }
-
-const nextDayBit = (bit: number): number => (bit === 1 << 6 ? 1 : bit << 1);

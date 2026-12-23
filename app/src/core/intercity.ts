@@ -66,6 +66,8 @@ export const liveKey = (p: Pick<IntercityLivePath, 'path' | 'feed' | 'goback'>):
 export interface IntercityTrip {
   /** The weekdays it runs (Taipei): bit d set for weekday d, Sunday = 0 … Saturday = 6. */
   days: number;
+  /** On a public holiday (core/holidays.ts): 1 runs, 0 does not. Absent: the source does not say, or its weekday already says it. */
+  hol?: 0 | 1;
   /** Minute of the service day (Taipei; 1440 and over after midnight) at each index of the pattern's sequence; null where unknown. */
   at: (number | null)[];
   /** Some times were interpolated between published timepoints. */
@@ -75,6 +77,8 @@ export interface IntercityTrip {
 /** A headway-only window, minutes of the service day at the route's first stop. */
 export interface IntercityHeadway {
   days: number;
+  /** As a trip's. */
+  hol?: 0 | 1;
   start: number;
   end: number;
   min: number;
