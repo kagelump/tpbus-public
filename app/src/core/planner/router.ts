@@ -395,6 +395,12 @@ export const SHORT_ACCESS_M = 350;
 /** Walking within this many seconds counts as equal when comparing options (straight-line walks are rough). */
 const WALK_SAME_S = 60;
 
+/**
+ * Two stops of a route whose times for the bus differ by no more than this (seconds) are met by the same bus: the rider boards where they
+ * walk less. Without it, a rounding error in listed times sends them on to the next stop to board there.
+ */
+const SAME_BUS_S = 30;
+
 export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = {}): Plan {
   const wait = opts.wait ?? headwayWait;
   const accessM = req.accessM ?? ACCESS_MAX_M;
@@ -421,8 +427,15 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     );
   }
   const first = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks);
-  if (first.empty) return { itineraries, empty: itineraries.length ? undefined : first.empty };
+  if (first.empty && first.empty !== 'noRoute') return { itineraries, empty: itineraries.length ? undefined : first.empty };
   const rides = [...first.itineraries];
+  // No way the rider can count on, not even on foot: a bus leaving about now is still worth running for (marked `tight`). It never
+  // stands beside a surer option: it may be gone already, and would come first.
+  if (!rides.length && !itineraries.length) {
+    const lastChance: WaitProvider = (p, pos, readyAt, ctx) => wait(p, pos, readyAt, { ...ctx, lastChance: true });
+    rides.push(...raptor(net, req, lastChance, accessM, INF, opts.walks).itineraries);
+  }
+  if (!rides.length) return { itineraries, empty: itineraries.length ? undefined : 'noRoute' };
   // Walking on the street only: a station's street-to-platform time is not a walk a shorter-walk search could save.
   const leastWalk = Math.min(...rides.map(it => it.walkS - platformSeconds(it)));
   if (accessM > SHORT_ACCESS_M && leastWalk > walkSeconds(SHORT_ACCESS_M) / 2) {
@@ -546,6 +559,7 @@ function raptor(
       const p = net.patterns[pi]!;
       let board = -1;
       let boardDepart = 0;
+      let boardWalkS = 0;
       let boardInfo: RideParent | undefined;
       for (let pos = start; pos < p.stops.length; pos++) {
         const s = p.stops[pos]!;
@@ -564,8 +578,14 @@ function raptor(
         const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
         const dep = r + w.waitS;
-        if (board < 0 || dep < boardDepart + rideS(p, board, pos, boardInfo!.tripAt)) {
+        // The bus boarded so far, here; and how much sooner this stop's own is.
+        const sooner = board < 0 ? INF : boardDepart + rideS(p, board, pos, boardInfo!.tripAt) - dep;
+        // The walk to this stop, from the origin or the last ride.
+        const by = readyFrom[k]![s]!;
+        const walkS = r - (by.round < 0 ? t0 : arriveAt[by.round]![by.stop]!);
+        if (sooner > SAME_BUS_S || (sooner >= -SAME_BUS_S && walkS < boardWalkS)) {
           board = pos;
+          boardWalkS = walkS;
           boardDepart = dep;
           boardInfo = {
             pattern: pi,

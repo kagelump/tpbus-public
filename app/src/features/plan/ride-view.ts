@@ -37,14 +37,15 @@ export function walkMarkHtml(min: number, lang: Lang, size: 'compact' | 'row'): 
   return `<span class="pl-wk is-${size}">${ICON.walk}<span>${esc(text)}</span></span>`;
 }
 
+const tightWord = (lang: Lang, size: 'compact' | 'row') =>
+  size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : '';
+
 /** WHEN: live and estimate are separate families (colour, weight, icon, the word 每), so a frequency never reads as a countdown. */
 export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train = false): string {
   switch (w.kind) {
     case 'live':
       return w.tight
-        ? `<span class="pl-rwhen is-tight">${ICON.run}<b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}${
-            size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
-          }</span>`
+        ? `<span class="pl-rwhen is-tight">${ICON.run}<b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}${tightWord(lang, size)}</span>`
         : `<span class="pl-rwhen is-live"><i class="pl-dot"></i><b>${w.min}</b>${esc(tr(lang, ' 分', ' min'))}</span>`;
     case 'every':
       return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
@@ -59,9 +60,9 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
       return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
     case 'sched':
       // By the timetable, on the first ride: about how many minutes, with the clock mark every timetable time has (no live dot).
-      return `<span class="pl-rwhen is-est">${esc(
+      return `<span class="pl-rwhen ${w.tight ? 'is-tight' : 'is-est'}">${w.tight ? ICON.run : ''}${esc(
         w.min < 1 ? tr(lang, '即將', 'Soon') : tr(lang, `約 ${w.min} 分`, `~${w.min} min`),
-      )}${tierMark('scheduled')}</span>`;
+      )}${tierMark('scheduled')}${w.tight ? tightWord(lang, size) : ''}</span>`;
     case 'at':
       return `<span class="pl-rwhen is-est is-at">${esc(tr(lang, `約 ${w.clock}`, `~${w.clock}`))}${w.listed ? tierMark('scheduled') : ''}</span>`;
   }
@@ -84,7 +85,9 @@ export function routeChipHtml(r: Ride, max: number): string {
 /** The ride at compact size (an option row, the Start button): one route and "+n", and WHEN, as one unit. */
 export function rideCompactHtml(r: Ride, lang: Lang): string {
   // An unknown wait has no compact form: the route chip stands alone.
-  const fam = !r.when || r.when.kind === 'unknown' ? '' : r.when.kind === 'live' ? (r.when.tight ? ' is-tight' : ' is-live') : ' is-est';
+  const w = r.when;
+  const tight = (w?.kind === 'live' || w?.kind === 'sched') && w.tight;
+  const fam = !w || w.kind === 'unknown' ? '' : tight ? ' is-tight' : w.kind === 'live' ? ' is-live' : ' is-est';
   return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, 1)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
 }
 

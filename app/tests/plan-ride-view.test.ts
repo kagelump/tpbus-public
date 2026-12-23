@@ -2,7 +2,7 @@
 // countdown; interchangeable routes are segments of one chip; walks always read as approximate.
 import { describe, expect, it } from 'vitest';
 import { rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from '../src/features/plan/ride-view';
-import type { Ride } from '../src/features/plan/model';
+import { rideSpoken, type Ride } from '../src/features/plan/model';
 
 const text = (html: string) => html.replace(/<[^>]+>/g, '');
 
@@ -47,6 +47,16 @@ describe('the ride primitive', () => {
     expect(rideCompactHtml({ routes: ['1916'], colorIndex: 0, when: { kind: 'sched', min: 4, clock: '10:12' } }, 'zh-Hant')).toContain(
       'pl-rp is-est',
     );
+  });
+  it('says a listed bus about to leave might be missed', () => {
+    const when = { kind: 'sched' as const, min: 2, clock: '13:00', tight: true as const };
+    expect(text(whenHtml(when, 'zh-Hant', 'row'))).toBe('約 2 分可能趕不上');
+    expect(whenHtml(when, 'en', 'row')).toContain('tier-scheduled');
+    expect(text(whenHtml(when, 'en', 'compact'))).toBe('~2 min');
+    const ride = { routes: ['F815'], colorIndex: 0, when };
+    expect(rideCompactHtml(ride, 'en')).toContain('pl-rp is-tight');
+    expect(rideSpoken(ride, 'zh-Hant')).toBe('搭 F815，依時刻表約 2 分後到站，可能趕不上');
+    expect(rideSpoken(ride, 'en')).toBe('Take F815, in about 2 min by the timetable, you might miss it');
   });
   it('puts interchangeable routes in one chip, then +n', () => {
     const r: Ride = { routes: ['307', '299', '綠1'], colorIndex: 0, when: null };

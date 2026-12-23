@@ -20,7 +20,7 @@ export interface WaitEstimate {
   maxS?: number;
   /** The published mean headway in seconds (a headway wait's frequency), when known. */
   headwayS?: number;
-  /** A live bus the rider reaches with under CATCH_MARGIN_S to spare: they may miss it. */
+  /** A live bus the rider reaches with under CATCH_MARGIN_S to spare, or a listed one about to leave: they may miss it. */
   tight?: boolean;
   /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
   lastAt?: number;
@@ -36,6 +36,8 @@ export interface WaitContext {
   rides?: number;
   /** When the live bus they miss leaves this stop (epoch ms). */
   goneAt?: number;
+  /** Nothing surer gets them there: on the first ride, a listed bus they may just miss will do (`tight`). */
+  lastChance?: boolean;
 }
 
 /**
@@ -181,8 +183,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
  * - Rarer ones, and the day's last: always the bus itself, for "every 180 min" would hide the one about to leave. After another ride
  *   (whose arrival is a guess too) one with under RARE_MARGIN_MIN in hand is left out.
  *
- * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. Null: none left today. Undefined: the departures
- * are for another day.
+ * `goneAt`: a live bus the rider misses; the listed one nearest to it is that bus. `lastChance`: with none to count on, the next one
+ * still to come by its estimate. Null: none left today. Undefined: the departures are for another day.
  */
 function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx: WaitContext): WaitEstimate | null | undefined {
   const left = leftFirstStop(d, fromStartS, readyAt);
@@ -214,7 +216,11 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx:
     if (best && best.waitS <= waitS) continue;
     best = untilS ? { waitS, maxS: waitS, listed: true, source: 'timetable' } : { waitS, maxS: w.max * 60, headwayS, source: 'headway' };
   }
-  return best && best.waitS <= MAX_LISTED_WAIT_S ? best : null;
+  if (best && best.waitS <= MAX_LISTED_WAIT_S) return best;
+  const close = ctx.lastChance && !ctx.rides ? d.leave.find((t, i) => i >= from && t >= left) : undefined;
+  if (close === undefined || close - left > MAX_LISTED_WAIT_S / 60) return null;
+  const waitS = (close - left) * 60;
+  return { waitS, maxS: waitS, listed: true, tight: true, source: 'timetable' };
 }
 
 /** When a bus now at a stop `fromStartS` along left its first stop, in minutes of the departures' day; undefined on another day. */
