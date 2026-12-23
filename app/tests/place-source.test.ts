@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { otherStation } from '../src/app/place-data';
 import { PlaceSource, PLACES_RETRY_MS } from '../src/app/place-source';
 import { buildPlaces, packPlaces, unpackPlaces, type WirePlaces } from '../src/core/places/transfer';
 
@@ -99,4 +100,13 @@ describe('place source', () => {
     expect(src.state).toBe('ready');
     expect(importChunk).toHaveBeenCalledTimes(2);
   });
+});
+
+it('the other word for a train station, only when the query names one', () => {
+  expect(otherStation('台北火車站')).toBe('台北車站');
+  expect(otherStation('桃園車站')).toBe('桃園火車站');
+  expect(otherStation('taipei train station')).toBe('taipei station');
+  expect(otherStation('Banqiao Railway Station')).toBe('Banqiao Station');
+  for (const q of ['火車站', '車站', 'train station', 'taipei main station', '市政府站', '停車場', '板橋公車站'])
+    expect(otherStation(q), q).toBe('');
 });

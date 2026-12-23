@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { migrateStaticIndex } from '../src/data/cache';
 import { buildCatalog } from '../src/core/catalog';
-import { buildSearchIndex, norm, search, searchIndexSteps, SEARCH_INDEX_STEP, type SearchIndex } from '../src/core/search';
+import { buildSearchIndex, norm, oneStation, search, searchIndexSteps, SEARCH_INDEX_STEP, type SearchIndex } from '../src/core/search';
 import { SteppedSearchIndex } from '../src/core/search-index-steps';
 import type { Place, StaticIndex } from '../src/core/types';
 
@@ -58,7 +58,8 @@ describe('searchIndexSteps', () => {
       // Last, a district office's name without its 區 (土城公所), when it is one.
       const k = norm(e.p.name),
         short = k.replace(/^((?:捷運)?..)區(?=公所|行政)/u, '$1');
-      expect(e.aliases).toEqual([...new Set(raw.filter((s): s is string => !!s?.trim()).map(norm)), ...(short === k ? [] : [short])]);
+      const said = [...raw, e.p.name, e.p.nameEn].filter((s): s is string => !!s?.trim());
+      expect(e.aliases).toEqual([...new Set([...said.flatMap(s => [norm(s), norm(oneStation(s))]), ...(short === k ? [] : [short])])]);
     }
   });
 

@@ -63,6 +63,17 @@ export function spotEn(p: Place): string {
   return off === on ? '' : off ? 'Drop-off area' : 'Pick-up area';
 }
 
+/** Not said on an English row in Chinese: an address that names its city or county (as core/search's CITY; not the 縣 of a county road,
+ *  南投縣道), or which side of a terminal it is (下車處: the stop's other side can be where buses pick up). */
+const NOT_IN_EN = /..縣(?!道)|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市|[上下]車處/u;
+/** An address up to its house number, without the note some end in (51號同向, 65對面, 保民堂牌樓前). */
+const STREET = /^.*?(?:[路街]|大道)(?:[一二三四五六七八九十\d]+段)?(?:\d+巷)?(?:\d+弄)?(?:\d[\d\-~、之]*號)?/u;
+
+/** The Chinese street that tells two English rows of one name apart; '' when the address is one not to show. */
+export function streetEn(address: string): string {
+  return NOT_IN_EN.test(address) ? '' : (STREET.exec(address)?.[0] ?? address);
+}
+
 /** Place rows with each place once, the first of its rows: two of one name (spacing aside) within `m` metres are one. The data has
  *  some buildings twice, a few metres apart; two shops of one chain can be 50 m apart, so the default is well under that. */
 export function onePerPlace<T extends { name: string; lat: number; lon: number }>(rows: readonly T[], m = 30): T[] {

@@ -4,11 +4,18 @@
 import type { Lang } from '../core/i18n';
 import { addPack, readSource } from '../core/places/address-book';
 import { districtAt } from '../core/places/gazetteer';
-import { addressSources, searchPlaces, type AddressRank } from '../core/places/place-search';
+import { addressSources, searchPlaces, type AddressRank, type PlaceHit } from '../core/places/place-search';
 import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
 import { placeRows } from '../features/search/place-rows';
 import type { PlaceRow } from '../features/search/places';
 import { fetchPlaceFile } from './places-fetch';
+
+/** A train station asked for with the other word for "station" (台北火車站: 台北車站), or '' when the query names none. */
+export function otherStation(q: string): string {
+  if (/.火車站/u.test(q)) return q.replace('火車站', '車站');
+  if (/[^火公汽]車站/u.test(q)) return q.replace('車站', '火車站');
+  return /\S\s+(?:rail|railway|train)\s+station\b/i.test(q) ? q.replace(/\s+(?:rail|railway|train)(?=\s+station\b)/i, '') : '';
+}
 
 export class PlaceData {
   private readonly places: Places;
@@ -36,7 +43,18 @@ export class PlaceData {
     this.rankOf.delete(key);
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
-    return placeRows(this.places, searchPlaces(this.places.index, q, rank), lang, from);
+    const { index } = this.places;
+    let hits = searchPlaces(index, q, rank);
+    const other = otherStation(q);
+    if (other) {
+      // Whole names of either wording first, then names that start with one; doors stay in front.
+      const quality = (h: PlaceHit) => (h.kind === 'poi' ? h.match : -1);
+      const seen = new Set(hits.flatMap(h => (h.kind === 'poi' ? [h.id] : [])));
+      hits = [...hits, ...searchPlaces(index, other, rank).filter(h => h.kind === 'poi' && !seen.has(h.id))]
+        .sort((a, b) => quality(a) - quality(b))
+        .slice(0, limit);
+    }
+    return placeRows(this.places, hits, lang, from);
   }
 
   /** The district a point is in (大安區, "Da'an District"); '' outside Taiwan. */

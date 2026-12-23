@@ -16,6 +16,7 @@ import {
 } from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
 import { onePerPlace } from '../../core/stop-city';
+import { tellApart } from '../search/rows-apart';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
@@ -76,36 +77,6 @@ export function pickerPlaces(places: readonly PlaceRow[], stations: readonly Met
     return !named.has(metroSearchKey(r.name)) && (!exit || NAMES_EXIT.test(q));
   });
   return [...keep.filter(r => !FACILITY.test(r.name)), ...keep.filter(r => FACILITY.test(r.name))];
-}
-
-/** As the main search's place rows say it (features/search/places). Its own: that one is launch code, and sharing it grows the launch. */
-const farAway = (m: number, lang: Lang) =>
-  m < 1000
-    ? tr(lang, `${Math.round(m / 10) * 10} 公尺`, `${Math.round(m / 10) * 10} m`)
-    : tr(lang, `${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`);
-
-/** What tells the rows of one name apart when two are in one district (two shops of a chain): the bus stop each is near, in place of the
- *  city; then, when that is one stop, how far away each is (not kept with the picked end: it is only true from here). Every row of the
- *  name says it, so none looks like a different kind of place. The place data has an address for fewer than half of the shops, and only
- *  in Chinese. */
-function tellApart(rows: readonly PlaceRow[], near: PickerInput['near'], lang: Lang): PlaceRow[] {
-  /** `add` on every row whose name has two rows that read the same. */
-  const step = (all: readonly PlaceRow[], add: (r: PlaceRow) => PlaceRow) => {
-    const seen = new Set<string>(),
-      alike = new Set<string>();
-    for (const r of all.filter(r => r.kind === 'poi')) {
-      const key = JSON.stringify([r.name, r.sub]);
-      if (seen.has(key)) alike.add(r.name);
-      seen.add(key);
-    }
-    return all.map(r => (r.kind === 'poi' && alike.has(r.name) ? add(r) : r));
-  };
-  const named = step(rows, r => {
-    const stop = near?.(r.lat, r.lon);
-    const where = stop && [stop, r.sub.split(' · ')[0]].filter(Boolean).join(' · ');
-    return where ? { ...r, sub: where, area: where } : r;
-  });
-  return step(named, r => (r.distM === null ? r : { ...r, sub: [farAway(r.distM, lang), r.sub].filter(Boolean).join(' · ') }));
 }
 
 /** The rows to show, in order. */

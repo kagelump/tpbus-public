@@ -288,13 +288,16 @@ export interface MetroSearchRow {
   score: number;
 }
 
-/** Folds what people type for a station name: 臺 → 台, no spaces, no 捷運 / MRT prefix or 站 / Station / Sta. ending, lower case. */
+/** Folds what people type for a station name: 臺 → 台, no spaces, no 捷運 / MRT prefix or 站 / Station / Sta. ending, lower case.
+ *  車站 stays, and stands for 火車站 and Train Station too. */
 export function metroSearchKey(s: string): string {
   return s
     .normalize('NFKC')
     .toLowerCase()
     .replace(/臺/g, '台')
     .replace(/^\s*(?:捷運|mrt\b)/, '')
+    .replace(/(?<=\S)\s+(?:rail|railway|train)\s+sta(?:tion|\.)?\s*$/, '車站')
+    .replace(/(?<=.)火車站$/, '車站')
     .replace(/\bsta\.?\s*$/, '')
     .replace(/\s+/g, '')
     .replace(/(?<!車)站$/, '')
@@ -435,6 +438,14 @@ export function searchMetroStations(
   // Half a word typed: keep the stations of the words before it, unless it begins a word of a name itself.
   const before = out.length ? q : q.replace(STATION_BEGUN, '');
   if (before !== q && wantsMetro(before)) return searchMetroStations(net, marks, before, lang, from, limit);
+  // A train station asked for by its own word: Taipei Main ("taipei train station") first; the MRT station of exactly that place
+  // (板橋車站) after the stops named so.
+  const place = /^(.{2,})車站$/u.exec(k)?.[1];
+  if (!out.length && place) {
+    const exact = (n: string) => searchMetroStations(net, marks, n, lang, from, limit).filter(r => r.score === 0);
+    const main = exact(`${place} main`);
+    return main.length ? main : exact(place).map(r => ({ ...r, score: 2 }));
+  }
   const holds = out[0]?.score === 2 ? out.filter(r => r.score === 2).length : 0;
   return out.slice(0, holds <= HOLDS_LIMIT ? Math.max(limit, holds) : limit);
 }
