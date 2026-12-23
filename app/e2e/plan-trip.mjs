@@ -5,7 +5,7 @@
 // same plan, option still selected; Start (from your location, leaving now) makes it the active trip with its own sheet and pill, and the
 // pill's ✕ ends it and leaves the planner for the map; Start of a plan from a stop arms the trip (its detail until the rider is in
 // position), and Start now guides at once. A long trip is framed above the half sheet, whichever option is shown and whenever it changes.
-// No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
+// A trip to an MRT station shows one walking time and ends at the exit the rider leaves by. No page errors throughout. The app's clock starts at a weekday morning, whatever the time is: at night the planner rightly has other
 // options (a train first, or nothing running), and the flow asks for a bus.
 //   node e2e/plan-trip.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -26,6 +26,16 @@ const browser = await chromium.launch({
 try {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
   const page = await ctx.newPage();
+  // A clock the flow can move on (`later`), under the shifted one: time and the stamps of location fixes together.
+  await page.addInitScript(() => {
+    const now = Date.now;
+    window.__later = 0;
+    Date.now = () => now() + window.__later;
+    const watch = Geolocation.prototype.watchPosition;
+    Geolocation.prototype.watchPosition = function (ok, ...rest) {
+      return watch.call(this, p => ok({ coords: p.coords, timestamp: p.timestamp + window.__later }), ...rest);
+    };
+  });
   // Both `Date`s, the page's and the data worker's, so the fixture arrivals (stamped in the worker) are as fresh as ever.
   await startClockAt(page, '10:30');
   const errors = [];
@@ -315,6 +325,74 @@ try {
   await page.waitForFunction(() => !document.querySelector('#plan-sheet .pl-time-done'), null, { timeout: 5000 });
   const leave = await page.evaluate(() => new Date(window.__tpbus.planView.trip.departAt + 8 * 3600_000).toISOString().slice(11, 16));
   assert.equal(leave, '18:45', 'the typed time is the one planned for');
+
+  await page.locator('#plan-sheet .pl-close').click();
+  await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });
+
+  // ---- A trip to an MRT station (Yuanshan to Shilin): one walking time in "now" and in the first step, then the ride, then out of
+  // exit 2, about 70 m from the middle of the station: the trip is over there, with no walk back.
+  const go = async (p, laterMs = 0) => {
+    await page.evaluate(ms => (window.__later += ms), laterMs);
+    await ctx.setGeolocation({ latitude: p[0], longitude: p[1], accuracy: 10 });
+    await page.waitForFunction(
+      q => {
+        const f = window.__tpbus.tripState?.last;
+        return window.__tpbus.tripState?.stage === 'arrived' || (f && Math.abs(f.lat - q[0]) < 1e-6 && Math.abs(f.lon - q[1]) < 1e-6);
+      },
+      p,
+      { timeout: 15000 },
+    );
+  };
+  const start = [25.0726, 121.5201];
+  await ctx.setGeolocation({ latitude: start[0], longitude: start[1], accuracy: 10 });
+  await page.evaluate(() =>
+    window.__tpbus.openPlan({ kind: 'place', name: 'Shilin Station', lat: 25.09349, lon: 121.52623, station: 'R16' }),
+  );
+  // The emulated GPS can answer the plan's own request with where it was before; the sheet then says you have moved.
+  const moved = page.locator('#plan-sheet .pl-notice [data-act="replan"]');
+  if (
+    await moved.waitFor({ timeout: 3000 }).then(
+      () => true,
+      () => false,
+    )
+  )
+    await moved.click();
+  await page.waitForFunction(
+    ([lat]) => {
+      const v = window.__tpbus.planView;
+      return v?.status === 'live' && Math.abs((v.from?.lat ?? 0) - lat) < 1e-4 && v.itineraries.some(it => it.legs.at(-1).kind === 'rail');
+    },
+    start,
+    { timeout: 60000 },
+  );
+  const byTrain = await page.evaluate(() => {
+    const v = window.__tpbus.planView;
+    return v.rows[v.itineraries.findIndex(it => it.legs.at(-1).kind === 'rail')].key;
+  });
+  await page.locator(`#plan-sheet .pl-option[data-key="${byTrain}"]`).click();
+  await page.locator('#plan-sheet .pl-start').click();
+  await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'walk', null, { timeout: 30000 });
+  const oneWalk = async () => {
+    const [now, step] = await page.evaluate(() =>
+      ['.tp-mins', '.tp-steps .pl-wk'].map(q => document.querySelector(`#trip-sheet ${q}`)?.textContent.match(/~(\d+) min/)?.[1]),
+    );
+    assert.ok(now, 'the walk has its minutes');
+    assert.equal(now, step, 'the walk takes as long in the first step as above it');
+  };
+  await oneWalk();
+  await go([25.0721, 121.5201], 20_000); // on the way
+  await oneWalk();
+  await go([25.0793, 121.5225], 180_000); // on the train
+  await go([25.0845, 121.525], 30_000);
+  await page.waitForFunction(() => ['ride', 'getOff'].includes(window.__tpbus.tripState?.stage), null, { timeout: 15000 });
+  const stages = [];
+  for (let k = 0; k < 8 && stages.at(-1) !== 'arrived'; k++) {
+    await go([25.09291 - k * 0.00005, 121.52654], 15_000);
+    stages.push(await page.evaluate(() => window.__tpbus.tripState?.stage));
+  }
+  assert.equal(stages.at(-1), 'arrived', `the trip ends at the exit (${stages})`);
+  assert.ok(!stages.includes('finalWalk'), 'no walk back to the middle of the station');
+  assert.match((await page.locator('#trip-sheet').textContent()) ?? '', /You’re here.*Shilin Station/);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
