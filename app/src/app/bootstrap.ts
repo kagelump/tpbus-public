@@ -4370,7 +4370,7 @@ export function bootstrap(env: AppEnv): void {
           m.watchReturns({
             location: locationService.state,
             touched: mapEvents.touched,
-            launching: () => launch.pending,
+            launch,
             bare: () =>
               router.mounted === 'map' &&
               ['router', 'home-raised', undefined].includes(backChain.peek({ source: 'system' })?.id) && // no card, menu, search or dialog

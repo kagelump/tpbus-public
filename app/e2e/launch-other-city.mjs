@@ -1,7 +1,8 @@
 // The app opened in another city than it was last used in: the position saved there shows first, then the real one, far away. The map
 // goes to the rider and that county's stops are asked for and listed, unless the rider already touched the app: then the map stays and
 // only the sheet follows. While the county loads the sheet says so, not that there are no stops.
-// An app left open for half an hour and brought back in another city does the same, unless it is touched before the position comes.
+// An app left open for half an hour and brought back in another city does the same, unless it is touched before the position comes; a map
+// never touched does so after any absence.
 // The fixture has no regions, so the flow serves a manifest and answers the page's ask in place of the data worker.
 //   npm run dev -- --host 127.0.0.1 --port 5198 --strictPort
 //   node e2e/launch-other-city.mjs http://127.0.0.1:5198
@@ -157,6 +158,18 @@ try {
     else assert.ok((await kmTo(back, TAICHUNG)) < 1, 'back in another city: the map went to the rider');
     await back.close();
   }
+  // Never touched: after any absence, however late the position comes, the map goes where the sheet goes.
+  const untouched = await open(TAIPEI);
+  await untouched.evaluate(at => window.__fixComes(at), TAIPEI);
+  await untouched.waitForTimeout(1500);
+  await untouched.evaluate(() => window.__away(90_000));
+  await untouched.waitForTimeout(500);
+  await untouched.evaluate(at => window.__fixComes(at), TAICHUNG);
+  await countyLoads(untouched, 'back soon, never touched');
+  await untouched.waitForTimeout(1500);
+  assert.ok((await kmTo(untouched, TAICHUNG)) < 1, 'never touched: the map went with the sheet');
+  await untouched.close();
+  console.log('back after 90 s, the map never touched: the map goes with the sheet');
   const busy = await open(TAIPEI);
   await busy.locator('#q').tap();
   await busy.evaluate(at => window.__fixComes(at), TAIPEI);

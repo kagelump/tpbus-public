@@ -7,7 +7,7 @@ import type { ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
-import { failedFetchAgeText } from '../core/refresh';
+import { failedCityTexts, failedFetchAgeText } from '../core/refresh';
 import { EXACT } from '../core/short-name';
 import { type Lang, tr, longRouteName } from '../core/i18n';
 import { isScheduledId } from '../core/intercity';
@@ -336,9 +336,15 @@ export function staleDataNote(stale: { builtAt: number } | null | undefined, lan
   return quietLine(tr(lang, `無法更新站牌資料，目前使用 ${day} 的資料`, `Couldn't update stop data; using data from ${day}`));
 }
 
-/** Some of the times on `sides` are from before a failed poll: how old they are, in the stop page's words (core/present). */
-const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: readonly HomeSide[]): string =>
-  failed && result && sides.some(s => covered?.has(s.locationId)) ? quietLine(failedFetchAgeText(result.fetchedAt, now, lang)) : '';
+/** Some of the times on `sides` are from before a failed poll: how old they are; or one city's download failed: which. In the stop page's
+ *  words (core/present). */
+const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: readonly HomeSide[]): string => {
+  if (!result) return '';
+  const ids = sides.map(s => s.locationId);
+  if (failed) return ids.some(id => covered?.has(id)) ? quietLine(failedFetchAgeText(result.fetchedAt, now, lang)) : '';
+  const rows = result.arrivals.filter(a => ids.includes(a.locationId));
+  return failedCityTexts(result, rows, lang).map(quietLine).join('');
+};
 
 /** Peek and mid: the note, the carousel (with its position dots), then the nearby sides the carousel does not show. */
 export function renderHomeGlance(v: HomeView): string {
