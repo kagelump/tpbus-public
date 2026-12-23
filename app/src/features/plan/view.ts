@@ -425,9 +425,20 @@ export class PlanSheetView {
     private readonly env: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     el.addEventListener('click', e => this.onClick(e));
-    // A render held while the rider edits the time field (rebuilding it would close the native picker) runs when they leave it.
+    // A render held while the rider edits the time field (rebuilding it would close the native picker) runs when they leave it. When a
+    // press on another control takes the focus, it waits for that press's click: a button replaced between down and up gets no click.
+    let pressed = false;
+    const flush = () => {
+      if (this.held) this.rerender();
+    };
+    el.addEventListener('mousedown', () => (pressed = true), true);
+    addEventListener('mouseup', () => {
+      if (!pressed) return;
+      pressed = false;
+      setTimeout(flush);
+    });
     el.addEventListener('focusout', e => {
-      if (this.held && (e.target as HTMLElement).classList.contains('pl-time-input')) queueMicrotask(() => this.rerender());
+      if (!pressed && (e.target as HTMLElement).classList.contains('pl-time-input')) queueMicrotask(flush);
     });
     el.addEventListener('change', e => {
       const t = e.target as HTMLInputElement;

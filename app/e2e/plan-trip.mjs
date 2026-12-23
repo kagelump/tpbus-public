@@ -301,6 +301,15 @@ try {
   await page.locator('#plan-sheet:not([hidden])').waitFor();
   await framed();
 
+  // ---- A leave time typed, then one press on Done: the field's own redraw must not replace the button under the finger.
+  await page.locator('#plan-sheet .pl-time-chip').click();
+  await page.locator('#plan-sheet .pl-seg-btn:not([data-mode="now"])').click();
+  await page.locator('#plan-sheet .pl-time-input').fill('18:45');
+  await page.locator('#plan-sheet .pl-time-done').click();
+  await page.waitForFunction(() => !document.querySelector('#plan-sheet .pl-time-done'), null, { timeout: 5000 });
+  const leave = await page.evaluate(() => new Date(window.__tpbus.planView.trip.departAt + 8 * 3600_000).toISOString().slice(11, 16));
+  assert.equal(leave, '18:45', 'the typed time is the one planned for');
+
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
 } finally {
