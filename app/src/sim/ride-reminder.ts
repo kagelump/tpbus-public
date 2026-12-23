@@ -272,6 +272,12 @@ export class SimulatedRideReminder implements RideReminderBridge {
   }
 
   /** The session on hand, as the policy's conflict checks read it. */
+  /** The ended sessions the page asked to clear, in order. */
+  readonly cleared: string[] = [];
+  async clearEnded({ sessionId }: { sessionId: string }): Promise<void> {
+    this.cleared.push(sessionId);
+  }
+
   private current() {
     const s = this.session?.status;
     return s ? { id: s.sessionId, active: policy.active(s.state) } : null;
@@ -283,6 +289,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
     status.state = state;
     status.reason = reason;
     status.confidence = 'low';
+    status.endedAtMs = this.now();
     if (submission) status.notificationSubmission = submission;
     clearProgress(status);
     if (session === this.session) this.publish();

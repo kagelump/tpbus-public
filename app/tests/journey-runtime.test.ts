@@ -109,6 +109,34 @@ describe('JourneyRuntime', () => {
     expect(journey.state.get()).toMatchObject({ ended: 'reminderTerminal', busy: false });
   });
 
+  it('says so once when the rider has left the stop after the alert, then closes the card and its notification', async () => {
+    const { sim, journey, clock } = setup();
+    await journey.session.connect();
+    journey.view({ detail: scenarioDetail, direction: 0, context: null });
+    const occurrence = scenario.destinationOccurrence;
+    const key = stopKey({ routeId: route.routeId, direction: 0, lang: 'en' }, occurrence);
+    const plan = { key, occurrence, detail: scenarioDetail, direction: 0 as const, context: null, result: { snapshot: route } };
+    await Promise.all(journey.dispatch({ type: 'planned', key, occurrence, plan }));
+    for (let i = 0; i < 200 && journey.state.get().stage !== 'arrived'; i++) {
+      sim.fix({ t: i * 3, alongM: 20 + i * 24, speedMps: 8 });
+      await flushMicrotasks();
+    }
+    expect(journey.state.get().reminder?.status.state).toBe('alerted');
+    const id = journey.state.get().reminder!.sessionId;
+    const sample = async (lat: number) => {
+      journey.riderSample({ lat, lon: route.coordinates[0]![0], at: clock.now(), accuracy: 10 });
+      await new Promise(resolve => setTimeout(resolve, 20)); // the watch is a late import
+      clock.advance(5000);
+    };
+    for (let i = 0; i < 3; i++) await sample(route.coordinates[0]![1] + 0.2);
+    expect(journey.state.get()).toMatchObject({ stage: 'arrived', leftAt: expect.any(Number) });
+    expect(sim.cleared).toEqual([]);
+    clock.advance(5000);
+    expect(journey.state.get()).toMatchObject({ stage: 'idle', dismissed: id });
+    expect(sim.cleared).toEqual([id]);
+    expect(clock.pending()).toBe(0);
+  });
+
   it('ticks when the estimate goes stale and when Undo closes, and not while idle', async () => {
     const { sim, journey, clock } = setup();
     await journey.session.connect();

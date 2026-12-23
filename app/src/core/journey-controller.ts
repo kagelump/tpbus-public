@@ -96,6 +96,8 @@ export interface JourneyReminder {
   status: RideStatus;
   snapshot?: RideRouteSnapshot;
   plate?: string;
+  /** When the session ended, as well as this run knows (`endedAt`). */
+  endedAt?: number;
 }
 
 export interface JourneyState {
@@ -112,6 +114,8 @@ export interface JourneyState {
   evidence: Evidence[];
   /** The session whose final state the rider closed: the bar stays hidden for it. */
   dismissed?: string;
+  /** After the alert, the rider was clearly past or away from the get-off stop, found at this time (core/ride-left): the bar says so once. */
+  leftAt?: number;
   /** The route view the rider is looking at, if any. */
   view: RouteKey | null;
   /** The stop whose bell is starting (the preflight, then the native start). */
@@ -146,6 +150,8 @@ export type JourneyEvent =
   | { type: 'reminder'; status: RideStatus | null; snapshot?: RideRouteSnapshot; plate?: string }
   /** The rider closed a final state on the bar. */
   | { type: 'dismiss' }
+  /** After the alert, the rider's position is clearly past or away from the get-off stop. */
+  | { type: 'left' }
   /** From the candidate service (D9). */
   | { type: 'candidates'; list: CandidateWatch[] }
   | { type: 'commit'; candidate: CandidateKey; evidence: 'user' | 'reminderMatch' | 'autoDetect' }
@@ -178,8 +184,24 @@ export const FINAL_CARD_MS = 15 * 60_000;
  */
 export function finalCardStale(status: RideStatus, now: number): boolean {
   if (!stageOf(status).ended) return false; // still running
-  const endedBy = Math.min(status.expiresAtMs, status.lastFixAtMs ?? Infinity);
+  const endedBy = endedAt(status);
   return Number.isFinite(endedBy) && now - endedBy > FINAL_CARD_MS;
+}
+
+const endedAt = (status: RideStatus) => status.endedAtMs ?? Math.min(status.expiresAtMs, status.lastFixAtMs ?? Infinity);
+
+/** How long the bar says the rider has left the stop before it goes. */
+export const LEFT_CARD_MS = 8_000;
+
+/**
+ * When the bar's final card goes by itself, or null. "Get off next" and "Destination passed" are out of date FINAL_CARD_MS after the ride
+ * ended, and soon after the rider is seen to have left. "Tracking stopped" and "Expired" stay: they say that no alert came.
+ */
+function cardUntil(s: JourneyState): number | null {
+  const r = s.reminder;
+  if (!r || r.sessionId === s.dismissed || r.endedAt === undefined || (r.status.state !== 'alerted' && r.status.state !== 'missed'))
+    return null;
+  return Math.min(r.endedAt + FINAL_CARD_MS, s.leftAt === undefined ? Infinity : s.leftAt + LEFT_CARD_MS);
 }
 
 export const idleJourney = (now: number): JourneyState => ({
@@ -250,6 +272,7 @@ function withReminder(s: JourneyState, status: RideStatus | null, snapshot?: Rid
     status,
     ...(snapshot ? { snapshot } : {}),
     ...(plate ? { plate } : {}),
+    ...(s.reminder?.sessionId === status.sessionId ? { endedAt: s.reminder.endedAt } : {}),
   };
   if (s.dismissed === status.sessionId && !reminderActive(status))
     return { ...s, stage: 'idle', candidates: [], trip: null, boarding: 'unknown', reminder, ended: undefined, evidence: [] };
@@ -395,8 +418,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       };
       const r = next.reminder;
       if (!s.dismissed || !r) return done(next);
-      // A refused start leaves the old session: one that ended long ago stays closed.
-      if (finalCardStale(r.status, now)) return done({ ...next, dismissed: r.sessionId });
+      // A refused start leaves the old session: one that ended long ago, or whose stop the rider has left, stays closed.
+      if (s.leftAt !== undefined || finalCardStale(r.status, now)) return done({ ...next, dismissed: r.sessionId });
       const state = withReminder(next, r.status, r.snapshot, r.plate);
       return done({ ...state, position: positionOf(state, now) }, demandChange(s, state));
     }
@@ -414,8 +437,13 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       // session already ended (the one native hands back at start). A ride seen running here keeps its final card, however old its last fix.
       const id = e.status?.sessionId;
       const stale = id && s.reminder?.sessionId !== id && finalCardStale(e.status!, now) ? id : undefined;
+      const prior = s.reminder?.sessionId === id ? s.reminder : undefined;
       const next = withReminder(stale ? { ...s, dismissed: stale } : s, e.status, e.snapshot, e.plate);
       const state = { ...next, position: positionOf(next, now) };
+      if (!prior) state.leftAt = undefined;
+      // An older binary gives no end time: a ride seen running here ended when this run first saw it ended.
+      if (state.reminder && stageOf(state.reminder.status).ended)
+        state.reminder.endedAt = state.reminder.status.endedAtMs ?? (prior ? (prior.endedAt ?? now) : endedAt(state.reminder.status));
       return done(state, demandChange(s, state));
     }
     case 'dismiss': {
@@ -426,6 +454,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       const state = { ...next, position: positionOf(next, now) };
       return done(state, demandChange(s, state));
     }
+    case 'left':
+      return done(s.reminder?.status.state === 'alerted' && s.leftAt === undefined ? { ...s, leftAt: now } : s);
     case 'candidates': {
       // The list replaces the live candidates. Retired ones stay retired, listed or not (the committed one is the trip), so a missed
       // bus can fall back to the next.
@@ -457,8 +487,11 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
       const state = { ...s, evidence: [...s.evidence.filter(x => x.id !== e.evidence.id), e.evidence] };
       return done({ ...state, position: positionOf(state, now) });
     }
-    case 'tick':
+    case 'tick': {
+      const until = cardUntil(s);
+      if (until !== null && until <= now) return reduceJourney(s, { type: 'dismiss' }, now);
       return done({ ...s, position: positionOf(s, now) });
+    }
   }
 }
 
@@ -466,7 +499,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
 export function journeyDeadline(s: JourneyState, now: number, f: EstimateFreshness): number | null {
   const match = s.reminder ? reminderEvidence(s.reminder.status) : null;
   const evidence = match ? [match, ...s.evidence] : s.evidence;
-  let next: number | null = null;
+  const until = cardUntil(s);
+  let next = until === null ? null : Math.max(until, now);
   // Any piece of evidence crossing one of its limits may change the estimate: recompute then.
   for (const e of evidence) {
     const limits =

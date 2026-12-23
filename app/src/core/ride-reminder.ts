@@ -124,6 +124,8 @@ export interface RideStatus {
   reason?: RideReason;
   confidence: 'high' | 'medium' | 'low';
   lastFixAtMs?: number;
+  /** When the session ended (wall clock), from binaries that report it. */
+  endedAtMs?: number;
   lastPassedOccurrence?: number;
   nextOccurrence?: number;
   remainingStops?: number;
@@ -181,6 +183,8 @@ export interface RideReminderBridge {
    * (0: none kept, and no sheet). Absent from a binary that predates traces.
    */
   shareTraces?(): Promise<{ count: number }>;
+  /** Takes an ended session's notification (and the iPhone's final card) away. Absent from, or rejected by, an older binary. */
+  clearEnded?(options: { sessionId: string }): Promise<void>;
 }
 
 export async function supportsBackgroundRideReminder(bridge: Pick<RideReminderBridge, 'getCapabilities'> | undefined): Promise<boolean> {

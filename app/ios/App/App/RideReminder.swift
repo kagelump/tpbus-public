@@ -206,6 +206,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         session.status["state"] = state
         session.status["reason"] = reason
         session.status["confidence"] = "low"
+        session.status["endedAtMs"] = rideNow()
         session.status["notificationSubmission"] = RideReminderPolicy.submissionAtEnd(given: submission, current: session.submission)
         clearProgress(session)
         session.releaseMatcher()
@@ -464,6 +465,15 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         call.resolve(["status": ride.status])
     }
 
+    /// The page closed an ended ride's card: its notification and the Lock Screen's final card go too.
+    func clearEnded(_ call: CAPPluginCall) {
+        if let ride, !ride.active, ride.id == call.getString("sessionId") {
+            notifications.removeDeliveredNotifications(withIdentifiers: [ride.notificationId])
+            if let id = UUID(uuidString: ride.id) { liveActivity.clear(session: id) }
+        }
+        call.resolve()
+    }
+
     func change(_ call: CAPPluginCall) {
         checkExpiry()
         guard let ride, let matcher = ride.matcher else { call.resolve(["reason": "session-conflict"]); return }
@@ -692,6 +702,7 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearEnded", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shareTraces", returnType: CAPPluginReturnPromise)
     ]
 
@@ -708,6 +719,7 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func getOpenedSession(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.consumeOpened() ?? [:]) } }
     @objc func start(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.start(call) } }
     @objc func stop(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.stop(call) } }
+    @objc func clearEnded(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.clearEnded(call) } }
     @objc func updateDestination(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.change(call) } }
 
     @objc func openSettings(_ call: CAPPluginCall) {

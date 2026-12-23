@@ -34,7 +34,8 @@ export function inferredBoarding(
   return distM(fix.lat, fix.lon, context.lat, context.lon) <= BOARDING_NEAR_M ? context.occurrence : undefined;
 }
 
-export type JourneyPhase = 'finding' | 'off-route' | 'uncertain' | 'progress' | 'location' | 'alerted' | 'missed' | 'expired' | 'failed';
+export type JourneyPhase =
+  'finding' | 'off-route' | 'uncertain' | 'progress' | 'location' | 'alerted' | 'left' | 'missed' | 'expired' | 'failed';
 
 export interface JourneyLine {
   /** A dot for the last stop passed, left of the bus. */
@@ -118,13 +119,17 @@ function minutes(status: RideStatus): number | undefined {
 const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
 const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
-/** The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate. */
+/**
+ * The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate; `gone`:
+ * after the alert, the rider is past or away from the stop.
+ */
 export function journeyView(
   status: RideStatus | null,
   snapshot: RideRouteSnapshot | undefined,
   now: number,
   lang: Lang,
   vehicle?: string,
+  gone = false,
 ): JourneyView | null {
   if (!status?.sessionId || status.state === 'cancelled') return null;
   const base = {
@@ -145,6 +150,7 @@ export function journeyView(
   });
   switch (status.state) {
     case 'alerted': {
+      if (gone) return view('left', tr(lang, '已離開這一站', 'You’ve left this stop'), noLine);
       const headline =
         status.mode === 'proximity'
           ? tr(lang, '已接近提醒地點', 'Near the saved location')

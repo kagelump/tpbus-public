@@ -56,6 +56,16 @@ final class RideLiveActivity {
         reconcile()
     }
 
+    /// Takes the final card of an ended session away before its dismissal time.
+    func clear(session: UUID) {
+        guard latest?.attributes.session != session else { return }
+        Task { @MainActor in
+            for item in ReminderActivity.activities where item.attributes.session == session {
+                await item.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+    }
+
     func reconcile() {
         needsReconcile = true
         guard work == nil else { return }
