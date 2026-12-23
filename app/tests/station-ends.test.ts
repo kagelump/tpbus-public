@@ -149,6 +149,18 @@ describe('a trip to 士林 (R16) ends at its exit 2, about 70 m from its middle,
     for (const p of [dock, hospital]) expect(stationEnd(p)).toEqual({});
     expect(planTo(disc('BR01'), hospital).itineraries.every(i => i.legs.at(-1)!.kind === 'walk')).toBe(true);
   });
+  it('a place beside a station’s middle, left by a far exit: the walk to it is still shown', async () => {
+    const shop = await place('公館商店', 'shop=books', north(st('BL12'), 40));
+    const it0 = planTo(disc('BL18'), shop).itineraries.find(i => lines(i).join() === 'BL' && i.legs.at(-1)!.kind === 'rail')!;
+    const pin: PlanPoint = { kind: 'pin', name: '', lat: shop.lat, lon: shop.lon };
+    for (const to of [shop, pin]) {
+      const t = trip(to, it0);
+      ride(t, it0);
+      const stages = t.outAt(exitOf('BL12', 'M2'));
+      expect(stages).toContain('finalWalk');
+      expect(stages).not.toContain('arrived');
+    }
+  });
   it('a train station of another railway, farther off, is not the MRT’s', async () => {
     const far = await place('板橋', 'public_transport=station', north(st('BL07'), 400));
     expect(planTo(disc('BL05'), far).itineraries.every(i => i.legs.at(-1)!.kind === 'walk')).toBe(true);
@@ -170,7 +182,13 @@ describe('台北車站: two buildings, ten minutes apart', () => {
       expect(w.change).toEqual({ estimated: true, throughGates: true });
       expect((it0.legs[1] as RailLeg).from.exit).toBeUndefined();
       const step = optionSteps(it0, INDEX, 'en', { origin: from.name, originYou: false, destination: A12.name })[1]!;
-      expect(step).toMatchObject({ kind: 'walk', min: 10, inside: true, maps: null });
+      expect(step).toMatchObject({
+        kind: 'walk',
+        min: 10,
+        gates: true,
+        maps: null,
+        aria: 'Walk about 10 min (estimated), exit and re-enter the gates',
+      });
     }
   });
   it('from the Airport MRT’s own building: no walk', () => {
@@ -188,6 +206,12 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     const s = { ...startTrip({ name: A12.name, ...st('A12') }, it0, null), last: near };
     const w = firstWalk(new WalkNow().of(s, undefined, NET).itinerary);
     expect((w.arriveAt - w.departAt) / 60_000).toBeLessThan(7);
+    // And no jump down to a street estimate with the first steps (板橋: 11 minutes, then 6).
+    const banqiao = planTo(byName('板橋'), disc('Y14')).itineraries[0]!;
+    const off = { ...north(st('BL07'), 20), at: T0 };
+    const first = new WalkNow().of({ ...startTrip({ name: 'Y14', ...st('Y14') }, banqiao, null), last: off }, undefined, NET);
+    const left = firstWalk(first.itinerary);
+    expect((left.arriveAt - left.departAt) / 60_000).toBeGreaterThan(9);
   });
   it('from the street at exit M4: not by M4, which is the other building’s', () => {
     const w = firstWalk(planTo({ kind: 'pin', name: '', ...M4 }, A12).itineraries[0]!);

@@ -410,7 +410,7 @@ try {
   });
   await page.waitForFunction(() => window.__tpbus.planView?.to?.name === 'Airport Terminal 1 Station', null, { timeout: 15000 });
   await planned();
-  assert.match((await page.locator('#plan-sheet .pl-step.is-walk').first().textContent()) ?? '', /~10 min inside the station/);
+  assert.match((await page.locator('#plan-sheet .pl-step.is-walk').first().textContent()) ?? '', /~10 min, exit and re-enter the gates/);
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('plan-trip: ok');
