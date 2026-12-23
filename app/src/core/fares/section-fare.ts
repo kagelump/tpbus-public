@@ -81,3 +81,34 @@ export function sectionsCrossed(
 
 /** The most sections any ride in a direction can be charged on a branch: its boundaries + 1. */
 export const maxSections = (b: BranchFare, direction: Direction): number => 1 + b.zones.filter(z => z.direction === direction).length;
+
+/** A direction's zones with the pieces of one zone joined, for a route the authority says has `sections` sections. The feeds cut some
+ *  zones up around a stop they leave out (675's 橫科－南京公寓 is 橫科–南京舊宗路口 and 南京公寓, without the stop between), so a ride over
+ *  it would pay the boundary once per piece. Pieces are joined when at most one stop lies between them, and only if that leaves exactly
+ *  `sections` - 1 boundaries; otherwise the zones are returned as they are. */
+export function joinSplitZones(
+  zones: readonly BufferZone[],
+  direction: Direction,
+  stopIds: readonly Id[],
+  sections: number,
+): readonly BufferZone[] {
+  const placed: { zone: BufferZone; o: number; d: number }[] = [];
+  for (const zone of zones) {
+    if (zone.direction !== direction) continue;
+    const o = posOf(stopIds, zone.from);
+    const d = o < 0 ? -1 : posOf(stopIds, zone.to, o);
+    if (d < 0) return zones;
+    placed.push({ zone, o, d });
+  }
+  placed.sort((a, b) => a.o - b.o);
+  const joined: typeof placed = [];
+  for (const p of placed) {
+    const last = joined[joined.length - 1];
+    if (!last || p.o - last.d > 2) joined.push({ ...p });
+    else if (p.d > last.d) {
+      last.zone = { ...last.zone, to: p.zone.to };
+      last.d = p.d;
+    }
+  }
+  return joined.length === sections - 1 ? joined.map(j => j.zone) : zones;
+}

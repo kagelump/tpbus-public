@@ -179,6 +179,24 @@ describe('Greater Taipei scheme: one ride', () => {
     });
     expect(g.legFare(ride('ntpc:R19813', 1, 4, { stopIds: S969 }), rider()).price).toEqual({ min: 15, max: 75 });
   });
+  it('counts a zone the feed cut into pieces once, when that gives the note’s sections (675, 299, 小8)', () => {
+    const z = (seq: number, from: string, to: string) => ({ direction: 0 as const, seq, from: `tpe:S${from}`, to: `tpe:S${to}` });
+    const g = (zones: BranchFare['zones'], note: string) =>
+      greaterTaipeiScheme({ feeds: [feed('tpe', { 'tpe:R1': [branch('1', zones)] })], notes: () => [note] });
+    const price = (zones: BranchFare['zones'], note: string, from: number, to: number) =>
+      g(zones, note).legFare(ride('tpe:R1', from, to), rider()).price;
+    const cut = [z(1, 'C', 'D'), z(2, 'F', 'F')]; // one stop (E) left out between the pieces: positions 2–3 and 5
+    expect(price(cut, '兩段票', 0, 9)).toEqual({ min: 30, max: 30 });
+    expect(price(cut, '兩段票', 0, 4)).toEqual({ min: 15, max: 15 }); // to the stop left out: still inside
+    expect(price(cut, '兩段票', 4, 9)).toEqual({ min: 15, max: 15 });
+    expect(price([z(2, 'E', 'E'), z(1, 'D', 'D')], '兩段票', 0, 9)).toEqual({ min: 30, max: 30 }); // side by side, any order
+    expect(price([z(1, 'B', 'B'), z(2, 'D', 'E'), z(3, 'G', 'G')], '兩段票', 0, 9)).toEqual({ min: 30, max: 30 }); // three pieces
+    expect(g(cut, '兩段票').legFare(ride('tpe:R1', 0, 9), rider())).toMatchObject({ status: 'estimated', reasons: ['sourcesDisagree'] });
+    // Left as the feed has them: zones the note counts, zones too far apart to be one, and a one-section note.
+    expect(price(cut, '三段票', 0, 9)).toEqual({ min: 45, max: 45 });
+    expect(price([z(1, 'B', 'B'), z(2, 'E', 'E')], '兩段票', 0, 9)).toEqual({ min: 45, max: 45 });
+    expect(price([ZONE_DF], '一段票', 0, 9)).toEqual({ min: 30, max: 30 });
+  });
   it('gives a range when branches disagree or a boundary is not on the sequence', () => {
     expect(fare(ride('tpe:R2', 0, 9))).toMatchObject({ status: 'estimated', price: { min: 15, max: 30 }, reasons: ['branchesDisagree'] });
     expect(fare(ride('tpe:R3', 0, 9))).toMatchObject({ status: 'estimated', price: { min: 15, max: 30 }, reasons: ['zoneNotOnPattern'] });
