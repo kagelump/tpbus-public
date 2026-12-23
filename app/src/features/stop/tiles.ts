@@ -45,7 +45,9 @@ export class StopTiles {
   private sorted = false;
   private result: ArrivalsResult | null = null;
   private due = false;
-  /** When the cards were last touched or scrolled, and whether a finger (or button) is on them now. */
+  /**
+   * When the cards were last touched or scrolled (-Infinity: not since the side opened), and whether a finger (or button) is on them now.
+   */
   private touchAt = -Infinity;
   private down = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -61,10 +63,18 @@ export class StopTiles {
   ) {
     const touched = () => (this.touchAt = this.now());
     cards.addEventListener('pointerdown', () => ((this.down = true), touched()), { passive: true });
-    cards.addEventListener('scroll', touched, { passive: true });
+    for (const type of ['wheel', 'keydown']) cards.addEventListener(type, touched, { passive: true });
+    // Only a scroll that follows the person's own touch on this side: the app scrolls the cards too (to the top as a stop opens, back to
+    // where they were left on Back), and closing a stop that was scrolled sends a scroll event of its own.
+    cards.addEventListener('scroll', () => this.touchAt > -Infinity && touched(), { passive: true });
     // The finger may lift anywhere (or the browser takes it for a scroll): the hold runs HOLD_MS from then.
     for (const type of ['pointerup', 'pointercancel'])
       cards.ownerDocument.addEventListener(type, () => this.down && ((this.down = false), touched()), { passive: true });
+  }
+
+  /** A side opens: a touch or a scroll of the cards shown before it holds nothing here, so its first full answer is sorted at once. */
+  open(): void {
+    this.touchAt = -Infinity;
   }
 
   /** The stop is closed or has no answer (yet): the next answer starts over in route number order. */

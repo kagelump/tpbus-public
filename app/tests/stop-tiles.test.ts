@@ -102,6 +102,27 @@ describe('StopTiles (features/stop/tiles)', () => {
     }
   });
 
+  it('does not take a scroll of the app for a touch: a side opened just after one is sorted on its first answer', () => {
+    const { cards, show, tiles, touch, at, repaint } = setup();
+    // Closing a scrolled stop sends a scroll event, and opening the next one scrolls it to the top: nobody touched the cards.
+    cards.dispatchEvent(new Event('scroll'));
+    expect(show('A', result(), [row('307', 9), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    // A card tapped on the way out holds nothing on the side that opens next, nor does the scroll event after it.
+    at(11_000);
+    touch();
+    tiles.open();
+    cards.dispatchEvent(new Event('scroll'));
+    expect(show('B', result(), [row('307', 9), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    // The person's own wheel, and the scrolling after it, still hold a new answer.
+    at(12_000);
+    cards.dispatchEvent(new Event('wheel'));
+    at(12_200);
+    cards.dispatchEvent(new Event('scroll'));
+    at(12_400);
+    expect(show('B', result({ fetchedAt: 1 }), [row('307', 1), row('5', 12), row('20', 3)])).toEqual(['20', '307', '5']);
+    expect(repaint).not.toHaveBeenCalled();
+  });
+
   it('holds a sort while a finger stays on the cards or they scroll, and for HOLD_MS after', () => {
     vi.useFakeTimers();
     try {
