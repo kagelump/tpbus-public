@@ -529,7 +529,7 @@ export class HomePanel {
   /** Back online: ask at once if the last poll failed. Times that are still good keep their schedule, so a signal that comes and goes
    *  adds no requests. */
   retryNow() {
-    if (this.failed) this.poller?.retryNow();
+    if (this.failed || this.result?.failedSources) this.poller?.retryNow();
   }
   /** The sides `result` was fetched for. */
   private covered: ReadonlySet<string> | null = null;
@@ -614,16 +614,17 @@ export class HomePanel {
       panelTop = this.panel.scrollTop,
       trackLeft = this.track()?.scrollLeft ?? 0;
     // New times for the same cards and rows (an ETA tick) change only their text in place: the elements keep their scroll and focus, and
-    // nothing is rebuilt (ui/patch-html).
+    // nothing is rebuilt (ui/patch-html). Another shape (a bus more or less on a card, a note) leaves every card that is still there in
+    // the page too: a screen reader on one keeps its place.
     let patched = false;
     if (!v) {
       this.glance.innerHTML = `<p class="home-empty">${loadingStops(this.deps.lang())}</p><div class="home-peek-end"></div>`;
       this.tabBar.innerHTML = '';
       this.panel.innerHTML = '';
     } else {
-      const glance = patchHtml(this.glance, renderHomeGlance(v)),
+      const glance = patchHtml(this.glance, renderHomeGlance(v), { morph: true }),
         bar = patchHtml(this.tabBar, renderHomeTabBar(v.tab, v.lang)),
-        panel = patchHtml(this.panel, renderHomePanel(v));
+        panel = patchHtml(this.panel, renderHomePanel(v), { morph: true });
       patched = glance && bar && panel && !reranked && !want && v.model.carousel === carousel; // a wanted card is scrolled to below
       this.panel.setAttribute('aria-labelledby', `home-tab-${v.tab}`);
       this.el.setAttribute('aria-label', tr(v.lang, '附近與已加星號的站牌', 'Nearby and starred stops'));
@@ -642,7 +643,7 @@ export class HomePanel {
       const left = keep < 0 ? 0 : this.indexAt(track, trackLeft) === keep ? trackLeft : this.startOf(track, keep);
       // The restore's own scroll event is not a person scrolling: it must not count as holding the sheet.
       track.onscroll = () => (track.scrollLeft === left && this.restoring ? (this.restoring = false) : this.trackScrolled());
-      this.restoring = left !== 0;
+      this.restoring = left !== track.scrollLeft; // no scroll event where it already is
       track.scrollLeft = left;
       this.syncDots();
     }

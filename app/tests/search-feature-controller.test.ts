@@ -112,16 +112,190 @@ describe('SearchController', () => {
     expect(ranks).toEqual([rowAt('near') < 1 ? '1' : rowAt('near') < 3 ? '2_3' : '4_plus']);
   });
 
-  it('searches the committed text when an input method ends its composition (no input event follows compositionend)', () => {
+  it('searches the committed text when an input method ends its composition (no input event follows compositionend)', async () => {
     const { ctl, d } = setup();
+    d.input.focus();
     d.input.value = '信義敦化';
     d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect(ctl.isOpen).toBe(false); // mid-composition: nothing yet
     d.input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '信義敦化' }));
+    await Promise.resolve();
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     expect(ctl.isOpen).toBe(true);
     expect(ctl.hits[0]!.label).toContain('信義敦化');
+  });
+
+  describe('while an input method composes', () => {
+    /** `data`: the composed part, `after` what is in the box already. */
+    const compose = (input: HTMLInputElement, data: string, after = '') => {
+      input.value = after + data;
+      input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data }));
+    };
+    /** The composition ends. The search it leads to waits for what ended it (a blur()) to be through. */
+    const commit = async (input: HTMLInputElement) => {
+      input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+      await Promise.resolve();
+    };
+    /** Search with its box in use, as while typing. */
+    const focused = (over?: Parameters<typeof setup>[0]) => {
+      const s = setup(over);
+      s.d.input.focus();
+      return s;
+    };
+
+    it('searches plain letters after a longer pause (Gboard with TalkBack on), and does not draw them again when they are committed', async () => {
+      const { ctl, d } = focused();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+      vi.advanceTimersByTime(300);
+      expect(ctl.hits.length).toBeGreaterThan(0);
+      const row = d.results.querySelector('.search-hit');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('keeps the list through half a character, also when places arrive, then searches the character', async () => {
+      const { ctl, d } = focused();
+      type(d.input, '敦化');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      const row = d.results.querySelector('.search-hit');
+      for (const [half, after] of [['ㄋ', '敦化'], ['ㄋㄢˊ', '敦化'], ["nan'lu", '敦化'], ['nan', '敦化'], ["tai'bei"]] as const) {
+        compose(d.input, half, after);
+        vi.advanceTimersByTime(1000);
+        ctl.placesChanged();
+        expect(d.results.querySelector('.search-hit'), half).toBe(row);
+      }
+      compose(d.input, '信義');
+      await commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.hits[0]!.label).toContain('信義');
+    });
+
+    it('empties the list when the composed text is deleted before the pause', async () => {
+      const { ctl, d } = focused();
+      type(d.input, '信義');
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      compose(d.input, '');
+      await commit(d.input);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      expect(ctl.isOpen).toBe(false);
+    });
+
+    it('searches plain words after others with an apostrophe or accent in them, and digits after characters', async () => {
+      const { ctl, d } = focused();
+      const looked = vi.spyOn(ctl, 'render');
+      for (const [data, after] of [
+        ['hospital', "children's "],
+        ['hospital', 'children’s '],
+        ['road', 'café '],
+        ['101', '台北'],
+        ['5', '紅'],
+      ] as const) {
+        looked.mockClear();
+        compose(d.input, data, after);
+        vi.advanceTimersByTime(300);
+        expect(looked, after + data).toHaveBeenCalledTimes(1);
+      }
+    });
+
+    it('leaves the list when the text is committed with a space after it', async () => {
+      const { d } = focused();
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(300);
+      const row = d.results.querySelector('.search-hit');
+      compose(d.input, 'xinyi ');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(d.results.querySelector('.search-hit')).toBe(row);
+    });
+
+    it('is one search, however it ends', async () => {
+      const track = vi.fn<(e: AnalyticsEvent) => void>();
+      const { ctl, d } = focused({ analytics: { track } as unknown as SearchControllerDeps['analytics'] });
+      const sent = () => track.mock.calls.splice(0).map(([e]) => e.properties);
+      // ‹: the list closes, then the box loses the focus, which ends the composition, then it is emptied.
+      for (const wait of [0, 1000]) {
+        compose(d.input, 'xinyi');
+        vi.advanceTimersByTime(wait);
+        ctl.closeTransient();
+        d.input.blur();
+        await commit(d.input);
+        type(d.input, '');
+        d.input.focus();
+        vi.advanceTimersByTime(1000);
+        expect(sent()).toMatchObject(wait ? [{ outcome: 'abandoned', last: 'results' }] : []); // left before it was searched: no search
+      }
+      // A row chosen while the text is still composed.
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      d.results.querySelector<HTMLButtonElement>('.search-hit')!.click();
+      ctl.closeTransient(); // as opening the result does
+      d.input.blur();
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      expect(ctl.isOpen).toBe(false); // what was opened stays in front
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      // WebKit ends a composition with two more composing inputs: the box emptied, then the final text.
+      const webkitCommit = async (text: string) => {
+        d.input.value = '';
+        d.input.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true, data: null }));
+        compose(d.input, text);
+        await commit(d.input);
+      };
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      await webkitCommit('信義');
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toEqual([]);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      ctl.closeTransient();
+      d.input.blur();
+      await webkitCommit('xinyi');
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      // Half a character over a list, left there; and alone, deleted again.
+      type(d.input, 'xinyi');
+      vi.advanceTimersByTime(1000);
+      compose(d.input, 'ㄒ', 'xinyi');
+      ctl.closeTransient();
+      d.input.blur();
+      await commit(d.input);
+      type(d.input, '');
+      d.input.focus();
+      vi.advanceTimersByTime(1000);
+      expect(sent()).toHaveLength(1);
+      compose(d.input, 'ㄒ');
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toEqual([]);
+      // Enter right after the commit chooses before the list is drawn.
+      compose(d.input, 'xinyi');
+      await commit(d.input);
+      key(d.input, 'Enter');
+      expect(sent()).toMatchObject([{ outcome: 'chose', last: 'results' }]);
+      type(d.input, '');
+      // A character: the search begins when it is chosen.
+      compose(d.input, 'ㄒ');
+      compose(d.input, '信義');
+      await commit(d.input);
+      vi.advanceTimersByTime(1000);
+      type(d.input, '');
+      d.input.focus();
+      expect(sent()).toMatchObject([{ outcome: 'abandoned', last: 'results', saw_empty: 'no' }]);
+    });
   });
 
   it('Enter chooses the first hit; a click chooses the hit clicked', () => {

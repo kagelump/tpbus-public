@@ -18,6 +18,8 @@ export interface LaunchDeps {
 
 export class LaunchView {
   private live = true;
+  /** `stop` was called: someone has used the app since it opened. */
+  used = false;
   private state: LaunchState = LAUNCH_START;
   constructor(private readonly deps: LaunchDeps) {}
   /** Still waiting to centre: no touch, no link, no route or stop opened yet. */
@@ -26,6 +28,7 @@ export class LaunchView {
   }
   /** Someone is already using the app (a touch, a link, a notification): never move the map for launch again. */
   stop() {
+    this.used = true;
     this.live = false;
   }
   /** The map opens on the view you left: a provisional fix near it does not move the map. */

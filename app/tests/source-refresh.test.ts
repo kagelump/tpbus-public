@@ -50,6 +50,11 @@ describe('data failure wording', () => {
     expect(failedFetchAgeText(now - 12_400, now)).toBe('更新失敗，顯示 12 秒前取得的資料');
     expect(failedFetchAgeText(now - 12_400, now, 'en')).toBe('Update failed; showing data fetched 12 seconds ago');
     expect(failedFetchAgeText(now + 5_000, now)).toBe('更新失敗，顯示 0 秒前取得的資料'); // never a negative age
+    // Whole minutes from a minute up: "1200 seconds ago" says nothing to a rider.
+    expect(failedFetchAgeText(now - 59_000, now)).toContain('顯示 59 秒前');
+    expect(failedFetchAgeText(now - 60_000, now)).toBe('更新失敗，顯示 1 分鐘前取得的資料');
+    expect(failedFetchAgeText(now - 1_199_000, now, 'en')).toBe('Update failed; showing data fetched 19 min ago');
+    expect(failedFetchAgeText(now - 1_000, now, 'en')).toContain('1 second ago');
     expect(retryCountdownText(now + 19_100, now)).toBe('約 20 秒後自動重試');
     expect(retryCountdownText(now + 19_100, now, 'en')).toBe('Retrying automatically in about 20 seconds');
     for (const retryAt of [now, now - 1, null, undefined, Number.NaN]) expect(retryCountdownText(retryAt, now)).toBe('將自動重試');
