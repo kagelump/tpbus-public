@@ -18,6 +18,9 @@ const ROUTE_MAX_M = 2000;
 /** A rider this close to a station's other building when the trip starts comes from its platforms (RailLeg.notCounted). */
 const AT_BUILDING_M = 150;
 
+/** A fix says where the rider is for this long. */
+const FIX_FRESH_MS = 60_000;
+
 export class WalkNow {
   private last: { ride: RideLeg; walks: PlannerWalks | undefined; lat: number; lon: number; leg: WalkLeg } | null = null;
   /** Of the itinerary followed: how much later than planned the rider reaches the train at `leg`, and whether they came from its
@@ -55,8 +58,8 @@ export class WalkNow {
       walk = kept ? was.leg : this.leg(here, ride, planned, walks, net, trip.fromOther ? far : undefined);
       if (!kept) this.last = { ride, walks, lat: here.lat, lon: here.lon, leg: walk };
     }
-    // Standing still, the walk is still all ahead: it starts now.
-    const at = Math.max(now, here.at);
+    // Standing still, the walk is still all ahead: it starts now. Without a new fix nobody knows (a rider going underground has none).
+    const at = Math.max(here.at, Math.min(now, here.at + FIX_FRESH_MS));
     const leg = { ...walk, departAt: at, arriveAt: at + walk.arriveAt - walk.departAt };
     if (ride.kind === 'rail') {
       trip.leg = s.bus;
