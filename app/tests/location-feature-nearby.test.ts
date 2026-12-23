@@ -123,7 +123,7 @@ function setup(over: Partial<NearbyDeps> = {}) {
     inRoute: () => false,
     leave: () => calls.push('leave'),
     afterClear: () => calls.push('after clear'),
-    centre: o => calls.push(`centre ${o.lat},${o.lon}`),
+    centre: (o, zoom) => calls.push(`centre ${o.lat},${o.lon}${zoom ? ` z${zoom.toFixed(1)}` : ''}`),
     routeLocated: f => calls.push(`route located ${f.lat}`),
     paintYou: () => calls.push('you'),
     clearStopsContext: () => calls.push('stops'),
@@ -343,11 +343,62 @@ describe('NearbyController', () => {
     await flush();
     expect([ctl.hint?.kind, ctl.lastFailure]).toEqual(['error', 'timeout']);
     calls.length = 0;
-    ctl.fixArrived(Date.now());
+    ctl.fixArrived({ takenAt: Date.now() });
     expect([ctl.hint, ctl.lastFailure]).toEqual([null, null]);
     expect(calls).toEqual(['hint none']);
-    ctl.fixArrived(Date.now()); // the next fix has nothing to do
+    ctl.fixArrived({ takenAt: Date.now() }); // the next fix has nothing to do
     expect(calls).toEqual(['hint none']);
+  });
+
+  it('only an approximate location allowed: the area, its stops, and a card that says so until a precise fix comes', async () => {
+    const { ctl, calls, answer } = setup({ native: () => 'android' });
+    ctl.locate();
+    calls.length = 0;
+    answer().ok(fix({ accuracyM: 2000, approximate: true }));
+    await flush();
+    expect(calls).toEqual([
+      'cancel',
+      'busy false',
+      'origin 2000',
+      'home',
+      'you',
+      'centre 25.04,121.51 z12.3',
+      'hint error approximate 0', // announced; the nearest stop is not, since the fix cannot tell which it is
+    ]);
+    expect(ctl.lastFailure).toBeNull();
+    calls.length = 0;
+    ctl.fixArrived({ takenAt: Date.now(), approximate: true });
+    expect(calls).toEqual([]);
+    ctl.fixArrived({ takenAt: Date.now() });
+    expect(calls).toEqual(['hint none']);
+    // ◎ again, now precise: as ever.
+    ctl.locate();
+    answer().ok(fix());
+    await flush();
+    expect(calls).toContain('centre 25.04,121.51');
+    expect(calls.at(-2)).toBe('hint none');
+  });
+
+  it('only an approximate location allowed and no fix at all: the same card, not a timeout', async () => {
+    const { ctl, calls, answer } = setup({ native: () => 'ios' });
+    ctl.locate();
+    answer().fail({ code: 3, approximate: true });
+    await flush();
+    expect(calls.at(-1)).toBe('hint error approximate 0');
+  });
+
+  it('an approximate fix on a route, or asked for by another screen: the same words in a toast', async () => {
+    const said = 'toast Precise Location is off. Turn it on in Settings.';
+    const r = setup({ inRoute: () => true, native: () => 'ios' });
+    r.ctl.locate();
+    r.answer().ok(fix({ approximate: true }));
+    await flush();
+    expect(r.calls.slice(-2)).toEqual(['route located 25.04', said]);
+    const p = setup({ native: () => 'ios' });
+    p.ctl.locateThen(() => p.calls.push('then'));
+    p.answer().ok(fix({ approximate: true }));
+    await flush();
+    expect(p.calls).toEqual(['request locate', said, 'then']);
   });
 
   it('a failed request from another screen says why in a toast, with no card, and carries on', async () => {
@@ -368,12 +419,12 @@ describe('NearbyController', () => {
     ctl.locate();
     answer().fail(new LocationOffError());
     await flush();
-    ctl.fixArrived(Date.now() - 5000);
+    ctl.fixArrived({ takenAt: Date.now() - 5000 });
     expect(ctl.lastFailure).toBe('off');
-    ctl.fixArrived(Date.now() + 1000);
+    ctl.fixArrived({ takenAt: Date.now() + 1000 });
     expect([ctl.hint, ctl.lastFailure]).toEqual([null, null]);
     ctl.locate();
-    ctl.fixArrived(Date.now() + 2000);
+    ctl.fixArrived({ takenAt: Date.now() + 2000 });
     expect(ctl.pending).toBe(true);
   });
 

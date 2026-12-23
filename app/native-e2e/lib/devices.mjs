@@ -1,8 +1,8 @@
 // Device control for the native regression gate: build, find or boot a device, install clean, set permissions, capture logs. Maestro
 // drives the UI; everything that needs the OS (install, permissions, logs, screenshots) goes through simctl or adb here.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { copyFileSync, cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 export const APP_ID = 'org.hinoka.tpbus';
@@ -110,13 +110,24 @@ export const ios = {
     );
     return join(derived, `Build/Products/${config}-iphonesimulator/App.app`);
   },
-  /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. */
-  install(dev, app) {
+  /** Uninstalled first, so each flow starts from a clean store, no saved journey and permissions not yet asked. `approximate`: a copy
+   *  of the app that asks for an approximate location (simctl cannot turn Precise Location off, and the Simulator's prompt may not offer it). */
+  install(dev, app, { approximate = false } = {}) {
     quiet('xcrun', ['simctl', 'terminate', dev.id, APP_ID]);
     quiet('xcrun', ['simctl', 'uninstall', dev.id, APP_ID]);
-    sh('xcrun', ['simctl', 'install', dev.id, app]);
+    if (!approximate) return void sh('xcrun', ['simctl', 'install', dev.id, app]);
+    const tmp = mkdtempSync(join(tmpdir(), 'tpbus-approximate-'));
+    try {
+      const copy = join(tmp, 'App.app');
+      cpSync(app, copy, { recursive: true, verbatimSymlinks: true });
+      sh('plutil', ['-replace', 'NSLocationDefaultAccuracyReduced', '-bool', 'YES', join(copy, 'Info.plist')]);
+      sh('codesign', ['--force', '--sign', '-', '--preserve-metadata=entitlements', copy]); // the edit broke the seal
+      sh('xcrun', ['simctl', 'install', dev.id, copy]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   },
-  /** `location`: granted (always, as the reminder asks) or denied. Left unset, the app's first request shows the OS prompt. */
+  /** `location`: granted (always, as the reminder asks) or denied. Otherwise the app's first request shows the OS prompt. */
   permissions(dev, { location }) {
     if (location === 'granted') sh('xcrun', ['simctl', 'privacy', dev.id, 'grant', 'location-always', APP_ID]);
     else if (location === 'denied') sh('xcrun', ['simctl', 'privacy', dev.id, 'revoke', 'location', APP_ID]);
@@ -281,10 +292,14 @@ export const android = {
     quiet(adbPath(), ['-s', dev.id, 'uninstall', APP_ID]);
     adb(dev.id, ['install', apk]);
   },
-  /** Runtime permissions as the app would hold them after the user answered: location (fine and coarse) and notifications. */
+  /** Runtime permissions as the app would hold them after the user answered: location (`granted`, `approximate` for coarse only, or
+   *  `denied`) and notifications. */
   permissions(dev, { location, notifications = 'granted' }) {
     const set = (perm, state) => quiet(adbPath(), ['-s', dev.id, 'shell', 'pm', state === 'granted' ? 'grant' : 'revoke', APP_ID, perm]);
-    if (location) for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION']) set(`android.permission.${p}`, location);
+    if (location) {
+      set('android.permission.ACCESS_FINE_LOCATION', location);
+      set('android.permission.ACCESS_COARSE_LOCATION', location === 'approximate' ? 'granted' : location);
+    }
     if (notifications) set('android.permission.POST_NOTIFICATIONS', notifications);
   },
   location(dev, [lat, lon]) {

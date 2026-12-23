@@ -36,6 +36,15 @@ enum LocationPolicy {
   /** A high-accuracy one-shot request waits for a fix at least this accurate (metres), until its timeout. */
   static let highAccuracyMetres: CLLocationAccuracy = 65
   static let minimumTimeout: TimeInterval = 0.5
+  /**
+   With Precise Location off, Core Location gives an area of a kilometre or more and works out a new one only about four times an hour. One
+   this old or newer answers a one-shot request at once, as on Android (LocationService.kt).
+   */
+  static let approximateKnownMaxAge: TimeInterval = 600
+  /** With no newer approximate fix by the timeout, one this old still says which part of town: LAST_FIX_MAX_MS in core/user-fix.ts. */
+  static let approximateFallbackMaxAge: TimeInterval = 1800
+  /** An approximate one-shot ends this much before the page's own timer, so the page hears its answer. */
+  static let approximateHeadStart: TimeInterval = 1
   /** The rider dot is drawn live (blue, with its cone) while its fix is younger than this, then grey: `youDotStaleMs` in core/freshness.ts. */
   static let liveDotMaxAge: TimeInterval = 30
 
@@ -92,10 +101,26 @@ enum LocationPolicy {
     return min(liveDotMaxAge, max(0, liveDotMaxAge - now.timeIntervalSince(timestamp)))
   }
 
-  /** Whether a fix answers a one-shot request now. A high-accuracy request needs a valid accuracy of 65 m or better. */
-  static func answers(highAccuracy: Bool, horizontalAccuracy: CLLocationAccuracy) -> Bool {
-    !highAccuracy || (horizontalAccuracy >= 0 && horizontalAccuracy <= highAccuracyMetres)
+  /**
+   Whether a fix answers a one-shot request now. A high-accuracy request needs a valid accuracy of 65 m or better, unless only an
+   approximate location is allowed: then any valid fix is the best there will be.
+   */
+  static func answers(highAccuracy: Bool, horizontalAccuracy: CLLocationAccuracy, approximate: Bool = false) -> Bool {
+    !highAccuracy || (horizontalAccuracy >= 0 && (approximate || horizontalAccuracy <= highAccuracyMetres))
   }
+
+  /** How old a known fix may be to answer a one-shot request at once; nil when a precise, high-accuracy one waits for a new fix. */
+  static func knownFixMaxAge(highAccuracy: Bool, approximate: Bool) -> TimeInterval? {
+    if approximate { return approximateKnownMaxAge }
+    return highAccuracy ? nil : replayMaxAge
+  }
+
+  /** How old a known fix may be to answer a one-shot request that timed out. */
+  static func fallbackMaxAge(approximate: Bool) -> TimeInterval { approximate ? approximateFallbackMaxAge : timeoutFallbackMaxAge }
+
+  /** What the page gets when no fix came and Precise Location is off. A page that does not know the code reads the text as a timeout. */
+  static let approximateCode = "APPROXIMATE"
+  static let approximateMessage = "Location timed out"
 
   /**
    Whether "no" means the whole phone's Location Services switch rather than this app: Core Location reports both as a refusal
@@ -108,8 +133,8 @@ enum LocationPolicy {
   static let offMessage = "Location services are not enabled"
 
   /** The one-shot timeout in seconds for the plugin's millisecond option, never under half a second. */
-  static func timeoutSeconds(_ timeoutMs: Double) -> TimeInterval {
-    max(minimumTimeout, timeoutMs / 1000.0)
+  static func timeoutSeconds(_ timeoutMs: Double, approximate: Bool = false) -> TimeInterval {
+    max(minimumTimeout, timeoutMs / 1000.0 - (approximate ? approximateHeadStart : 0))
   }
 
   /** Degrees in [0, 360): true north when Core Location has it, else magnetic. Nil when neither is valid. */

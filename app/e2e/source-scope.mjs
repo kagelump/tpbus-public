@@ -102,7 +102,8 @@ async function journey(locale, lang) {
     const noMatch = en ? `No results for "${q}"` : `找不到「${q}」`;
     await page.locator('#q').focus();
     await page.locator('#q').fill(q);
-    await page.waitForFunction(() => document.querySelector('#results .none'));
+    // The line for this query: until it is drawn, the last results are up, and their "Loading places…" is a `.none` line too.
+    await page.waitForFunction(q => document.querySelector('#results .none')?.textContent.includes(q), q);
     assert.equal(await page.locator('#results .search-hit').count(), 0);
     assert.equal(await page.locator('#results .scope-label').count(), 0);
     assert.equal(await page.locator('#results > li').count(), 1, 'one line, no caveat paragraph');

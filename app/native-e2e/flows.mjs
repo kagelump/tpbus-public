@@ -337,6 +337,14 @@ export const FLOWS = [
     permissions: { location: 'denied' },
   },
   {
+    name: 'location-approximate',
+    file: 'location-approximate.yaml',
+    covers: 'only an approximate location allowed: ◎ shows the area and says Precise Location is off, with Open Settings, not a timeout',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'approximate' }, // iOS: the app asks for no more than this (devices.mjs install), and the flow answers the prompt
+    at: XINYI_DUNHUA,
+  },
+  {
     name: 'location-stale',
     file: 'location-stale.yaml',
     covers: 'fixes stop arriving: the "you" dot is blue on a new fix and grey 30 s later (the native dot ages itself)',

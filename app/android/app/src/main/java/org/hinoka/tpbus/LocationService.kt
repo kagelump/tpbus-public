@@ -63,6 +63,7 @@ internal class LocationService private constructor(context: Context) {
 
     private fun allowed(permission: String) = ContextCompat.checkSelfPermission(app, permission) == PackageManager.PERMISSION_GRANTED
     val precise get() = allowed(Manifest.permission.ACCESS_FINE_LOCATION)
+    val gpsOn get() = devices.enabled(LocationManager.GPS_PROVIDER)
     val granted get() = precise || allowed(Manifest.permission.ACCESS_COARSE_LOCATION)
 
     private val devices: LocationDevices<Location> = object : LocationDevices<Location> {
@@ -108,6 +109,27 @@ internal class LocationService private constructor(context: Context) {
     companion object {
         private const val GPS_PREFERENCE_MS = 10_000L
         private const val HEADING_EVERY_MS = 125L
+        /** A fix this accurate anchors a nearby search, whichever provider it came from. */
+        private const val GOOD_ENOUGH_M = 50f
+        /** An app allowed only an approximate location gets a new fix at most every 10 minutes (Android's MIN_COARSE_INTERVAL_MS), so one this
+         *  old is the newest there is. */
+        private const val APPROXIMATE_KNOWN_MS = 600_000L
+        /** With no newer approximate fix by the timeout, one this old still says which part of town: LAST_FIX_MAX_MS in core/user-fix.ts. */
+        internal const val APPROXIMATE_FALLBACK_MS = 1_800_000L
+        /** An approximate one-shot ends this much before the page's own timer, so the page hears its answer. */
+        private const val APPROXIMATE_HEAD_START_MS = 1000L
+
+        /** How old a known fix may be to answer a one-shot at once; null when a precise, high-accuracy one waits for a new fix. */
+        internal fun knownFixMaxAge(high: Boolean, approximate: Boolean): Long? =
+            if (approximate) APPROXIMATE_KNOWN_MS else if (high) null else 60_000L
+
+        /** Whether a new fix ends a one-shot now: GPS or a fix good enough, or any fix when only an approximate location is allowed. */
+        internal fun answers(provider: String?, accuracy: Float?, approximate: Boolean) =
+            approximate || provider == LocationManager.GPS_PROVIDER || (accuracy != null && accuracy <= GOOD_ENOUGH_M)
+
+        /** How long a one-shot waits, from the page's [timeout] (ms). */
+        internal fun oneShotTimeout(timeout: Long, approximate: Boolean) =
+            (if (approximate) timeout - APPROXIMATE_HEAD_START_MS else timeout).coerceIn(1, 60_000)
 
         /** Whether a client listens to [provider]: GPS needs precise permission; the network provider any permission, unless the client is GPS-only. */
         internal fun needsProvider(provider: String, gpsOnly: Boolean, precise: Boolean, granted: Boolean) =

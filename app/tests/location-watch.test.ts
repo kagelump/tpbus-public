@@ -326,6 +326,25 @@ describe('watchLocation through the native TPBusLocation service', () => {
       [1, 'Location permission denied'],
     ]);
   });
+  it('says when only an approximate location is allowed: on a fix, and when there is none', async () => {
+    const fixes: LocationFix[] = [];
+    watchLocation(
+      f => fixes.push(f),
+      () => {},
+    );
+    await flush();
+    service.emit('fix', { lat: 25.03, lon: 121.56, accuracy: 2000, takenAt: 1000, approximate: true });
+    service.emit('fix', { lat: 25.03, lon: 121.56, accuracy: 12, takenAt: 2000 });
+    expect(fixes.map(f => f.approximate)).toEqual([true, undefined]);
+    service.checkPermissions.mockResolvedValue({ location: 'granted' });
+    service.getCurrentPosition.mockResolvedValueOnce({ lat: 25.03, lon: 121.56, accuracy: 2000, takenAt: 1000, approximate: true });
+    await expect(locateOnce()).resolves.toMatchObject({ accuracy: 2000, approximate: true });
+    service.getCurrentPosition.mockRejectedValueOnce(Object.assign(new Error('Location timed out'), { code: 'APPROXIMATE' }));
+    const e = await locateOnce().catch((e: unknown) => e);
+    expect(e).toMatchObject({ code: 3, approximate: true });
+    expect(locateFailure(e)).toBe('approximate');
+    expect(locateFailure(new LocateError(3, 'Location timed out'))).toBe('timeout'); // older builds send no code
+  });
   it('a watch the service refuses (location off) reports unavailable', async () => {
     service.startWatch.mockRejectedValueOnce(new Error('Location unavailable'));
     const errors: LocateError[] = [];

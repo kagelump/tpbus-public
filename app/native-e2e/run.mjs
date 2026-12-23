@@ -343,7 +343,7 @@ async function runFlow(platform, driver, dev, flow, attempt) {
 }
 
 async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
-  driver.install(dev, appPath(platform, variantOf(flow)));
+  driver.install(dev, appPath(platform, variantOf(flow)), { approximate: flow.permissions?.location === 'approximate' });
   if (flow.replay) {
     // A fresh tunnel after each install, then a clean log: connections the previous app left in the old tunnel must not reach the
     // server as this flow's requests (README, "The replay build").

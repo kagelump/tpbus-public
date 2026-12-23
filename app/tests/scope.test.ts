@@ -127,10 +127,9 @@ describe('source scope in map-first nearby hints and empty states', () => {
       const h = nearbyHint({ kind: 'results', result: r }, lang);
       expect(h.action).toBeNull();
       expect(h.text).toContain(resultSourceLabel(lang));
-      expect(h.announce).toContain(resultSourceLabel(lang));
-      expect(h.announce).toContain(lang === 'en' ? 'nearest: 甲' : '最近：甲');
+      expect(h.text).toContain(lang === 'en' ? 'nearest: 甲' : '最近：甲');
       expect(h.text).not.toContain(nearbyResultsScopeNote(lang));
-      expect(h.announce).not.toContain(lang === 'en' ? 'other cities or counties' : '跨縣市');
+      expect(h.text).not.toContain(lang === 'en' ? 'other cities or counties' : '跨縣市');
     }
   });
 
@@ -144,7 +143,6 @@ describe('source scope in map-first nearby hints and empty states', () => {
         // One short line about the source (no long caveat paragraph: a miss is one short line).
         expect(h.text).toContain(lang === 'en' ? 'current source' : '目前資料來源');
         expect(h.text.length).toBeLessThan(lang === 'en' ? 140 : 60);
-        expect(h.announce).toBe(h.text);
         expect(h.text).not.toContain('outside Taipei City');
         expect(h.text).not.toContain('不在臺北市');
       }
