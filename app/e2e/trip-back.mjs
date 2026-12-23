@@ -1,0 +1,189 @@
+// Back during a started trip (features/plan/screen, features/trip/view), on ?fixture data: the trip goes on, and its pill over the map, a
+// stop or a route is the way back to it. Covers: Back (the browser's, and Android's event) from a trip opened over the map, a stop and
+// search; the pill, Back and the pill again, with no history piling up; ✕ after coming back; another plan looked at meanwhile, whose
+// place "Plan again" must not take; another Start, which replaces the trip; what the pill says when the last train is missed; and that it
+// stays clear of the search box and ⋯. (What it says on arrival, and that it then goes, is in tests/trip-view.test.ts.) No page errors.
+//   node e2e/trip-back.mjs http://127.0.0.1:5199
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { chromium } from 'playwright-core';
+import { startClockAt } from './clock-lib.mjs';
+
+const url = new URL(process.argv[2] || 'http://127.0.0.1:5199/');
+url.searchParams.set('fixture', '');
+const cached = path.join(os.homedir(), '.cache/ms-playwright/chromium-1228/chrome-linux64/chrome');
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || (fs.existsSync(cached) ? cached : undefined),
+  headless: true,
+  args: ['--no-sandbox', '--use-angle=swiftshader'],
+});
+try {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'en-US' });
+  await ctx.grantPermissions(['geolocation']);
+  const page = await ctx.newPage();
+  // A clock the flow can move on (as plan-trip does): time and the stamps of location fixes together.
+  await page.addInitScript(() => {
+    const now = Date.now;
+    window.__later = 0;
+    Date.now = () => now() + window.__later;
+    const watch = Geolocation.prototype.watchPosition;
+    Geolocation.prototype.watchPosition = function (ok, ...rest) {
+      return watch.call(this, p => ok({ coords: p.coords, timestamp: p.timestamp + window.__later }), ...rest);
+    };
+  });
+  await startClockAt(page, '23:05');
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  await page.goto(url.href);
+  await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 90000 });
+  const S = await page.evaluate(async () => {
+    const m = await (await fetch('/geo/metro.json')).json();
+    return Object.fromEntries(
+      m.stations.map(s => [s[0], { kind: 'place', name: s[3], lat: s[5], lon: s[4], station: s[0], anyPlatform: true }]),
+    );
+  });
+  const near = { lat: S.A1.lat + 0.0025, lon: S.A1.lon };
+  let nudge = 0.00001;
+  /** Stands at `p`, a few fixes long, `minutes` after the flow's start. */
+  const at = async (p, minutes = 0) => {
+    await page.evaluate(m => (window.__later = Math.max(window.__later, m * 60000)), minutes);
+    for (let i = 0; i < 3; i++) {
+      nudge = -nudge;
+      await ctx.setGeolocation({ latitude: p.lat + nudge, longitude: p.lon, accuracy: 10 });
+      await page.waitForTimeout(400);
+    }
+  };
+  await at(near);
+
+  const pill = page.locator('#trip-pill.is-away .tp-dest');
+  const depth = () => page.evaluate(() => window.__tpbus.navigation.stack.length);
+  const tripTo = () => page.evaluate(() => window.__tpbus.tripState?.destination.name ?? null);
+  const onScreen = s => page.waitForFunction(k => window.__tpbus.screen === k, s, { timeout: 10000 });
+  const start = async station => {
+    await page.evaluate(to => window.__tpbus.openPlan(to), S[station]);
+    await page
+      .locator('#plan-sheet .pl-state-btn[data-act="locate"]')
+      .click({ timeout: 1500 })
+      .catch(() => {});
+    await page.locator('#plan-sheet .pl-start').waitFor({ timeout: 60000 });
+    await page.waitForFunction(() => window.__tpbus.planView?.status === 'live', null, { timeout: 60000 });
+    await page.locator('#plan-sheet .pl-start').click();
+    await page.locator('#trip-sheet .tp-panel').waitFor();
+    assert.equal(await tripTo(), S[station].name);
+  };
+  const browserBack = () => page.evaluate(() => history.back());
+  const endTrip = async () => {
+    await page.locator('#trip-pill:not(.is-away) .tp-end').click();
+    await page.waitForFunction(() => !window.__tpbus.tripState);
+  };
+
+  // ---- Over the map: one Back shows the map, and the trip goes on.
+  await start('A12');
+  await page.locator('#trip-pill .tp-end').focus();
+  await browserBack();
+  await onScreen('map');
+  await pill.waitFor();
+  assert.equal(await tripTo(), S.A12.name, 'Back must not end the trip');
+  assert.match(await pill.getAttribute('aria-label'), /^Back to trip: .+, arriving ~\d\d:\d\d$/);
+  // A keyboard or a screen reader that was in the trip is on the way back to it.
+  await page.waitForFunction(() => document.activeElement?.matches('#trip-pill.is-away .tp-dest'));
+  const box = await pill.boundingBox();
+  const search = await page.locator('#searchbox').boundingBox();
+  assert.ok(box.y >= search.y + search.height, `the pill is under the search box: ${JSON.stringify([box, search])}`);
+  assert.ok(box.height >= 44, 'a full tap target');
+  assert.ok(await page.locator('#menubtn').isVisible(), 'the map has its own controls');
+  // The pill goes back to it, and Back to the map again: no history piles up.
+  for (let i = 0; i < 2; i++) {
+    await pill.click();
+    await onScreen('plan');
+    await page.locator('#trip-sheet .tp-panel').waitFor();
+    assert.equal(await depth(), 1);
+    assert.equal(await page.locator('#trip-pill .tp-end').isVisible(), true);
+    // Android's own Back asks the page first: taken, and the same thing.
+    const taken = await page.evaluate(() => !window.dispatchEvent(new CustomEvent('tpbus:android-back', { cancelable: true })));
+    assert.equal(taken, true, "Android's Back stays in the app");
+    await onScreen('map');
+    await pill.waitFor();
+    assert.equal(await depth(), 0);
+  }
+  // Full-screen search has the whole screen.
+  await page.locator('#q').click();
+  await page.waitForFunction(() => document.body.classList.contains('search-full'));
+  assert.equal(await pill.isVisible(), false, 'no pill over search');
+  // The keys go first, then search, as ever.
+  for (let i = 0; i < 3 && !(await pill.isVisible()); i++) {
+    await browserBack();
+    await page.waitForTimeout(500);
+  }
+  await pill.waitFor();
+  assert.equal(await tripTo(), S.A12.name);
+  // ✕ after coming back ends it, on the map.
+  await pill.click();
+  await onScreen('plan');
+  await endTrip();
+  await onScreen('map');
+  assert.equal(await page.locator('#trip-pill').isVisible(), false);
+
+  // ---- Over a stop: Back lands there, the pill in the search box's place and clear of ⋯.
+  await page.evaluate(() => window.__tpbus.selectPlace(window.__tpbus.places[0].id));
+  await onScreen('stop');
+  await start('A12');
+  await browserBack();
+  await onScreen('stop');
+  await pill.waitFor();
+  await page.waitForFunction(() => document.getElementById('top').classList.contains('bar-away'));
+  const over = await pill.boundingBox();
+  const menu = await page.locator('#menubtn').boundingBox();
+  assert.ok(over.y < 20 && over.x + over.width <= menu.x, `clear of ⋯: ${JSON.stringify([over, menu])}`);
+  // Under it on the way back: the same frame, not another.
+  await pill.click();
+  await onScreen('plan');
+  assert.equal(await depth(), 2);
+  await browserBack();
+  await onScreen('stop');
+
+  // ---- Another plan meanwhile leaves the trip alone; its place is not the trip's.
+  await page.evaluate(to => window.__tpbus.openPlan(to), S.BL12);
+  await onScreen('plan');
+  await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'BL12');
+  assert.equal(await page.locator('#trip-pill').isVisible(), false, 'no pill over the planner');
+  assert.equal(await tripTo(), S.A12.name);
+  await browserBack();
+  await onScreen('stop');
+  await pill.waitFor();
+
+  // ---- The last train goes without the rider: the pill says it, once aloud.
+  const far = { lat: S.A1.lat + 0.0055, lon: S.A1.lon };
+  await at(far, 36);
+  await page.waitForFunction(
+    () => /Last train has left/.test(document.querySelector('#trip-pill.is-away .tp-msg')?.textContent ?? ''),
+    null,
+    {
+      timeout: 45000,
+    },
+  );
+  assert.equal(await page.locator('#trip-pill + [role="status"]').textContent(), 'Last train has left');
+  await pill.click();
+  await page.locator('#trip-sheet [data-act="again"]').click();
+  await page.waitForFunction(() => !window.__tpbus.tripState && window.__tpbus.planView?.trip.to?.station === 'A12');
+
+  // ---- Another Start replaces the trip.
+  await page.evaluate(() => window.__tpbus.back());
+  await onScreen('stop');
+  await at(S.BL12);
+  await start('BL11');
+  await browserBack();
+  await onScreen('stop');
+  await start('G12');
+  await browserBack();
+  await onScreen('stop');
+  await page.waitForFunction(() => /Back to trip/.test(document.querySelector('#trip-pill .tp-dest')?.getAttribute('aria-label') ?? ''));
+  assert.equal(await tripTo(), S.G12.name);
+  assert.ok((await pill.textContent()).includes(S.G12.name), 'the pill is of the new trip');
+  assert.deepEqual(errors, []);
+  console.log('trip-back: ok');
+} finally {
+  await browser.close();
+}

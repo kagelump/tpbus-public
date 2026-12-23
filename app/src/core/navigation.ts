@@ -131,8 +131,8 @@ export interface PlanFrame {
   departAt: number | null;
   /** The option shown, by its key (features/plan `OptionRow.key`); null: the first. */
   selectedKey: string | null;
-  /** The rider started the trip (features/trip): the sheet follows it instead of listing options. */
-  trip?: boolean;
+  /** The started trip (features/trip) this frame shows, by its number: the sheet follows it instead of listing options, while it runs. */
+  trip?: number;
   detent: Detent;
   camera: CameraSnapshot;
 }

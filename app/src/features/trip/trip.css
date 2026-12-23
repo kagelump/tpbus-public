@@ -59,6 +59,54 @@
   font-size: 17px;
   color: #2b3238;
 }
+/* Over another screen (the map, a stop, a route): one button back to the trip, under the search box, or in its place once that is away. Under
+   the sheets (40), and clear of a map hint and the compass. */
+#trip-pill.is-away {
+  top: max(var(--safe-top) + 64px, var(--compass-top, 0px));
+  z-index: 39;
+  justify-content: flex-start;
+}
+#top.bar-away ~ #trip-pill.is-away {
+  top: calc(var(--safe-top) + 8px);
+}
+#top.bar-away ~ #trip-pill.is-away,
+body:has(#compass:not([hidden])) #trip-pill.is-away {
+  right: calc(env(safe-area-inset-right) + 66px);
+}
+body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away {
+  display: none;
+}
+#trip-pill.is-away .tp-dest {
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 22px;
+  color: inherit;
+  font-family: inherit;
+  text-align: start;
+}
+/* The largest text leaves the name no room beside the time: the name stays. */
+html[data-text='xl'] #trip-pill.is-away .tp-eta {
+  display: none;
+}
+#trip-pill.is-away .tp-go {
+  color: var(--muted, #5b6670);
+}
+#trip-pill .tp-msg {
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3; /* two but for the largest text on a small phone */
+}
+#trip-pill .tp-dest.is-warn,
+#trip-pill .is-warn :is(.tp-flag, .tp-go) {
+  color: #a2520f;
+}
+#trip-pill .tp-dest.is-warn {
+  background: #fbeccb;
+}
 #trip-sheet .tp-panel {
   padding: 4px 18px calc(10px + env(safe-area-inset-bottom));
   display: flex;
