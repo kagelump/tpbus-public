@@ -16,6 +16,7 @@ import { findJdk21 } from '../../scripts/lib.mjs';
 import { android, androidAvailable, ios, iosAvailable, listFiles, maestroBin, sh } from './lib/devices.mjs';
 import { basemapFailures } from './lib/app-log.mjs';
 import { decodePng, detailShare, MAP_DRAWN_MIN_DETAIL } from './lib/png.mjs';
+import { layTestRegion } from './lib/region.mjs';
 import {
   bumpPatch,
   recordedFeeds,
@@ -158,6 +159,7 @@ if (!o['skip-build'] && platforms.length) {
         }
         say(`${t} ${variant}: the ${os} app`);
         web(flags);
+        if (variant === 'replay') layTestRegion('dist'); // the regional-stops flow's; the other flows stay in Taipei
         sh('npx', ['--no-install', 'cap', 'copy', os], { stdio: 'ignore' });
         if (variant === 'replay') {
           // The updater must download from the replay server's plain http (lib/replay.mjs); the next `cap copy` restores the config.

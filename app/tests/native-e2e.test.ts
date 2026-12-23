@@ -434,6 +434,7 @@ describe('native gate replay', () => {
   it('runs the replay flows on the replay build only, from phases that exist', () => {
     const replayFlows = FLOWS.filter((f: { replay?: object }) => f.replay);
     expect(replayFlows.map((f: { name: string }) => f.name)).toEqual([
+      'regional-stops',
       'dataset-refresh',
       'dataset-recover',
       'dataset-interrupted',

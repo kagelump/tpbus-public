@@ -1,4 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error plain .mjs script, no types
+import { stopCatalogFromSeed } from '../scripts/seed-build.mjs';
 import { buildStopCatalog, placeVisitWeight } from '../src/core/stop-catalog';
 import type { StaticIndex, StopLocation } from '../src/core/types';
 
@@ -57,4 +60,12 @@ describe('buildStopCatalog', () => {
     const place = { id: 'p', name: 'x', lat: 0, lon: 0, locations: [loc('tpe:1', 'x', 0, 0), loc('tpe:3', 'x', 0, 0)] };
     expect(placeVisitWeight(idx, place)).toBe(3);
   });
+});
+
+it('the catalog in the iOS app is the one the bundled seed gives', () => {
+  const committed = JSON.parse(readFileSync('ios/App/App/stop-catalog.json', 'utf8'));
+  const { catalog } = stopCatalogFromSeed(readFileSync('public/seed-static.json.gz'));
+  // Another version: the seed or how places are grouped changed. Run `npx vite-node scripts/build-stop-catalog.mjs` and commit the file.
+  expect(committed.version).toBe(catalog.version);
+  expect(committed.sides.length).toBe(catalog.sides.length);
 });
