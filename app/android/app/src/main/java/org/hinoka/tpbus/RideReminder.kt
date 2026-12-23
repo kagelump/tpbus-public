@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -63,6 +64,8 @@ internal object RideMatcher {
     external fun fix(handle: Long, lon: Double, lat: Double, accuracy: Double, at: Double, now: Double, speed: Double, heading: Double): DoubleArray
     /** When the alert goes out without another good fix, on the ride's clock; 0: it is not waiting for one. */
     external fun alertBy(handle: Long): Double
+    /** Seconds to the stop for the rider to read, as of the latest fix; negative: not known. */
+    external fun secondsLeft(handle: Long): Double
     /** That alert, in `fix`'s form, once its time has come; else no alert. */
     external fun silent(handle: Long, now: Double): DoubleArray
 }
@@ -77,6 +80,7 @@ private const val OLD_TRACKING = "ride_reminder_tracking"
 private const val ALERT = "ride_reminder_alert"
 private const val EXTRA_SESSION = "org.hinoka.tpbus.RIDE_SESSION"
 private const val ACTION_STOP = "org.hinoka.tpbus.RIDE_STOP"
+private const val ACTION_WATCH = "org.hinoka.tpbus.RIDE_WATCH"
 private const val ACTION_OPEN = "org.hinoka.tpbus.RIDE_OPEN"
 private const val FOREGROUND_ID = 1421
 private const val ALERT_ID = 1422
@@ -201,7 +205,8 @@ private object RideRuntime {
     var openedListener: ((String) -> Unit)? = null
     private var lastWrite = 0L
 
-    fun init(context: Context) {
+    /** `tell`: the system started this process because the ride's was gone, not the rider by opening the app. */
+    fun init(context: Context, tell: Boolean = false) {
         if (::app.isInitialized) return
         app = context.applicationContext
         file = AtomicFile(File(app.noBackupFilesDir, "ride-reminder-v1.json"))
@@ -209,11 +214,44 @@ private object RideRuntime {
             val saved = JSONObject(file.readFully().decodeToString())
             Ride(saved.getJSONObject("config"), saved.getJSONObject("status"))
         }.getOrNull()
-        // A session from a process that ended: no notification (this runs at every launch).
+        // A session from a process that ended (this runs at every launch).
         current?.takeIf { it.active }?.let { ride ->
-            RideReminderPolicy.endingAtLaunch(ride.status.optString("state"), ride.status.optString("notificationSubmission"), ride.expires, nowMs())
+            runCatching { notificationManager(app).cancel(FOREGROUND_ID) } // the ride's card, should it have outlived its process
+            RideReminderPolicy.endingAtLaunch(
+                ride.status.optString("state"), ride.status.optString("notificationSubmission"), ride.expires, nowMs(), tell && !stoppedByRider(),
+            )
                 ?.let { terminal(ride, it.state, it.reason, it.submission, it.announce) }
         }
+    }
+
+    private fun stoppedByRider(): Boolean {
+        if (Build.VERSION.SDK_INT < 30) return false
+        // Newest first; the WebView's own processes are listed too.
+        val ends = runCatching { app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 10) }.getOrNull()
+        val end: ApplicationExitInfo = ends?.firstOrNull { it.processName == app.packageName } ?: return false
+        return RideReminderPolicy.stoppedByRider(end.reason, end.description)
+    }
+
+    private fun watchIntent() = PendingIntent.getBroadcast(
+        app, 0, Intent(app, RideWatch::class.java).setAction(ACTION_WATCH), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /** Asks the system to start [RideWatch] in a while, whether or not this process still lives. Inexact, so it needs no permission. */
+    private fun watch() {
+        runCatching {
+            app.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + RideReminderPolicy.WATCH_EVERY_MS, watchIntent(),
+            )
+        }
+    }
+
+    private fun endWatch() { runCatching { app.getSystemService(AlarmManager::class.java).cancel(watchIntent()) } }
+
+    /** Sets the next check while the ride is tracked. An active ride that nothing tracks is over. */
+    fun checkWatch() {
+        checkExpiry()
+        val ride = current?.takeIf { it.active } ?: return
+        if (service != null) watch() else terminal(ride, "failed", "session-interrupted")
     }
 
     fun persist(ride: Ride): Boolean {
@@ -252,6 +290,7 @@ private object RideRuntime {
         clearProgress(ride)
         ride.free()
         persist(ride)
+        endWatch()
         service?.endTracking()
         listener?.invoke(ride.status)
         if (RideReminderPolicy.announcesEnd(state, why, announce, inForeground())) announceEnd(ride, state == "missed")
@@ -540,6 +579,18 @@ class RideReminderPlugin : Plugin() {
     private fun ui(action: () -> Unit) = activity.runOnUiThread { RideRuntime.init(context); action() }
 }
 
+/**
+ * The ride's watch: an alarm the system holds, so it comes even when the app's process has ended and the service was not started again
+ * (START_STICKY is the quick way, but some phones leave it out). Starting this process then ends the ride and tells the rider. Neither
+ * comes after a force stop, which also drops the app's alarms, or a restart of the phone.
+ */
+class RideWatch : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        RideRuntime.init(context, tell = true)
+        RideRuntime.checkWatch()
+    }
+}
+
 class RideReminderService : Service() {
     private val locations get() = LocationService.get(this)
     private val locationLease = Any()
@@ -568,7 +619,8 @@ class RideReminderService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        RideRuntime.init(this)
+        // The process is new only when the system restarts the service after the ride's process ended (START_STICKY).
+        RideRuntime.init(this, tell = true)
         RideRuntime.service = this
         ensureChannels(this)
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -582,12 +634,12 @@ class RideReminderService : Service() {
             RideRuntime.current?.takeIf { it.active && it.id == id && owner == id }
                 ?.let { RideRuntime.terminal(it, "cancelled") }
             if (!foreground) stopSelf(startId)
-            return START_NOT_STICKY
+            return keep()
         }
         val pending = RideRuntime.pending?.takeIf { it.first.id == id }
         if (pending == null) {
             if (!foreground) stopSelf(startId)
-            return START_NOT_STICKY
+            return keep()
         }
         RideRuntime.pending = null
         val (candidate, call) = pending
@@ -606,7 +658,7 @@ class RideReminderService : Service() {
             if (previous == null) endTracking()
             else if (!runCatching { promote(previous) }.isSuccess) RideRuntime.terminal(previous, "failed", "start-failed")
             call.resolve(reason(failed))
-            return START_NOT_STICKY
+            return keep()
         }
         previous?.free()
         // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
@@ -624,10 +676,17 @@ class RideReminderService : Service() {
         }
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.postDelayed(expire, (candidate.expires - nowMs()).coerceAtLeast(0))
+        RideRuntime.checkWatch()
         call.resolve(response(candidate.status))
         RideRuntime.listener?.invoke(candidate.status)
-        return START_NOT_STICKY
+        return keep()
     }
+
+    /**
+     * While a ride is tracked, the system starts the service again if it ends the process. The new one cannot go on with the ride: Android
+     * lets no service started from the background read the location. It tells the rider (`RideRuntime.init`) and stops.
+     */
+    private fun keep() = if (foreground) START_STICKY else START_NOT_STICKY
 
     private fun tap(ride: Ride): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).setAction(ACTION_OPEN)
@@ -892,6 +951,9 @@ class RideReminderService : Service() {
         // Published on the wall clock, which the card and the page compare it with; only the matcher uses the ride clock.
         ride.status.put("lastFixAtMs", fixTime + (nowMs() - rideNowMs()))
         for ((key, value) in progress.values) ride.status.put(key, value)
+        // The rider reads the steady estimate; the one at the bus's present speed only sets the sampling below.
+        val left = RideMatcher.secondsLeft(ride.handle)
+        if (left >= 0) ride.status.put("estimatedSeconds", left) else ride.status.remove("estimatedSeconds")
         val wanted = RideReminderPolicy.samplingIntervalMs(state, r)
         if (wanted != interval) ride.trace?.write(JSONObject().put("k", "sampling").put("at", nowMs()).put("intervalMs", wanted))
         if (wanted != interval && !runCatching { subscribe(wanted) }.isSuccess) {

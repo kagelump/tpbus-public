@@ -215,6 +215,23 @@ class RideReminderPolicyTest {
         assertFalse(p.announcesEnd("expired", null, announce = true, foreground = false))
         // Otherwise the process ended mid-ride: interrupted, quietly (the journey bar says so when the app opens).
         assertEquals(Ending("failed", "session-interrupted", announce = false), p.endingAtLaunch("tracking", "none", 1001, 1000))
+        // Unless the system started the app because the ride's process was gone: then a notification says so.
+        val told = p.endingAtLaunch("tracking", "none", 1001, 1000, tell = true)!!
+        assertEquals(Ending("failed", "session-interrupted", announce = true), told)
+        assertTrue(p.announcesEnd(told.state, told.reason, told.announce, foreground = false))
+        // Never for a ride that was over, nor when the alert may have gone out.
+        for (state in listOf("alerted", "cancelled", "expired", "missed", "failed")) assertNull(state, p.endingAtLaunch(state, "submitted", 9999, 1000, tell = true))
+        assertFalse(p.endingAtLaunch("approaching", "pending", 9999, 1000, tell = true)!!.announce)
+    }
+
+    @Test fun stoppingTheAppFromTheSystemsListTurnsTheReminderOff() {
+        assertTrue(p.stoppedByRider(10, "fully stop org.hinoka.tpbus/0 by user request"))
+        // Anything else is a ride lost: an update, a swipe on some phones, low memory, a crash.
+        assertFalse(p.stoppedByRider(10, "stop org.hinoka.tpbus due to installPackageLI"))
+        assertFalse(p.stoppedByRider(10, "remove task"))
+        assertFalse(p.stoppedByRider(10, null))
+        assertFalse(p.stoppedByRider(3, null))
+        assertFalse(p.stoppedByRider(2, "fully stop org.hinoka.tpbus/0 by user request"))
     }
 
     @Test fun ridesCountTheirFixesForFieldTelemetry() {

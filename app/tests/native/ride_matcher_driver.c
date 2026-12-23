@@ -7,6 +7,7 @@
      fix <lon> <lat> <accuracy> <timestamp> <now> <speed|nan> <bearing|nan>
                                                    -> "state reason alert lastPassed next remaining highConfidence"
      silent <now>                                  -> as `fix`: the alert that goes out without another good fix, once its time has come
+     left                                          -> the seconds left for the rider to read, or -1
      change <destination> <now>                    -> "1" or "0"
    Build: cc -std=c99 -Wall -Wextra -Werror native/ride-reminder/matcher.c tests/native/ride_matcher_driver.c -lm */
 #include "../../native/ride-reminder/matcher.h"
@@ -56,6 +57,9 @@ int main(void) {
             if (scanf("%lf", &now) != 1 || !m) return 2;
             RideMatchResult r = ride_matcher_silent(m, now);
             printf("%d %d %d %d %d %d %d\n", r.state, r.reason, r.alert, r.last_passed, r.next, r.remaining, r.high_confidence ? 1 : 0);
+        } else if (!strcmp(cmd, "left")) {
+            if (!m) return 2;
+            printf("%.1f\n", ride_matcher_seconds_left(m));
         } else if (!strcmp(cmd, "change")) {
             int destination;
             double now;

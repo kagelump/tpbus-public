@@ -373,6 +373,12 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
       } else if (phase.resetWebView) {
         out += `[runner ${clock()}] kill the WebView content process\n`;
         await driver.resetWebView(dev);
+      } else if (phase.kill) {
+        out += `[runner ${clock()}] kill the app's process\n`;
+        await driver.kill(dev);
+      } else if (phase.stopApp) {
+        out += `[runner ${clock()}] stop the app from the list of active apps\n`;
+        await driver.stopApp(dev);
       } else if (phase.launch) {
         out += `[runner ${clock()}] launch the app\n`;
         since = Date.now();
