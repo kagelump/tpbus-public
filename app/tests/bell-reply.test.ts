@@ -276,7 +276,7 @@ describe('a refusal fixed in Settings', () => {
         expect(bellReplyText(reply, 'en', false, platform)).toMatch(
           /^The alert isn’t on: [A-Z].*If the alert is still off when you come back, tap the bell again\.$/,
         );
-        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*。回來後若仍未開啟，再點一次鈴鐺。$/);
+        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*。回來後若鈴鐺仍未開啟，再點一次。$/);
       }
     // iOS refuses with notifications allowed when every alert style is off; Android when one of the ride's channels is off.
     expect(bellReplyText('permission-notification', 'en', false, 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
@@ -353,14 +353,19 @@ describe('a refusal fixed in Settings', () => {
       const announce = vi.fn();
       const { ui, runtime, journeyState, row } = mount({ problem }, true, 2, { scrollList: move => move(), announce });
       let on = false;
+      /** The session's status is in, after the start answered: the order the phones have. */
+      const statusIn = async () => {
+        on = true;
+        journeyState.set({ ...journeyState.get() });
+        await new Promise(r => setTimeout(r, 60));
+      };
       let reread = () => {};
       let started = (_: JourneyProblem | null) => {};
       const bell = vi.fn(
         () =>
           new Promise<void>(resolve => {
             started = refusal => {
-              on = !refusal;
-              journeyState.set({ ...journeyState.get(), problem: refusal });
+              journeyState.set({ ...journeyState.get(), problem: refusal, starting: undefined });
               resolve();
             };
           }),
@@ -384,6 +389,9 @@ describe('a refusal fixed in Settings', () => {
         await vi.waitFor(() => expect(bell).toHaveBeenCalled());
         started(refusal);
         await new Promise(r => setTimeout(r, 60));
+        if (refusal) return;
+        expect(row(2).querySelector('.rr-why')?.textContent).toBe('Turning the alert on…');
+        await statusIn();
       };
       return { row, bell, button, announce, start, line: () => row(2).querySelector('.rr-why')?.textContent };
     }
@@ -411,6 +419,20 @@ describe('a refusal fixed in Settings', () => {
       expect(line()).toBe('The alert is already on. To turn it off, tap the bell again.');
       button().click();
       expect(bell).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives the bell back when nothing answers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { row, button, line } = await returned();
+        expect(line()).toBe('Turning the alert on…');
+        vi.advanceTimersByTime(15_000);
+        expect(line()).toMatch(/^The alert isn’t on: /);
+        expect(button().getAttribute('aria-busy')).toBeNull();
+        expect(row(2).querySelector('[data-ride-action="settings"]')).not.toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('takes a later tap as off', async () => {

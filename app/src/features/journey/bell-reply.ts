@@ -91,6 +91,10 @@ export function flash(inline: HTMLElement) {
 
 /** How long after the alert came on by itself a tap on its bell is still the refusal's "tap the bell again". */
 const FOLLOWED_MS = 10_000;
+/** Turning the alert on for longer than this is said to a screen reader too. */
+const SLOW_MS = 2_000;
+/** With nothing starting and no answer for this long, the bell is the rider's again. */
+const LIMIT_MS = 15_000;
 
 /**
  * One refusal whose Open Settings the rider tapped, until the next bell tap. Back in the app the bell is tapped again for them, so a
@@ -104,6 +108,7 @@ export class SettingsReturn {
   /** Until when a tap on the bell of the alert just turned on is answered, not taken for "off"; 0 once one was. */
   private until = 0;
   private tapped = false;
+  private done = () => {};
 
   constructor(
     private readonly problem: JourneyProblem,
@@ -134,8 +139,37 @@ export class SettingsReturn {
     this.page.paint();
     // Open Settings had the focus and is gone: the bell takes it.
     if (focused) this.row()?.querySelector<HTMLElement>('.rr-bell')?.focus({ preventScroll: true });
+    // The journey's state says how it ends, not the start's answer: native publishes the new status right after it answers, and that
+    // read replaces the answer's own, so the alert can come on a moment after the start has settled.
+    const stop = journey.state.subscribe(() => this.settle());
+    const slow = setTimeout(() => this.page.announce?.(backText(this.page.language(), true, false)), SLOW_MS);
+    const over = () => {
+      // A start still running keeps its bell busy anyway.
+      if (journey.state.get().starting) limit = setTimeout(over, LIMIT_MS);
+      else this.finish();
+    };
+    let limit = setTimeout(over, LIMIT_MS);
+    this.done = () => {
+      stop();
+      clearTimeout(slow);
+      clearTimeout(limit);
+    };
     await journey.session.reconcile();
+    if (!this.turning) return;
     if (showing() && !this.on()) await journey.bell(problem.occurrence);
+    // Nothing is starting: the alert was on already, the tap was dropped, or the rider is on another route by now.
+    if (this.turning && !journey.state.get().starting && (showing() || !this.inView())) this.finish();
+    else this.settle();
+  }
+
+  /** The alert is on, or the start was refused (a new problem): the return is over. */
+  private settle() {
+    const now = this.journey.state.get().problem;
+    if (this.turning && (this.on() || (now && now !== this.problem))) this.finish();
+  }
+
+  private finish() {
+    this.done();
     this.turning = false;
     if (this.on()) {
       this.until = Date.now() + FOLLOWED_MS;
@@ -160,15 +194,16 @@ export class SettingsReturn {
     return true;
   }
 
-  /** Whether the alert is on for this stop, on the route in view. */
-  private on() {
+  private inView() {
     const view = this.page.view(),
       { key, occurrence } = this.problem;
-    return (
-      !!view &&
-      stopKey({ routeId: view.detail.routeId, direction: view.direction, lang: this.page.language() }, occurrence) === key &&
-      this.journey.destination(view.detail, view.direction) === occurrence
-    );
+    return !!view && stopKey({ routeId: view.detail.routeId, direction: view.direction, lang: this.page.language() }, occurrence) === key;
+  }
+
+  /** Whether the alert is on for this stop, on the route in view. */
+  private on() {
+    const view = this.page.view();
+    return this.inView() && this.journey.destination(view!.detail, view!.direction) === this.problem.occurrence;
   }
 
   private row() {

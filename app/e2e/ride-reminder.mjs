@@ -119,6 +119,7 @@ try {
   assert.equal(await bar.isVisible(), false);
   assert.equal(await page.locator('dialog[open]').count(), 0, 'no dialog');
   await inline.locator('[data-ride-action="settings"]').click();
+  await sim(() => window.__tpbusRideSim.nativeOrder(20)); // until the reload below
   // Back in the app the alert turns itself on, and the line under the stop says so. A tap that still follows "tap the bell again" is
   // answered and leaves it on; the next one turns it off.
   await page.evaluate(() => {
