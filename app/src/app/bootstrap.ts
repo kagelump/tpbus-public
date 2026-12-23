@@ -1290,7 +1290,7 @@ export function bootstrap(env: AppEnv): void {
     rkFor = null;
     // Favourites saved under a New Taipei side that this index folds into the Taipei side of the same kerb follow it.
     const ix = catIndex();
-    if (ix) homeStore.followAliases(ix.locationAliases, id => Object.hasOwn(ix.locations, id));
+    if (ix) homeStore.followAliases(ix.locationAliases, id => Object.hasOwn(ix.locations, id), ix.sources);
     tlog('  setIndex: places', undefined, { places: catPlaces().length });
     // The map's places with the new index's weights, in the same task: the only catalog writer, so no index change goes without one.
     const tMap = nowMs();
