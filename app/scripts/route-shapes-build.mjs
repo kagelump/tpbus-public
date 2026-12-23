@@ -3,7 +3,7 @@
 // file I/O and timing, so tests/route-shapes-build.test.ts can pin the output on a small fixture.
 // © OpenStreetMap contributors, ODbL. Geometry is derived from OSM and the stop sequences, not surveyed.
 import { geometryFingerprint, staleLaneKeys } from './route-lane-tags.mjs';
-import { encodePattern, hashIds, staleOverlayKeys } from '../src/core/geometry/roadshapes.ts';
+import { encodePattern, fitsStops, hashIds, staleOverlayKeys } from '../src/core/geometry/roadshapes.ts';
 
 /** Remove top-level pattern entries `"key":{...}` from compact JSON text without re-serialising the rest. */
 export function dropKeys(text, keys) {
@@ -39,17 +39,33 @@ export const shapesFile = src => (src === 'tpe' ? 'route-shapes.json' : `route-s
 export const learnedFile = src => (src === 'tpe' ? 'route-shapes-learned.json' : `route-shapes-learned-${src}.json`);
 
 /**
+ * For a `--changed` run: the patterns of a city's shipped bundle that still fit the index's stop lists, so they are kept as they are.
+ * Rebuilding them could only change their line for reasons other than the stops (a newer road rule), and would drop their learned overlay.
+ */
+export const keptPatterns = (bundle, index) =>
+  Object.fromEntries(
+    Object.entries(bundle?.patterns ?? {}).filter(([k, e]) => Object.hasOwn(index.sequences, k) && fitsStops(e, index.sequences[k])),
+  );
+
+/** `keep` and the newly routed patterns as one map, in the index's order. */
+export const joinPatterns = (index, keep, routed) =>
+  Object.fromEntries(Object.keys(index.sequences).flatMap(k => ((routed[k] ?? keep[k]) ? [[k, routed[k] ?? keep[k]]] : [])));
+
+/** The shipped overlay's keys whose base pattern was rebuilt or is gone, for a `--changed` run (every other key keeps its base as it was). */
+export const unkeptLearnedKeys = (overlay, keep) => Object.keys(overlay.patterns).filter(k => !Object.hasOwn(keep, k));
+
+/**
  * Route every pattern of `index.sequences` whose namespace is in `sources` (or only the key `only`) over `router` (a RoadRouter), using a
- * pattern's GPS hint when its stop hash still matches. `lanes` is the lane-input map to fill (the old one for an `--only` run, else empty);
+ * pattern's GPS hint when its stop hash still matches. Keys in `skip` are left out. `lanes` is the lane-input map to fill (the old one for an `--only` run, else empty);
  * `laneTags` is route-lane-tags' laneConstraints(roads). Returns the encoded patterns per source, `lanes`, the totals and the patterns that
  * are more than 30% chord.
  */
-export function routePatterns({ router, laneTags, index, hints = {}, sources, only = '', lanes = {} }) {
+export function routePatterns({ router, laneTags, index, hints = {}, sources, only = '', lanes = {}, skip = {} }) {
   const bySource = Object.fromEntries([...sources].map(x => [x, {}])),
     tot = { patterns: 0, skipped: 0, pairs: 0, routed: 0, contra: 0, chord: 0, long: 0, allChord: 0 },
     worst = [];
   for (const [key, seq] of Object.entries(index.sequences)) {
-    if (!sources.has(key.split(':')[0]) || (only && key !== only)) continue;
+    if (!sources.has(key.split(':')[0]) || (only && key !== only) || Object.hasOwn(skip, key)) continue;
     const stops = seq.map(v => index.locations[v.locationId]);
     if (stops.some(l => !l || !Number.isFinite(l.lat) || !Number.isFinite(l.lon))) {
       tot.skipped++;

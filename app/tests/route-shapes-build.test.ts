@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   dropKeys,
+  joinPatterns,
+  keptPatterns,
   lanesBundle,
   learnedFile,
   routePatterns,
@@ -8,6 +10,7 @@ import {
   shapesFile,
   shapesReport,
   staleLearnedKeys,
+  unkeptLearnedKeys,
   // @ts-expect-error plain .mjs script, no types
 } from '../scripts/route-shapes-build.mjs';
 import { laneConstraints } from '../scripts/route-lane-tags.mjs';
@@ -107,5 +110,22 @@ describe('bundles and report', () => {
     const moved = structuredClone(a.bySource.tpe);
     moved['tpe:R1:0'].p = moved['tpe:R1:1'].p;
     expect(staleLearnedKeys(oldBase, shapesBundle('tpe', moved, 's'), overlay, a.lanes, a.lanes)).toEqual(['tpe:R1:0']);
+  });
+});
+
+describe('a --changed run', () => {
+  it('routes only the patterns whose stops changed and keeps the others as shipped', () => {
+    const index = twoCityIndex();
+    const shipped = route().bySource.tpe;
+    const cut = { ...index, sequences: { ...index.sequences, 'tpe:R1:0': index.sequences['tpe:R1:0']!.slice(1) } };
+    const keep = keptPatterns({ patterns: { ...shipped, 'tpe:gone:0': shipped['tpe:R1:1'] } }, cut);
+    expect(Object.keys(keep)).toEqual(['tpe:R1:1']);
+    const { bySource } = route({ index: cut, sources: new Set(['tpe']), skip: keep });
+    expect(Object.keys(bySource.tpe)).toEqual(['tpe:R1:0']);
+    const all = joinPatterns(cut, keep, bySource.tpe);
+    expect(Object.keys(all)).toEqual(['tpe:R1:0', 'tpe:R1:1']);
+    expect(all['tpe:R1:1']).toBe(shipped['tpe:R1:1']);
+    expect(all['tpe:R1:0'].s.length).toBe(shipped['tpe:R1:0'].s.length - 1);
+    expect(unkeptLearnedKeys({ patterns: { 'tpe:R1:0': {}, 'tpe:R1:1': {} } }, keep)).toEqual(['tpe:R1:0']);
   });
 });
