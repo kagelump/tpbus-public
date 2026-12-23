@@ -46,26 +46,27 @@ export function searchResultsStatus(
 }
 
 /** `walkMin`: minutes on foot to each hit, from the search session's fix; rows without one show none. */
+/** `stations`: the MRT stations' rows, drawn before the hit at `at`. */
 /** `none`: the query, for the one line and hint shown when nothing matched, or the line under the results while other cities load. */
 export function renderSearchResultsHtml(
   hits: readonly SearchHit[],
   lang: Lang = DEFAULT_LANG,
   walkMin?: WalkMinutesFor,
   none: NoResults = { q: '' },
+  stations?: { html: string; at: number },
 ): string {
   if (!hits.length)
     return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.')}</small>`}</li>`;
   let walked = false;
-  const rows = hits
-    .map((h, i) => {
-      const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
-      const w = walkMin?.(h) ?? null;
-      walked ||= w !== null;
-      return `<li${h.kind === 'route' ? ' class="r"' : ''}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}${h.kind === 'place' && h.dropOffOnly ? ' dropoff' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button></li>`;
-    })
-    .join('');
+  const rows = hits.map((h, i) => {
+    const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
+    const w = walkMin?.(h) ?? null;
+    walked ||= w !== null;
+    return `<li${h.kind === 'route' ? ' class="r"' : ''}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}${h.kind === 'place' && h.dropOffOnly ? ' dropoff' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button></li>`;
+  });
+  if (stations) rows.splice(stations.at, 0, stations.html);
   const note = walked ? tr(lang, '。', '. ') + walkNote(lang) : '';
   // Some matched, but a city still loading may hold more (and better) ones.
   const more = none.loading ? `<li class="none">${esc(noResultsLine(none, lang))}</li>` : '';
-  return rows + more + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>`;
+  return rows.join('') + more + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>`;
 }

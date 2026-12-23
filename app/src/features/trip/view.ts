@@ -31,20 +31,22 @@ const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hid
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
-function rowHtml(r: RowView, first: boolean): string {
+function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
   const num =
     t.kind === 'live'
       ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>`
-      : `<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
+      : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span></li>`;
+  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
+    r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
+  }</li>`;
 }
 
-const rowsHtml = (rows: readonly RowView[]) =>
-  rows.length ? `<ol class="tp-rows">${rows.map((r, i) => rowHtml(r, i === 0)).join('')}</ol>` : '';
+const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
+  rows.length ? `<ol class="tp-rows">${rows.map((r, i) => rowHtml(r, i === 0, lang)).join('')}</ol>` : '';
 
 const PIN = '<span class="tp-pin" aria-hidden="true"></span>';
 const WALKER = '<span class="tp-walk" aria-hidden="true">🚶</span>';
@@ -72,17 +74,17 @@ function nowHtml(n: TripNow, lang: Lang): string {
       const stop = n.reason !== 'origin' || n.exit ? `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>` : '';
       return `<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
         tr(lang, '現在開始', 'Start now'),
-      )}</span></button></div>${stop}${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)}`;
+      )}</span></button></div>${stop}${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)}`;
     }
     case 'walk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
         n.minutes,
       )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span></div></div>${
-        n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows)
+        n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
       }`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows)}`;
+      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -138,7 +140,15 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
     const w = s.ride.when;
     if (shown || (away && w?.kind === 'live')) return { ...s, ride: { ...s.ride, when: null } };
     // Minutes from the trip's start go stale under way: the timetable's clock time does not.
-    return w?.kind === 'sched' ? { ...s, ride: { ...s.ride, when: { kind: 'at' as const, clock: w.clock, listed: true as const } } } : s;
+    return w?.kind === 'sched'
+      ? {
+          ...s,
+          ride: {
+            ...s.ride,
+            when: { kind: 'at' as const, clock: w.clock, listed: true as const, ...(w.tight ? { tight: true as const } : {}) },
+          },
+        }
+      : s;
   });
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),

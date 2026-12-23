@@ -3,6 +3,7 @@
 // needs them (addressSources, then addPack and search again). v1 reads Taipei's and New Taipei's files only.
 import type { Lang } from '../core/i18n';
 import { addPack, readSource, type AddressLayer } from '../core/places/address-book';
+import { districtAt } from '../core/places/gazetteer';
 import { addressSources, searchPlaces, type AddressRank } from '../core/places/place-search';
 import { unpackPlaces, type Places, type WirePlaces } from '../core/places/transfer';
 import { placeRows, type PlaceRow, type PlaceState } from '../features/search/places';
@@ -85,6 +86,12 @@ export class PlaceSource {
     this.rankOf.set(key, rank);
     if (this.rankOf.size > 8) this.rankOf.delete(this.rankOf.keys().next().value!);
     return placeRows(p, searchPlaces(p.index, q, rank), lang, from);
+  }
+
+  /** The district a point is in (大安區, "Da'an District"); '' until the data is in, or outside Taiwan. */
+  district(lat: number, lon: number, lang: Lang): string {
+    const a = this.places && districtAt(this.places.gazetteer, Math.round(lat * 1e5), Math.round(lon * 1e5));
+    return a ? (lang === 'en' && a.nameEn) || a.name : '';
   }
 
   /** Load the house numbers an address query needs (`limit`: the search's); resolves true when any loaded (search again for the refined rows). */

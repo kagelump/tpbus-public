@@ -181,6 +181,8 @@ const WALK_WAIT_MS = 2500;
 /** The walking graph's transfers over a network's stops (core/walking buildTransfers). */
 type WalkTransfers = Parameters<typeof withWalkTransfers>[1];
 
+/** How often a plan opened before the stop catalog looks for it. */
+const INDEX_POLL_MS = 200;
 /** Walking transfers by the walking map: the straight-line limit's time plus a minute, and a detour's worth of metres. */
 const WALK_TRANSFER_MAX_S = walkSeconds(TRANSFER_MAX_M) + 60;
 const WALK_TRANSFER_MAX_M = TRANSFER_MAX_M * 1.3;
@@ -543,8 +545,14 @@ export class PlanController {
     if (apart < SAME_PLACE_M || sameKey) return this.s.set({ ...resolved, status: 'blocked', problem: 'same' });
     const close = apart < VERY_CLOSE_M ? { minutes: Math.max(1, Math.round(walkSeconds(apart) / 60)), metres: roundClose(apart) } : null;
 
-    // The stop catalog is still loading: stay on "planning" rather than throw.
-    if (!d.index()) return this.s.set({ ...resolved, status: 'loading', close });
+    // The stop catalog is still loading (the planner opened in the first moments of a launch): "planning" until it is in.
+    if (!d.index()) {
+      this.s.set({ ...resolved, status: 'loading', close });
+      while (!d.index()) {
+        await new Promise<void>(r => setTimeout(r, INDEX_POLL_MS));
+        if (run !== this.run) return;
+      }
+    }
     this.ensureFares();
     if (d.metro && !this.metro) {
       this.s.set({ ...resolved, status: 'loading', close });

@@ -35,7 +35,10 @@ const DATA: Record<string, { reason: string; texts?: readonly string[] }> = {
   },
   'core/pass-by.ts': { reason: 'the feed’s mark on points buses only drive past', texts: ['虛擬站'] },
   'core/search.ts': { reason: 'search folds 臺 to 台 before matching', texts: ['台'] },
-  'core/metro-station.ts': { reason: 'MRT station search folds 臺 to 台 before matching', texts: ['台'] },
+  'core/metro-station.ts': {
+    reason: 'MRT station search folds 臺 to 台, and finds the airport terminals’ source names by the name people say',
+    texts: ['台', '機場第', '桃園', '桃園國際'],
+  },
   'core/ty-eta.ts': {
     reason: 'Taoyuan bus site status text the app matches on (each becomes a status code; never shown as written)',
     texts: ['進站中', '即將進站', '尚未發車', '末班已過', '末班駛離', '今日未營運'],

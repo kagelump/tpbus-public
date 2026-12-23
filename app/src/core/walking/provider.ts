@@ -318,6 +318,12 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
   };
   /** Two snaps on pieces of the graph that do not join (unmapped gates, a missing bridge): only the straight estimate can say. */
   const apart = (a: Snap, b: Snap) => graph.component[p.edgeU[a.edge]!] !== graph.component[p.edgeU[b.edge]!];
+  /** Where a walk from (or to) a point may start: the nearest way, and one beside it when that way is a dead end there. */
+  const starts = (at: WalkPoint): Snap[] => {
+    const first = graph.snap(at.lat, at.lon);
+    const next = first && graph.besideDeadEnd(at.lat, at.lon, first);
+    return first ? (next ? [first, next] : [first]) : [];
+  };
   /** Routed targets need their snaps: prepare them for targets another provider made (the straight one, before the pack loaded). */
   const snapped = new WeakMap<WalkTargets, SnappedTargets>();
   const own = (t: WalkTargets): SnappedTargets => {
@@ -325,6 +331,33 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
     let st = snapped.get(t);
     if (!st) snapped.set(t, (st = new SnappedTargets(t.lat, t.lon, graph)));
     return st;
+  };
+
+  /** The walk between two snaps and its line, or null when it takes longer than maxS. */
+  const between = (a: Snap, b: Snap, from: WalkPoint, to: WalkPoint, maxS: number) => {
+    let best = direct(a, b, false),
+      bestNode = best < Infinity ? -1 : -2;
+    const eb = b.edge;
+    const h = (x: number) => graph.nodeMetresTo(x, b.lat, b.lon) / WALK_M_PER_S;
+    graph.search(
+      a,
+      maxS,
+      false,
+      (node, s) => {
+        if (s + h(node) >= best) return true;
+        if (node === p.edgeU[eb] || node === p.edgeV[eb]) {
+          const c = s + along(node, eb, b, false) + (opposite(a, b) ? SIDE_SWITCH_S : 0);
+          if (c < best) {
+            best = c;
+            bestNode = node;
+          }
+        }
+        return false;
+      },
+      h,
+    );
+    if (bestNode === -2 || best > maxS) return null;
+    return { walk: finish(a, b, bestNode, best, from, to, false), line: lineOf(graph, a, b, bestNode, from, to) };
   };
 
   const provider: WalkProvider = {
@@ -336,62 +369,71 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
       return t;
     },
     reachTimes(point, given, maxS, opts) {
-      const origin = graph.snap(point.lat, point.lon);
-      if (!origin) return straight.reachTimes(point, given, maxS, opts);
+      const origins = starts(point);
+      if (!origins.length) return straight.reachTimes(point, given, maxS, opts);
       const targets = own(given);
       const reverse = !!opts?.toPoint;
       const capM = opts?.maxM ?? Infinity;
       const near = nearTargets(targets, point, Math.min(capM, maxS * WALK_M_PER_S));
       const nearMark = new Set(near);
-      const bestS = new Map<number, number>();
-      const bestNode = new Map<number, number>();
-      for (const i of near) {
-        const snap = targets.snaps[i];
-        const d = snap ? direct(origin, snap, reverse) : Infinity;
-        if (d <= maxS) {
-          bestS.set(i, d);
-          bestNode.set(i, -1);
+      const best = new Map<number, Walk>();
+      for (const origin of origins) {
+        const bestS = new Map<number, number>();
+        const bestNode = new Map<number, number>();
+        for (const i of near) {
+          const snap = targets.snaps[i];
+          const d = snap ? direct(origin, snap, reverse) : Infinity;
+          if (d <= maxS) {
+            bestS.set(i, d);
+            bestNode.set(i, -1);
+          }
         }
-      }
-      graph.search(
-        origin,
-        maxS,
-        reverse,
-        (node, s) => {
-          for (let k = graph.adjAt[node]!; k < graph.adjAt[node + 1]!; k++) {
-            const e = graph.adj[k]! >> 1;
-            const list = targets.onEdge.get(e);
-            if (!list) continue;
-            for (const i of list) {
-              if (!nearMark.has(i)) continue;
-              const snap = targets.snaps[i]!;
-              const c = s + along(node, e, snap, reverse) + (opposite(origin, snap) ? SIDE_SWITCH_S : 0);
-              if (c <= maxS && c < (bestS.get(i) ?? Infinity)) {
-                bestS.set(i, c);
-                bestNode.set(i, node);
+        graph.search(
+          origin,
+          maxS,
+          reverse,
+          (node, s) => {
+            for (let k = graph.adjAt[node]!; k < graph.adjAt[node + 1]!; k++) {
+              const e = graph.adj[k]! >> 1;
+              const list = targets.onEdge.get(e);
+              if (!list) continue;
+              for (const i of list) {
+                if (!nearMark.has(i)) continue;
+                const snap = targets.snaps[i]!;
+                const c = s + along(node, e, snap, reverse) + (opposite(origin, snap) ? SIDE_SWITCH_S : 0);
+                if (c <= maxS && c < (bestS.get(i) ?? Infinity)) {
+                  bestS.set(i, c);
+                  bestNode.set(i, node);
+                }
               }
             }
-          }
-          return false;
-        },
-        undefined,
-        capM,
-      );
+            return false;
+          },
+          undefined,
+          capM,
+        );
+        // details are read off the search now: the next search overwrites its state
+        for (const [i, s] of bestS) {
+          const was = best.get(i);
+          if (was && was.s <= s) continue;
+          const t = { lat: targets.lat[i]!, lon: targets.lon[i]! };
+          const walk = finish(origin, targets.snaps[i]!, bestNode.get(i)!, s, point, t, reverse);
+          if (walk.m <= capM) best.set(i, walk);
+        }
+      }
       const out = new ReachBuilder();
       for (const i of near) {
-        const snap = targets.snaps[i];
-        const t = { lat: targets.lat[i]!, lon: targets.lon[i]! };
-        const s = snap ? bestS.get(i) : undefined;
-        if (s === undefined) {
-          // off the graph, or on a piece of it the origin's piece does not join: the straight estimate, labelled
-          if (snap && !apart(origin, snap)) continue; // simply too far
-          const w = reverse ? straightWalk(t, point) : straightWalk(point, t);
-          if (w.s <= maxS && w.m <= capM) out.add(i, w.s, w.m, true, () => w);
+        const walk = best.get(i);
+        if (walk) {
+          out.add(i, walk.s, walk.m, false, () => walk);
           continue;
         }
-        // details are read off the search now: the next search overwrites its state
-        const walk = finish(origin, snap!, bestNode.get(i)!, s, point, t, reverse);
-        if (walk.m <= capM) out.add(i, s, walk.m, false, () => walk);
+        // off the graph, or on a piece of it the point's piece does not join: the straight estimate, labelled; else simply too far
+        const snap = targets.snaps[i];
+        if (snap && origins.some(o => !apart(o, snap))) continue;
+        const t = { lat: targets.lat[i]!, lon: targets.lon[i]! };
+        const w = reverse ? straightWalk(t, point) : straightWalk(point, t);
+        if (w.s <= maxS && w.m <= capM) out.add(i, w.s, w.m, true, () => w);
       }
       return out.done();
     },
@@ -402,33 +444,17 @@ export function routedWalks(graph: WalkGraph): WalkProvider {
       return provider.path(from, to, maxS)?.walk ?? null;
     },
     path(from, to, maxS = DEFAULT_MAX_S) {
-      const a = graph.snap(from.lat, from.lon),
-        b = graph.snap(to.lat, to.lon);
-      if (!a || !b) return straight.path(from, to, maxS);
-      let best = direct(a, b, false),
-        bestNode = best < Infinity ? -1 : -2;
-      const eb = b.edge;
-      const h = (x: number) => graph.nodeMetresTo(x, b.lat, b.lon) / WALK_M_PER_S;
-      graph.search(
-        a,
-        maxS,
-        false,
-        (node, s) => {
-          if (s + h(node) >= best) return true;
-          if (node === p.edgeU[eb] || node === p.edgeV[eb]) {
-            const c = s + along(node, eb, b, false) + (opposite(a, b) ? SIDE_SWITCH_S : 0);
-            if (c < best) {
-              best = c;
-              bestNode = node;
-            }
-          }
-          return false;
-        },
-        h,
-      );
-      if (bestNode === -2 || best > maxS) return apart(a, b) ? straight.path(from, to, maxS) : null;
-      const walk = finish(a, b, bestNode, best, from, to, false);
-      return { walk, line: lineOf(graph, a, b, bestNode, from, to) };
+      const as = starts(from),
+        bs = starts(to);
+      if (!as.length || !bs.length) return straight.path(from, to, maxS);
+      let best: { walk: Walk; line: [number, number][] } | null = null;
+      for (const a of as)
+        for (const b of bs) {
+          const r = between(a, b, from, to, best ? best.walk.s : maxS);
+          if (r && (!best || r.walk.s < best.walk.s)) best = r;
+        }
+      if (best) return best;
+      return as.every(a => bs.every(b => apart(a, b))) ? straight.path(from, to, maxS) : null;
     },
   };
   return provider;

@@ -30,7 +30,7 @@ import { HOME_COARSE_M } from '../../core/zero-state';
 import type { LocationState } from '../../ports/location';
 import type { Router } from '../../shell/router';
 import type { UserFix } from '../../core/user-fix';
-import { SearchController } from './controller';
+import { SearchController, type MetroSectionAt } from './controller';
 import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
 import { DUR } from '../../ui/motion';
@@ -96,7 +96,7 @@ export interface SearchScreenDeps {
   /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
   choosePlace?(row: PlaceRow): void;
   /** MRT stations in search (features/metro): the section for a query, and the station sheet for a chosen row (search has closed). */
-  metro?: { section(q: string): { html: string; count: number; top: boolean } | null; choose(i: number): void };
+  metro?: { section(q: string): { html: string; count: number; at: MetroSectionAt } | null; choose(i: number): void };
 }
 
 export class SearchScreenController {
@@ -111,7 +111,7 @@ export class SearchScreenController {
   /** Leaving the full-screen panel: the copy of the last results that rises away, and the timer that ends the leaving. */
   private ghost: HTMLElement | null = null;
   private leaveTm = 0;
-  private cityOf: SearchOptions['cityOf'];
+  private cities: Pick<SearchOptions, 'cityOf' | 'spotEn'> = {};
   private citiesAsked = false;
 
   constructor(private readonly d: SearchScreenDeps) {
@@ -172,7 +172,7 @@ export class SearchScreenController {
       options: () => ({
         routesFirst: keypad.mode === 'keys',
         routeBoost: id => nearbyBoost(keypad.ctx.distM.get(id)),
-        cityOf: this.cityOf,
+        ...this.cities,
       }),
       onClose: () => keypad.collapse(),
       walkMinutes: h => this.walkMinutes(h),
@@ -246,7 +246,7 @@ export class SearchScreenController {
     this.citiesAsked = true;
     import('../../core/stop-city').then(
       m => {
-        this.cityOf = m.cityOf;
+        this.cities = m;
         // Before the stop data is in, the list says so and searches by itself when it arrives.
         if (this.d.dataLoaded()) this.searchCtl.placesChanged();
       },

@@ -52,6 +52,8 @@ export interface SearchOptions {
   routeBoost?: (routeId: string) => number;
   /** The city or county a stop is in (core/stop-city), when that is known: named on the stop rows when they span more than one. */
   cityOf?: (p: Place) => CityName | undefined;
+  /** What a stop's Chinese-only name or address says of its spot, in English (core/stop-city): for English rows of one name. */
+  spotEn?: (p: Place) => string;
 }
 export interface CityName {
   zh: string;
@@ -211,6 +213,9 @@ function routeKey(r: Route): SearchIndex['routes'][number] {
     parts: labels.map(labelParts),
   };
 }
+/** A hit whose name (or another name of it) is the query or starts with it, not one that only contains it: the scores of `score`, a
+ *  route's with its 5 added (an abbreviation reaches 64). MRT stations that only contain the query go after these. */
+export const startsWithQuery = (h: SearchHit) => h.score >= (h.kind === 'route' ? 65 : 59.5);
 const score = (k: string, q: string) => (k === q ? 100 : k.startsWith(q) ? 80 - Math.min(20, k.length - q.length) : k.includes(q) ? 50 : 0);
 const bestScore = (zh: string, en: string, q: string) => Math.max(score(zh, q), en ? score(en, q) : 0);
 const count = (s: string) => [...s].length;
@@ -296,7 +301,7 @@ const CITY_NAMED = new RegExp(CITY, 'u');
 const CITY_START = new RegExp(`^\\s*\\d*(?:[臺台]灣省?)?(?:${CITY}.{1,3}[區鄉鎮市](?=${CITY}))?${CITY}`, 'u');
 /** An address without what every row around it shares: its city, its village and neighbourhood (only between a district and a road, and
  *  never the road's own start: 八里區八里大道, 番路鄉阿里山公路), a district written twice, and the way its buses go, (向西). */
-const localAddress = (a: string) =>
+export const localAddress = (a: string) =>
   a
     .normalize('NFKC')
     .replace(CITY_START, '')
@@ -307,7 +312,7 @@ const localAddress = (a: string) =>
     .replace(/\(向.*/su, '')
     .trim();
 /** Its district, road and lane, without the house number or what the stop faces. */
-const road = (a: string) => a.replace(/\d[\d\-‐~、之\s]*號.*|(?<=\d巷).*/su, '') || a;
+export const road = (a: string) => a.replace(/\d[\d\-‐~、之\s]*號.*|(?<=\d巷).*/su, '') || a;
 
 export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = DEFAULT_LANG, opts: SearchOptions = {}): SearchHit[] {
   const q = norm(query);
@@ -344,7 +349,8 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
   }
   const placeOf = new Map<SearchHit, Place>();
   for (const e of si.places) {
-    let s = Math.max(bestScore(e.k, e.kEn, q), ...e.aliases.map(k => score(k, q)));
+    const own = bestScore(e.k, e.kEn, q);
+    let s = Math.max(own, ...e.aliases.map(k => score(k, q)));
     // A route number is not looked up in addresses: 307 is a route, not the stops at No. 307 of some road.
     if (!s && q.length >= 2 && !bareNumber && e.a.includes(q)) s = 20;
     if (!s) continue;
@@ -367,7 +373,8 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       labelEn: nameFor('en', e.p.name, e.p.nameEn),
       sub: lang === 'en' ? subEn : sub,
       subEn,
-      score: s + Math.min(4, e.p.locations.length) * 0.1 - (dropOff ? 0.5 : 0),
+      // Found by the name it shows before found as well by another: some routes' feeds call 福成橋頭 "Shilin".
+      score: s + Math.min(4, e.p.locations.length) * 0.1 + (own && own === s ? 0.5 : 0) - (dropOff ? 0.5 : 0),
       ...(dropOff ? { dropOffOnly: true as const } : {}),
     };
     hits.push(hit);
@@ -402,6 +409,12 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
     if (en && !h.subEn.includes(en)) h.subEn = `${en} · ${h.subEn}`;
   };
+  const spot = (h: SearchHit) => {
+    const s = opts.spotEn?.(placeOf.get(h)!) ?? '';
+    // "Drop-off area · 1 boarding side" would contradict itself.
+    if (s.startsWith('Drop')) h.subEn = h.sub = h.subEn.replace(/^\d+ boarding sides? · /, '');
+    return s;
+  };
   const cities = new Map<SearchHit, CityName>();
   for (const h of out) {
     const p = placeOf.get(h),
@@ -409,7 +422,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (c) cities.set(h, c);
   }
   if (new Set([...cities.values()].map(c => c.zh)).size < 2) cities.clear();
-  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? '' : a);
+  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? (lang === 'en' ? spot(h) : '') : a);
   // Two English rows that still read the same (two 加油站, both NE SW, in one city): the Chinese street is the only thing that tells
   // them apart (unless it still names a city, which an English row never does in Chinese).
   if (lang === 'en')
