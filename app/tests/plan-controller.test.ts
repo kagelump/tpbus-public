@@ -486,6 +486,32 @@ describe('PlanController', () => {
     expect(d.view.get()).toMatchObject({ selectedByUser: false, optionGone: false });
   });
 
+  it('waits for the stop catalog when opened before it is in, and not once closed', async () => {
+    vi.useFakeTimers();
+    try {
+      let idx: StaticIndex | undefined;
+      const c = controller({ index: () => idx as StaticIndex });
+      const done = c.start(TRIP);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(c.view.get()).toMatchObject({ status: 'loading', rows: [] });
+      idx = index();
+      await vi.advanceTimersByTimeAsync(1000);
+      await done;
+      expect(c.view.get().status).toBe('live');
+      expect(c.view.get().rows).toHaveLength(1);
+      // Closed while waiting: the wait ends without a plan.
+      idx = undefined;
+      const closed = c.start(TRIP);
+      c.release();
+      await vi.advanceTimersByTimeAsync(1000);
+      await closed;
+      expect(c.view.get().status).toBe('idle');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('prices the plan once fares load, and tries again after a failed load', async () => {
     let calls = 0;
     let fail = true;
