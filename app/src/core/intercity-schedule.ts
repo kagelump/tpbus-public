@@ -1,17 +1,23 @@
 // The intercity timetable at one stop (core/intercity.ts IntercityTimetable): the next published time, or the headway window running
 // now. Times are Taipei wall-clock (UTC+8, no daylight saving) whatever the device's zone. A service day's trips can run past midnight
 // (minutes of 1440 and over), so the day before still counts early in the morning. Pure.
+import { isPublicHoliday } from './holidays';
 import type { IntercityTimetable, IntercityTrip } from './intercity';
 
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
 const DAY_MS = 86_400_000;
 
-/** The Taipei service date of a moment: its midnight (ms epoch), weekday (Sunday = 0) and `YYYY-MM-DD`. */
-export function taipeiDay(ms: number): { midnight: number; weekday: number; date: string } {
+/** The Taipei service date of a moment: its midnight (ms epoch), weekday (Sunday = 0), `YYYY-MM-DD` and whether it is a public holiday. */
+export function taipeiDay(ms: number): { midnight: number; weekday: number; date: string; holiday: boolean } {
   const local = ms + TAIPEI_OFFSET_MS,
     midnightLocal = Math.floor(local / DAY_MS) * DAY_MS;
   const d = new Date(midnightLocal);
-  return { midnight: midnightLocal - TAIPEI_OFFSET_MS, weekday: d.getUTCDay(), date: d.toISOString().slice(0, 10) };
+  return {
+    midnight: midnightLocal - TAIPEI_OFFSET_MS,
+    weekday: d.getUTCDay(),
+    date: d.toISOString().slice(0, 10),
+    holiday: isPublicHoliday(midnightLocal / DAY_MS),
+  };
 }
 
 /** `HH:MM`, Taipei time. */
@@ -34,7 +40,9 @@ export function clockTimeNear(text: string, now: number): number | null {
   return t;
 }
 
-const runs = (days: number, weekday: number) => (days & (1 << weekday)) !== 0;
+/** Whether a trip or window runs on a service day: on a public holiday as its source says, where it says. */
+const runs = (t: { days: number; hol?: 0 | 1 }, day: { weekday: number; holiday: boolean }) =>
+  day.holiday && t.hol !== undefined ? t.hol === 1 : (t.days & (1 << day.weekday)) !== 0;
 
 /** What the timetable says at sequence index `i` from `now`. */
 export type ScheduledAt =
@@ -78,7 +86,7 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
     ranToday = false;
   for (const d of serviceDays)
     for (const trip of tt!.trips) {
-      if (!runs(trip.days, d.weekday)) continue;
+      if (!runs(trip, d)) continue;
       const m = trip.at[i];
       if (m === null || m === undefined) continue;
       const t = d.midnight + m * 60_000;
@@ -91,7 +99,7 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
   const off = offsetAt(tt!, i) ?? 0;
   for (const d of serviceDays)
     for (const h of tt!.headways) {
-      if (!runs(h.days, d.weekday)) continue;
+      if (!runs(h, d)) continue;
       if (d === today) ranToday = true;
       const start = d.midnight + (h.start + off) * 60_000,
         end = d.midnight + (h.end + off) * 60_000;

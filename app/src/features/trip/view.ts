@@ -62,6 +62,10 @@ function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): stri
   )}</span>`;
 }
 
+/** Plan again from here: the way on when the last train or bus is missed. */
+const againHtml = (lang: Lang) =>
+  `<button type="button" class="tp-now tp-again" data-act="again">${esc(tr(lang, '重新規劃', 'Plan again'))}</button>`;
+
 function nowHtml(n: TripNow, lang: Lang): string {
   switch (n.kind) {
     case 'armed': {
@@ -120,6 +124,10 @@ function nowHtml(n: TripNow, lang: Lang): string {
         n.train?.strip,
       )}`;
     }
+    case 'missed':
+      return `<div class="tp-missed"><b class="tp-title">${esc(n.title)}</b><p class="tp-stop">${PIN}${esc(n.place)}</p>${
+        n.train ? trainHtml(n.train, 'small', lang, !!n.train.last) : n.badge ? badge(n.badge) : ''
+      }</div>${againHtml(lang)}`;
     case 'finalWalk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}</span></div></div>`;
     case 'arrived':
@@ -156,23 +164,23 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 /** The sheet's "now", and the trip's steps below it before the first ride. */
 export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string {
   // Only "now" is announced: the timeline below it is reading matter.
-  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang)}</div>${stepsHtml(
-    v,
-    lang,
-    ui,
-  )}</div>`;
+  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang)}${
+    v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
+  }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
 
 /** The destination pill: where to and about when, and ✕ to end. */
 export function tripPillHtml(v: TripView, lang: Lang): string {
-  return `<span class="tp-dest"><span class="tp-flag" aria-hidden="true">⚑</span><b>${esc(v.place)}</b><span class="tp-eta">${esc(
-    v.arrive,
-  )}</span></span><button type="button" class="tp-end" aria-label="${esc(tr(lang, '結束行程', 'End trip'))}">✕</button>`;
+  return `<span class="tp-dest"><span class="tp-flag" aria-hidden="true">⚑</span><b>${esc(v.place)}</b>${
+    v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''
+  }</span><button type="button" class="tp-end" aria-label="${esc(tr(lang, '結束行程', 'End trip'))}">✕</button>`;
 }
 
 export class TripSheetView {
   private sheetHtml = '';
   private pillHtml = '';
+  /** Plan again from here (the planner's screen sets it). */
+  again: () => void = () => {};
   constructor(
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
@@ -185,7 +193,8 @@ export class TripSheetView {
     });
     sheet.addEventListener('click', e => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
-      if (act === 'now') a.startNow?.();
+      if (act === 'again') this.again();
+      else if (act === 'now') a.startNow?.();
       else if (act === 'locate' || act === 'settings') a.location?.(act === 'settings');
     });
   }
@@ -199,7 +208,12 @@ export class TripSheetView {
     const ui = this.ui && { timePanel: null, maps: this.ui.maps(), now: this.ui.now() };
     const sheet = tripSheetHtml(v, lang, ui),
       pill = tripPillHtml(v, lang);
-    if (sheet !== this.sheetHtml) this.sheet.innerHTML = this.sheetHtml = sheet;
+    if (sheet !== this.sheetHtml) {
+      // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
+      const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
+      this.sheet.innerHTML = this.sheetHtml = sheet;
+      if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
+    }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
   }
   set hidden(h: boolean) {

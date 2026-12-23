@@ -52,7 +52,9 @@ export class PlanScreen {
   /** The trip's ends the map was last framed on before there was a plan. */
   private endsKey: string | null = null;
 
-  constructor(private readonly d: PlanScreenDeps) {}
+  constructor(private readonly d: PlanScreenDeps) {
+    d.tripView.again = () => this.planFromHere();
+  }
 
   /** Mount `frame`: plan again (the time and live arrivals have moved on), keeping the option it showed; or follow the started trip. */
   apply(frame: PlanFrame): void {
@@ -143,6 +145,18 @@ export class PlanScreen {
    * card), then Back leaves the planner.
    */
   endTrip(): void {
+    this.leaveTrip();
+    this.render(this.d.controller.view.get());
+    this.d.back();
+  }
+
+  /** The trip's last train or bus is missed: end it, and plan to the same place from where the rider is, leaving now. */
+  private planFromHere(): void {
+    this.leaveTrip();
+    this.replanWith({ from: { kind: 'you' }, to: this.d.controller.view.get().trip.to, departAt: null });
+  }
+
+  private leaveTrip(): void {
     const d = this.d;
     d.trip.end();
     d.updateFrame(f => ({ ...f, trip: false }));
@@ -150,8 +164,6 @@ export class PlanScreen {
     d.tripView.hidden = true;
     d.view.hidden = false;
     this.unsub = d.controller.view.subscribe(v => this.render(v));
-    this.render(d.controller.view.get());
-    d.back();
   }
 
   private showTrip(detent: Detent): void {

@@ -159,6 +159,18 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
 /** A stop's name: an MRT station's own (the bus index does not know stations), else the bus stop's. */
 const endStopName = (index: Pick<StaticIndex, 'locations'>, e: LegEnd & { kind: 'stop' }, lang: Lang) =>
   e.station ? nameFor(lang, e.station.zh, e.station.en) : stopName(index, e.locationId, lang);
+/** The stations that share their name with the metro line's building of the same complex, a walk away, and what tells them apart. */
+export const NAMED_TWICE: Readonly<Record<string, readonly [string, string]>> = {
+  'metro:A1': ['機場捷運', 'Airport MRT'],
+  'metro:A2': ['機場捷運', 'Airport MRT'],
+  'metro:Y16': ['環狀線', 'Circular line'],
+  'metro:V01': ['淡海輕軌', 'Danhai LRT'],
+};
+/** A station's name where the rider boards or gets off there, which building included: 台北車站（機場捷運）. */
+export function withBuilding(name: string, locationId: string, lang: Lang): string {
+  const b = NAMED_TWICE[locationId];
+  return b ? tr(lang, `${name}（${b[0]}）`, `${name} (${b[1]})`) : name;
+}
 /** Where a walk meets a station: its exit on the street side, else the stop's own point. */
 const streetPoint = (e: LegEnd) => (e.kind === 'stop' && e.exitAt ? e.exitAt : e);
 /** "，出口 3" / ", exit 3" for a station's exit, else nothing. */
@@ -433,7 +445,7 @@ export function optionRow(
     }
     const ride = rideOf(l, index, lang, busColor(ri), ri === 0, it.departAt);
     seq.push({ kind: 'ride', ride: ri === 0 ? ride : { ...ride, when: null } });
-    const stop = endStopName(index, l.from, lang);
+    const stop = withBuilding(endStopName(index, l.from, lang), l.from.locationId, lang);
     spoken.push(rideSpoken(ride, lang) + (stop ? tr(lang, `，在 ${stop} 上車`, `, board at ${stop}`) : ''));
     ri++;
   });
@@ -612,7 +624,7 @@ export function optionSteps(
   const out: PlanStep[] = [];
   const endName = (e: WalkLeg['from']) =>
     e.kind === 'stop'
-      ? endStopName(index, e, lang) + (e.exit ? tr(lang, ` ${e.exit} 號出口`, ` exit ${e.exit}`) : '')
+      ? withBuilding(endStopName(index, e, lang), e.locationId, lang) + (e.exit ? tr(lang, ` ${e.exit} 號出口`, ` exit ${e.exit}`) : '')
       : e.kind === 'origin'
         ? names.origin
         : names.destination;
@@ -645,7 +657,7 @@ export function optionSteps(
   let lastRide: RideLeg | null = null;
   let lastColour: string | undefined;
   const alightStep = (r: RideLeg): PlanStep => {
-    const name = endStopName(index, r.to, lang);
+    const name = withBuilding(endStopName(index, r.to, lang), r.to.locationId, lang);
     const exit = r.kind === 'rail' ? r.to.exit : undefined;
     return {
       kind: 'place',
@@ -669,6 +681,7 @@ export function optionSteps(
       return;
     }
     const from = endStopName(index, l.from, lang);
+    const board = withBuilding(from, l.from.locationId, lang);
     const ride = rideOf(l, index, lang, busColor(bi), bi === 0, it.departAt);
     let change: Extract<PlanStep, { kind: 'ride' }>['change'] = null;
     let changeWords = '';
@@ -678,7 +691,7 @@ export function optionSteps(
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
       const station = !!walk?.change || (lastRide.kind === 'rail' && l.kind === 'rail' && alightName === from);
       change = {
-        alightName,
+        alightName: withBuilding(alightName, lastRide.to.locationId, lang),
         walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
         ...(lastColour ? { fromColour: lastColour } : {}),
@@ -709,13 +722,13 @@ export function optionSteps(
       direction: l.direction,
       boarding: l.boarding,
       fromLocationId: l.from.locationId,
-      fromStopName: from,
+      fromStopName: board,
       ...(fromExit ? { fromExit } : {}),
       ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +
         rideSpoken(ride, lang) +
-        tr(lang, `，在 ${from} 上車`, `, board at ${from}`) +
+        tr(lang, `，在 ${board} 上車`, `, board at ${board}`) +
         exitWords(fromExit, lang) +
         (far
           ? tr(
@@ -737,12 +750,13 @@ export function optionSteps(
   const own = last?.kind !== 'walk' ? last?.to.station : undefined;
   const sameName = !own || [own.zh, own.en].some(n => metroSearchKey(n) === key);
   if (last && last.kind !== 'walk' && names.destinationStation && sameName) {
+    const name = withBuilding(names.destination, last.to.locationId, lang);
     out.push({
       kind: 'place',
-      name: names.destination,
+      name,
       role: 'destination',
       time: tr(lang, `約 ${at}`, `~${at}`),
-      aria: tr(lang, `在 ${names.destination} 下車，預計約 ${at} 抵達。`, `Get off at ${names.destination}, arriving about ${at}`),
+      aria: tr(lang, `在 ${name} 下車，預計約 ${at} 抵達。`, `Get off at ${name}, arriving about ${at}`),
     });
     return out;
   }
