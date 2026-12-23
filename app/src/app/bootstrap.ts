@@ -518,10 +518,10 @@ export function bootstrap(env: AppEnv): void {
   const viewThemes = (s: Settings): ViewThemes => ({ map: s.mapTheme, stop: s.stopTheme });
   /** What the map shows (steps 3.3a, 3.3b, 3.4i): sections write its slots, which the map host builds its scene from; camera commands stay direct until 3.5. */
   const mapIntent = new MapIntentStore(mapHost);
-  mapIntent.writeBase({ themes: viewThemes(settings.get()) }); // before the map's style is built, so it starts in the chosen colours
   /** The UI language (prefs). setLanguage is its only writer; what re-renders on a change subscribes below setLanguage, in order. */
   const language = store<Lang>(resolveLang(readLang(homeStorage), [navigator.language, ...(navigator.languages ?? [])]));
   const uiLang = (): Lang => language.get();
+  mapIntent.writeBase({ themes: viewThemes(settings.get()), lang: uiLang() }); // before the map's style is built: it starts in the chosen colours and language
   /** False until the stop data first arrives from the worker. The map is on screen before that: what needs the data waits (afterData). */
   let dataLoaded = false,
     resolveDataReady!: () => void;
