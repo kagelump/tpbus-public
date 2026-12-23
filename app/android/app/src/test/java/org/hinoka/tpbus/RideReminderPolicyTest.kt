@@ -219,6 +219,9 @@ class RideReminderPolicyTest {
         val told = p.endingAtLaunch("tracking", "none", 1001, 1000, tell = true)!!
         assertEquals(Ending("failed", "session-interrupted", announce = true), told)
         assertTrue(p.announcesEnd(told.state, told.reason, told.announce, foreground = false))
+        // It says how to set the alert again, which other ends (location off, say) do not offer.
+        assertEquals("No alert will come for HSNU. Check the stop names, or tap to set it again.", p.endText(false, false, "HSNU", again = true).body)
+        assertEquals("不會再提醒「師大附中」。請自行留意站名，或點一下重新設定。", p.endText(false, true, "師大附中", again = true).body)
         // Never for a ride that was over, nor when the alert may have gone out.
         for (state in listOf("alerted", "cancelled", "expired", "missed", "failed")) assertNull(state, p.endingAtLaunch(state, "submitted", 9999, 1000, tell = true))
         assertFalse(p.endingAtLaunch("approaching", "pending", 9999, 1000, tell = true)!!.announce)
@@ -226,9 +229,10 @@ class RideReminderPolicyTest {
 
     @Test fun stoppingTheAppFromTheSystemsListTurnsTheReminderOff() {
         assertTrue(p.stoppedByRider(10, "fully stop org.hinoka.tpbus/0 by user request"))
+        assertTrue(p.stoppedByRider(10, "[STOP APP] fully stop org.hinoka.tpbus/0 by user request")) // Android 14 and later
         // Anything else is a ride lost: an update, a swipe on some phones, low memory, a crash.
         assertFalse(p.stoppedByRider(10, "stop org.hinoka.tpbus due to installPackageLI"))
-        assertFalse(p.stoppedByRider(10, "remove task"))
+        assertFalse(p.stoppedByRider(10, "[REMOVE TASK] remove task"))
         assertFalse(p.stoppedByRider(10, null))
         assertFalse(p.stoppedByRider(3, null))
         assertFalse(p.stoppedByRider(2, "fully stop org.hinoka.tpbus/0 by user request"))

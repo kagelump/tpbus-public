@@ -147,7 +147,7 @@ describe('journeyView', () => {
     expect(journeyBarMarkup(far, 'en')).toContain('~14 min · Alert when you’re close');
     const stopped = journeyView(tracking({ ...last, remainingDistanceM: 12_000, estimatedSeconds: undefined }), snapshot, NOW, 'zh-Hant')!;
     expect(stopped).toMatchObject({ note: '接近時通知您' });
-    for (const near of [{ remainingDistanceM: 1_900 }, { remainingDistanceM: 4_000, estimatedSeconds: 170 }, { remainingStops: 2 }])
+    for (const near of [{ remainingDistanceM: 1_900 }, { remainingStops: 2 }])
       expect(journeyView(tracking({ ...last, remainingDistanceM: 12_000, ...near }), snapshot, NOW, 'en')!.note).toBeUndefined();
   });
 

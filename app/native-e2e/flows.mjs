@@ -56,7 +56,7 @@ const RIDE_CARD = /NotificationRecord\(.*\bid=1421\b/;
  *   permissions?: { location?: 'granted'|'denied', notifications?: 'granted'|'denied' },
  *   at?: [number, number], known?: Partial<Record<'ios'|'android', Known>>,
  *   replay?: { dataset?: string, ota?: string },
- *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { kill: true } | { stopApp: true } | { replay: object }
+ *   phases?: (string | { waitMs: number } | { drive: [number, number][], speed: number } | { resetWebView: true } | { launch: true } | { kill: true } | { stopApp: true } | { started: number } | { replay: object }
  *     | { waitFor: { path: RegExp, scenario?: string, complete?: boolean }, timeout?: number } | { check: (log: object[]) => string | undefined }
  *     | { display: { fontScale?: number, density?: number, size?: string, rotation?: number } }
  *     | { screen: 'portrait'|'landscape', shot: string } | { page: string, shot?: string })[],
@@ -401,11 +401,14 @@ export const FLOWS = [
   {
     name: 'reminder-ended-quiet',
     file: 'reminder.yaml',
-    // The alarm that asks whether the ride's process lives comes 2 to 3.5 minutes after it is set.
+    // The alarm that asks whether the ride's process lives comes 2 to 3.5 minutes after it is set, and starts the app's process: that it
+    // did shows the alarm at work, and the notice missing after it shows that it knew who had stopped the app.
     phases: [
       'reminder.yaml',
       { stopApp: true },
-      { waitMs: 240_000 },
+      { notifications: posted => (RIDE_CARD.test(posted) ? 'the tracking card is still there after Stop' : undefined) },
+      { started: 420_000 },
+      { waitMs: 10_000 },
       { notifications: posted => (STOPPED_TITLE.test(posted) ? 'a notice after the rider stopped the app' : undefined) },
     ],
     covers: "reminder on, the app stopped by the rider from Android's list of active apps: no notification afterwards",

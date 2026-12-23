@@ -306,7 +306,10 @@ private object RideRuntime {
     private fun announceEnd(ride: Ride, missed: Boolean) {
         if (!NotificationManagerCompat.from(app).areNotificationsEnabled()) return
         ensureChannels(app)
-        val (title, body) = RideReminderPolicy.endText(missed, ride.zh, ride.status.optString("destinationName"))
+        val (title, body) = RideReminderPolicy.endText(
+            missed, ride.zh, ride.status.optString("destinationName"),
+            again = ride.status.optString("reason") == "session-interrupted" && ride.route.optString("mode") != "proximity",
+        )
         val open = Intent(app, MainActivity::class.java).setAction(ACTION_OPEN)
             .setData(Uri.parse("tpbus-ride:/open/${ride.id}")).putExtra(EXTRA_SESSION, ride.id)
         val n = NotificationCompat.Builder(app, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)

@@ -205,9 +205,13 @@ internal object RideReminderPolicy {
         return (state == "failed" || state == "missed") && announce && reason !in unreachable && !foreground
     }
 
-    fun endText(missed: Boolean, zh: Boolean, destination: String) = Text(
+    /** `again`: a tap leads to the stop's bell, and nothing stands in the way of setting the alert again (the app's process had ended). */
+    fun endText(missed: Boolean, zh: Boolean, destination: String, again: Boolean = false) = Text(
         title = if (missed) { if (zh) "已經過目的地" else "Destination passed" } else { if (zh) "已停止追蹤" else "Tracking stopped" },
-        body = if (missed) destination else if (zh) "不會再提醒「$destination」，請自行留意站名。" else "No alert will come for $destination. Check the stop names.",
+        body = if (missed) destination else if (again) {
+            if (zh) "不會再提醒「$destination」。請自行留意站名，或點一下重新設定。"
+            else "No alert will come for $destination. Check the stop names, or tap to set it again."
+        } else if (zh) "不會再提醒「$destination」，請自行留意站名。" else "No alert will come for $destination. Check the stop names.",
     )
 
     /** An active session whose expiry has come ends as expired. */
@@ -237,8 +241,9 @@ internal object RideReminderPolicy {
     /**
      * Whether the rider stopped the whole app from the system's list of active apps, which turns the reminder off as End does, though
      * no code of the app runs then: ApplicationExitInfo.REASON_USER_REQUESTED, which other ends share (an app update, a swipe on some
-     * phones), with the description Android gives this one. Any other description counts as lost, so that the rider is told.
+     * phones), with the description Android gives this one, from Android 14 behind "[STOP APP] ". Any other description counts as lost,
+     * so that the rider is told.
      */
     fun stoppedByRider(reason: Int, description: String?) =
-        reason == 10 && description != null && description.startsWith("fully stop") && description.endsWith("by user request")
+        reason == 10 && description != null && description.contains("fully stop ") && description.endsWith("by user request")
 }

@@ -98,8 +98,7 @@ internal data class RideCard(
                     destination, phase, nextStop, remainingStops?.takeIf { it >= 0 }, minutes, passed,
                     busFraction?.let { (it.coerceIn(0.0, 1.0) * 10).roundToInt() / 10.0 }, validUntilMs = stale,
                     rideStops = rideStops?.takeIf { it >= 1 },
-                    alertLater = remainingStops == 1 && remainingDistance != null && remainingDistance > 2000 &&
-                        !(estimatedSeconds != null && estimatedSeconds <= 180),
+                    alertLater = remainingStops == 1 && remainingDistance != null && remainingDistance > 2000,
                 )
             }
             if (countless && phase == RideCardPhase.UNCERTAIN && fixMs != null && fixMs <= nowMs + 1000 && nowMs < stale)

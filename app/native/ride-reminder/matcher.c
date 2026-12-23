@@ -579,6 +579,10 @@ static void keep_pace(RideMatcher *m, double progress, double timestamp, double 
         m->pace_progress = progress;
         m->pace_at = timestamp;
     } else if (!m->paced) {
+        if (driven < -50) { /* first placed wrongly, as on the way back of the same road */
+            m->pace_progress = progress;
+            m->pace_at = timestamp;
+        }
         if (!moving || driven < PACE_FROM) return;
         m->paced = true;
         m->pace_progress = progress;

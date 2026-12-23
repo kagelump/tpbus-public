@@ -379,6 +379,9 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
       } else if (phase.stopApp) {
         out += `[runner ${clock()}] stop the app from the list of active apps\n`;
         await driver.stopApp(dev);
+      } else if (phase.started) {
+        out += `[runner ${clock()}] wait for the system to start the app\n`;
+        await driver.started(dev, phase.started);
       } else if (phase.launch) {
         out += `[runner ${clock()}] launch the app\n`;
         since = Date.now();
