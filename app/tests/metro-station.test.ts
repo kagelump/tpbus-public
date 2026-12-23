@@ -153,6 +153,17 @@ describe('MRT stations in search', () => {
     const complexes = (lang: 'en' | 'zh-Hant') => searchMetroStations(net, marks, 'taipei', lang).map(r => r.complex);
     expect(complexes('zh-Hant')).toEqual(complexes('en'));
   });
+  it('台北 and "taipei" list the main station first in both languages', () => {
+    for (const q of ['台北', '臺北', 'taipei'])
+      for (const lang of ['en', 'zh-Hant'] as const)
+        expect(
+          searchMetroStations(net, marks, q, lang)[0]!
+            .lines.map(l => l.id)
+            .sort(),
+          `${q} ${lang}`,
+        ).toEqual(['A', 'BL', 'R']);
+    expect(searchMetroStations(net, marks, '台北', 'en').map(r => r.name)).toContain('Taipei Arena');
+  });
   it('lists the few stations that hold a common word whole, and only the nearest of many', () => {
     const en = (q: string) => searchMetroStations(net, marks, q, 'en').map(r => r.name);
     expect(en('university')).toContain('National Taipei University');

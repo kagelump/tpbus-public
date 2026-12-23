@@ -16,6 +16,9 @@ describe('tidyEnglish', () => {
     ['Taipei City Hakka Cultural Park（Shida Rd.）', 'Taipei City Hakka Cultural Park (Shida Rd.)'],
     ['San Hsin High School?of?Commerce', 'San Hsin High School of Commerce'],
     ['Su&#39;ao Station', "Su'ao Station"],
+    ['Xi´an Rd.Entrance', "Xi'an Rd. Entrance"],
+    ['MacArthurBridge', 'MacArthur Bridge'],
+    ['MilitaryPoliceTrainingCenter', 'Military Police Training Center'],
   ])('%s', (raw, want) => expect(tidyEnglish(raw)).toBe(want));
   it.each([
     'MacKay Memorial Hospital',
@@ -109,6 +112,27 @@ describe('repairEnglishNames', () => {
         ['武崙', '（Wulun School'],
       ]),
     ).toEqual(['Baifu Station (Dade Rd.)', 'Mackay Garden (Wharf)', 'Wulun School']);
+  });
+  it('a bracket cut short is not closed as if it were whole', () => {
+    const cut = 'Dalong Market(Taipei School for the Hearing Impair';
+    expect(cut).toHaveLength(50);
+    expect(names([['大龍市場(啟聰學校)', cut]])).toEqual(['Dalong Market']);
+    expect(
+      names([
+        ['大龍市場(啟聰學校)', cut],
+        ['大龍市場(啟聰學校)', 'Dalong Market (Cicong School)'],
+      ])[0],
+    ).toBe('Dalong Market (Cicong School)');
+  });
+  it('spaces a route named by its two ends as the ends are, and leaves a numbered one', () => {
+    const named = (name: string, nameEn: string) => {
+      const ix = index([['a', 'A Rd.']], { name, nameEn });
+      repairEnglishNames(ix);
+      return ix.routes.r!.nameEn;
+    };
+    expect(named('沙崙國小(篤行路)-捷運', 'Shalun School(Duxing Rd.)-MRT')).toBe('Shalun School (Duxing Rd.)-MRT');
+    expect(named('綠15(繞駛)', 'G15(Detour)')).toBe('G15(Detour)');
+    expect(named('橘10-1(預約)', 'O10-1(reservation)')).toBe('O10-1(reservation)');
   });
   it('leaves the points buses drive past as the feed words them', () => {
     expect(names([['國道3號46Km(虛擬站不停靠)', 'Virtual Stop'], ['國道3號46Km(虛擬站不停靠)']])).toEqual(['Virtual Stop', undefined]);

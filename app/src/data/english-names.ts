@@ -7,7 +7,7 @@ import { isPassBy } from '../core/pass-by';
 
 /** The words of a stop's kind. One of them stuck to the word before it marks a name that lost its spaces. */
 const KIND =
-  'Sta\\.|Station|Rd\\.|Road|St\\.|Street|Sec\\.|Dist\\.|Blvd\\.|Boulevard|Jr\\.|Junior|Senior|Elementary|High|School|Intersection|Entrance|Main|Village|Community|Park|Temple|Bridge|Market|Hospital|Building|Cemetery|Hall';
+  'Sta\\.|Station|Rd\\.|Road|St\\.|Street|Sec\\.|Dist\\.|Blvd\\.|Boulevard|Jr\\.|Junior|Senior|Elementary|High|School|Intersection|Entrance|Main|Village|Community|Park|Temple|Bridge|Market|Hospital|Building|Cemetery|Hall|Center|Centre|Parking|Office|Museum|Library|Police|Housing|University|College|Bureau';
 const GLUED = new RegExp(`\\p{Ll}(?:${KIND})(?!\\p{Ll})`, 'u');
 const BEFORE_KIND = new RegExp(`(\\p{Ll})(?=(?:${KIND})(?!\\p{Ll}))`, 'gu');
 
@@ -16,6 +16,7 @@ export function tidyEnglish(raw: string): string {
   let s = raw
     .replace(/&#39;/g, "'")
     .replace(/&amp;/g, '&')
+    .replace(/´/g, "'")
     .replace(/ *[，、] */g, ', ')
     .normalize('NFKC') // full-width brackets, "&" and spaces
     .replace(/\?+/g, ' '); // a character the feed could not encode, always a space
@@ -24,7 +25,8 @@ export function tidyEnglish(raw: string): string {
       s = s
         .replace(/^MRT(?=\p{Lu}\p{Ll})/u, 'MRT ')
         .replace(/(\p{Ll}|\.)(of|and)(?=\p{Lu})/gu, '$1 $2 ')
-        .replace(/(\p{Ll})(?=\p{Lu}|\d)/gu, '$1 ');
+        .replace(/(\p{Ll})(?=\p{Lu}|\d)/gu, '$1 ')
+        .replace(/\b(Ma?c) (?=\p{Lu}\p{Ll})/gu, '$1'); // MacArthur
     s = s.replace(BEFORE_KIND, '$1 ');
   }
   return s
@@ -41,10 +43,12 @@ export function tidyEnglish(raw: string): string {
     .trim();
 }
 
-/** Closes a bracket the feed left open, or drops one that has no partner. */
-function pairBrackets(s: string): string {
-  const open = s.split('(').length - s.split(')').length;
-  if (open === 1) return s.startsWith('(') ? s.slice(1) : `${s})`;
+/** How many more brackets `s` opens than it closes. */
+const unclosed = (s: string): number => s.split('(').length - s.split(')').length;
+/** Closes a bracket the feed left open (or drops its part, when the name is cut short there), or drops one that has no partner. */
+function pairBrackets(s: string, isCut: boolean): string {
+  const open = unclosed(s);
+  if (open === 1) return s.startsWith('(') ? s.slice(1) : isCut ? s.slice(0, s.lastIndexOf('(')).trim() : `${s})`;
   return open === -1 && s.endsWith(')') ? s.slice(0, -1) : s;
 }
 
@@ -95,14 +99,11 @@ export function repairEnglishNames(ix: NamedIndex, more: readonly NamedIndex[] =
     const key = `${zh}\n${raw ?? ''}`;
     if (repaired.has(key)) return repaired.get(key);
     const en = tidy(raw, zh);
-    const whole = en
-      ? CUT_AT.has(raw!.trim().length)
-        ? (best(zh, w => completes(w, en)) ?? en)
-        : en
-      : isPassBy({ name: zh })
-        ? undefined
-        : best(zh);
-    const out = whole && pairBrackets(whole);
+    const isCut = CUT_AT.has(raw?.trim().length ?? 0);
+    let whole: string | undefined = en;
+    if (!en) whole = isPassBy({ name: zh }) ? undefined : best(zh);
+    else if (isCut) whole = best(zh, w => completes(w, en)) ?? (unclosed(en) === 1 ? best(zh, w => !unclosed(w)) : undefined) ?? en;
+    const out = whole && pairBrackets(whole, isCut && whole === en);
     repaired.set(key, out);
     return out;
   };
@@ -121,8 +122,11 @@ export function repairEnglishNames(ix: NamedIndex, more: readonly NamedIndex[] =
     else delete r.departureEn;
     if (to) r.destinationEn = to;
     else delete r.destinationEn;
-    // A route named by its two ends can be cut inside its last word ("Sanxia-National Taiw"), or be no name: the ends say it in full.
-    const last = CUT_AT.has(r.nameEn?.length ?? 0) ? r.nameEn!.split('-').at(-1)! : '';
+    const cutRoute = CUT_AT.has(r.nameEn?.trim().length ?? 0);
+    // A route named by its two ends is spelt as they are; a numbered one ("O10-1(reservation)") keeps the feed's spelling.
+    if (r.nameEn && r.name.includes('-') && !/^[A-Z]{0,2}\d/.test(r.nameEn)) r.nameEn = tidyEnglish(r.nameEn);
+    // It can be cut inside its last word ("Sanxia-National Taiw"), or be no name: the ends say it in full.
+    const last = cutRoute ? r.nameEn!.split('-').at(-1)! : '';
     const cut = !!last && !!to && completes(to.slice(Math.max(0, to.indexOf(last))), last);
     if (r.name.includes('-') && (cut || isPlaceholder(r.nameEn ?? '', r.name))) {
       if (from && to) r.nameEn = `${from}-${to}`;
