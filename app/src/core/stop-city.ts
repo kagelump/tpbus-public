@@ -50,3 +50,14 @@ export function cityOf(p: Place): CityName | undefined {
   const source = p.locations[0]?.id.split(':')[0]!.toUpperCase();
   return cities.find(c => inside(c.rings, lat, lon)) ?? cities.find(c => c.code === source && source !== 'TPE');
 }
+
+/** A stop's spot as its Chinese name or address gives it, in English: a numbered platform (第8月台), or the side of a terminal where
+ *  buses set down (下客站, 下車處) or pick up (上車處). '' for any other. */
+export function spotEn(p: Place): string {
+  const s = `${p.name} ${p.locations.map(l => l.address ?? '').join(' ')}`.normalize('NFKC');
+  const platforms = new Set([...s.matchAll(/第?(\d+)月台/g)].map(m => m[1]));
+  if (platforms.size) return platforms.size === 1 ? `Platform ${[...platforms][0]}` : '';
+  const off = /下[客車](?:處|站|月台)/.test(s),
+    on = /上[客車](?:處|站|月台)/.test(s);
+  return off === on ? '' : off ? 'Drop-off area' : 'Pick-up area';
+}

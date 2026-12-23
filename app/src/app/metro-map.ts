@@ -40,7 +40,7 @@ export interface MetroMap {
   /** Paints the Settings switch. */
   paint(): void;
   /** MRT stations in search (null until the stations are in, and while the layer is off). */
-  searchSection(q: string): { html: string; count: number; top: boolean } | null;
+  searchSection(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
   /** A station chosen in search: its card opens and the map goes there. */
   searchChoose(i: number): void;
   /** The network for the trip planner, whatever the layer switch says; null where the MRT may not show yet (an older native build). */

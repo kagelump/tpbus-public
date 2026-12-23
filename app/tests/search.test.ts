@@ -3,7 +3,7 @@
 // Labels are real Taipei / New Taipei route names; the table is query -> expected top results.
 import { describe, expect, it } from 'vitest';
 import { abbreviationGap, buildSearchIndex, search } from '../src/core/search';
-import { cityOf } from '../src/core/stop-city';
+import { cityOf, spotEn } from '../src/core/stop-city';
 import type { Place, Route, StaticIndex } from '../src/core/types';
 
 const LABELS = [
@@ -312,6 +312,32 @@ describe('stop rows riders can tell apart', () => {
       { ...stop('e2', '西門', loc('m2', '龍米路三段11號(向西)', 'S')), nameEn: 'Ximen' },
     ]);
     expect(search(en, 'ximen', 20, 'en').map(h => h.sub)).toEqual(['Zhonghua Rd. Sec. 1 · 1 boarding side · S', '1 boarding side · S']);
+  });
+
+  it('in English, say which part of a terminal two rows of one name are, from what their Chinese address says', () => {
+    const t = (id: string, name: string, address: string, bearing: string) => ({
+      ...stop(id, name, loc(id, address, bearing)),
+      nameEn: 'Taoyuan Airport Terminal 1',
+    });
+    const airport = buildSearchIndex({ routes: {}, visitsByLocation: {} } as unknown as StaticIndex, [
+      t('a1', '桃園機場第一航廈', '桃園市大園區一期航站西側大客車上車處', 'N'),
+      t('a2', '第一航廈(第8月台)', '航站南路9號一航第8月台(向西北)', 'NW'),
+      t('a3', '第一航廈(下客站)', '大園區航站南路9號下客月台(向東南)', 'SE'),
+    ]);
+    expect(search(airport, 'taoyuan airport', 20, 'en', { spotEn }).map(h => h.sub)).toEqual([
+      'Pick-up area · 1 boarding side · N',
+      'Platform 8 · 1 boarding side · NW',
+      'Drop-off area · SE',
+    ]);
+  });
+
+  it('a stop found by the name it shows comes before one a route calls that', () => {
+    const none = { routes: {}, visitsByLocation: { f1: [{ nameEn: 'Shilin', name: '士林' }] } } as unknown as StaticIndex;
+    const two = buildSearchIndex(none, [
+      { ...stop('f', '福成橋頭', loc('f1', '', 'E')), nameEn: 'Fucheng Bridge' },
+      { ...stop('s', '士林', loc('s1', '', 'N')), nameEn: 'Shilin' },
+    ]);
+    expect(search(two, 'shilin', 20, 'en').map(h => h.label)).toEqual(['Shilin', 'Fucheng Bridge']);
   });
 
   it('in English, give two rows that would read the same their Chinese street, the only thing that tells them apart', () => {
