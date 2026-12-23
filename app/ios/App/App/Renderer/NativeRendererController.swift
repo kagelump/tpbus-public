@@ -49,6 +49,9 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private(set) var sourceWrites = SourceWrites()
   /** Each context source's last inputs: a source is rewritten only when they change. Reset by a full sync. */
   private var sourceInputs = SourceInputs()
+  private lazy var tripNames = TripNames(mapView: mapView, riderSource: Src.riderDot) { [weak self] shapes in
+    if let self, let style = self.mapView.style { self.writeSource(style, TripMarkLayers.source, shapes) }
+  }
 
   private var observers: [NSObjectProtocol] = []
   /**
@@ -704,6 +707,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private func applyViewport(_ vp: WireViewport) {
     let rects = vp.inputExclusionRects.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
     webView?.solidRects = rects
+    tripNames.viewportChanged(vp)
     let insets = edgeInsets(vp.framingInsets)
     // The band moves the camera only at rest (contract §4, as on Android): an animated command carries its own band and commits it when
     // it ends, and a gesture owns the camera. Setting the inset meanwhile re-framed the map at once, under the animation (the jump when a
@@ -1846,7 +1850,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
     if dirty(.nextBus) { writeSource(style, Src.nextBus, nextBusLines) }
     if dirty(.rideAhead) { writeSource(style, Src.rideAhead, rideAheadLines) }
     let marks = TripMark.marks(ctx.highlights, palette: Self.paletteHex)
-    if sourceInputs.changed(TripMarkLayers.source, marks) { writeSource(style, TripMarkLayers.source, TripMarkLayers.shapes(marks)) }
+    if sourceInputs.changed(TripMarkLayers.source, marks) { tripNames.set(marks) }
     }
 
     // Routes
@@ -2501,12 +2505,8 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
   private func syncRiderLayer() {
     guard let style = mapView.style else { return }
     let empty = MLNShapeCollectionFeature(shapes: [])
-    guard scene.location.visibility == "visible" else {
-      writeSource(style, Src.riderDot, shape: empty)
-      writeSource(style, Src.riderAccuracy, shape: empty)
-      writeSource(style, Src.riderCone, shape: empty)
-      return
-    }
+    let hide = { for id in [Src.riderDot, Src.riderAccuracy, Src.riderCone] { self.writeSource(style, id, shape: empty) } }
+    guard scene.location.visibility == "visible" else { return hide() }
 
     let coord: CLLocationCoordinate2D?
     let accM: Double
@@ -2531,12 +2531,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       headingDeg = (scene.location.showHeading ?? true) && !deviceDot.isStale ? (liveDeviceHeadingDeg ?? scene.location.headingConeDeg) : nil
     }
 
-    guard let c = coord else {
-      writeSource(style, Src.riderDot, shape: empty)
-      writeSource(style, Src.riderAccuracy, shape: empty)
-      writeSource(style, Src.riderCone, shape: empty)
-      return
-    }
+    guard let c = coord else { return hide() }
 
     let dot = MLNPointFeature()
     dot.coordinate = c
@@ -2727,6 +2722,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
 
   func mapView(_: MLNMapView, regionIsChangingWith reason: MLNCameraChangeReason) {
     overlay.cameraDidChange()
+    tripNames.cameraMoves()
     guard !applyingProgrammaticCamera else { return }
     let axes = gestureAxes(from: reason)
     if !axes.isEmpty {
@@ -2742,6 +2738,7 @@ final class NativeRendererController: NSObject, MLNMapViewDelegate, UIGestureRec
       if turned > 22.5 || abs(mapView.zoomLevel - calloutZoom) >= 1 { syncCalloutLayer(onlyIfSidesChanged: true) }
     }
     overlay.cameraDidChange()
+    tripNames.settle()
     prefetchShapeRegion()
     stopCatalog?.viewSettled() // reads the stops of the regions in view
     guard !applyingProgrammaticCamera else { return }

@@ -9,8 +9,6 @@ import UIKit
 enum TripMarkLayers {
   static let source = "tpbus-trip-marks"
   private static let pinImage = "tpbus-trip-pin"
-  /** The pin's head radius and white edge, in points. */
-  private static let pinRadius: CGFloat = 11, pinEdge: CGFloat = 2
 
   private static let ringSpaceImage = "tpbus-trip-ring-space"
   /** The room a ring takes among the labels, in points across. */
@@ -49,13 +47,14 @@ enum TripMarkLayers {
 
     let name = MLNSymbolStyleLayer(identifier: "tpbus-trip-stop-label", source: src)
     name.predicate = NSPredicate(format: "kind == 'planStop'")
-    name.text = NSExpression(forKeyPath: "label")
+    name.text = NSExpression(forKeyPath: "name")
     name.textFontNames = NSExpression(forConstantValue: ["Noto Sans Bold"])
-    name.textFontSize = NSExpression(forConstantValue: 13)
-    name.maximumTextWidth = NSExpression(forConstantValue: 9)
-    name.textPadding = NSExpression(forConstantValue: 3.0)
-    name.textRadialOffset = NSExpression(forConstantValue: 0.9)
-    name.textVariableAnchor = NSExpression(forConstantValue: ["top", "bottom", "left", "right"])
+    name.textFontSize = NSExpression(forConstantValue: TripNameSides.nameSize)
+    name.maximumTextWidth = NSExpression(forConstantValue: TripNameSides.nameMaxEm)
+    name.textPadding = NSExpression(forConstantValue: TripNameSides.namePad)
+    // The one side TripNames chose.
+    name.textAnchor = NSExpression(forKeyPath: "anchor")
+    name.textOffset = NSExpression(forKeyPath: "offset")
     name.textJustification = NSExpression(forConstantValue: "auto")
     name.symbolSortKey = NSExpression(forKeyPath: "order")
     name.textColor = NSExpression(forConstantValue: UIColor(hexString: "#26323a"))
@@ -84,18 +83,21 @@ enum TripMarkLayers {
     return l
   }
 
-  static func shapes(_ marks: [TripMark]) -> [MLNShape] {
+  /** The marks as map features, each name on the side `side` gives it; nil leaves the name out. */
+  static func shapes(_ marks: [TripMark], side: (TripMark) -> TripNameSides.Side?) -> [MLNShape] {
     marks.map { m in
+      let s = side(m), at = s ?? TripNameSides.first
       let f = MLNPointFeature()
       f.coordinate = CLLocationCoordinate2D(latitude: m.lat, longitude: m.lon)
-      f.attributes = ["kind": m.kind, "label": m.label, "color": m.colorHex, "order": m.order]
+      f.attributes = ["kind": m.kind, "name": s == nil ? "" : m.label, "anchor": at.anchor, "offset": [at.dx, at.dy], "color": m.colorHex, "order": m.order]
       return f
     }
   }
 
   /** The red pin, its tip at the image's bottom edge: the planner's To sign (a square with one sharp corner, turned). */
   private static func pin() -> UIImage {
-    let size = CGSize(width: (pinRadius + pinEdge) * 2, height: (pinEdge + pinRadius * (1 + CGFloat(2).squareRoot())).rounded(.up))
+    let size = CGSize(width: TripNameSides.pinWidth, height: TripNameSides.pinHeight)
+    let pinRadius = CGFloat(TripNameSides.pinRadius), pinEdge = CGFloat(TripNameSides.pinEdge)
     return UIGraphicsImageRenderer(size: size).image { _ in
       let path = UIBezierPath(
         arcCenter: CGPoint(x: size.width / 2, y: pinEdge + pinRadius), radius: pinRadius, startAngle: 3 * .pi / 4, endAngle: .pi / 4, clockwise: true)

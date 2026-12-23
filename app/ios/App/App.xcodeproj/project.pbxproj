@@ -43,6 +43,7 @@
 		7A0000000000000000001020 /* MapDrawProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002020 /* MapDrawProbe.swift */; };
 		7A0000000000000000001031 /* UIColor+Hex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002031 /* UIColor+Hex.swift */; };
 		7A0000000000000000001030 /* TripMarkLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002030 /* TripMarkLayers.swift */; };
+		7A0000000000000000001032 /* TripNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002032 /* TripNames.swift */; };
 		7A0000000000000000001040 /* MetroLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002040 /* MetroLayers.swift */; };
 		7A0000000000000000001005 /* LocationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0000000000000000002005 /* LocationService.swift */; };
 		7A0000000000000000005003 /* MapLibre in Frameworks */ = {isa = PBXBuildFile; productRef = 7A0000000000000000005002 /* MapLibre */; };
@@ -115,6 +116,7 @@
 		7A0000000000000000002020 /* MapDrawProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapDrawProbe.swift; sourceTree = "<group>"; };
 		7A0000000000000000002031 /* UIColor+Hex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UIColor+Hex.swift"; sourceTree = "<group>"; };
 		7A0000000000000000002030 /* TripMarkLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripMarkLayers.swift; sourceTree = "<group>"; };
+		7A0000000000000000002032 /* TripNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripNames.swift; sourceTree = "<group>"; };
 		7A0000000000000000002040 /* MetroLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MetroLayers.swift; sourceTree = "<group>"; };
 		7A0000000000000000002005 /* LocationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationService.swift; sourceTree = "<group>"; };
 		7A0000000000000000003002 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
@@ -228,6 +230,7 @@
 				7A0000000000000000002020 /* MapDrawProbe.swift */,
 				7A0000000000000000002031 /* UIColor+Hex.swift */,
 				7A0000000000000000002030 /* TripMarkLayers.swift */,
+				7A0000000000000000002032 /* TripNames.swift */,
 				7A0000000000000000002040 /* MetroLayers.swift */,
 			);
 			path = Renderer;
@@ -407,6 +410,7 @@
 				7A0000000000000000001020 /* MapDrawProbe.swift in Sources */,
 				7A0000000000000000001031 /* UIColor+Hex.swift in Sources */,
 				7A0000000000000000001030 /* TripMarkLayers.swift in Sources */,
+				7A0000000000000000001032 /* TripNames.swift in Sources */,
 				7A0000000000000000001040 /* MetroLayers.swift in Sources */,
 				7A0000000000000000001005 /* LocationService.swift in Sources */,
                 202611280000000000000001 /* RideReminder.swift in Sources */,
