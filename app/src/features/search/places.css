@@ -1,0 +1,12 @@
+/* 再試一次 beside "Can't load places": a 44 px target that leaves its line's height alone. */
+.place-retry {
+  min-height: 44px;
+  margin: -12px 0;
+  padding: 0 8px 0 0;
+  text-align: left;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+}

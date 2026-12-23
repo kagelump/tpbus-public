@@ -8,6 +8,7 @@ import { SearchScreenController, type SearchScreenDeps } from '../src/features/s
 import { Router } from '../src/shell/router';
 import type { CameraSnapshot, MapFrame, NavigationFrame } from '../src/core/navigation';
 import { buildSearchIndex, type SearchHit, type SearchIndex } from '../src/core/search';
+import { placeRowsHtml } from '../src/features/search/place-list';
 import type { PlaceRow } from '../src/features/search/places';
 import type { Place, StaticIndex } from '../src/core/types';
 
@@ -146,7 +147,9 @@ describe('features/search screen', () => {
         state: 'ready',
         ensure: async () => {},
         search: () => [place('a', 25.0375), place('b', 25.03758), place('c', 25.0385)],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
         refine: async () => false,
+        retry: () => {},
       },
     });
     s.qi.value = '市政府';
@@ -176,6 +179,8 @@ describe('features/search screen', () => {
       state: 'ready' as const,
       ensure: async () => {},
       search: () => [shop('a', 25.0375), shop('b', 25.0475)],
+      html: (rows: readonly PlaceRow[]) => placeRowsHtml(rows, 'zh-Hant'),
+      retry: () => {},
       refine: async () => false,
     };
     const { s } = harness({ places, searchIndex: () => ({ places: stops, routes: [] }) as unknown as SearchIndex });

@@ -351,6 +351,16 @@ const PRECISION_RANK = { exact: 0, approximate: 1, street: 2 } as const;
  * always means the one nearby, even if only estimated there; within the last, nearest district first, then closest numbers.
  */
 export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets = true, rank: AddressRank = {}): AddressHit[] {
+  return addressHits(ix, query, limit, streets, rank).slice(0, limit);
+}
+
+/** Whether an answer to `query` still waits for house numbers, even one ranked past `limit`: placed, it may come first. */
+export function addressWaits(ix: PlaceIndex, query: string, limit = 20, rank: AddressRank = {}): boolean {
+  return addressHits(ix, query, limit, false, rank).some(h => h.pending);
+}
+
+/** Every answer, best first (`limit` bounds only the streets looked at). */
+function addressHits(ix: PlaceIndex, query: string, limit: number, streets: boolean, rank: AddressRank): AddressHit[] {
   const { near, regions } = rank;
   const a = addressStreets(ix, query, limit, rank);
   if (!a) return [];
@@ -423,18 +433,16 @@ export function searchAddress(ix: PlaceIndex, query: string, limit = 20, streets
   for (const h of shown) if (tier(h) === 2) areaD.set(area(h), Math.min(areaD.get(area(h)) ?? Infinity, d(h)));
   const c = (h: AddressHit) => (tier(h) === 2 ? areaD.get(area(h))! : 0);
   const g = (h: AddressHit) => (tier(h) === 2 ? gapTo(h) : 0);
-  return shown
-    .sort(
-      (x, y) =>
-        tier(x) - tier(y) ||
-        r(x) - r(y) ||
-        c(x) - c(y) ||
-        g(x) - g(y) ||
-        d(x) - d(y) ||
-        PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] ||
-        Number(x.pending) - Number(y.pending),
-    )
-    .slice(0, limit);
+  return shown.sort(
+    (x, y) =>
+      tier(x) - tier(y) ||
+      r(x) - r(y) ||
+      c(x) - c(y) ||
+      g(x) - g(y) ||
+      d(x) - d(y) ||
+      PRECISION_RANK[x.location.precision] - PRECISION_RANK[y.location.precision] ||
+      Number(x.pending) - Number(y.pending),
+  );
 }
 
 // A village (里, or 村 outside the cities) and neighbourhood (鄰) between the district and the street: 黎明里, 黎明里5鄰, 5鄰.

@@ -2,7 +2,9 @@
 // rows and their section, the picker's rows and recents, the dropped pin's card.
 import type { PickStop } from '../src/features/plan/picker-stops';
 import { describe, expect, it } from 'vitest';
-import { isRouteShaped, placeEndpoint, placeSectionHtml, wantsPlaces, type PlaceRow } from '../src/features/search/places';
+import type { Lang } from '../src/core/i18n';
+import { placeRowsHtml } from '../src/features/search/place-list';
+import { isRouteShaped, placeEndpoint, placeSectionHtml, wantsPlaces, type PlaceRow, type PlaceState } from '../src/features/search/places';
 import {
   MAX_RECENTS,
   pickerPlaces,
@@ -32,6 +34,8 @@ const ROW: PlaceRow = {
   credit: '© OpenStreetMap contributors',
 };
 
+const section = (rows: PlaceRow[], state: PlaceState, lang: Lang) => placeSectionHtml(state, placeRowsHtml(rows, lang), lang);
+
 describe('place search in the search box', () => {
   it('keeps route-shaped text to buses, whichever keyboard typed it', () => {
     expect(isRouteShaped('307', PREFIXES)).toBe(true);
@@ -46,20 +50,25 @@ describe('place search in the search box', () => {
     expect(wantsPlaces('taipei', PREFIXES)).toBe(true);
   });
   it('draws places as their own section, saying when they are loading or out of reach', () => {
-    const html = placeSectionHtml([ROW], 'ready', 'zh-Hant');
+    const html = section([ROW], 'ready', 'zh-Hant');
     expect(html).toContain('>地點</li>');
     expect(html).toContain('data-p="0"');
     expect(html).toContain('路線 ›');
     expect(html).toContain('2.3 公里');
     expect(html).toContain('© OpenStreetMap contributors');
     expect(html).toContain('aria-label="地點，台北101，信義區 · 臺北市，2.3 公里，按兩下查看到這裡的路線"');
-    expect(placeSectionHtml([], 'loading', 'en')).toContain('Loading places…');
-    expect(placeSectionHtml([], 'ready', 'zh-Hant')).toBe('');
-    expect(placeSectionHtml([ROW], 'failed', 'zh-Hant')).toBe('');
-    const out = placeSectionHtml([{ ...ROW, inArea: false }], 'ready', 'zh-Hant');
+    expect(section([], 'loading', 'en')).toContain('Loading places…');
+    expect(section([], 'ready', 'zh-Hant')).toBe('');
+    expect(section([], 'failed', 'zh-Hant')).toContain('無法載入地點和地址');
+    const out = section([{ ...ROW, inArea: false }], 'ready', 'zh-Hant');
     expect(out).toContain('僅顯示位置');
     expect(out).toContain('不在規劃範圍');
-    expect(placeSectionHtml([{ ...ROW, pending: true }], 'ready', 'zh-Hant')).toContain('aria-disabled="true"');
+    expect(section([{ ...ROW, pending: true }], 'ready', 'zh-Hant')).toContain('aria-disabled="true"');
+    const failed = section([{ ...ROW, pending: true, numbers: 'failed' }], 'ready', 'en');
+    expect(failed).toContain('Can’t load house numbers');
+    expect(failed).toContain('class="place-retry"');
+    expect(failed).toContain('aria-disabled="true"');
+    expect(failed).not.toContain('Loading');
   });
   it('makes a row a trip end, keeping an estimated point marked', () => {
     expect(placeEndpoint(ROW)).toEqual({ kind: 'place', name: '台北101', lat: 25.034, lon: 121.5645, poiId: 'n1' });

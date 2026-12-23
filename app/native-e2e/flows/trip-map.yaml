@@ -18,9 +18,9 @@ name: trip-map
       LABEL: 'Plan a trip'
 # The field goes by its label on iOS and by its placeholder in Android's WebView.
 - extendedWaitUntil:
-    visible: 'Search for a destination|Destination: stop, place or address'
+    visible: 'Search for a destination|To: stop, place or address'
     timeout: 20000
-- tapOn: 'Search for a destination|Destination: stop, place or address'
+- tapOn: 'Search for a destination|To: stop, place or address'
 - inputText: 'Songzhi'
 - extendedWaitUntil:
     visible: 'Taipei City Hall.?Songzhi'

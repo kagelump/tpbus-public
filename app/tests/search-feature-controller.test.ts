@@ -10,6 +10,7 @@ import { groupPlaces } from '../src/core/group';
 import type { AnalyticsEvent } from '../src/analytics';
 import { buildSearchIndex, type SearchHit } from '../src/core/search';
 import { SearchController, SEARCH_INPUT_DEBOUNCE_MS, type SearchControllerDeps } from '../src/features/search/controller';
+import { placeRowsHtml } from '../src/features/search/place-list';
 import type { PlaceRow } from '../src/features/search/places';
 
 // A path, not new URL(…, import.meta.url): under happy-dom the global URL is the DOM's.
@@ -306,7 +307,9 @@ describe('SearchController', () => {
         state: () => 'loading',
         ensure: () => {},
         rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
         refine: () => Promise.resolve(false),
+        retry: () => {},
         choose: () => {},
       },
     });
@@ -314,6 +317,133 @@ describe('SearchController', () => {
     vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
     ctl.closeTransient();
     expect(events[0]?.properties).toMatchObject({ outcome: 'abandoned', last: 'loading' });
+  });
+
+  it('says places could not be loaded instead of "no match", and tries again from there', () => {
+    let state: 'failed' | 'loading' = 'failed';
+    const retry = vi.fn(() => void (state = 'loading'));
+    const { d } = setup({
+      places: {
+        wants: () => true,
+        state: () => state,
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry,
+        choose: () => {},
+      },
+    });
+    d.input.focus();
+    type(d.input, '信義路五段7號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toContain('無法載入地點和地址');
+    expect(d.results.textContent).not.toContain('找不到');
+    expect(d.status.textContent).toBe('無法載入地點和地址');
+    const button = d.results.querySelector<HTMLElement>('.place-retry')!;
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    button.dispatchEvent(down);
+    expect(down.defaultPrevented).toBe(true); // the box keeps focus and the keyboard
+    button.click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(d.results.textContent).toContain('地點資料載入中…');
+    expect(d.status.textContent).toBe('地點資料載入中…');
+    expect(document.activeElement).toBe(d.input);
+  });
+
+  it('keeps a keyboard retry in the search box, and says a failure beside the other results', () => {
+    let state: 'failed' | 'loading' = 'failed';
+    const { ctl, d } = setup({
+      places: {
+        wants: () => true,
+        state: () => state,
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => void (state = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義敦化');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(ctl.hits.length).toBeGreaterThan(0);
+    expect(d.status.textContent).toMatch(/。無法載入地點和地址$/);
+    const button = d.results.querySelector<HTMLElement>('.place-retry')!;
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    button.click();
+    expect(document.activeElement).toBe(d.input); // not the first result
+    state = 'failed';
+    const shown = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    ctl.render();
+    expect(shown).toHaveBeenCalledTimes(1);
+    ctl.render(); // a later redraw leaves the list where the rider scrolled it
+    expect(shown).toHaveBeenCalledTimes(1);
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    d.results.dispatchEvent(new Event('touchmove')); // reading on while it loads
+    state = 'failed';
+    ctl.render();
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
+    expect(shown).toHaveBeenCalledTimes(1);
+    shown.mockRestore();
+  });
+
+  it('loads a missing county\u2019s house numbers again though no row shown waits for them', () => {
+    let numbers: PlaceRow['numbers'] = 'failed';
+    const refine = vi.fn(async () => false);
+    const found: PlaceRow = {
+      key: 'a',
+      kind: 'address',
+      name: '中華路100號',
+      sub: '新北市三重區',
+      lat: 25.06,
+      lon: 121.49,
+      approx: false,
+      pending: false,
+      inArea: true,
+      distM: null,
+      credit: '',
+    };
+    const { d } = setup({
+      places: {
+        wants: () => true,
+        state: () => 'ready',
+        ensure: () => {},
+        rows: () => [{ ...found, numbers }],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine,
+        retry: () => void (numbers = 'loading'),
+        choose: () => {},
+      },
+    });
+    type(d.input, '中華路100號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.status.textContent).toContain('無法載入門牌');
+    const before = refine.mock.calls.length;
+    d.results.querySelector<HTMLElement>('.place-retry')!.click();
+    expect(refine).toHaveBeenCalledTimes(before + 1);
+    expect(d.results.textContent).toContain('正在載入門牌…');
+  });
+
+  it('still says other cities are loading when places failed', () => {
+    const { d } = setup({
+      regionsLoading: () => true,
+      places: {
+        wants: () => true,
+        state: () => 'failed',
+        ensure: () => {},
+        rows: () => [],
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
+        refine: async () => false,
+        retry: () => {},
+        choose: () => {},
+      },
+    });
+    type(d.input, '信義路五段7號');
+    vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+    expect(d.results.textContent).toContain('其他縣市');
+    expect(d.results.querySelector('.place-retry')).not.toBeNull();
   });
 
   it('redraws an open list when the house numbers arrive, and never reopens one closed since (a stop was chosen)', async () => {
@@ -338,7 +468,9 @@ describe('SearchController', () => {
         state: () => 'ready',
         ensure: () => {},
         rows: () => rows,
+        html: rows => placeRowsHtml(rows, 'zh-Hant'),
         refine: () => new Promise(r => (loaded = r)),
+        retry: () => {},
         choose: () => {},
       },
     });
