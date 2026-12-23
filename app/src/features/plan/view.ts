@@ -432,13 +432,15 @@ export class PlanSheetView {
       if (this.held) this.rerender();
     };
     el.addEventListener('mousedown', () => (pressed = true), true);
-    addEventListener('mouseup', () => {
+    const released = () => {
       if (!pressed) return;
       pressed = false;
       setTimeout(flush);
-    });
+    };
+    addEventListener('mouseup', released);
+    addEventListener('dragend', released); // a dragged link (Open in Maps) gets no mouseup
     el.addEventListener('focusout', e => {
-      if (!pressed && (e.target as HTMLElement).classList.contains('pl-time-input')) queueMicrotask(flush);
+      if (!pressed && (e.target as HTMLElement).classList.contains('pl-time-input')) setTimeout(flush); // once the next control has the focus, to give it back
     });
     el.addEventListener('change', e => {
       const t = e.target as HTMLInputElement;
