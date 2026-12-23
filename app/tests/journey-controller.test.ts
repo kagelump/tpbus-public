@@ -4,9 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../src/core/geometry/frame';
 import { encodePattern } from '../src/core/geometry/roadshapes';
 import {
+  CARRIED_CARD_MS,
   FINAL_CARD_MS,
   idleJourney,
   journeyDeadline,
+  LEFT_CARD_MS,
   reduceJourney,
   stopKey,
   type CandidateWatch,
@@ -182,6 +184,69 @@ describe('the reminder as the journey', () => {
       fixAt + FINAL_CARD_MS + 1,
     ).state;
     expect(refused.dismissed).toBe('s1');
+  });
+
+  it('repaints a ride with no stop count once its fix is too old to say the alert is on', () => {
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    const s = run(idleJourney(T), [reminder({ state: 'uncertain', reason: 'off-route', mode: 'stop-sequence', lastFixAtMs: T })]).state;
+    expect(journeyDeadline(s, T, f)).toBe(T + 15_001);
+    expect(journeyDeadline(s, T + 15_001, f)).toBeNull();
+  });
+
+  it('closes "Get off next" and "Destination passed" FINAL_CARD_MS after the ride ended, but not "Tracking stopped"', () => {
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    const tick = (s: JourneyState, now: number) => reduceJourney(s, { type: 'tick' }, now).state;
+    const riding = run(idleJourney(T), [reminder({ state: 'tracking' })]).state;
+    for (const state of ['alerted', 'missed'] as const) {
+      // The end time from native, else when this run first saw it ended; a later re-read does not move it.
+      const told = run(riding, [reminder({ state, endedAtMs: T - 60_000 })]).state;
+      expect(journeyDeadline(told, T, f)).toBe(T - 60_000 + FINAL_CARD_MS);
+      const seen = run(run(riding, [reminder({ state })]).state, [reminder({ state })], T + 60_000).state;
+      expect(journeyDeadline(seen, T + 60_000, f)).toBe(T + FINAL_CARD_MS);
+      expect(tick(seen, T + FINAL_CARD_MS - 1).dismissed).toBeUndefined();
+      const closed = tick(seen, T + FINAL_CARD_MS);
+      expect(closed).toMatchObject({ stage: 'idle', dismissed: 's1' });
+      expect(journeyDeadline(closed, T + FINAL_CARD_MS, f)).toBeNull();
+    }
+    const failed = run(riding, [reminder({ state: 'failed' })]).state;
+    expect(journeyDeadline(failed, T, f)).toBeNull();
+    expect(tick(failed, T + 9 * FINAL_CARD_MS).dismissed).toBeUndefined();
+  });
+
+  it('keeps "Get off next" longer when the alert came far before the stop, and the line of a rider carried past', () => {
+    const f = { reminderMs: 15_000, busMs: 60_000, busCorroboratedMs: 60_000, deviceMs: 15_000 };
+    const riding = run(idleJourney(T), [reminder({ state: 'tracking' })]).state;
+    const until = (over: Partial<RideStatus>, more: JourneyEvent[] = []) =>
+      journeyDeadline(run(riding, [reminder({ state: 'alerted', endedAtMs: T, ...over }), ...more]).state, T, f);
+    expect(until({ alertDistanceM: 1500, alertSeconds: 170 })).toBe(T + FINAL_CARD_MS);
+    expect(until({ alertDistanceM: 6000 })).toBe(T + 36 * 60_000);
+    expect(until({ alertSeconds: 1100, alertDistanceM: 5000 })).toBe(T + 2_200_000);
+    expect(until({ alertDistanceM: 15_000 })).toBe(T + 60 * 60_000);
+    expect(until({}, [{ type: 'left', riding: true }])).toBe(T + CARRIED_CARD_MS);
+  });
+
+  it('does not take a ride that native ended only at this launch for a recent one', () => {
+    const day = 24 * 3600_000;
+    for (const state of ['failed', 'expired', 'alerted'] as const)
+      expect(run(idleJourney(T), [reminder({ state, lastFixAtMs: T - day, endedAtMs: T })]).state.dismissed).toBe('s1');
+    // Seen running here and just ended after a long time without a fix: the end time counts.
+    const riding = run(idleJourney(T), [reminder({ state: 'tracking', lastFixAtMs: T - day })]).state;
+    const alerted = run(riding, [reminder({ state: 'alerted', lastFixAtMs: T - day, endedAtMs: T })]).state;
+    expect(reduceJourney(alerted, { type: 'tick' }, T + 1).state.dismissed).toBeUndefined();
+  });
+
+  it('says once that the rider left the stop, then closes', () => {
+    const riding = run(idleJourney(T), [reminder({ state: 'tracking' })]).state;
+    expect(run(riding, [{ type: 'left' }]).state.leftUntil).toBeUndefined(); // never while the alert is still to come
+    const left = run(riding, [reminder({ state: 'alerted' }), { type: 'left' }]).state;
+    expect(left).toMatchObject({ leftUntil: T + LEFT_CARD_MS, stage: 'arrived' });
+    expect(run(left, [{ type: 'left' }], T + 5).state.leftUntil).toBe(T + LEFT_CARD_MS);
+    const closed = reduceJourney(left, { type: 'tick' }, T + LEFT_CARD_MS).state;
+    expect(closed).toMatchObject({ stage: 'idle', dismissed: 's1' });
+    // A refused start does not bring it back; a new ride starts clean.
+    const refused = run(closed, [{ type: 'started', key: 'k', occurrence: 0, plan: {} as StopPlan, reason: 'start-failed' }]).state;
+    expect(refused.dismissed).toBe('s1');
+    expect(run(closed, [reminder({ sessionId: 's2' })]).state.leftUntil).toBeUndefined();
   });
 
   it('keeps an active journey when its bar is dismissed', () => {

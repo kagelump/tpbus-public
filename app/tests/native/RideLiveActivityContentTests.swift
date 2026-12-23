@@ -79,6 +79,23 @@ struct RideLiveActivityContentTests {
         let decoded = try JSONDecoder().decode(RideLiveActivityContent.self, from: data)
         precondition(decoded == tracking.state)
 
+        // A ride without a road shape has no stop count, but its alert works while fixes come.
+        func countless(_ fix: Date, _ on: Bool = true) -> (state: RideLiveActivityContent, staleDate: Date) {
+            RideLiveActivityContent.make(
+                destination: "Destination", phase: .uncertain, nextStop: nil, remainingStops: nil, estimatedSeconds: nil,
+                highConfidence: false, fix: fix, expires: expiry, now: now, countless: on
+            )
+        }
+        func words(_ state: RideLiveActivityContent, _ zh: Bool = false, at date: Date? = nil) -> String {
+            RideLiveActivityCopy(state: state, isStale: false, chinese: zh, now: date ?? now).detail
+        }
+        let on = countless(now)
+        precondition(words(on.state) == "Alert on · No stop count" && words(on.state, true) == "提醒已開啟，暫無站數")
+        precondition(on.staleDate == now.addingTimeInterval(15))
+        precondition(words(on.state, at: on.staleDate) == "Waiting for a location update")
+        precondition(words(countless(now.addingTimeInterval(-16)).state) == "Position uncertain")
+        precondition(words(countless(now, false).state) == "Position uncertain")
+
         // The journey line: the bus between stops from road distances, the same rule as src/core/journey.ts.
         let distances: [Double?] = [0, 600, 1000, 1500]
         precondition(RideLiveActivityContent.busFraction(lastPassed: 1, next: 2, destination: 3, remainingDistance: 700, distances: distances) == 0.5)
@@ -98,6 +115,17 @@ struct RideLiveActivityContentTests {
         precondition(movingCopy.label == "Destination. 2 stops left · About 2 min. Next stop: Next.")
         let movingZh = RideLiveActivityCopy(state: moving.state, isStale: false, chinese: true, now: now)
         precondition(movingZh.headline == "2 站" && movingZh.eta == "約 2 分")
+        // A long last leg: one stop left, and the alert comes near it.
+        func last(_ seconds: Double?, _ distance: Double, stops: Int = 1) -> RideLiveActivityContent {
+            RideLiveActivityContent.make(
+                destination: "Destination", phase: .tracking, nextStop: nil, remainingStops: stops, estimatedSeconds: seconds,
+                highConfidence: true, fix: now, expires: expiry, now: now, passed: true, busFraction: 0.1, remainingDistance: distance
+            ).state
+        }
+        let far = RideLiveActivityCopy(state: last(840, 12_000), isStale: false, chinese: false, now: now)
+        precondition(far.detail == "1 stop left · About 14 min · Alert when you’re close" && far.alertNote == "Alert when you’re close")
+        precondition(RideLiveActivityCopy(state: last(nil, 12_000), isStale: false, chinese: true, now: now).detail == "剩 1 站 · 接近時通知您")
+        precondition(last(170, 4_000).alertLater == nil && last(nil, 1_900).alertLater == nil && last(840, 12_000, stops: 2).alertLater == nil)
         var noEta = moving.state
         noEta = RideLiveActivityContent(destination: noEta.destination, phase: .tracking, nextStop: nil, remainingStops: 9, estimatedMinutes: nil,
                                         validUntil: noEta.validUntil, passed: true, busFraction: 0)

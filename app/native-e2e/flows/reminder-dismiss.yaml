@@ -1,0 +1,9 @@
+# Part 3 of the reminder flow: Dismiss closes the bar of a ride whose alert went out. The runner then checks that the alert's notification
+# went with it (Android).
+appId: org.hinoka.tpbus
+name: reminder-dismiss
+---
+- tapOn: 'Dismiss'
+- extendedWaitUntil:
+    notVisible: 'Dismiss'
+    timeout: 15000

@@ -62,7 +62,8 @@ export function journeyLineSvg(line: JourneyLine, route: string): string {
 }
 
 /**
- * Markup of the journey bar for a view (pure, for tests). A filled bell before the get-off stop says what the bar is in every state.
+ * Markup of the journey bar for a view (pure, for tests). A bell before the get-off stop says what the bar is, filled until
+ * the ride is over.
  * Progress: the stops left large beside the stop, the stop line, and a small row with the bus's plate (once known) and the rough
  * minutes, kept (empty) when neither is known so the bar does not change height. Otherwise the state in words under the stop name, after the route number, with the line only for the alert (the ring
  * doubled, the bus carrying the route), so a waiting bar never squeezes the stop name beside a line with nothing on it. The next stop
@@ -72,7 +73,7 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang): string {
   const control = view.active
     ? `<button type="button" class="jb-end" data-journey="end" data-focus-key="jb:end">${tr(lang, '結束', 'End')}</button>`
     : `<button type="button" class="jb-close" data-journey="dismiss" data-focus-key="jb:dismiss" aria-label="${tr(lang, '關閉', 'Dismiss')}">${ICON_CLOSE}</button>`;
-  const bell = `<span class="jb-bell">${bellIcon(true)}</span>`;
+  const bell = `<span class="jb-bell">${bellIcon(view.active || view.phase === 'alerted')}</span>`;
   const head = view.big ? `<span class="jb-head big">${esc(view.headline)}</span>` : '';
   const line = view.big || view.line.alert ? journeyLineSvg(view.line, view.route) : '';
   const route = view.big || view.line.alert ? '' : `<span class="jb-route">${esc(view.route)}</span>`;
@@ -83,7 +84,7 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang): string {
   // the rough minutes come and go between fixes.
   const meta = view.big
     ? `<span class="jb-row jb-meta" aria-hidden="true">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
-        view.eta ? `<span class="jb-eta">${esc(view.eta)}</span>` : ''
+        view.eta || view.note ? `<span class="jb-eta">${esc([view.eta, view.note].filter(Boolean).join(' · '))}</span>` : ''
       }</span>`
     : '';
   return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(view.label)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}</button>${control}`;

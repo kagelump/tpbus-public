@@ -176,12 +176,23 @@ internal object RideReminderPolicy {
         }
         val body = destination + if (next) {
             if (zh) " — 請準備下車，並按下下車鈴。" else " — Get ready to alight and press the stop button."
-        } else ""
+        } else {
+            if (zh) " — 如果下一站就是這裡，請按下車鈴。" else " — If this is the next stop, press the stop button."
+        }
         return Text(title, body)
     }
 
     /** The status's `alert` value for an alert. */
     fun alertKind(next: Boolean) = if (next) "next" else "qualified"
+
+    /**
+     * How long the alert's notification stays, as the page's card does (`finalCardMs` in src/core/journey-controller.ts): 15 minutes, or
+     * longer when it came far before the stop, by twice the time expected or the way left at 10 km/h, an hour at most. NaN: not known.
+     */
+    fun alertNoticeMs(distanceM: Double, seconds: Double): Long {
+        val way = maxOf(if (seconds.isFinite()) 2000 * seconds else 0.0, if (distanceM.isFinite()) 360 * distanceM else 0.0)
+        return way.toLong().coerceIn(15 * 60_000L, 3_600_000L)
+    }
 
     // Ending
 

@@ -42,12 +42,25 @@ JNIEXPORT jboolean JNICALL Java_org_hinoka_tpbus_RideMatcher_change(JNIEnv *env,
     return ride_matcher_change((RideMatcher *)(intptr_t)handle, destination, now);
 }
 
-JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_fix(JNIEnv *env, jobject self, jlong handle,
-    jdouble lon, jdouble lat, jdouble accuracy, jdouble timestamp, jdouble now, jdouble speed, jdouble bearing) {
-    (void)self;
-    RideMatchResult r = ride_matcher_fix((RideMatcher *)(intptr_t)handle, lon, lat, accuracy, timestamp, now, speed, bearing);
+static jdoubleArray pack(JNIEnv *env, RideMatchResult r) {
     double values[] = {r.state, r.reason, r.alert, r.last_passed, r.next, r.remaining, r.high_confidence, r.distance, r.estimated_seconds};
     jdoubleArray output = (*env)->NewDoubleArray(env, 9);
     if (output) (*env)->SetDoubleArrayRegion(env, output, 0, 9, values);
     return output;
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_fix(JNIEnv *env, jobject self, jlong handle,
+    jdouble lon, jdouble lat, jdouble accuracy, jdouble timestamp, jdouble now, jdouble speed, jdouble bearing) {
+    (void)self;
+    return pack(env, ride_matcher_fix((RideMatcher *)(intptr_t)handle, lon, lat, accuracy, timestamp, now, speed, bearing));
+}
+
+JNIEXPORT jdouble JNICALL Java_org_hinoka_tpbus_RideMatcher_alertBy(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    return ride_matcher_alert_by((RideMatcher *)(intptr_t)handle);
+}
+
+JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_silent(JNIEnv *env, jobject self, jlong handle, jdouble now) {
+    (void)self;
+    return pack(env, ride_matcher_silent((RideMatcher *)(intptr_t)handle, now));
 }
