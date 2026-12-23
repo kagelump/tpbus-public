@@ -55,7 +55,7 @@ function setup(o: { source?: DeviceFix['source']; map?: { lat: number; lon: numb
     touched,
     stop,
     tick,
-    touch: () => doc.dispatchEvent(new Event('pointerdown')),
+    touch: (ev = 'pointerdown') => doc.dispatchEvent(new Event(ev)),
     leave: () => show(true),
     comeBack: () => show(false),
     away(ms = RETURN_AWAY_MS) {
@@ -92,6 +92,9 @@ describe('coming back to an app left open', () => {
   it.each([
     ['away for less than half an hour', (t: ReturnType<typeof setup>) => t.away(RETURN_AWAY_MS - 1)],
     ['a touch before the position arrives', (t: ReturnType<typeof setup>) => (t.away(), t.touch())],
+    ['a scroll wheel', (t: ReturnType<typeof setup>) => (t.away(), t.touch('wheel'))],
+    ['a key', (t: ReturnType<typeof setup>) => (t.away(), t.touch('keydown'))],
+    ['gone again before the position arrives', (t: ReturnType<typeof setup>) => (t.away(), t.leave())],
     ['a touch on a native map', (t: ReturnType<typeof setup>) => (t.away(), t.touched.emit())],
     ['something open', (t: ReturnType<typeof setup>) => ((t.app.bare = false), t.away())],
     ['a position that comes too late', (t: ReturnType<typeof setup>) => (t.away(), t.tick(RETURN_WAIT_MS + 1))],
@@ -103,6 +106,15 @@ describe('coming back to an app left open', () => {
     before(t);
     t.fix(TAICHUNG);
     expect([t.centred, t.ranked, t.said]).toEqual([[], [], []]);
+  });
+  it('what was open on return keeps the map, also once it is closed', () => {
+    const t = setup();
+    t.app.bare = false;
+    t.away();
+    t.fix(TAICHUNG);
+    t.app.bare = true;
+    t.fix(TAICHUNG);
+    expect(t.centred).toEqual([]);
   });
   it('a rider who did not travel keeps the other city they were looking at', () => {
     const t = setup({ map: TAICHUNG });

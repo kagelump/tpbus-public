@@ -157,7 +157,17 @@ try {
     else assert.ok((await kmTo(back, TAICHUNG)) < 1, 'back in another city: the map went to the rider');
     await back.close();
   }
-  console.log('back after a while in another city: the map follows, unless touched first');
+  const busy = await open(TAIPEI);
+  await busy.locator('#q').tap();
+  await busy.evaluate(at => window.__fixComes(at), TAIPEI);
+  await busy.waitForTimeout(1000);
+  await busy.evaluate(() => window.__away(40 * 60_000));
+  await busy.evaluate(at => window.__fixComes(at), TAICHUNG);
+  await busy.waitForFunction(() => window.__asked.includes('txg'), null, { timeout: 10000 });
+  await busy.waitForTimeout(1500);
+  assert.ok((await kmTo(busy, TAIPEI)) < 2, 'back with search open: the map stays');
+  await busy.close();
+  console.log('back after a while in another city: the map follows, unless touched first or with search open');
 
   assert.deepEqual(errors, []);
   console.log('launch-other-city passed');

@@ -4362,24 +4362,26 @@ export function bootstrap(env: AppEnv): void {
       if (!locationService.state.get().watching && !userFix()) locationStartedAt = 0;
       locationSettled = true;
       syncHomeLocation();
-      void import('../features/location/return').then(m =>
-        m.watchReturns({
-          location: locationService.state,
-          touched: mapEvents.touched,
-          launching: () => launch.pending,
-          bare: () =>
-            router.mounted === 'map' &&
-            ['router', 'home-raised', undefined].includes(backChain.peek({ source: 'system' })?.id) && // no card, menu, search or dialog
-            ['idle', 'arrived', 'ended'].includes(journey?.state.get().stage ?? 'idle'),
-          view: () => mapHost.liveCamera().center,
-          following: () => followsYou(mapMode),
-          inCoverage: at => inTaiwan(at.lat, at.lon),
-          centre: centreOnRider,
-          rankFrom: f => home.forceOrigin(f),
-          announce,
-          lang: uiLang,
-          now: () => Date.now(),
-        }),
+      void import('../features/location/return').then(
+        m =>
+          m.watchReturns({
+            location: locationService.state,
+            touched: mapEvents.touched,
+            launching: () => launch.pending,
+            bare: () =>
+              router.mounted === 'map' &&
+              ['router', 'home-raised', undefined].includes(backChain.peek({ source: 'system' })?.id) && // no card, menu, search or dialog
+              ['idle', 'arrived', 'ended'].includes(journey?.state.get().stage ?? 'idle'),
+            view: () => mapHost.liveCamera().center,
+            following: () => followsYou(mapMode),
+            inCoverage: at => inTaiwan(at.lat, at.lon),
+            centre: centreOnRider,
+            rankFrom: f => home.forceOrigin(f),
+            announce,
+            lang: uiLang,
+            now: () => Date.now(),
+          }),
+        () => {}, // the chunk did not load (offline just after launch): the map stays, and ◎ still goes to the rider
       );
     });
   }
