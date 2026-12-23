@@ -61,6 +61,7 @@ const FLOWS = [
   ['back-vs-close', 'e2e/back-vs-close.mjs', '/'], // #52: Back keeps history, ✕ / ⋯ 已加星號的站牌 clear it; Search → stop → route → Back lands on the stop; system Back releases at the root
   ['back-escape-parity', 'e2e/back-escape-parity.mjs', '/'], // #639: Escape and system Back close the same layer (route loading, dropdown, ⋯ menu, home sheet, a dropped pin's card); Escape on the free map is a no-op
   ['back-restore', 'e2e/back-restore.mjs', '/'], // #52: camera, detent, card/list scroll and focus restored by Back
+  ['stop-cards-held', 'e2e/stop-cards-held.mjs', '/'], // a finger resting on a stop's cards after a drag holds their order through new times; they sort once it lifts, also when its card is gone
   ['route-entry-exit', 'e2e/route-entry-exit.mjs', '/'], // a #/route link with no stop of yours, Back out of it to the root; every route exit clears the route's map chrome
   ['route-detents', 'e2e/route-detents.mjs', '/'], // route sheet detents on phone, compact and landscape in both languages: content, pinned ETA honesty, drags, keys, 44 px targets
   ['route-rows', 'e2e/route-rows.mjs', '/'], // arrival-card entry; row select/expand, map-aware row camera; focus, reveal and scroll restore across detents and re-renders

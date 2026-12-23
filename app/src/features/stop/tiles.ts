@@ -14,6 +14,7 @@ import './sheet.css';
 
 /** How long after a touch on the cards (or their scroll) they hold still (ms). */
 export const HOLD_MS = 300;
+const ENDS = ['touchend', 'touchcancel'] as const;
 
 /** Route number order: numbers by value, then the rest (Chinese source names, so both languages agree). */
 const byNumber = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
@@ -50,6 +51,11 @@ export class StopTiles {
    */
   private touchAt = -Infinity;
   private down = false;
+  /**
+   * The fingers on the cards, by touch id. `down` alone loses one that dragged them: the browser takes the touch for a scroll and sends
+   * pointercancel, though the finger is still there.
+   */
+  private readonly fingers = new Set<number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   /**
@@ -71,11 +77,33 @@ export class StopTiles {
     // The finger may lift anywhere (or the browser takes it for a scroll): the hold runs HOLD_MS from then.
     for (const type of ['pointerup', 'pointercancel'])
       cards.ownerDocument.addEventListener(type, () => this.down && ((this.down = false), touched()), { passive: true });
+    // A touch's events all go to the element it began on, and no further once a repaint has taken that out of the page: so its end is
+    // listened for there. An end that never came is forgotten at the next touch.
+    const lifted = (e: Event) => {
+      const { changedTouches, targetTouches, touches } = e as TouchEvent;
+      for (const t of changedTouches) this.fingers.delete(t.identifier);
+      if (!touches.length) this.down = false; // its pointerup may have gone to a card no longer in the page
+      // Not for an end that bubbled up from a finger on an element inside this one: the finger here is still down.
+      if (e.target === e.currentTarget && !targetTouches.length)
+        for (const type of ENDS) e.currentTarget!.removeEventListener(type, lifted);
+      touched();
+    };
+    cards.addEventListener(
+      'touchstart',
+      e => {
+        const on = new Set([...e.touches].map(t => t.identifier));
+        for (const id of this.fingers) if (!on.has(id)) this.fingers.delete(id);
+        for (const t of e.changedTouches) this.fingers.add(t.identifier);
+        for (const type of ENDS) e.target!.addEventListener(type, lifted, { passive: true });
+      },
+      { passive: true },
+    );
   }
 
   /** A side opens: a touch or a scroll of the cards shown before it holds nothing here, so its first full answer is sorted at once. */
   open(): void {
     this.touchAt = -Infinity;
+    this.fingers.clear();
   }
 
   /** The stop is closed or has no answer (yet): the next answer starts over in route number order. */
@@ -128,7 +156,7 @@ export class StopTiles {
       const all = pending ? [...new Set([...rows, ...p.statuses])] : rows;
       let mode: 'arriving' | 'sort' | 'keep' = pending ? 'arriving' : 'keep';
       if (!pending && this.due) {
-        const wait = this.down ? HOLD_MS : this.touchAt + HOLD_MS - this.now();
+        const wait = this.down || this.fingers.size ? HOLD_MS : this.touchAt + HOLD_MS - this.now();
         clearTimeout(this.timer);
         if (wait > 0) this.timer = setTimeout(this.repaint, wait);
         else {
