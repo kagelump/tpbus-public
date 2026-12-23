@@ -6,7 +6,7 @@
 #define CANDIDATES 12
 #define FRESH_MS 15000
 #define MAX_GAP_MS 25000
-/* The rough minutes hold, counting down, across fixes that do not advance (a light, a repeated fix), for at most this long. */
+/* The estimate at the present speed holds, counting down, across fixes that do not advance (a light, a repeated fix), for at most this long. */
 #define ETA_HOLD_MS 20000
 #define MAX_SPEED 32
 #define MIN_ALERT_DISTANCE 12
@@ -38,6 +38,19 @@
 /* On the bus: this far in at most RIDING_MS. No walk is that fast, and a GPS jump is shorter. */
 #define RIDING_DISTANCE 60
 #define RIDING_MS 20000
+/* The minutes the rider reads. A bus's usual time for a way (as the trip planner has it, src/core/planner/network.ts, along the road):
+   this fast between stops, faster on what a stretch without stops has beyond the first kilometres, and a halt at each stop it serves. */
+#define CITY_SPEED 5.5
+#define EXPRESS_SPEED 20
+#define EXPRESS_FROM 4800
+#define DWELL_SECONDS 20
+/* The ride's own pace corrects it: its time so far against the usual time for the way it drove, over about the last PACE_WINDOW seconds,
+   with PACE_PRIOR seconds of a usual ride mixed in so that one halt early on does not count for much. */
+#define PACE_WINDOW 600
+#define PACE_PRIOR 300
+#define PACE_FROM 60 /* It counts from this far past where the phone was first placed: until then the rider may be waiting. */
+#define PACE_GAP 60 /* Seconds without a good fix, after which the time between is left out. */
+#define PACE_STEADY 45 /* The time left goes up only once it is this many seconds (a quarter of it, near the stop) more: a halt is not a delay. */
 #define RAD 0.017453292519943295
 
 typedef struct { double x, y, s, distance, progress; } Vertex;
@@ -74,6 +87,10 @@ struct RideMatcher {
     /* While the alert waits on a long last leg: when it goes out if no good fix comes (0: not waiting), and what it would say. */
     double alert_by;
     RideMatchResult waiting;
+    /* The rider's minutes: the last place counted and when, the time spent and the usual time for the way driven (PACE_*). `steady`:
+       the seconds last given (0: none), `seconds_left`: the same, or -1 when the latest fix does not say. */
+    double pace_progress, pace_at, spent, usual, seconds_left, steady;
+    bool placed, paced;
     Hypothesis hypotheses[CANDIDATES];
 };
 
@@ -103,6 +120,7 @@ RideMatcher *ride_matcher_create(const double *coordinates, int count, const int
     m->lat = coordinates[1];
     m->lon_scale = 111320 * cos(m->lat * RAD);
     m->last_fix = m->last_match = m->last_at = m->ride_at = -INFINITY;
+    m->seconds_left = -1;
     for (int i = 0; i < count; ++i) {
         double lon = coordinates[i * 2], lat = coordinates[i * 2 + 1];
         if (!coordinate(lon, lat)) goto invalid;
@@ -155,6 +173,7 @@ RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_l
     m->lat = lat;
     m->lon_scale = 111320 * cos(lat * RAD);
     m->last_fix = m->last_match = -INFINITY;
+    m->seconds_left = -1;
     if (coordinate(from_lon, from_lat)) {
         double dx = (lon - from_lon) * m->lon_scale, dy = (lat - from_lat) * 111320;
         double length = hypot(dx, dy);
@@ -187,7 +206,7 @@ bool ride_matcher_change(RideMatcher *m, int destination, double now) {
         now < m->last_match || now - m->last_match > FRESH_MS ||
         m->stops[destination] - h->progress <= MIN_ALERT_DISTANCE) return false;
     m->destination = destination;
-    m->eta_at = 0; /* the held minutes were to the old stop */
+    m->eta_at = m->steady = 0; /* the held minutes were to the old stop */
     m->alert_by = 0;
     return true;
 }
@@ -480,6 +499,7 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
         timestamp > now + 1000 || now - timestamp > FRESH_MS) return result(RIDE_UNCERTAIN, RIDE_STALE);
     if (timestamp - m->last_match > MAX_GAP_MS) m->hypothesis_count = m->misses = 0;
     m->last_fix = timestamp;
+    m->seconds_left = -1;
     if (!coordinate(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > 45) {
         if (m->proximity) {
             m->has_previous = false;
@@ -537,6 +557,59 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
     return out;
 }
 
+/* A bus's usual seconds from one place on the route to a later one. */
+static double usual_seconds(const RideMatcher *m, double from, double to) {
+    double total = 0, start = m->vertices[0].s;
+    for (int i = 0; i <= m->stop_count && start < to; ++i) {
+        if (i < m->stop_count && m->pass_by[i]) continue;
+        double end = i < m->stop_count ? m->stops[i] : m->vertices[m->vertex_count - 1].s, length = end - start;
+        double part = fmin(to, end) - fmax(from, start);
+        if (part > 0) total += part / length * (fmin(length, EXPRESS_FROM) / CITY_SPEED + fmax(0, length - EXPRESS_FROM) / EXPRESS_SPEED);
+        if (i < m->stop_count && end >= from && end < to) total += DWELL_SECONDS;
+        start = end;
+    }
+    return total;
+}
+
+/* Counts a good fix into the ride's pace, and gives the time left by it. */
+static void keep_pace(RideMatcher *m, double progress, double timestamp, double remaining, bool moving) {
+    double seconds = (timestamp - m->pace_at) / 1000, driven = progress - m->pace_progress;
+    if (!m->placed) {
+        m->placed = true;
+        m->pace_progress = progress;
+        m->pace_at = timestamp;
+    } else if (!m->paced) {
+        if (driven < -50) { /* first placed wrongly, as on the way back of the same road */
+            m->pace_progress = progress;
+            m->pace_at = timestamp;
+        }
+        if (!moving || driven < PACE_FROM) return;
+        m->paced = true;
+        m->pace_progress = progress;
+        m->pace_at = timestamp;
+    } else {
+        /* A place the bus cannot have driven to is a new track, not pace. GPS drift back at a halt is neither. */
+        bool counts = seconds <= PACE_GAP && driven > -50 && driven <= MAX_SPEED * seconds + 40;
+        if (counts) {
+            m->spent += seconds;
+            m->usual += usual_seconds(m, m->pace_progress, progress);
+            double keep = fmin(1, PACE_WINDOW / m->spent);
+            m->spent *= keep;
+            m->usual *= keep;
+        }
+        else m->steady = 0;
+        m->pace_progress = counts ? fmax(m->pace_progress, progress) : progress;
+        m->pace_at = timestamp;
+    }
+    if (!m->paced) return;
+    double pace = fmin(2.5, fmax(.4, (PACE_PRIOR + m->spent) / (PACE_PRIOR + m->usual)));
+    double left = usual_seconds(m, m->stops[m->destination] - remaining, m->stops[m->destination]) * pace;
+    if (m->steady <= 0 || left < m->steady || left > m->steady + fmin(PACE_STEADY, m->steady / 4)) m->steady = left;
+    m->seconds_left = m->steady;
+}
+
+double ride_matcher_seconds_left(const RideMatcher *m) { return m->seconds_left; }
+
 static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy, double timestamp, double speed, double bearing) {
     Vertex *v = m->vertices;
     int segments = m->vertex_count - 1;
@@ -587,6 +660,7 @@ static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy
     } else if (h->reliable && m->eta_at > 0 && timestamp >= m->eta_at && timestamp - m->eta_at <= ETA_HOLD_MS) {
         out.estimated_seconds = fmax(0, m->eta - (timestamp - m->eta_at) / 1000);
     }
+    if (h->reliable) keep_pace(m, h->progress, timestamp, remaining, moving);
     int before = stop_before(m);
     bool last_leg = h->progress >= m->stops[before] + margin(m, before), near = remaining <= lead(h->speed);
     /* An imprecise fix can move the time on while the destination is far, but near it cannot give the alert, so the time then stands. */

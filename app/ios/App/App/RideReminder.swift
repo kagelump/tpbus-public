@@ -575,6 +575,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             ride.status["confidence"] = confidence
             clearProgress(ride)
             for (key, value) in values { ride.status[key] = value }
+            // The rider reads the steady estimate; the one at the bus's present speed only sets the sampling below.
+            let left = ride_matcher_seconds_left(matcher)
+            ride.status["estimatedSeconds"] = left >= 0 ? left : nil
         }
         let changed = ride.status["state"] as? String != state
         ride.status["state"] = state

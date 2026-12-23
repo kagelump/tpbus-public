@@ -417,6 +417,37 @@ export const android = {
       quiet(adbPath(), ['-s', dev.id, 'forward', '--remove', `tcp:${port}`]);
     }
   },
+  /** End the app's process as Android does when it needs the memory: no code of the app runs. The Debug build may do it to itself (run-as). */
+  async kill(dev) {
+    const pid = () => quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim();
+    const app = pid();
+    if (!app) throw Error('the app is not running');
+    adb(dev.id, ['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+    await pause(3000);
+    adb(dev.id, ['shell', 'run-as', APP_ID, 'kill', '-9', app]);
+    await waitFor("the app's process to end", () => pid() !== app, 10_000, 200);
+  },
+  /** Stop beside the app in the system's list of active apps (Android 13 and later). */
+  async stopApp(dev) {
+    adb(dev.id, ['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+    await pause(3000);
+    adb(dev.id, ['shell', 'cmd', 'activity', 'stop-app', APP_ID]);
+    await waitFor(
+      "the app's process to end",
+      () => !quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim(),
+      10_000,
+      200,
+    );
+  },
+  /** The system starts the app's process by itself, as an alarm of the app's does. */
+  async started(dev, timeout) {
+    await waitFor(
+      'the system to start the app',
+      () => !!quiet(adbPath(), ['-s', dev.id, 'shell', 'pidof', APP_ID]).stdout?.trim(),
+      timeout,
+      1000,
+    );
+  },
   /** The app's posted notifications (title and text), for flows that check what the OS was asked to show. */
   notifications(dev) {
     return adb(dev.id, ['shell', 'dumpsys', 'notification', '--noredact'])

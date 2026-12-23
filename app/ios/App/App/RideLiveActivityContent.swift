@@ -100,8 +100,7 @@ struct RideLiveActivityContent: Codable, Hashable {
             let minutes = estimatedSeconds.flatMap { seconds in
                 seconds.isFinite && (0...10_800).contains(seconds) ? max(1, Int((seconds / 60).rounded())) : nil
             }
-            let later = locationOnly != true && remainingStops == 1 && (remainingDistance ?? 0) > 2000 &&
-                !(estimatedSeconds.map { $0 <= 180 } ?? false)
+            let later = locationOnly != true && remainingStops == 1 && (remainingDistance ?? 0) > 2000
             return (
                 Self(destination: destination, phase: phase, nextStop: locationOnly == true ? nil : nextStop,
                      remainingStops: locationOnly == true ? nil : remainingStops,

@@ -518,6 +518,14 @@ describe('the active trip on a train', () => {
     expect(s.onBus?.routeId).toBe(rails(it0.legs)[0]!.routeId);
   });
 
+  it('first seen three stations on, between two: says "get off next" before the last station', () => {
+    let s = tripFix(startTrip(dest, it0, fix(0, 305, 0)), fix(3350, 0, 500), NET);
+    s = tripFix(s, fix(3500, 0, 510), NET);
+    s = tripFix(s, fix(3600, 0, 520), NET);
+    s = tripFix(s, fix(3650, 0, 523), NET);
+    expect([s.stage, stopsLeft(s)]).toEqual(['getOff', 1]);
+  });
+
   it('shows the disc, the direction and a static count, no live rows', () => {
     let s = startTrip(dest, it0, fix(0, 305, 0));
     let v = tripView(s, [], INDEX, 'zh-Hant');

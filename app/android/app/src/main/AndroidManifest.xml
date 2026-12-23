@@ -32,6 +32,11 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- An alarm's target while a ride is tracked: tells the rider when the app's process has ended (RideReminder.kt). -->
+        <receiver
+            android:name=".RideWatch"
+            android:exported="false" />
+
         <!-- Sentry starts only from NativeDiagnostics, behind the sharing switch; never from its own provider. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 

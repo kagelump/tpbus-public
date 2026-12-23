@@ -125,7 +125,9 @@ struct RideLiveActivityContentTests {
         let far = RideLiveActivityCopy(state: last(840, 12_000), isStale: false, chinese: false, now: now)
         precondition(far.detail == "1 stop left · About 14 min · Alert when you’re close" && far.alertNote == "Alert when you’re close")
         precondition(RideLiveActivityCopy(state: last(nil, 12_000), isStale: false, chinese: true, now: now).detail == "剩 1 站 · 接近時通知您")
-        precondition(last(170, 4_000).alertLater == nil && last(nil, 1_900).alertLater == nil && last(840, 12_000, stops: 2).alertLater == nil)
+        precondition(last(nil, 1_900).alertLater == nil && last(840, 12_000, stops: 2).alertLater == nil)
+        // Few minutes shown do not say that the alert is near: it goes by the bus's present speed.
+        precondition(last(170, 4_000).alertLater == true)
         var noEta = moving.state
         noEta = RideLiveActivityContent(destination: noEta.destination, phase: .tracking, nextStop: nil, remainingStops: 9, estimatedMinutes: nil,
                                         validUntil: noEta.validUntil, passed: true, busFraction: 0)
