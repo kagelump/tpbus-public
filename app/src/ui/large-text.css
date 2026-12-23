@@ -213,12 +213,12 @@ html[data-text='xl'] #sheet.is-peek .bus .route.sp b {
   font-size: calc(17px * var(--grow-title));
 }
 html[data-text='xl'] .tab > i {
-  font-size: calc(11px * var(--grow-title));
+  font-size: calc(11px * var(--grow-title) * var(--tab-step, 1));
   line-height: calc(12px * var(--grow-title));
 }
 /* English: "Southbound" is one word on its line, in a third or a quarter of the sheet. */
 html[data-text]:lang(en) #tabs:has(> :nth-child(3)) .tab > i {
-  font-size: calc(11px * var(--grow-map));
+  font-size: calc(11px * var(--grow-map) * var(--tab-step, 1));
   line-height: calc(13px * var(--grow-map));
 }
 html[data-text='xl'] .tab .t {

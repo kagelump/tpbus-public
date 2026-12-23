@@ -38,7 +38,7 @@ export function endpointName(e: PlanEndpoint | null, lang: Lang): string {
 
 /**
  * When a ride's bus comes (the ride primitive's WHEN). Two families that share nothing, so a frequency never reads as a countdown:
- * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, `first` bus not out yet,
+ * live (a bare number, shown with a dot; `tight`: the rider may miss it) and estimate (`every` N min, the `first` train not out yet,
  * `unknown` frequency, `sched` a bus the timetable puts here N min after the trip starts, on its first ride (`tight` as for live), or `at` an estimated clock
  * time: by the timetable (`listed`), or a later bus whose prediction is live).
  */
@@ -208,8 +208,9 @@ export function rideOf(
             ...(l.tight ? { tight: true as const } : {}),
           }
         : { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
-  else if (l.wait === 'headway')
-    when = l.headwayS !== undefined ? { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) } : { kind: 'first' };
+  else if (l.headwayS !== undefined) when = { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) };
+  // No longest wait: not a frequency or a guess, but the day's first bus, by the route's published hours.
+  else if (l.maxWaitS === undefined) when = { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
   else when = { kind: 'unknown' };
   return { routes, colorIndex, when };
 }
@@ -270,7 +271,6 @@ export function rideNames(r: Ride, lang: Lang): string {
 
 /** The ride in words: "搭 903 或 212，3 分後到站（即時）". */
 export function rideSpoken(r: Ride, lang: Lang): string {
-  const rail = r.rail;
   const who = rideNames(r, lang);
   const w = r.when;
   const when = !w
@@ -284,9 +284,7 @@ export function rideSpoken(r: Ride, lang: Lang): string {
       : w.kind === 'every'
         ? tr(lang, `，約每 ${w.min} 分一班（不是即時到站時間）`, `, about every ${w.min} min (not a live time)`)
         : w.kind === 'first'
-          ? rail
-            ? tr(lang, '，等首班車', ', waiting for the first train')
-            : tr(lang, '，等首班車', ', waiting for the first bus')
+          ? tr(lang, '，等首班車', ', waiting for the first train')
           : w.kind === 'unknown'
             ? tr(lang, '，班距未公布，候車時間為估計', ', frequency not published; the wait is a guess')
             : w.kind === 'last'

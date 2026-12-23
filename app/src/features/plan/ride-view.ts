@@ -41,7 +41,7 @@ const tightWord = (lang: Lang, size: 'compact' | 'row') =>
   size === 'row' ? `<span class="pl-tight-word">${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : '';
 
 /** WHEN: live and estimate are separate families (colour, weight, icon, the word 每), so a frequency never reads as a countdown. */
-export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train = false): string {
+export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): string {
   switch (w.kind) {
     case 'live':
       return w.tight
@@ -50,7 +50,7 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row', train
     case 'every':
       return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, `每 ${w.min} 分`, `every ${w.min} min`))}</span>`;
     case 'first':
-      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', train ? 'first train' : 'first bus'))}</span>`;
+      return `<span class="pl-rwhen is-est">${ICON.every}${esc(tr(lang, '等首班', 'first train'))}</span>`;
     case 'unknown':
       // Never a bare "?": compact shows nothing (the chip alone), the timeline row says it in words.
       return size === 'row'
@@ -90,7 +90,7 @@ export function rideCompactHtml(r: Ride, lang: Lang): string {
   const w = r.when;
   const tight = (w?.kind === 'live' || w?.kind === 'sched') && w.tight;
   const fam = !w || w.kind === 'unknown' ? '' : tight ? ' is-tight' : w.kind === 'live' ? ' is-live' : ' is-est';
-  return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, 1)}${r.when ? whenHtml(r.when, lang, 'compact', !!r.rail) : ''}</span>`;
+  return `<span class="pl-rp${fam}${r.rail ? ' is-rail' : ''}">${routeChipHtml(r, 1)}${r.when ? whenHtml(r.when, lang, 'compact') : ''}</span>`;
 }
 
 /** A station exit as a small ring beside the station's name (`中山 ③`, MRT design §4). */
