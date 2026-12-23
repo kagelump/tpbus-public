@@ -62,7 +62,7 @@ function start(
   from: PlanEnd,
   to: PlanEnd,
   hhmm: string,
-  o: { arm?: boolean; departAt?: number; pick?: (it: Itinerary) => boolean; lang?: Lang } = {},
+  o: { arm?: boolean; departAt?: number; live?: { due: string; until: string }; pick?: (it: Itinerary) => boolean; lang?: Lang } = {},
 ) {
   let now = clock(hhmm);
   let fix: TripFix | null = null;
@@ -74,7 +74,14 @@ function start(
     network: () => NET,
     lang: () => lang,
     now: () => now,
-    arrivals: () => Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult),
+    arrivals: () => {
+      if (!o.live) return Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult);
+      // A live time for the bus at P, with no newer row from `until` on.
+      const sourceUpdatedAt = Math.min(now, clock(o.live.until));
+      const etaSeconds = (clock(o.live.due) - sourceUpdatedAt) / 1000;
+      const row = { routeId: 'tpe:B', stopId: 'tpe:B:0', status: 'eta', etaSeconds, sourceUpdatedAt };
+      return Promise.resolve({ arrivals: [row], fetchedAt: now } as unknown as ArrivalsResult);
+    },
     fix: () => fix,
     onFix: fn => ((onFix = fn), () => {}),
     after: (ms, fn) => {
@@ -206,6 +213,17 @@ describe('the last train', () => {
     v = await t.until('00:51', st('G13'));
     expect([v.now.kind, v.arrive]).toEqual(['missed', '']);
   });
+  it('of the line changed to, under way where both lines go: not said to have left, and then caught', async () => {
+    const t = start(station('G13'), station('BL22'), '00:36');
+    await t.until('00:44', st('G13'));
+    const path = (t.it.legs.filter(l => l.kind === 'rail').at(-1) as RailLeg).path;
+    const at = (share: number) => path.map(([lon, lat]) => ({ lon, lat }))[Math.floor(path.length * share)]!;
+    await t.until('00:48', null);
+    // Past the first stop, but still by the way of the first line.
+    expect((await t.until('00:48:20', at(0.18))).late).toBe('You might miss the last train from Ximen');
+    const v = await t.until('00:49:20', at(0.3));
+    expect([v.late, v.arrive]).toEqual([undefined, expect.stringMatching(/^~01:\d\d$/)]);
+  });
   it('a warning that comes a moment after the last fix stays in silence', async () => {
     const t = start(station('A1'), station('A12'), '23:20');
     await t.until('23:27', north(st('A1'), 500));
@@ -286,6 +304,11 @@ describe('the last bus', () => {
     const v = await t.until('23:06', STOPS.P);
     expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus has left', badge: { label: 'B' } });
     expect(v.arrive).toBe('');
+  });
+  it('a live bus after the timetable’s last, its times no longer coming in: not gone before it is due', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { live: { due: '23:15', until: '23:01' } });
+    for (const time of ['23:03', '23:10', '23:16']) expect((await t.until(time, STOPS.P)).now.kind, time).toBe('wait');
+    expect((await t.until('23:18', STOPS.P)).now.kind).toBe('missed');
   });
   it('an hourly coach just missed is not the last one; the last one is', async () => {
     const t = start(STOPS.R, STOPS.S, '15:00');

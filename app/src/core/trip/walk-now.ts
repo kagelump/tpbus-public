@@ -164,8 +164,11 @@ export class WalkNow {
         const gone = wait === null && ahead && i > taken && lastGone(net, l, s.last!.at);
         // But not one where the next ride is boarded or goes: the two can share a street.
         const onNext = () => !!ride && (whereBoarded(ride, s.last!) || !stayedBehind(net, ride, s.last!, null));
-        const caught = i <= taken || (gone && !stayedBehind(net, l, s.last!, null, OFF_WAY_M) && !onNext());
-        if (wait === null && !caught) this.missed ??= { ride: l, gone, ahead };
+        const onItsWay = gone && !stayedBehind(net, l, s.last!, null, OFF_WAY_M);
+        const caught = i <= taken || (onItsWay && !onNext());
+        // Under way where both go, nobody knows.
+        const left = gone && (!onItsWay || whereBoarded(ride!, s.last!));
+        if (wait === null && !caught) this.missed ??= { ride: l, gone: left, ahead };
         // Caught all the same: it was the last one, at the latest.
         if (wait === null && caught) ms = l.kind === 'rail' && l.lastTrainAt ? Math.max(0, l.lastTrainAt - l.departAt) : 0;
         const planned = wait && waitAt(net, l, l.readyAt, change);
@@ -283,7 +286,9 @@ function waitAt(net: TransitNetwork, ride: RideLeg, at: number, change: boolean)
 function lastGone(net: TransitNetwork, ride: RideLeg, at: number): boolean {
   if (ride.kind === 'rail') return waitAt(net, ride, at - LATE_MS, false) === null;
   const t = at - BUS_LATE_MS;
-  return t >= ride.readyAt && askLater(net, ride, t, false) === null;
+  // Nor before a live bus is due: one can run after the timetable's last, and its times stop coming when the signal does.
+  const due = ride.wait === 'live' || ride.wait === 'timetable' ? Math.max(ride.readyAt, ride.departAt) : ride.readyAt;
+  return t >= due && askLater(net, ride, t, false) === null;
 }
 
 /** Whether a fix is about where the rider boards. */
