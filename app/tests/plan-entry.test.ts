@@ -143,6 +143,41 @@ describe('the trip end picker', () => {
     expect(order(2)).toEqual(['end', 'station', 'end']);
     expect(order(1)).toEqual(['station', 'end', 'end']);
   });
+  it('tells two shops of a chain in one district apart by the stop each is near, else by how far they are', () => {
+    const shop = (key: string, lat: number, sub = '文山區 · 臺北市', distM: number | null = null): PlaceRow => ({
+      ...place(key, '7-Eleven', lat),
+      sub,
+      area: sub,
+      distM,
+    });
+    const near = (lat: number) => (lat < 25.02 ? '木柵市場附近' : lat < 25.04 ? '萬芳醫院附近' : '');
+    const ends = (places: PlaceRow[]) =>
+      pickerRows({ ...base, query: '7-eleven', places, placeState: 'ready', near }, 'zh-Hant').map(
+        r => r.kind === 'end' && [r.sub, r.end.where],
+      );
+    // The picked end keeps it, for the recent ends and the trip's bar. Every shop of the name says it, not only the two alike.
+    expect(ends([shop('a', 25.01), shop('b', 25.03), shop('c', 25.035, '大安區 · 臺北市'), shop('d', 25.05, '中山區 · 臺北市')])).toEqual([
+      ['木柵市場附近 · 文山區', '木柵市場附近 · 文山區'],
+      ['萬芳醫院附近 · 文山區', '萬芳醫院附近 · 文山區'],
+      ['萬芳醫院附近 · 大安區', '萬芳醫院附近 · 大安區'],
+      ['中山區 · 臺北市', '中山區 · 臺北市'],
+    ]);
+    // Told apart by their districts already: as they are.
+    expect(ends([shop('a', 25.01), shop('c', 25.035, '大安區 · 臺北市')]).map(e => e && e[0])).toEqual([
+      '文山區 · 臺北市',
+      '大安區 · 臺北市',
+    ]);
+    // Near one stop, or near none: how far each is, which the picked end does not keep.
+    expect(ends([shop('a', 25.01, undefined, 240), shop('b', 25.013, undefined, 560), shop('c', 25.035, undefined, 2900)])).toEqual([
+      ['240 公尺 · 木柵市場附近 · 文山區', '木柵市場附近 · 文山區'],
+      ['560 公尺 · 木柵市場附近 · 文山區', '木柵市場附近 · 文山區'],
+      ['2.9 公里 · 萬芳醫院附近 · 文山區', '萬芳醫院附近 · 文山區'],
+    ]);
+    expect(ends([shop('a', 25.05, undefined, 1240), shop('b', 25.06, undefined, 2350)]).map(e => e && e[0])).toEqual([
+      '1.2 公里 · 文山區 · 臺北市',
+      '2.4 公里 · 文山區 · 臺北市',
+    ]);
+  });
   it('folds a station’s exits and same-named places under its row, merges names that differ by spacing, and puts lockers last', () => {
     const places = [
       place('a', 'Taipei101置物櫃'),

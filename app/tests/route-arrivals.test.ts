@@ -49,6 +49,21 @@ const arrival = (v: RouteVisit, etaSeconds = 150, more: Partial<Arrival> = {}): 
 const result = (arrivals: Arrival[]): ArrivalsResult => ({ provider: 'p', simulated: false, sourceUpdatedAt: t0, fetchedAt: t0, arrivals });
 
 describe('route arrival identity', () => {
+  it('says when the direction asked for has neither a live feed nor a timetable', () => {
+    const here = visit(0, 10),
+      back = visit(0, 20, 5, 1);
+    const request = routeArrivalRequest(buildRouteDetail(indexOf([here, back]), routeId)!, 0);
+    const none = { status: 'no_data', etaSeconds: null, tier: 'scheduled' } as const;
+    expect(matchRouteArrivals(request, result([arrival(here, 0, { ...none, fallback: 'nothing' })]))).toMatchObject({
+      byOccurrence: {},
+      noTimes: true,
+    });
+    expect(matchRouteArrivals(request, result([arrival(here, 0, { ...none, fallback: 'failed' })]))).not.toHaveProperty('noTimes');
+    expect(matchRouteArrivals(request, result([arrival(here), arrival(back, 0, { ...none, fallback: 'nothing' })]))).not.toHaveProperty(
+      'noTimes',
+    );
+  });
+
   it('deduplicates boarding sides and accepts only exact routes, directions and unambiguous stop keys', () => {
     const first = visit(0, 10),
       repeatedSide = visit(1, 11, 0);

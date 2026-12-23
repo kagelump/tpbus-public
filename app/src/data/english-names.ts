@@ -7,23 +7,26 @@ import { isPassBy } from '../core/pass-by';
 
 /** The words of a stop's kind. One of them stuck to the word before it marks a name that lost its spaces. */
 const KIND =
-  'Sta\\.|Station|Rd\\.|Road|St\\.|Street|Sec\\.|Dist\\.|Blvd\\.|Boulevard|Jr\\.|Junior|Senior|Elementary|High|School|Intersection|Entrance|Main|Village|Community|Park|Temple|Bridge|Market|Hospital|Building|Cemetery|Hall|Center|Centre|Parking|Office|Museum|Library|Police|Housing|University|College|Bureau';
+  'Sta\\.|Station|Rd\\.|Road|St\\.|Street|Sec\\.|Dist\\.|Blvd\\.|Boulevard|Jr\\.|Junior|Senior|Elementary|High|School|Intersection|Entrance|Main|Village|Community|Park|Temple|Bridge|Market|Hospital|Building|Cemetery|Hall|Center|Centre|Parking|Office|Museum|Library|Police|Housing|University|College|Bureau|Rd|City|Council|Campus|Overlook|Waterfall|Tunnel|Bay|Hostel|Theater|Club|Institute|Branch|Wetland';
 const GLUED = new RegExp(`\\p{Ll}(?:${KIND})(?!\\p{Ll})`, 'u');
 const BEFORE_KIND = new RegExp(`(\\p{Ll})(?=(?:${KIND})(?!\\p{Ll}))`, 'gu');
 
 /** One English name with its spacing and marks put right. Its words are never changed. */
 export function tidyEnglish(raw: string): string {
   let s = raw
-    .replace(/&#39;/g, "'")
+    .replace(/&#39;|&apos;|[`´]/g, "'")
+    .replace(/(\p{L})‘/gu, "$1'") // not a leading mark, which is a sound in some names ("‘Syabutay")
     .replace(/&amp;/g, '&')
-    .replace(/´/g, "'")
+    .replace(/&#160;|&nbsp;/g, ' ')
+    .replace(/&quot;/g, '')
+    .replace(/[【】]/g, ' ')
     .replace(/ *[，、] */g, ', ')
     .normalize('NFKC') // full-width brackets, "&" and spaces
     .replace(/\?+/g, ' '); // a character the feed could not encode, always a space
   if (GLUED.test(s)) {
     if (!/\s/.test(s.replace(/\(.*/, '')))
       s = s
-        .replace(/^MRT(?=\p{Lu}\p{Ll})/u, 'MRT ')
+        .replace(/(\p{Lu}{3,})(?=\p{Lu}\p{Ll})/gu, '$1 ') // "MRTZhuwei", "TCUHZhongxin"
         .replace(/(\p{Ll}|\.)(of|and)(?=\p{Lu})/gu, '$1 $2 ')
         .replace(/(\p{Ll})(?=\p{Lu}|\d)/gu, '$1 ')
         .replace(/\b(Ma?c) (?=\p{Lu}\p{Ll})/gu, '$1'); // MacArthur
@@ -39,6 +42,9 @@ export function tidyEnglish(raw: string): string {
     .replace(/([\p{Ll}.]) ?& ?(?=\p{Lu}\p{Ll})/gu, '$1 & ')
     .replace(/\( +/g, '(')
     .replace(/ +\)/g, ')')
+    .replace(/\((\([^()]*\))\)/g, '$1') // "((MRT Caoya Station))"
+    .replace(/^\(([^()]+\([^()]*\))\)$/, '$1') // "(Caolin (Fude Temple))"
+    .replace(/(\p{Ll}{3}s')(?=\p{Lu}\p{Ll})/gu, '$1 ') // "Childrens‘Home"
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -52,9 +58,21 @@ function pairBrackets(s: string, isCut: boolean): string {
   return open === -1 && s.endsWith(')') ? s.slice(0, -1) : s;
 }
 
+/** Names of something else, by the stop's Chinese name: a bad translation, and two banks. */
+const NOT_THE_STOP: Readonly<Record<string, RegExp>> = { 中華商海: /^China Sea/, 林口: /Bank/ };
+/** Names the feed cuts at its width that no other row spells out. */
+const WHOLE: Readonly<Record<string, string>> = {
+  'National Taiwan Sport University Administrative ed': 'National Taiwan Sport University Administrative and Teaching Building',
+};
+
 /** Not a name: the feed's own field name, "xx", one letter or two ("Ne"), or a bare number where the Chinese name has none. */
 const isPlaceholder = (en: string, zh: string): boolean =>
-  /^(?:estopname|x+|\p{L})$/iu.test(en) || /^\p{Lu}\p{Ll}$/u.test(en) || (/^\d+$/.test(en) && !/\d/.test(zh));
+  !!NOT_THE_STOP[zh]?.test(en) ||
+  /^(?:estopname|x+|\p{L})$/iu.test(en) ||
+  /^\p{Lu}\p{Ll}$/u.test(en) ||
+  (/^\d+$/.test(en) && !/\d/.test(zh));
+
+const unspaced = (s: string): string => s.replace(/ /g, '');
 
 /** The widths the feeds cut English names at. */
 const CUT_AT: ReadonlySet<number> = new Set([20, 50]);
@@ -102,7 +120,11 @@ export function repairEnglishNames(ix: NamedIndex, more: readonly NamedIndex[] =
     const isCut = CUT_AT.has(raw?.trim().length ?? 0);
     let whole: string | undefined = en;
     if (!en) whole = isPassBy({ name: zh }) ? undefined : best(zh);
-    else if (isCut) whole = best(zh, w => completes(w, en)) ?? (unclosed(en) === 1 ? best(zh, w => !unclosed(w)) : undefined) ?? en;
+    else if (isCut)
+      whole = best(zh, w => completes(w, en)) ?? (unclosed(en) === 1 ? best(zh, w => !unclosed(w)) : undefined) ?? WHOLE[en] ?? en;
+    // Words run together, where another row of the stop has them all apart: "ExecutiveYuan". A space inside a word is not one.
+    else if (/\p{Ll}\p{Lu}/u.test(en))
+      whole = best(zh, w => unspaced(w) === unspaced(en) && !/\p{Ll}\p{Lu}| (?!of |and )\p{Ll}/u.test(w)) ?? en;
     const out = whole && pairBrackets(whole, isCut && whole === en);
     repaired.set(key, out);
     return out;

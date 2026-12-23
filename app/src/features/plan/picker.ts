@@ -15,6 +15,7 @@ import {
   type MetroSearchRow,
 } from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
+import { onePerPlace } from '../../core/stop-city';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
@@ -47,11 +48,13 @@ export interface PickerInput {
   stops: readonly PickStop[];
   places: readonly PlaceRow[];
   placeState: PlaceState | 'idle' | null;
+  /** The bus stop a point is near, as the pin's name says it (木柵市場附近, "Near Muzha Market"); '' when none is. */
+  near?(lat: number, lon: number): string;
   /** MRT stations matching the query, best first (absent: none, or the network is not in yet). */
   stations?: readonly MetroSearchRow[];
 }
 
-/** Two places of one name (spacing aside) this close are one (metres). */
+/** Two places of one name this close are one trip end (metres). */
 const SAME_PLACE_M = 200;
 /** A place that is one of a station's exits (「2號出口」, "Exit 2"), when this close to it (metres). */
 const EXIT = /出口|\bexit\b/i;
@@ -66,18 +69,43 @@ const FACILITY = /置物櫃|寄物|locker|\batm\b|提款機|停車場|parking/i;
  * and parking after the rest; and, under a station's row, none of its exits (unless the query names one) nor places named as it.
  */
 export function pickerPlaces(places: readonly PlaceRow[], stations: readonly MetroSearchRow[], q: string): PlaceRow[] {
-  const seen: { k: string; r: PlaceRow }[] = [];
   const named = new Set(stations.map(s => metroSearchKey(s.name)));
-  const keep = places.filter(r => {
-    const k = r.name.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-    // One name close by is one place; two shops of one chain across town are two.
-    if (seen.some(o => o.k === k && distM(o.r.lat, o.r.lon, r.lat, r.lon) < SAME_PLACE_M)) return false;
-    seen.push({ k, r });
+  const keep = onePerPlace(places, SAME_PLACE_M).filter(r => {
     if (!stations.length || r.kind !== 'poi') return true;
     const exit = EXIT.test(r.name) && stations.some(s => distM(s.lat, s.lon, r.lat, r.lon) < EXIT_M);
     return !named.has(metroSearchKey(r.name)) && (!exit || NAMES_EXIT.test(q));
   });
   return [...keep.filter(r => !FACILITY.test(r.name)), ...keep.filter(r => FACILITY.test(r.name))];
+}
+
+/** As the main search's place rows say it (features/search/places). Its own: that one is launch code, and sharing it grows the launch. */
+const farAway = (m: number, lang: Lang) =>
+  m < 1000
+    ? tr(lang, `${Math.round(m / 10) * 10} 公尺`, `${Math.round(m / 10) * 10} m`)
+    : tr(lang, `${(m / 1000).toFixed(1)} 公里`, `${(m / 1000).toFixed(1)} km`);
+
+/** What tells the rows of one name apart when two are in one district (two shops of a chain): the bus stop each is near, in place of the
+ *  city; then, when that is one stop, how far away each is (not kept with the picked end: it is only true from here). Every row of the
+ *  name says it, so none looks like a different kind of place. The place data has an address for fewer than half of the shops, and only
+ *  in Chinese. */
+function tellApart(rows: readonly PlaceRow[], near: PickerInput['near'], lang: Lang): PlaceRow[] {
+  /** `add` on every row whose name has two rows that read the same. */
+  const step = (all: readonly PlaceRow[], add: (r: PlaceRow) => PlaceRow) => {
+    const seen = new Set<string>(),
+      alike = new Set<string>();
+    for (const r of all.filter(r => r.kind === 'poi')) {
+      const key = JSON.stringify([r.name, r.sub]);
+      if (seen.has(key)) alike.add(r.name);
+      seen.add(key);
+    }
+    return all.map(r => (r.kind === 'poi' && alike.has(r.name) ? add(r) : r));
+  };
+  const named = step(rows, r => {
+    const stop = near?.(r.lat, r.lon);
+    const where = stop && [stop, r.sub.split(' · ')[0]].filter(Boolean).join(' · ');
+    return where ? { ...r, sub: where, area: where } : r;
+  });
+  return step(named, r => (r.distM === null ? r : { ...r, sub: [farAway(r.distM, lang), r.sub].filter(Boolean).join(' · ') }));
 }
 
 /** The rows to show, in order. */
@@ -116,16 +144,14 @@ export function pickerRows(i: PickerInput, lang: Lang): PickRow[] {
     ...stops.slice(0, before),
     ...stations,
     ...stops.slice(before),
-    ...pickerPlaces(i.places, found, q)
-      .slice(0, MAX_PLACES)
-      .map(r => ({
-        kind: 'end' as const,
-        chip: r.kind === 'poi' ? ('place' as const) : ('address' as const),
-        name: r.name,
-        sub: r.sub,
-        end: placeEndpoint(r),
-        disabled: r.pending || !r.inArea,
-      })),
+    ...tellApart(pickerPlaces(i.places, found, q).slice(0, MAX_PLACES), i.near, lang).map(r => ({
+      kind: 'end' as const,
+      chip: r.kind === 'poi' ? ('place' as const) : ('address' as const),
+      name: r.name,
+      sub: r.sub,
+      end: placeEndpoint(r),
+      disabled: r.pending || !r.inArea,
+    })),
   ];
 }
 
@@ -510,6 +536,8 @@ export class PlanPicker {
       places: placeRows,
       placeState,
       stations: q ? this.stations(q, lang) : [],
+      // A stop out of service still marks the spot; its note would read as the shop's.
+      near: (lat, lon) => this.d.nameAt(lat, lon).name.replace(/\(暫時裁撤\)/, ''),
     };
     this.rows = pickerRows(input, lang);
     this.list.innerHTML = pickerRowsHtml(this.rows, input, lang);

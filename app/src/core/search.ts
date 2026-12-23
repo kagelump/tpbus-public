@@ -4,6 +4,7 @@ import { labelParts, type LabelParts } from './route-label';
 import { formerNote, formerNumber } from './former-routes';
 import { operatorText } from './operator-name';
 import { COMPASS } from './label';
+import { distM } from './geo';
 
 export const norm = (s: string) =>
   s
@@ -12,7 +13,7 @@ export const norm = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, '')
     .toLowerCase();
 export type SearchHit =
-  | { kind: 'place'; placeId: string; label: string; labelEn: string; sub: string; subEn: string; score: number; dropOffOnly?: true }
+  | { kind: 'place'; placeId: string; label: string; sub: string; score: number; dropOffOnly?: true }
   | {
       kind: 'route';
       routeId: string;
@@ -20,9 +21,7 @@ export type SearchHit =
       routeNameEn: string;
       routeIds: string[];
       label: string;
-      labelEn: string;
       sub: string;
-      subEn: string;
       score: number;
     };
 export interface SearchIndex {
@@ -300,9 +299,15 @@ const TERMINAL_SCORE = 40;
  *  station's own stop lists every route that serves it. */
 const TERMINAL_MAX = 3;
 
+/** Stops of one name this close (metres) are one place, as in the trip planner's picker (features/plan/picker-stops, kept apart: sharing it
+ *  grows the launch script). */
+const ONE_PLACE_M = 300;
+
 /** A city or county as addresses write it (not the 縣 of a county road, 南投縣道). */
 const CITY = '(?:..縣(?!道)|(?:[臺台][北中南]|新[北竹]|桃園|高雄|基隆|嘉義)市)';
-const CITY_NAMED = new RegExp(CITY, 'u');
+/** Not said on an English row in Chinese: an address that names its city, or which side of a terminal it is (下車處: the stop's other side
+ *  can be where buses pick up). */
+const NOT_IN_EN = new RegExp(`${CITY}|[上下]車處`, 'u');
 /** The start of an address: a postcode, 臺灣, and its city, which some feeds write twice with the district between (嘉義市西區嘉義市西區). */
 const CITY_START = new RegExp(`^\\s*\\d*(?:[臺台]灣省?)?(?:${CITY}.{1,3}[區鄉鎮市](?=${CITY}))?${CITY}`, 'u');
 /** An address without what every row around it shares: its city, its village and neighbourhood (only between a district and a road, and
@@ -345,9 +350,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       routeNameEn: r.nameEn,
       routeIds: [r.id],
       label: routeNameText(lang, r.name, r.nameEn),
-      labelEn: r.nameEn,
       sub: lang === 'en' ? r.subEn : r.sub,
-      subEn: r.subEn,
       score: s + 5 + Math.max(0, Math.min(3, opts.routeBoost?.(r.id) ?? 0)),
     };
     hits.push(hit);
@@ -370,15 +373,14 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     const dropOff = !!e.p.dropOffOnly;
     const n = e.p.locations.length;
     const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
-    const sub = line(dropOff ? '僅下車' : `${n} 個站位`, bearingsZh);
-    const subEn = line(dropOff ? 'Drop-off only' : `${n} boarding side${n === 1 ? '' : 's'}`, bearings);
     const hit: SearchHit = {
       kind: 'place',
       placeId: e.p.id,
       label: nameFor(lang, e.p.name, e.p.nameEn),
-      labelEn: nameFor('en', e.p.name, e.p.nameEn),
-      sub: lang === 'en' ? subEn : sub,
-      subEn,
+      sub:
+        lang === 'en'
+          ? line(dropOff ? 'Drop-off only' : `${n} boarding side${n === 1 ? '' : 's'}`, bearings)
+          : line(dropOff ? '僅下車' : `${n} 個站位`, bearingsZh),
       // Found by the name it shows before found as well by another: some routes' feeds call 福成橋頭 "Shilin".
       score: s + Math.min(4, e.p.locations.length) * 0.1 + (own && own === s ? 0.5 : 0) - (dropOff ? 0.5 : 0),
       ...(dropOff ? { dropOffOnly: true as const } : {}),
@@ -400,7 +402,7 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     .slice(0, limit);
   // Two stops of one name (西門 and 西門, in two towns): each row says where it is, so they read as two places: its district and road,
   // with the house number only when a namesake is on the same road. The feed's addresses are Chinese only: an English row names its
-  // street only when the address has no Chinese in it, and otherwise is told apart by its sides (S N, E W), which it already lists.
+  // street in Chinese only when its sides (S N, E W), which it already lists, do not tell it apart (below).
   const address = (h: SearchHit) => localAddress(placeOf.get(h)?.locations[0]?.address ?? '');
   const twins = (h: SearchHit) => out.filter(o => o !== h && o.kind === 'place' && o.label === h.label);
   const where = new Map<SearchHit, string>();
@@ -410,15 +412,13 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
       same = twins(h);
     if (same.length) where.set(h, same.some(o => road(address(o)) === road(a)) ? a : road(a));
   }
-  const prefix = (h: SearchHit, zh: string, en: string) => {
-    const own = lang === 'en' ? en : zh;
+  const prefix = (h: SearchHit, own: string) => {
     if (own && !h.sub.includes(own)) h.sub = `${own} · ${h.sub}`;
-    if (en && !h.subEn.includes(en)) h.subEn = `${en} · ${h.subEn}`;
   };
   const spot = (h: SearchHit) => {
     const s = opts.spotEn?.(placeOf.get(h)!) ?? '';
     // "Drop-off area · 1 boarding side" would contradict itself.
-    if (s.startsWith('Drop')) h.subEn = h.sub = h.subEn.replace(/^\d+ boarding sides? · /, '');
+    if (s.startsWith('Drop')) h.sub = h.sub.replace(/^\d+ boarding sides? · /, '');
     return s;
   };
   const cities = new Map<SearchHit, CityName>();
@@ -428,18 +428,29 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     if (c) cities.set(h, c);
   }
   if (new Set([...cities.values()].map(c => c.zh)).size < 2) cities.clear();
-  for (const [h, a] of where) prefix(h, a, HAN.test(a) ? (lang === 'en' ? spot(h) : '') : a);
-  // Two English rows that still read the same (two 加油站, both NE SW, in one city): the Chinese street is the only thing that tells
-  // them apart (unless it still names a city, which an English row never does in Chinese).
+  /** English rows whose part of a terminal is said (Platform 8): that tells them apart. */
+  const said = new Set<SearchHit>();
+  for (const [h, a] of where) {
+    const part = lang === 'en' && HAN.test(a) ? spot(h) : '';
+    if (part) said.add(h);
+    prefix(h, lang === 'en' && HAN.test(a) ? part : a);
+  }
+  // Other English rows of one name in one city: when they read the same, or stand apart, the Chinese street is named too, as a street sign
+  // shows it (NOT_IN_EN aside). The sides buses stop on (N S, E W) tell the two
+  // sides of one road apart, not two places.
+  const elsewhere = (h: SearchHit, o: SearchHit) => {
+    const p = placeOf.get(h)!,
+      t = placeOf.get(o)!;
+    return !said.has(h) && distM(p.lat, p.lon, t.lat, t.lon) > ONE_PLACE_M;
+  };
   if (lang === 'en')
-    for (const h of out.filter(h => twins(h).some(o => o.sub === h.sub && cities.get(o)?.en === cities.get(h)?.en))) {
+    for (const h of out.filter(h => twins(h).some(o => (o.sub === h.sub || elsewhere(h, o)) && cities.get(o)?.en === cities.get(h)?.en))) {
       const a = where.get(h);
-      if (a && !CITY_NAMED.test(a) && !h.sub.includes(a)) h.sub = `${a} · ${h.sub}`;
+      if (a && !NOT_IN_EN.test(a)) prefix(h, a);
     }
   // Stops in more than one city: each row says which, first.
   for (const [h, c] of cities) {
     h.sub = `${lang === 'en' ? c.en : c.zh} · ${h.sub}`;
-    h.subEn = `${c.en} · ${h.subEn}`;
   }
   return out;
 }

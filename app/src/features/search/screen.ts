@@ -22,7 +22,7 @@ import {
   type RouteKeyCatalog,
 } from '../../core/route-keys';
 import type { Camera } from '../../core/scene';
-import type { SearchHit, SearchIndex, SearchOptions } from '../../core/search';
+import type { SearchHit, SearchIndex } from '../../core/search';
 import type { KeypadSide } from '../../core/settings';
 import type { Place, StaticIndex } from '../../core/types';
 import { WALK_MAX_STRAIGHT_M, walkMinutes } from '../../core/walk';
@@ -111,7 +111,7 @@ export class SearchScreenController {
   /** Leaving the full-screen panel: the copy of the last results that rises away, and the timer that ends the leaving. */
   private ghost: HTMLElement | null = null;
   private leaveTm = 0;
-  private cities: Pick<SearchOptions, 'cityOf' | 'spotEn'> = {};
+  private cities: Partial<Pick<typeof import('../../core/stop-city'), 'cityOf' | 'spotEn' | 'onePerPlace'>> = {};
   private citiesAsked = false;
 
   constructor(private readonly d: SearchScreenDeps) {
@@ -183,7 +183,8 @@ export class SearchScreenController {
         ensure: () => void d.places!.ensure(),
         rows: q => {
           const f = d.userFix();
-          return d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+          const rows = d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
+          return this.cities.onePerPlace?.(rows) ?? rows;
         },
         refine: q => d.places!.refine(q),
         choose: row => this.choosePlace(row),

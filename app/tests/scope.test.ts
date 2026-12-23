@@ -39,9 +39,7 @@ describe('source scope in search', () => {
       kind: 'place' as const,
       placeId: 'place:tpe:L1',
       label: '甲',
-      labelEn: 'Alpha',
       sub: '1 個站位',
-      subEn: '1 boarding side',
       score: 1,
     };
     for (const lang of langs) {
@@ -58,7 +56,7 @@ describe('source scope in search', () => {
   });
 
   it('shows a walking time only where one is known, always as an estimate, and says so under the list', () => {
-    const place = { kind: 'place' as const, placeId: 'p1', label: '甲', labelEn: 'Alpha', sub: '', subEn: '', score: 1 };
+    const place = { kind: 'place' as const, placeId: 'p1', label: '甲', sub: '', score: 1 };
     const route = {
       kind: 'route' as const,
       routeId: 'r1',
@@ -66,9 +64,7 @@ describe('source scope in search', () => {
       routeNameEn: '307',
       routeIds: ['r1'],
       label: '307',
-      labelEn: '307',
       sub: '',
-      subEn: '',
       score: 2,
     };
     const zh = renderSearchResultsHtml([route, place], 'zh-Hant', h => (h.kind === 'route' ? 4 : null));
@@ -99,7 +95,7 @@ describe('source scope in search', () => {
   it('while other cities are still loading, says only that', () => {
     for (const lang of langs) {
       const none = { q: 'zz', loading: true };
-      const hit = { kind: 'place' as const, placeId: 'p1', label: '甲', labelEn: 'Alpha', sub: '', subEn: '', score: 1 };
+      const hit = { kind: 'place' as const, placeId: 'p1', label: '甲', sub: '', score: 1 };
       const loading = lang === 'en' ? 'Other cities are still loading…' : '其他縣市的路線還在載入…';
       expect(renderSearchResultsHtml([], lang, undefined, none)).toBe(`<li class="none">${loading}</li>`);
       expect(searchResultsStatus([], lang, 0, 0, none)).toBe(loading);
