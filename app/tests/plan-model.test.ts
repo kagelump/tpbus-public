@@ -220,6 +220,20 @@ describe('presentPlan', () => {
     expect(p.hidden).toBe(1);
     expect(presentPlan({ itineraries: [slower, twin, direct] }, INDEX2, 'zh-Hant', true).options).toHaveLength(3);
   });
+  it('keeps the walk of a very short trip beside a bus like it, and beside three sooner ones', () => {
+    const at = (min: number, it: Itinerary) => ({ ...it, arriveAt: T0 + min * 60_000 });
+    const leg: WalkLeg = { ...(trip('live').legs[0] as WalkLeg), departAt: T0, arriveAt: T0 + 9 * 60_000, straightM: 240 };
+    const walk = at(9, { ...trip('live'), legs: [leg], transfers: 0 });
+    const shown = (its: Itinerary[], always?: Itinerary) =>
+      presentPlan({ itineraries: its }, INDEX2, 'zh-Hant', false, undefined, always).options.map(o => o.itinerary);
+    const bus = at(7, trip('live'));
+    expect(shown([bus, walk])).toEqual([bus]);
+    expect(shown([bus, walk], walk)).toEqual([bus, walk]);
+    const far = at(30, walk);
+    const buses = [at(5, change()), at(12, trip('live')), at(19, trip('live'))];
+    expect(shown([...buses, far])).toEqual(buses);
+    expect(shown([...buses, far], far)).toEqual([buses[0], buses[1], far]);
+  });
   it('calls no option the fastest while a sooner one is folded away as similar', () => {
     const direct = trip('live'); // arrives 10:24, no change
     const sooner = { ...change(), arriveAt: direct.arriveAt - 4 * 60_000 }; // 4 minutes sooner with a change: folded into it
