@@ -362,7 +362,7 @@ async function readableDestination() {
       assert.equal(await androidBack(), false, 'the free map leaves Back to Android');
       await page.locator('#q').fill('信義敦化');
       await page.locator('#results .search-hit').first().tap();
-      await page.getByRole('button', { name: /^(\w+bound )?to Daan Junior High School, .*side 2 of 4$/i }).tap();
+      await page.getByRole('button', { name: /^(\w+ )?to Daan Junior High School, .*side 2 of 4$/i }).tap();
       const boardingSide = await page.evaluate(() => window.__tpbus.selLoc);
       await page.getByRole('button', { name: /^Open route details for 688 to Zhonghe Chenggong Rd\./ }).tap();
       await waitSettled(page, 0);
