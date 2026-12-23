@@ -3,6 +3,7 @@
 // Settings, About, the report sheet) have their own listeners; the menu only closes as they act. Listeners are added by `mount`, which bootstrap.ts
 // calls where they were registered before. The DOM binding holds no state: the menu's open state is its `hidden` attribute.
 
+import { onOutsideTouch } from '../../ui/outside-touch';
 import { cancelLeave, isLeaving, playLeave } from '../../ui/motion';
 import type { Settings } from '../../core/settings';
 import { menuStep, toggledSetting, type MenuToggle } from './model';
@@ -99,8 +100,8 @@ export class SettingsMenu {
       e.preventDefault();
       items[next]?.focus();
     });
-    doc.addEventListener('pointerdown', e => {
-      if (this.isOpen && !(e.target as HTMLElement).closest('#menu, #menubtn')) this.set(false);
+    onOutsideTouch(doc, t => {
+      if (this.isOpen && !t.closest('#menu, #menubtn')) this.set(false);
     });
   }
 

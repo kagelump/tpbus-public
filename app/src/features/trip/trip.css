@@ -85,9 +85,20 @@ body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away {
   font-family: inherit;
   text-align: start;
 }
-/* The largest text leaves the name no room beside the time: the name stays. */
-html[data-text='xl'] #trip-pill .tp-eta {
+/* The largest text leaves the name no room beside the time. Over another screen the name stays; on the trip's own, the time goes under it. */
+html[data-text='xl'] #trip-pill.is-away .tp-eta {
   display: none;
+}
+html[data-text='xl'] #trip-pill:not(.is-away) .tp-dest {
+  flex-wrap: wrap;
+  row-gap: 0;
+  border-radius: 22px;
+}
+html[data-text='xl'] #trip-pill:not(.is-away) .tp-dest b {
+  flex: 0 1 calc(100% - 2em); /* the flag's line; the time wraps */
+}
+html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
+  flex-basis: 100%;
 }
 #trip-pill.is-away .tp-go {
   color: var(--muted, #5b6670);

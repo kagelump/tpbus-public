@@ -1,0 +1,19 @@
+# With gesture navigation (the runner turns it on), a Back swipe from either side closes the open ⋯ menu, not the app.
+appId: org.hinoka.tpbus
+name: menu-back-swipe
+---
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 30000
+- runFlow:
+    file: common/menu-swipe.yaml
+    env:
+      FROM: '1%,45%'
+      TO: '60%,45%'
+      SHOT: left
+- runFlow:
+    file: common/menu-swipe.yaml
+    env:
+      FROM: '99%,60%'
+      TO: '40%,60%'
+      SHOT: right
