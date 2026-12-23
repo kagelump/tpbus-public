@@ -10,6 +10,7 @@ import {
   metroSectionAt,
   searchMetroStations,
   wantsMetro,
+  complexMark,
   type MetroSearchRow,
 } from '../../core/metro-station';
 import { metroMarks, type MetroMark } from '../../core/metro-style';
@@ -35,7 +36,7 @@ export interface MetroStationsDeps {
   reveal(center: [number, number], zoom: number): void;
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
-  planTo: ((p: { name: string; lat: number; lon: number; station: string }) => void) | null;
+  planTo: ((p: { name: string; lat: number; lon: number; station: string; anyPlatform?: boolean }) => void) | null;
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
   /** A station's card opened (search or a tap): where it is, for the home sheet to rank around; null: it closed. */
@@ -101,12 +102,8 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
   /** A mark's id in hit targets: its first station's (each station is in one mark), so a tap rings the disc tapped, not its complex's
    *  biggest (the Airport MRT's 台北車站 is 400 m from the BL/R one). */
   const markById = new Map(marks.map(m => [m.stations[0]!, m]));
-  /** A complex's biggest mark (its interchange disc), for the ring and the camera. */
-  const markOf = (complex: string): MetroMark | null => {
-    const ids = new Set((net.complexes.get(complex) ?? []).map(s => s.id));
-    return [...marks].filter(m => m.stations.some(id => ids.has(id))).sort((a, b) => b.stations.length - a.stations.length)[0] ?? null;
-  };
-  let open: { complex: string; mark: MetroMark; name: string } | null = null;
+  /** `byName`: opened from search, not by its disc. */
+  let open: { complex: string; mark: MetroMark; name: string; byName: boolean } | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let rows: MetroSearchRow[] = [];
 
@@ -124,7 +121,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
   };
   const select = () => open && d.select(metroSelection(net, open.mark, open.complex, d.fix(), d.lang()));
   const show = (complex: string, mark: MetroMark, frame: boolean) => {
-    open = { complex, mark, name: '' };
+    open = { complex, mark, name: '', byName: frame };
     const sheet = render();
     if (!sheet) return;
     select();
@@ -183,7 +180,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     },
     openFromSearch: i => {
       const r = rows[i];
-      const m = r && markOf(r.complex);
+      const m = r && complexMark(net, marks, r.complex);
       if (r && m) show(r.complex, m, true);
     },
     section: q => {
@@ -205,7 +202,14 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     closed,
     click: t => {
       if (!open || !d.planTo || !t.closest('.ms-plan')) return;
-      const to = { name: metroFullName(open.name, d.lang()), lat: open.mark.lat, lon: open.mark.lon, station: open.mark.stations[0]! };
+      const { mark, byName } = open;
+      const to = {
+        name: metroFullName(open.name, d.lang()),
+        lat: mark.lat,
+        lon: mark.lon,
+        station: mark.stations[0]!,
+        ...(byName ? { anyPlatform: true } : {}),
+      };
       close();
       d.planTo(to);
     },

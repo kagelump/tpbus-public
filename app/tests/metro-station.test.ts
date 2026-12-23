@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { distM } from '../src/core/geo';
 import { parseMetroNetwork } from '../src/core/metro';
 import { metroMarks } from '../src/core/metro-style';
 import {
@@ -14,6 +15,7 @@ import {
   searchMetroStations,
   wantsMetro,
 } from '../src/core/metro-station';
+import { pickerRows } from '../src/features/plan/picker';
 import { exitLabel, metroCardHtml, metroSelection } from '../src/features/metro/station';
 import { createMetroStations, METRO_NEAR_TAP_ZOOM } from '../src/features/metro/controller';
 import { whenStill } from '../src/features/metro/wiring';
@@ -96,6 +98,17 @@ describe('MRT stations in search', () => {
     expect(names('中山').slice(0, 2)).toEqual(['中山', expect.stringMatching(/^中山國/)]);
     expect(names('ximen')[0]).toBe('西門');
     expect(searchMetroStations(net, marks, 'R11', 'zh-Hant')[0]).toMatchObject({ name: '中山', score: 3 });
+  });
+  it('a row names a real station of its complex, at its place, and 台北車站 is the BL/R building, not the Airport MRT’s', () => {
+    for (const [complex, members] of net.complexes) {
+      const row = searchMetroStations(net, marks, metroStationSheet(net, complex, at('10:00'), 'zh-Hant')!.name, 'zh-Hant', null, 99).find(
+        r => r.complex === complex,
+      );
+      const s = members.find(m => m.id === row?.station);
+      expect(s, complex).toBeDefined();
+      expect(distM(s!.lat, s!.lon, row!.lat, row!.lon), complex).toBeLessThan(150);
+    }
+    expect(searchMetroStations(net, marks, '台北車站', 'zh-Hant')[0]!.station).toBe('BL12');
   });
   it('"MRT" and "Sta." say a station, not which', () => {
     expect(metroSearchKey('MRT Shilin Sta.')).toBe('shilin');
@@ -281,6 +294,7 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     const reveals: [number, number][] = [];
     const sels: unknown[] = [];
     const opened: ({ lat: number; lon: number } | null)[] = [];
+    const plans: object[] = [];
     const s = createMetroStations(net, {
       lang: () => 'zh-Hant',
       now: () => at('10:00'),
@@ -291,11 +305,11 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
       room: () => ({ height: 800, cardTop: 400, fovDeg }), // the band's middle is at 420, the room above the card's at 250
       reveal: c => reveals.push(c),
       announce: () => {},
-      planTo: null,
+      planTo: p => plans.push(p),
       fix: () => null,
       opened: at => opened.push(at),
     });
-    return { s, reveals, sels, opened };
+    return { s, reveals, sels, opened, plans };
   };
   it('a search row puts the line discs on the title line after the name, not on a second line', () => {
     const { s } = make(13);
@@ -312,6 +326,24 @@ describe('MRT station taps: the disc tapped, and city zooms', () => {
     expect(hit).toMatchObject({ kind: 'metroStation', id: a1.stations[0] });
     s.tap(hit.kind === 'metroStation' ? hit.id : '');
     expect(sels.at(-1)).toMatchObject({ at: [a1.lon, a1.lat] });
+  });
+  it('a station opened from search plans to the same end as the planner’s row for it; one opened by its disc, to that building', () => {
+    const { s, plans } = make(16.8);
+    const press = () => s.click({ closest: () => ({}) } as unknown as HTMLElement);
+    s.section('台北車站');
+    s.openFromSearch(0);
+    press();
+    const row = searchMetroStations(net, marks, '台北車站', 'zh-Hant')[0]!;
+    const picked = pickerRows(
+      { query: '台北車站', offerYou: true, recents: [], stops: [], places: [], placeState: null, stations: [row] },
+      'zh-Hant',
+    )[0]!;
+    expect(picked.kind === 'station' && picked.end).toEqual({ kind: 'place', ...plans[0] });
+    expect(plans[0]).toMatchObject({ station: 'BL12', anyPlatform: true });
+    s.tap('A1');
+    press();
+    expect(plans[1]).toMatchObject({ station: 'A1' });
+    expect(plans[1]).not.toHaveProperty('anyPlatform');
   });
   it('below z14 only the disc itself is a station tap', () => {
     const tpe = marks.find(k => k.stations.includes('BL12'))!;

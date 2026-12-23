@@ -276,6 +276,8 @@ export function metroRowSpoken(r: MetroLineRow, lang: Lang): string {
 /** One station result: a complex, shown once. */
 export interface MetroSearchRow {
   complex: string;
+  /** Its TDX StationID (an interchange: one of them, as from its sheet): what a trip that starts or ends there is planned with. */
+  station: string;
   name: string;
   /** The lines through it, in the network's order. */
   lines: readonly MetroLine[];
@@ -340,6 +342,17 @@ export function metroSectionAt(rows: readonly MetroSearchRow[]): 'first' | 'near
   return s <= 1 ? 'first' : s === 2 ? 'near' : 'last';
 }
 
+/** The mark a complex is chosen as when none of its discs was tapped: its biggest (台北車站: the BL/R one, not the Airport MRT's 400 m
+ *  off), else its first station's. */
+export function complexMark(net: MetroNetwork, marks: readonly MetroMark[], complex: string): MetroMark | null {
+  let best: MetroMark | null = null;
+  for (const s of net.complexes.get(complex) ?? []) {
+    const m = marks.find(x => x.stations.includes(s.id));
+    if (m && m.stations.length > (best?.stations.length ?? 0)) best = m;
+  }
+  return best;
+}
+
 /** How many stations that only hold the query are few enough to list whole. */
 const HOLDS_LIMIT = 6;
 
@@ -379,8 +392,6 @@ export function searchMetroStations(
     if (score === Infinity) continue;
     best.set(s.complex, Math.min(best.get(s.complex) ?? Infinity, score));
   }
-  const markOf = new Map<string, MetroMark>();
-  for (const m of marks) for (const id of m.stations) if (!markOf.has(id)) markOf.set(id, m);
   const by = lang !== 'en' && /\p{Script=Han}/u.test(k) ? lang : 'en';
   /** Among equal matches: 0 for the main station of the place typed, else the name's length. */
   const order = new Map<string, number>();
@@ -389,11 +400,12 @@ export function searchMetroStations(
     const members = net.complexes.get(complex) ?? [];
     if (!members.length) continue;
     const lines = net.lines.filter(l => members.some(s => s.lines.includes(l.id)));
-    const m = markOf.get(members[0]!.id);
+    const m = complexMark(net, marks, complex);
     const main = members.some(s => /^(.+)車站$/u.exec(metroSearchKey(s.nameZh))?.[1] === k || metroSearchKey(s.nameEn) === `${k}main`);
     order.set(complex, main ? 0 : metroShortName(metroStationName(members[0]!, by)).length);
     out.push({
       complex,
+      station: m?.stations[0] ?? members[0]!.id,
       name: metroShortName(metroStationName(members[0]!, lang)),
       lines,
       lon: m?.lon ?? members[0]!.lon,

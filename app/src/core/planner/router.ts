@@ -29,11 +29,15 @@ export interface LatLon {
  */
 export interface PlanEnd extends LatLon {
   station?: string;
+  /** The station was chosen by name, not by its disc: every station of its complex is it (台北車站: the BL/R and the Airport MRT ones). */
+  anyPlatform?: boolean;
 }
 
-/** A trip end's `station`, when it has one (any shape: a plan endpoint, a search row). */
-export const stationEnd = (e: object | null | undefined): { station?: string } =>
-  e && 'station' in e && typeof e.station === 'string' && e.station ? { station: e.station } : {};
+/** A trip end's `station` (and `anyPlatform`), when it has one (any shape: a plan endpoint, a search row). */
+export const stationEnd = (e: object | null | undefined): { station?: string; anyPlatform?: boolean } =>
+  e && 'station' in e && typeof e.station === 'string' && e.station
+    ? { station: e.station, ...('anyPlatform' in e && e.anyPlatform === true ? { anyPlatform: true } : {}) }
+    : {};
 
 export interface PlanRequest {
   from: PlanEnd;
@@ -270,8 +274,8 @@ export const AT_STATION_M = 50;
 /** Stations of one complex whose buildings are this close are one place to a rider (台北車站 BL12 and R10; not A1, 400 m off). */
 const SAME_STATION_M = 100;
 
-/** The stop indices of the station `id` names and its complex's stations in the same building. */
-function stationStops(net: TransitNetwork, id: string | undefined): number[] {
+/** The stop indices of the station `id` names and its complex's stations in the same building (in any, for `anyPlatform`). */
+function stationStops(net: TransitNetwork, { station: id, anyPlatform }: Omit<PlanEnd, keyof LatLon>): number[] {
   const rail = net.rail;
   const i = id && rail ? (rail.stationIx.get(id) ?? -1) : -1;
   if (i < 0) return [];
@@ -281,15 +285,23 @@ function stationStops(net: TransitNetwork, id: string | undefined): number[] {
     const j = rail!.stationOf[s]!;
     if (j < 0) continue;
     const st = rail!.stations[j]!;
-    if (st.complex === own.complex && distM(st.lat, st.lon, own.lat, own.lon) <= SAME_STATION_M) out.push(s);
+    if (st.complex === own.complex && (anyPlatform || distM(st.lat, st.lon, own.lat, own.lon) <= SAME_STATION_M)) out.push(s);
   }
   return out;
 }
 
-/** The street exits of the station `id` names, for a trip that ends there: those filed under it or its complex's stations in its building. */
-export function stationExits(net: TransitNetwork, id: string | undefined): LatLon[] {
-  const own = stationStops(net, id).map(s => net.rail!.stations[net.rail!.stationOf[s]!]!);
-  return own.flatMap(st => st.exits.filter(x => x.station === undefined || x.station === st.id).map(pick));
+/** A station end's street exit, and the stops (location ids) of the building it belongs to: a train to another one is not there yet. */
+export interface StationExit extends LatLon {
+  of: readonly string[];
+}
+
+/** The street exits of a station end, for a trip that ends there: those filed under it or its complex's stations that are it too. */
+export function stationExits(net: TransitNetwork, end: Omit<PlanEnd, keyof LatLon>): StationExit[] {
+  return stationStops(net, end).flatMap(s => {
+    const st = net.rail!.stations[net.rail!.stationOf[s]!]!;
+    const of = stationStops(net, { station: st.id }).map(i => net.ids[i]!);
+    return st.exits.filter(x => x.station === undefined || x.station === st.id).map(x => ({ ...pick(x), of }));
+  });
 }
 
 /** A trip end at the station itself: nothing to walk, no time to the platform. */
@@ -300,7 +312,7 @@ function endStops(net: TransitNetwork, p: PlanEnd, accessM: number, walks: Plann
   const out: EndStop[] = [];
   const seen = new Set<number>();
   // A station end: its own stations are where the trip starts or ends.
-  for (const stop of stationStops(net, p.station)) {
+  for (const stop of stationStops(net, p)) {
     if (!served(net, stop)) continue;
     seen.add(stop);
     out.push(atStop(stop));

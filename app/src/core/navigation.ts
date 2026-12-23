@@ -105,8 +105,10 @@ export type PlanEndpoint =
       poiId?: string;
       /** A stop's location id. */
       locationId?: string;
-      /** An MRT station's TDX StationID (a station picked on the map): the planner starts or ends the trip on its platform. */
+      /** An MRT station's TDX StationID (a station picked on the map or in search): the planner starts or ends the trip on its platform. */
       station?: string;
+      /** ...chosen by name, not by its disc: any station of its complex is it (core/planner PlanEnd). */
+      anyPlatform?: boolean;
       /** The point is an estimate (an interpolated house number): its name reads 約略位置. */
       approx?: boolean;
       /** Where it is, as its search row said (路 · 區 · 市), in the language it was picked in: tells namesakes apart once picked. */

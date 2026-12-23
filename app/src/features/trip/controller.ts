@@ -111,18 +111,18 @@ export class TripController {
    * shown under "now" until the first ride.
    */
   start(
-    destination: PlanDestination & { station?: string },
+    destination: PlanDestination & { station?: string; anyPlatform?: boolean },
     itinerary: Itinerary,
     opts: { arm?: ArmOptions; steps?: TripSteps } = {},
   ): void {
     this.end();
     const run = ++this.run;
-    const { station } = stationEnd(destination);
+    const end = stationEnd(destination);
     const dest = {
       name: destination.name,
       lat: destination.lat,
       lon: destination.lon,
-      ...(station ? { station, exits: stationExits(this.d.network(), station) } : {}),
+      ...(end.station ? { ...end, exits: stationExits(this.d.network(), end) } : {}),
     };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
