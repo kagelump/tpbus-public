@@ -64,8 +64,9 @@ async function refresh(page, control) {
   await page.waitForFunction(d => window.__workerControl.delivered > d, n, { timeout: 15000 });
 }
 
+// Short enough that the cards overflow in any font (the CI machine's is smaller than a phone's).
 async function held({ drag = true, removeTouched = false }) {
-  const context = await browser.newContext({ viewport: { width: 390, height: 530 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
+  const context = await browser.newContext({ viewport: { width: 390, height: 470 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
   await stubLiveFeeds(context);
   try {
     const { page, target, lift } = await resting(context, drag);
@@ -74,6 +75,8 @@ async function held({ drag = true, removeTouched = false }) {
     await refresh(page, { turnRound: true, ...(removeTouched ? { remove: row } : {}) });
     await page.waitForTimeout(1200); // four times the hold after a touch
     assert.deepEqual(await order(page), before, 'the cards moved under the finger');
+    // Without a drag the lift is also a tap, which opens the card there now: only the lift is looked at here.
+    if (!drag) await page.evaluate(() => addEventListener('click', e => e.isTrusted && e.stopPropagation(), true));
     await lift();
     await page.waitForFunction(
       was => [...document.querySelectorAll('#card-content .bus:not(.ph)')].map(b => b.dataset.focusKey).join() !== was,
