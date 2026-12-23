@@ -316,7 +316,7 @@ describe('a trip end at a station', () => {
     expect(ends).not.toContain('metro:BL12');
   });
 
-  it('台北車站 chosen by name: a trip there ends at any of its platforms, one from there starts at its pin’s building', () => {
+  it('台北車站 chosen by name: a trip there or from there uses any of its platforms, by its disc only that building', () => {
     const real = parseMetroNetwork(JSON.parse(readFileSync(new URL('../public/geo/metro.json', import.meta.url)).toString('utf8')));
     const net = buildTransitNetwork(INDEX, real);
     const end = (id: string, anyPlatform = false) => {
@@ -329,13 +329,13 @@ describe('a trip end at a station', () => {
         l.kind === 'walk' ? 'walk' : `${stopOf(l.from)}>${stopOf(l.to)}`,
       );
     const stopOf = (e: { locationId: string }) => e.locationId.replace('metro:', '');
-    // Red line, blue line and Airport MRT: off at their own platforms, no walk between the buildings 400 m apart.
+    // Red line, blue line and Airport MRT: on and off at their own platforms, no walk between the buildings 400 m apart.
     expect(best(end('R16'), named)).toEqual(['R16>R10']);
     expect(best(end('BL18'), named)).toEqual(['BL18>BL12']);
     expect(best(end('A8'), named)).toEqual(['A8>A1']);
     expect(best(named, end('R16'))).toEqual(['R10>R16']);
-    // But no one starts at both: the way to the other building's train is walked, and the plan says so.
-    expect(best(named, end('A12'))).toEqual(['walk', 'A1>A12']);
+    expect(best(named, end('A12'))).toEqual(['A1>A12']);
+    expect(best(end('BL12'), end('A12'))).toEqual(['walk', 'A1>A12']);
     expect(best(end('A8'), end('BL12'))).toEqual(['A8>A1', 'walk']);
     // And the trip there ends at an exit of any of them.
     const n = (e: Parameters<typeof stationExits>[1]) => stationExits(net, e).length;

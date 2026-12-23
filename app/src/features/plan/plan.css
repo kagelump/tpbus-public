@@ -540,6 +540,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-cwalk {
   color: var(--muted, #5b6670);
+  font-size: 13px;
 }
 :is(#plan-sheet, #trip-sheet) .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);

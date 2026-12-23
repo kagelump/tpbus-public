@@ -10,6 +10,7 @@
 // rounds an estimate into a promise. Pure: no DOM, no map, no network, no clock (the request carries the departure time).
 import type { CandidateKey } from '../journey-controller';
 import { distM } from '../geo';
+import { isSecondBuilding } from '../metro';
 import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
 import { SAME_STATION_M, stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
@@ -29,7 +30,10 @@ export interface LatLon {
  */
 export interface PlanEnd extends LatLon {
   station?: string;
-  /** The station was chosen by name, not by its disc: every station of its complex is it (台北車站: the BL/R and the Airport MRT ones). */
+  /**
+   * The station was chosen by name, not by its disc: every station of its complex is it (台北車站: the BL/R and the Airport MRT ones). A
+   * start that is the second building's (isSecondBuilding: 新埔民生, A1) was named as that one, and is only it.
+   */
   anyPlatform?: boolean;
   /** A place the place data files as a train station, whose StationID it does not know: `stationOf` finds it. */
   transit?: boolean;
@@ -45,7 +49,8 @@ export function stationEnd(
   e: { station?: string; anyPlatform?: boolean; transit?: boolean; kind?: string; name?: string; poiId?: string } | null | undefined,
 ): Omit<PlanEnd, keyof LatLon> {
   if (e?.station) return { station: e.station, ...(e.anyPlatform ? { anyPlatform: true } : {}) };
-  if (e?.transit || (e?.kind === 'place' && !e.poiId && STATION_ROW.test(e.name ?? ''))) return { transit: true };
+  if (e?.transit) return { transit: true };
+  if (e?.kind === 'place' && !e.poiId && STATION_ROW.test(e.name ?? '')) return { transit: true, anyPlatform: true };
   return e?.kind === 'pin' || e?.kind === 'stop' ? { onMap: true } : {};
 }
 
@@ -189,6 +194,11 @@ export interface RailLeg {
   stops: number;
   /** The ride on the map, [lon, lat], along the track. */
   path: [number, number][];
+  /**
+   * The first ride of a trip from a station chosen by name, when it leaves from its second building: the walk there from the lines of
+   * the other one (`R`, `BL`; `from`: where that is), which the trip does not count, as the name does not say where the rider is.
+   */
+  notCounted?: { s: number; lines: string[]; from: LatLon; change: NonNullable<WalkLeg['change']> };
 }
 
 export type Leg = WalkLeg | BusLeg | RailLeg;
@@ -296,7 +306,12 @@ const PIN_EXIT_M = 100;
 export function stationOf(net: TransitNetwork, p: PlanEnd): Omit<PlanEnd, keyof LatLon> {
   if (p.station) return stationEnd(p);
   if (!p.transit) return {};
-  return nearestStation(net, p, PLACE_STATION_M, true);
+  const at = nearestStation(net, p, PLACE_STATION_M, true);
+  if (!at.station || !p.anyPlatform) return at;
+  // An old row is a name too. Its pin was at the first building listed (三重: the Airport MRT's); the name means the metro line's.
+  const any = { ...at, anyPlatform: true };
+  const main = stationStops(net, any).map(s => net.rail!.stations[net.rail!.stationOf[s]!]!.id);
+  return { ...any, station: main.find(id => !isSecondBuilding(id)) ?? at.station };
 }
 
 /** The station whose building (with `exits`, or one of its own exits) is nearest to `p`, at most `maxM` away. */
@@ -359,9 +374,8 @@ function endStops(net: TransitNetwork, end: PlanEnd, accessM: number, walks: Pla
   const seen = new Set<number>();
   const { station, anyPlatform } = stationOf(net, end);
   const p: PlanEnd = { ...pick(end), ...(station ? { station } : {}) };
-  // A station end: its own stations are where the trip starts or ends. Chosen by name, a trip may end at any building of its complex, but
-  // it starts at the one the start's pin is on: a train from another building is a walk away, and the plan must say so.
-  const own = stationStops(net, { ...p, ...(toPoint && anyPlatform ? { anyPlatform } : {}) });
+  // A station end: its own stations are where the trip starts or ends.
+  const own = stationStops(net, { station, anyPlatform: anyPlatform && (toPoint || !isSecondBuilding(station!)) });
   for (const stop of own) {
     if (!served(net, stop)) continue;
     seen.add(stop);
@@ -867,6 +881,28 @@ function runsPast(net: TransitNetwork, line: string, end: number, other: number)
   return false;
 }
 
+/** RailLeg.notCounted, for a trip that starts with a train at `stop`, no walk before it. */
+function notCounted(net: TransitNetwork, from: PlanEnd, stop: number): Pick<RailLeg, 'notCounted'> {
+  const rail = net.rail!;
+  const st = rail.stations[rail.stationOf[stop]!]!;
+  const named = stationOf(net, from);
+  // A second building named itself (新埔民生, A1) says where the rider is.
+  if (!named.anyPlatform || isSecondBuilding(named.station!) || !isSecondBuilding(st.id)) return {};
+  let far: RailLeg['notCounted'];
+  for (let e = rail.changeAt[stop]!; e < rail.changeAt[stop + 1]!; e++) {
+    const other = rail.stations[rail.stationOf[rail.changeTo[e]!]!]!;
+    if (distM(st.lat, st.lon, other.lat, other.lon) <= SAME_STATION_M) continue;
+    const change = { estimated: rail.changeEst[e] === 1, throughGates: rail.changeGates[e] === 1 };
+    far = {
+      s: Math.max(far?.s ?? 0, rail.changeS[e]!),
+      lines: [other.id.replace(/\d.*/, ''), ...(far?.lines ?? [])],
+      from: pick(other),
+      change,
+    };
+  }
+  return far ? { notCounted: far } : {};
+}
+
 function rebuild(
   net: TransitNetwork,
   req: PlanRequest,
@@ -935,6 +971,7 @@ function rebuild(
         toward: towardOf(net, ride.pattern, boardStop, stop),
         stops: ride.alightPos - ride.boardPos,
         path: railPath(net.rail!, p.rail.line, p.rail.stations, ride.boardPos, ride.alightPos),
+        ...(how.round < 0 && !how.walkM ? notCounted(net, req.from, boardStop) : {}),
       });
     else
       legs.push({

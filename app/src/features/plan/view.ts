@@ -94,7 +94,7 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
     : '';
   const body = `<span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
-  )}${exitRingHtml(s.fromExit)}</b>${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
+  )}${exitRingHtml(s.fromExit)}</b>${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${routeChipHtml(s.ride, 3)}${toward}${
     s.ride.when ? whenHtml(s.ride.when, lang, 'row', !!rail) : ''
   }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):

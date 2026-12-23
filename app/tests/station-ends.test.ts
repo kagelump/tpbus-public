@@ -19,7 +19,7 @@ import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { optionSteps } from '../src/features/plan/model';
 import { pickerRows } from '../src/features/plan/picker';
 import { placeEndpoint, placeRows } from '../src/features/search/places';
-import { TripController } from '../src/features/trip/controller';
+import { TripController, type TripSteps } from '../src/features/trip/controller';
 
 const INDEX = {
   version: 1,
@@ -81,7 +81,7 @@ const planTo = (from: PlanPoint, to: PlanPoint) =>
 const lines = (it: Itinerary) => it.legs.flatMap(l => (l.kind === 'rail' ? [l.line] : []));
 
 /** The trip Start makes of `it`, with the fixes that `go` feeds it. */
-function trip(to: PlanPoint, it: Itinerary) {
+function trip(to: PlanPoint, it: Itinerary, steps?: TripSteps) {
   let now = T0;
   let fix: TripFix | null = null;
   let onFix: (f: TripFix) => void = () => {};
@@ -95,7 +95,8 @@ function trip(to: PlanPoint, it: Itinerary) {
     onFix: fn => ((onFix = fn), () => {}),
     after: () => () => {},
   });
-  c.start({ name: to.name, lat: to.lat, lon: to.lon, ...stationEnd(to) }, it);
+  const start = () => c.start({ name: to.name, lat: to.lat, lon: to.lon, ...stationEnd(to) }, it, { steps });
+  start();
   const go = (p: { lat: number; lon: number }, s: number) => {
     now += s * 1000;
     fix = { ...p, at: now, accuracy: 10 };
@@ -105,7 +106,7 @@ function trip(to: PlanPoint, it: Itinerary) {
   /** Out of the station by the exit at `p` after `underS` without a fix, then on from it at walking pace; the stages passed. */
   const outAt = (p: { lat: number; lon: number }, underS = 300) =>
     Array.from({ length: 8 }, (_, k) => go(north(p, -k * 12), k ? 15 : underS));
-  return { c, go, outAt };
+  return { c, go, outAt, start };
 }
 /** On board: at the platform it boards at, then between stations. */
 function ride(t: ReturnType<typeof trip>, it: Itinerary) {
@@ -189,8 +190,8 @@ describe('台北車站: two buildings, ten minutes apart', () => {
   const firstWalk = (it: Itinerary) => it.legs[0] as WalkLeg;
   const M4 = exitOf('BL12', 'M4');
 
-  it('from the red and blue lines’ building to the airport: the published 10 minutes first, tapped or by name', () => {
-    for (const from of [disc('BL12'), disc('R10'), byName('台北車站')]) {
+  it('from the red and blue lines’ building to the airport: the published 10 minutes first', () => {
+    for (const from of [disc('BL12'), disc('R10')]) {
       const it0 = planTo(from, A12).itineraries[0]!;
       expect(lines(it0)).toEqual(['A']);
       const w = firstWalk(it0);
@@ -218,7 +219,7 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     expect(planTo(byName('新埔民生'), disc('Y14')).itineraries[0]!.legs[0]!.kind).toBe('rail');
   });
   it('after Start, on the way there: the walk left from where the rider is, not still 10 minutes', () => {
-    const it0 = planTo(byName('台北車站'), A12).itineraries[0]!;
+    const it0 = planTo(disc('BL12'), A12).itineraries[0]!;
     const near = { ...north(st('A1'), 120), at: T0 };
     const s = { ...startTrip({ name: A12.name, ...st('A12') }, it0, null), last: near };
     const w = firstWalk(new WalkNow().of(s, undefined, NET).itinerary);
@@ -227,7 +228,7 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     const down = NET.rail!.platformS[NET.indexOf.get('metro:A1')!]!;
     expect((w.arriveAt - w.departAt) / 1000).toBeGreaterThan(walkSeconds(120) + down - 5);
     // And no jump down to a street estimate with the first steps (板橋: 11 minutes, then 6).
-    const banqiao = planTo(byName('板橋'), disc('Y14')).itineraries[0]!;
+    const banqiao = planTo(disc('BL07'), disc('Y14')).itineraries[0]!;
     const off = { ...north(st('BL07'), 20), at: T0 };
     const first = new WalkNow().of({ ...startTrip({ name: 'Y14', ...st('Y14') }, banqiao, null), last: off }, undefined, NET);
     const left = firstWalk(first.itinerary);
@@ -264,5 +265,159 @@ describe('台北車站: two buildings, ten minutes apart', () => {
     ride(t, it0);
     expect(t.outAt(M4)).not.toContain('arrived');
     expect(t.outAt(exitOf('A1', 'A1-E2'), 420).at(-1)).toBe('arrived');
+  });
+});
+
+describe('a start at a station of two buildings, by its name or by its disc', () => {
+  // name, the metro line's trip (station, destination), the second building's (station, destination), minutes between them, its lines
+  const FIVE = [
+    ['台北車站', 'R10', 'R14', 'A1', 'A12', 10, 'R/BL'],
+    ['三重', 'O15', 'O12', 'A2', 'A8', 7, 'O'],
+    ['板橋', 'BL07', 'BL10', 'Y16', 'Y14', 11, 'BL'],
+    ['新埔', 'BL08', 'BL10', 'Y17', 'Y19', 9, 'BL'],
+    ['紅樹林', 'R27', 'R22', 'V01', 'V05', 6, 'R'],
+  ] as const;
+  const best = (from: PlanPoint, to: string) => planTo(from, disc(to)).itineraries[0]!;
+  const steps = (it: Itinerary, lang: 'en' | 'zh-Hant', you = false) =>
+    optionSteps(it, INDEX, lang, { origin: 'x', originYou: you, destination: 'y' }).find(s => s.kind === 'ride')!;
+  const old = (name: string, station: string): PlanPoint => ({ kind: 'place', name: metroFullName(name, 'zh-Hant'), ...st(station) });
+
+  it.each(FIVE)('%s', (name, main, mainTo, second, secondTo, min, from) => {
+    // By name (also as saved before rows carried the station, pinned at either building): on at either building, no walk counted.
+    for (const start of [byName(name), old(name, main), old(name, second)]) {
+      const a = best(start, mainTo);
+      expect((a.legs[0] as RailLeg).from.locationId).toBe(`metro:${main}`);
+      expect(steps(a, 'en')).not.toHaveProperty('note');
+      const b = best(start, secondTo);
+      expect((b.legs[0] as RailLeg).from.locationId).toBe(`metro:${second}`);
+      // The second building's train says how far it is from the metro line's, unless the trip starts where the rider is.
+      const lines = from.includes('/') ? `the ${from} lines` : `the ${from} line`;
+      expect(steps(b, 'en')).toMatchObject({ note: `~${min} min walk from ${lines}, not included` });
+      expect(steps(b, 'zh-Hant')).toMatchObject({ note: `從 ${from} 線走來約 ${min} 分，未計入` });
+      expect(steps(b, 'en').aria).toContain(`, about ${min} min walk from ${lines}, not included in the trip time`);
+      expect(steps(b, 'en', true)).not.toHaveProperty('note');
+    }
+    // By its disc: that building, and the walk to the other one's train.
+    const walk = (it: Itinerary) => (it.legs[0]!.kind === 'walk' ? (it.legs[0]!.arriveAt - it.legs[0]!.departAt) / 60_000 : 0);
+    expect([walk(best(disc(main), mainTo)), walk(best(disc(second), secondTo))]).toEqual([0, 0]);
+    expect([walk(best(disc(main), secondTo)), walk(best(disc(second), mainTo))]).toEqual([min, min]);
+    expect(steps(best(disc(main), secondTo), 'en')).not.toHaveProperty('note');
+  });
+  it('the second building named itself (新埔民生, A2): it, with the walk to the other one', () => {
+    for (const [q, to, min] of [
+      ['新埔民生', 'BL10', 9],
+      ['A2', 'O12', 7],
+    ] as const) {
+      const w = best(byName(q), to).legs[0] as WalkLeg;
+      expect([w.kind, (w.arriveAt - w.departAt) / 60_000]).toEqual(['walk', min]);
+    }
+    for (const [q, to] of [
+      ['新埔民生', 'Y14'],
+      ['A1', 'A12'],
+    ] as const)
+      expect(steps(best(byName(q), to), 'en')).not.toHaveProperty('note');
+  });
+  it.each(FIVE)(
+    '%s after Start: the walk from the other building is counted, in the minutes and the arrival',
+    (name, main, _to, second, to, min) => {
+      const it0 = best(byName(name), to);
+      const now = new WalkNow();
+      const at = (p: { lat: number; lon: number }, s: number, stage: 'walk' | 'wait' = 'walk') =>
+        now.of({ ...startTrip({ name: to, ...st(to) }, it0, null), stage, last: { ...p, at: T0 + s * 1000 } }, undefined, NET).itinerary;
+      const first = at(st(main), 0);
+      const w = first.legs[0] as WalkLeg;
+      expect(Math.abs((w.arriveAt - w.departAt) / 60_000 - min)).toBeLessThan(0.6);
+      const late = first.arriveAt - it0.arriveAt;
+      expect(Math.abs(late / 60_000 - min)).toBeLessThan(0.6);
+      expect(first.legs.at(-1)!.arriveAt - it0.legs.at(-1)!.arriveAt).toBe(late);
+      // With no fix nobody knows: the plan as it was, note and all.
+      const blind = now.of(startTrip({ name: to, ...st(to) }, it0, null), undefined, NET).itinerary;
+      expect(blind).toBe(it0);
+      // On the platform, on time by that: the arrival stays, and there is no note.
+      const there = at(st(second), min * 60, 'wait');
+      expect(there.arriveAt).toBeGreaterThan(it0.arriveAt + (min - 1) * 60_000);
+      expect(steps(there, 'en')).not.toHaveProperty('note');
+    },
+  );
+  it('a late start stays in the arrival through a change of trains, and a new plan starts afresh', () => {
+    const it0 = planTo(disc('R22'), disc('A12')).itineraries.find(
+      i => i.legs.map(l => (l.kind === 'rail' ? l.line : '')).join('') === 'RA',
+    )!;
+    const now = new WalkNow();
+    const s = startTrip({ name: 'A12', ...st('A12') }, it0, null);
+    const start = now.of({ ...s, last: { ...north(st('R22'), 700), at: T0 } }, undefined, NET).itinerary;
+    const late = start.arriveAt - it0.arriveAt;
+    expect(late).toBeGreaterThan(5 * 60_000);
+    const second = it0.legs.map(l => l.kind).lastIndexOf('rail');
+    const over = { ...s, bus: second, last: { ...st('R10'), at: T0 + 1_800_000 } };
+    const change = now.of(over, undefined, NET).itinerary;
+    expect(change.arriveAt - it0.arriveAt).toBe(late);
+    expect(change.legs[second - 1]!.arriveAt - it0.legs[second - 1]!.arriveAt).toBe(late);
+    const fresh = { ...it0, departAt: it0.departAt + 1000, arriveAt: it0.arriveAt + 1000 };
+    expect(now.of({ ...over, itinerary: fresh }, undefined, NET).itinerary.arriveAt).toBe(fresh.arriveAt);
+  });
+  it.each([
+    ['R10', 'R16', '05:15'],
+    ['BL12', 'BL18', '05:30'],
+    ['台北車站', 'A12', '05:00'],
+  ])('before the first train (%s to %s, %s): a late rider still takes it', (from, to, clock) => {
+    const at = Date.parse(`2026-12-16T${clock}+08:00`);
+    const start = from === '台北車站' ? byName(from) : disc(from);
+    const it0 = plan(NET, { from: start, to: disc(to), departAt: at }).itineraries[0]!;
+    const here = from === '台北車站' ? st('BL12') : north(st(from), 670);
+    const s = { ...startTrip({ name: to, ...st(to) }, it0, null), last: { ...here, at } };
+    const shown = new WalkNow().of(s, undefined, NET).itinerary;
+    expect(shown.legs[0]!.kind).toBe('walk');
+    expect(Math.abs(shown.arriveAt - it0.arriveAt)).toBeLessThan(2 * 60_000);
+  });
+  it('near the last train: never a later one', () => {
+    const at = Date.parse('2026-12-16T23:20+08:00');
+    const it0 = plan(NET, { from: byName('台北車站'), to: disc('A12'), departAt: at }).itineraries[0]!;
+    const s = { ...startTrip({ name: 'A12', ...st('A12') }, it0, null), last: { ...st('BL12'), at } };
+    const train = new WalkNow().of(s, undefined, NET).itinerary.legs.find(l => l.kind === 'rail') as RailLeg;
+    expect(train.departAt).toBeLessThan(train.lastTrainAt! + 60_000);
+  });
+  it('standing still, the walk is still ahead: the arrival moves on, and back at the start it does not jump', () => {
+    const it0 = planTo(disc('BL12'), disc('A12')).itineraries[0]!;
+    const now = new WalkNow();
+    const at = (m: number, min: number) => {
+      const s = { ...startTrip({ name: 'A12', ...st('A12') }, it0, null), last: { ...north(st('BL12'), m), at: T0 + min * 60_000 } };
+      return (now.of(s, undefined, NET).itinerary.arriveAt - it0.arriveAt) / 60_000;
+    };
+    expect(at(0, 0)).toBe(0);
+    expect(at(0, 5)).toBeCloseTo(5, 0);
+    expect(Math.abs(at(30, 10) - 10)).toBeLessThan(1.5);
+    expect(Math.abs(at(30, 20) - 20)).toBeLessThan(1.5);
+    expect(at(5, 20)).toBeCloseTo(20, 0);
+  });
+  it('its steps start at the rider while they walk there, and at the station once on the platform; started again, no delay is left', () => {
+    const it0 = planTo(disc('BL12'), disc('A12')).itineraries[0]!;
+    const seen: [boolean, number][] = [];
+    const t = trip(disc('A12'), it0, (it, _lang, fromYou) => (seen.push([fromYou, it.arriveAt - it0.arriveAt]), []));
+    expect(t.go(north(st('BL12'), 900), 60)).toBe('walk');
+    expect(seen.at(-1)![0]).toBe(true);
+    expect(seen.at(-1)![1]).toBeGreaterThan(60_000);
+    expect(t.go(st('A1'), 900)).toBe('wait');
+    expect(seen.at(-1)![0]).toBe(false);
+    expect(seen.at(-1)![1]).toBeGreaterThan(60_000);
+    t.start();
+    t.go(st('A1'), 1);
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(seen.at(-1)).toEqual([false, 0]);
+  });
+  it('no fix underground: the walk is not taken to start later and later, nor the ride after it', () => {
+    const it0 = planTo(disc('BL18'), disc('BL01')).itineraries[0]!;
+    const s = { ...startTrip({ name: 'BL01', ...st('BL01') }, it0, null), last: { ...north(st('BL18'), 200), at: T0 } };
+    const now = new WalkNow();
+    const at = (min: number) => now.of(s, undefined, NET, T0 + min * 60_000).itinerary.arriveAt;
+    const first = at(0);
+    for (const min of [1, 5, 15, 25]) expect(at(min) - first).toBeLessThanOrEqual(60_000);
+    const riding = now.of({ ...s, stage: 'ride' }, undefined, NET, T0 + 25 * 60_000).itinerary.arriveAt;
+    expect(riding - first).toBeLessThanOrEqual(60_000);
+  });
+  it('after Start at the train’s own building: the plan’s arrival, but for the way down', () => {
+    const it0 = best(byName('台北車站'), 'A12');
+    const s = { ...startTrip({ name: 'A12', ...st('A12') }, it0, null), last: { ...st('A1'), at: T0 } };
+    expect(new WalkNow().of(s, undefined, NET).itinerary.arriveAt - it0.arriveAt).toBeLessThan(4 * 60_000);
   });
 });
