@@ -690,9 +690,16 @@ describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
     expect(alertAt(drive({ speed: 14 }), { gap: 600, within: 10 })).toBeGreaterThan(90);
   });
   it('waits for the bus to leave a stop before that is nearer than 130 m, and for the last leg where the bus passes near earlier', () => {
-    const at = alertAt(drive({ halt: 20, haltAt: -100 }), { gap: 100, within: 70 })!;
-    expect(at).toBeLessThan(80);
-    expect(at).toBeGreaterThan(50);
+    for (const gap of [45, 60, 80, 100])
+      for (const speed of [4, 8, 12])
+        for (let shift = 0; shift < 16; shift += 3) {
+          const at = alertAt(drive({ from: -700 - shift, speed, halt: 15, haltAt: -gap, every: 1 }), {
+            gap,
+            within: Math.max(20, gap - 30),
+          });
+          expect(at, `${gap} m, ${speed} m/s, start ${shift} m earlier`).toBeLessThan(gap);
+          expect(at, `${gap} m, ${speed} m/s, start ${shift} m earlier`).toBeGreaterThanOrEqual(12);
+        }
     // Past the stop 60 m off on the way to the stop before, 400 m farther on, and back.
     const rows: Row[] = [];
     let s = 0;
@@ -702,6 +709,25 @@ describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
     expect(rows[i]![2]).toBe(0);
     expect(rows[i]![1]).toBeGreaterThan(100);
     expect(near(rows, { gap: -400, within: 30 }).some(said => said.state === 'missed')).toBe(false);
+  });
+  it('waits for the way back where the bus first passes the stop and the one before on the other side of the road', () => {
+    for (const gap of [60, 80, 100]) {
+      const rows: Row[] = [];
+      let s = 0;
+      for (let x = 600; x >= -gap - 250; x -= 16) rows.push([(s += 2), x, 20]);
+      for (let x = -gap - 250; x <= 0; x += 8) rows.push([(s += 2), x, 0]);
+      const said = near(rows, { gap, within: 20 });
+      const i = said.findIndex(r => r.alert);
+      expect(said.some(r => r.state === 'missed')).toBe(false);
+      expect(rows[i]![2]).toBe(0);
+      expect(rows[i]![1]).toBeGreaterThan(-gap);
+    }
+  });
+  it('does not take a way round the block, not seen, for a pass', () => {
+    const rows: Row[] = [];
+    for (let i = 0; i <= 40; i++) rows.push([i * 2, -200, 700 - i * 17]);
+    rows.push([145, 212, 20], [147, 212, 36], [149, 212, 52], [151, 212, 68]);
+    expect(near(rows, { from: false, within: 170 }).some(r => r.state === 'missed')).toBe(false);
   });
   it('comes after a gap in the fixes, as soon as the bus is seen again', () => {
     const fixes = drive({}).filter(([, x]) => x < -400 || x > -110);

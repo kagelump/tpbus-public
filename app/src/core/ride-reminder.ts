@@ -425,7 +425,8 @@ export function buildProximityRideSnapshot(
   // How near the bus comes before it leaves the stop before: an alert farther out than that could be for the wrong stop.
   // The native matcher allows 130 m again once it has seen the bus leave that stop, which it can only where the stop is sent along.
   const before = stops.slice(0, occurrence).flatMap(({ location: l }) => (l ? [[l.lon, l.lat] as const] : []));
-  const nearest = Math.min(passing(before), passing(roadTo(occurrence - 1)));
+  // A stop before without a known place could be anywhere on the way: 130 m at most.
+  const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,

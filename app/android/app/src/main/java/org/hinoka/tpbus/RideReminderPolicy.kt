@@ -167,9 +167,7 @@ internal object RideReminderPolicy {
     data class Text(val title: String, val body: String)
 
     fun alertText(next: Boolean, proximity: Boolean, zh: Boolean, destination: String): Text {
-        val title = if (proximity) {
-            if (zh) "接近提醒地點" else "You’re near the saved location"
-        } else if (next) {
+        val title = if (next && !proximity) {
             if (zh) "下一站下車！" else "Get off at the next stop!"
         } else {
             if (zh) "目的地可能快到了，請留意站名" else "Your stop may be approaching. Check the stop name."

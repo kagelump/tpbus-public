@@ -161,15 +161,15 @@ struct RideReminderPolicyTests {
     precondition(!P.alertViaLiveActivity(alertVia: nil, appActive: true))
     precondition(!P.alertViaLiveActivity(alertVia: "notification", appActive: false))
 
-    // Text, in both languages; a proximity ride says it is near the saved location.
+    // Text, in both languages; a location-only ride never says it is the next stop.
     precondition(P.alertText(.next, proximity: false, chinese: false, destination: "Taipei 101")
       == .init(title: "Get off at the next stop!", body: "Taipei 101 — Get ready to alight and press the stop button."))
     precondition(P.alertText(.next, proximity: false, chinese: true, destination: "台北101")
       == .init(title: "下一站下車！", body: "台北101 — 請準備下車，並按下下車鈴。"))
     precondition(P.alertText(.qualified, proximity: false, chinese: false, destination: "Taipei 101")
       == .init(title: "Your stop may be approaching. Check the stop name.", body: "Taipei 101 — If this is the next stop, press the stop button."))
-    precondition(P.alertText(.qualified, proximity: true, chinese: true, destination: "家").title == "接近提醒地點")
-    precondition(P.alertText(.next, proximity: true, chinese: false, destination: "Home").title == "You’re near the saved location")
+    precondition(P.alertText(.qualified, proximity: true, chinese: true, destination: "家").title == "目的地可能快到了，請留意站名")
+    precondition(P.alertText(.next, proximity: true, chinese: false, destination: "Home").title == "Your stop may be approaching. Check the stop name.")
   }
 
   static func ending() {

@@ -227,11 +227,9 @@ enum RideReminderPolicy {
 
     static func alertText(_ kind: AlertKind, proximity: Bool, chinese zh: Bool, destination: String) -> Text {
         let next = kind == .next
-        let title = proximity
-            ? (zh ? "接近提醒地點" : "You’re near the saved location")
-            : next
-                ? (zh ? "下一站下車！" : "Get off at the next stop!")
-                : (zh ? "目的地可能快到了，請留意站名" : "Your stop may be approaching. Check the stop name.")
+        let title = next && !proximity
+            ? (zh ? "下一站下車！" : "Get off at the next stop!")
+            : (zh ? "目的地可能快到了，請留意站名" : "Your stop may be approaching. Check the stop name.")
         let body = next
             ? destination + (zh ? " — 請準備下車，並按下下車鈴。" : " — Get ready to alight and press the stop button.")
             : destination + (zh ? " — 如果下一站就是這裡，請按下車鈴。" : " — If this is the next stop, press the stop button.")

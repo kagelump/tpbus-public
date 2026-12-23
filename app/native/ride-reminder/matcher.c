@@ -62,9 +62,9 @@
 #define NEAR_RIDING 3 /* Metres a second: faster than a run. */
 #define NEAR_ACCURACY 35
 #define NEAR_AT_STOP 45 /* This near the stop before, the bus has been there, */
-#define NEAR_LEFT 25 /* and this far from it, it has left. */
+#define NEAR_LEFT 25 /* and this much farther from it than it came, it has left. Less where the destination is close by. */
 #define NEAR_PASSED 60 /* It came this near the destination, */
-#define NEAR_GAP 500
+#define NEAR_GAP 500 /* Metres without a fix that a straight line may bridge on the last leg; half that, and 40 s, before. */
 #define NEAR_GONE 90 /* and is this much farther again: it has passed. */
 #define RAD 0.017453292519943295
 
@@ -95,8 +95,8 @@ struct RideMatcher {
     bool has_previous;
     /* Location only. `approach_*` is the stop before, `coming` whether the last step came from its side; `farthest` and `nearest` are
        distances from the destination, `warn_within` the farthest out the alert may go. */
-    bool has_approach, left_approach, coming;
-    double farthest, nearest, warn_within;
+    bool has_approach, seen_approach, left_approach, coming;
+    double approach_near, approach_far, farthest, nearest, warn_within;
     int ride_steps;
     /* Stop order only. leg_cost[k]: the leg from stop k to stop k + 1. `leg_*` is where movement was last counted, `from_*` where it was before that, `ride_*` where the
        present measure of riding began. */
@@ -199,6 +199,7 @@ RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_l
         double length = hypot(dx, dy);
         if (length >= 35 && length < 1500) {
             m->has_approach = true;
+            m->approach_near = INFINITY;
             m->approach_x = -dx;
             m->approach_y = -dy;
         }
@@ -304,7 +305,30 @@ static RideMatchResult proximity_result(RideMatcher *m, double x, double y, doub
     const RideMatchResult tracking = result(RIDE_TRACKING, RIDE_VALID);
     const double remaining = hypot(x, y);
     m->farthest = fmax(m->farthest, remaining);
-    if (m->has_approach && hypot(x - m->approach_x, y - m->approach_y) <= NEAR_AT_STOP) m->left_approach = true;
+    if (m->has_approach) {
+        /* At the stop before while within NEAR_AT_STOP of it; gone from it once farther than the nearest it came. Back again if it then
+           returns, as where the bus first passes on the other side of the road. */
+        const double from = hypot(x - m->approach_x, y - m->approach_y);
+        if (m->left_approach) {
+            m->approach_far = fmax(m->approach_far, from);
+            if (from < m->approach_far - 30) {
+                m->left_approach = false;
+                m->approach_near = INFINITY;
+            }
+        }
+        if (!m->left_approach) {
+            if (from <= NEAR_AT_STOP) {
+                m->approach_near = fmin(m->approach_near, from);
+                m->seen_approach = true;
+            }
+            const double left = fmin(NEAR_LEFT, fmax(12, .3 * hypot(m->approach_x, m->approach_y)));
+            if (from >= m->approach_near + left) {
+                m->left_approach = true;
+                m->approach_far = from;
+            }
+        }
+    }
+    const bool last_leg = m->left_approach;
     if (!m->has_previous) {
         m->has_previous = true;
         m->closing_from = remaining;
@@ -316,6 +340,8 @@ static RideMatchResult proximity_result(RideMatcher *m, double x, double y, doub
     }
     const double dx = x - m->previous_x, dy = y - m->previous_y, moved = hypot(dx, dy);
     const double elapsed = (timestamp - m->previous_at) / 1000;
+    /* Too far for the time, but the fixes may be that far out: wait for the next one. */
+    if (moved > MAX_SPEED * elapsed && moved - 2 * accuracy <= MAX_SPEED * elapsed) return tracking;
     if (moved >= fmax(NEAR_STEP, accuracy)) {
         const double speed = moved / elapsed;
         m->previous_x = x;
@@ -331,25 +357,25 @@ static RideMatchResult proximity_result(RideMatcher *m, double x, double y, doub
         if (speed < NEAR_RIDING) m->ride_steps = 0;
         else if (++m->ride_steps >= 2) m->riding = true;
         /* From the side the bus comes from: once it has been at the stop before, whichever way the road then turns. */
-        m->coming = !m->has_approach || m->left_approach || -(dx * m->approach_x + dy * m->approach_y) >= 0;
+        m->coming = !m->has_approach || m->seen_approach || -(dx * m->approach_x + dy * m->approach_y) >= 0;
         const bool beyond = dx * x + dy * y > 0; /* the destination is behind the bus */
         if (beyond || hypot(x - dx, y - dy) - remaining < .4 * moved) m->closing_from = remaining;
         /* It went by within this step. Not over a long gap, which says too little about the way taken. */
-        if (beyond && m->coming && m->farthest >= NEAR_FAR && moved <= NEAR_GAP && dx * (x - dx) + dy * (y - dy) < 0)
+        const bool short_gap = last_leg ? moved <= NEAR_GAP : moved <= NEAR_GAP / 2 && elapsed <= 40;
+        if (beyond && m->coming && m->farthest >= NEAR_FAR && short_gap && dx * (x - dx) + dy * (y - dy) < 0)
             m->nearest = fmin(m->nearest, fabs(dx * y - dy * x) / moved);
     } else if (elapsed > 12) { /* standing or crawling: measure the next step from here */
         m->previous_x = x;
         m->previous_y = y;
         m->previous_at = timestamp;
     }
-    /* Seen at the stop before and gone from it: 130 m is safe, however near the bus came earlier. */
-    const bool last_leg = m->left_approach && hypot(x - m->approach_x, y - m->approach_y) >= NEAR_LEFT;
     if (!m->riding || m->farthest < NEAR_FAR) return tracking;
     /* Where the bus comes this near earlier too, only its last leg can pass the destination. */
     if (!last_leg && m->warn_within < NEAR_PASSED + 30) m->nearest = INFINITY;
     else if (m->coming) m->nearest = fmin(m->nearest, remaining);
     /* Gone by without an alert, as when there was no position on the way there. */
     if (m->nearest <= NEAR_PASSED && remaining >= m->nearest + NEAR_GONE) return result(RIDE_MISSED, RIDE_VALID);
+    /* Seen at the stop before and gone from it: 130 m is safe, however near the bus came earlier. */
     const double within = last_leg ? fmax(NEAR_WARNING, m->warn_within) : m->warn_within;
     const double warning = fmin(within, fmax(NEAR_WARNING, m->ground_speed * NEAR_WARNING_S));
     if (m->coming && remaining >= MIN_ALERT_DISTANCE && remaining <= warning &&

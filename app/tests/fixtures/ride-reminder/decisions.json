@@ -363,14 +363,17 @@
       "proximity": true,
       "zh": false,
       "destination": "Home",
-      "expect": { "title": "You’re near the saved location", "body": "Home — If this is the next stop, press the stop button." }
+      "expect": {
+        "title": "Your stop may be approaching. Check the stop name.",
+        "body": "Home — If this is the next stop, press the stop button."
+      }
     },
     {
       "kind": "qualified",
       "proximity": true,
       "zh": true,
       "destination": "家",
-      "expect": { "title": "接近提醒地點", "body": "家 — 如果下一站就是這裡，請按下車鈴。" }
+      "expect": { "title": "目的地可能快到了，請留意站名", "body": "家 — 如果下一站就是這裡，請按下車鈴。" }
     }
   ],
   "endText": [

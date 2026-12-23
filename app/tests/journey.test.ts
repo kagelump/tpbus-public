@@ -165,6 +165,15 @@ describe('journeyView', () => {
     const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
     expect(location.phase).toBe('location');
     expect(location.line.ahead).toBe(0);
+    expect(location.headline).toBe('GPS alert is on');
+    // On only while there is a position.
+    const place = (over: Parameters<typeof tracking>[0]) => journeyView(tracking({ mode: 'proximity', ...over }), snapshot, NOW, 'en')!;
+    expect(place({ state: 'acquiring' })).toMatchObject({ headline: 'Finding your position', line: { ahead: 0 } });
+    expect(place({ state: 'uncertain', reason: 'location-inaccurate' })).toMatchObject({
+      headline: 'Position uncertain',
+      line: { ahead: 0 },
+    });
+    expect(place({ lastFixAtMs: NOW - 16_000 })).toMatchObject({ headline: 'Position uncertain', line: { ahead: 0 } });
   });
 
   it('keeps the alert honest about a qualified match', () => {
@@ -175,7 +184,9 @@ describe('journeyView', () => {
     expect(journeyView(tracking({ state: 'alerted', alert: 'qualified' }), snapshot, NOW, 'en')!.headline).toBe(
       'Nearly there? Check the stop name',
     );
-    expect(journeyView(tracking({ state: 'alerted', mode: 'proximity' }), snapshot, NOW, 'en')!.headline).toBe('Near the saved location');
+    expect(journeyView(tracking({ state: 'alerted', mode: 'proximity' }), snapshot, NOW, 'en')!.headline).toBe(
+      'Nearly there? Check the stop name',
+    );
   });
 
   it('shows final states with no line, and nothing once the rider stops it', () => {

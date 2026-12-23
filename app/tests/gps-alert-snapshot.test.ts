@@ -6,13 +6,13 @@ import type { RouteDetail } from '../src/core/route-detail';
 
 const frame = new Frame(25, 121.5);
 /** Stops at metres east and north of the get-off stop, which is the last. */
-const within = (stops: [number, number][], road?: [number, number][], vertices: number[] = []) => {
-  const list = [...stops, [0, 0] as [number, number]].map(([x, y], occurrence) => ({
+const within = (stops: ([number, number] | null)[], road?: [number, number][], vertices: number[] = []) => {
+  const list = [...stops, [0, 0] as [number, number]].map((at, occurrence) => ({
     occurrence,
     seq: occurrence,
     stopId: `tpe:${occurrence}`,
     name: `S${occurrence}`,
-    location: { lat: frame.lat(y), lon: frame.lon(x) },
+    location: at && { lat: frame.lat(at[1]), lon: frame.lon(at[0]) },
   }));
   const detail = {
     routeId: 'tpe:1',
@@ -57,6 +57,9 @@ describe('how far out the GPS alert may go', () => {
         [-40, 0],
       ]),
     ).toBe(20);
+  });
+  it('is 130 m where the stop before has no known place', () => {
+    expect(within([[-900, 0], null])).toBe(130);
   });
   it('is short of any earlier pass, by the stops or by the road', () => {
     expect(
