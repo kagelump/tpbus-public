@@ -305,7 +305,18 @@ describe('service time', () => {
   it('puts the small hours on the previous service day', () => {
     expect(serviceTime(taipei('2026-12-16T00:30:00'))).toEqual({ dayBit: 1 << 1, minute: 1470 }); // Wed 00:30 is Tuesday's
     expect(serviceTime(taipei('2026-12-21T08:00:00'))).toEqual({ dayBit: 1, minute: 480 }); // Monday
-    expect(serviceTime(taipei('2026-12-20T08:00:00'), true).dayBit).toBe((1 << 6) | (1 << 7));
+    expect(serviceTime(taipei('2026-12-20T08:00:00')).dayBit).toBe(1 << 6); // Sunday
     expect(formatServiceMinute(1470)).toBe('00:30');
+  });
+
+  it('puts a public holiday on the published holiday service, to the end of its night', () => {
+    expect(serviceTime(taipei('2026-12-25T08:00:00'))).toEqual({ dayBit: 1 << 7, minute: 480 }); // a Friday
+    expect(serviceTime(taipei('2026-12-26T00:30:00'))).toEqual({ dayBit: 1 << 7, minute: 1470 });
+    expect(serviceTime(taipei('2026-12-25T00:30:00'))).toEqual({ dayBit: 1 << 3, minute: 1470 }); // still Thursday's
+    const [fri, sat, holiday] = ['18', '19', '25'].map(d => taipei(`2026-12-${d}T08:00:00`)) as [number, number, number];
+    for (const { id } of net.patterns) expect(headwayAt(net, id, holiday), id).toEqual(headwayAt(net, id, sat));
+    expect(headwayAt(net, 'BL-1:0', holiday)).not.toEqual(headwayAt(net, 'BL-1:0', fri));
+    expect(headwayAt(net, 'G-2:0', fri)).not.toBeNull(); // the weekday peaks' short turns
+    expect(headwayAt(net, 'G-2:0', holiday)).toBeNull();
   });
 });

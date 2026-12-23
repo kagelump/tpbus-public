@@ -101,7 +101,7 @@ export function parseHeadway(raw: string | null | undefined): [number, number] |
 
 /**
  * Routes that publish no window but say in their note that they do not run on weekdays (平常日停駛, the Taipei weekend routes) or at
- * weekends (假日停駛). Public holidays are not known here, so a holiday plans as a weekday.
+ * weekends (假日停駛). Whether 假日 takes in public holidays is not published, so one plans as its weekday.
  */
 function notRunning(note: string | null | undefined, weekday: number): boolean {
   if (!note) return false;
