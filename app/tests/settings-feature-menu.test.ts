@@ -82,6 +82,28 @@ describe('SettingsMenu', () => {
     expect(m.isOpen).toBe(false);
   });
 
+  it("a touch at the screen's side closes it when the finger lifts, not as Android's Back swipe takes the touch over", () => {
+    const { m, $ } = menu();
+    m.set(true);
+    vi.stubGlobal('innerWidth', 390);
+    const touch = (type: string, clientX: number) =>
+      $('outside').dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'touch', clientX }));
+    for (const x of [2, 388]) {
+      touch('pointerdown', x);
+      touch('pointercancel', x + 20);
+      touch('pointerup', x);
+      expect(m.isOpen).toBe(true);
+    }
+    touch('pointerdown', 2);
+    expect(m.isOpen).toBe(true);
+    touch('pointerup', 2);
+    expect(m.isOpen).toBe(false);
+    m.set(true);
+    touch('pointerdown', 200);
+    expect(m.isOpen).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
   it('the Settings page switches flip their settings; 3D buses wait for live buses', () => {
     const { $, settings } = menu();
     $('bus3dbtn').click();
