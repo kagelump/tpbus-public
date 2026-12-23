@@ -126,7 +126,7 @@ describe('TripController armed', () => {
     t.move(-20);
     expect(t.c.trip?.stage).toBe('wait');
   });
-  it('waits on for its rare listed bus in the last minutes, and a little after, before turning to the next', async () => {
+  describe('with a rare listed bus', () => {
     // Listed at 11:20 and 13:30 (T0 is 11:00).
     const net = {
       ...NET,
@@ -136,20 +136,35 @@ describe('TripController armed', () => {
         departures: { dayAt: T0 - 11 * 3_600_000, leave: Float64Array.of(680, 810), outMin: Float64Array.of(0, 0), windows: [] },
       })),
     };
-    const t = setup(null, net);
-    const arrives = t.it.arriveAt;
-    expect(arrives).toBeLessThan(T0 + 40 * 60_000);
-    t.move(-20);
-    const after = async (min: number) => {
-      await t.tick(min * 60_000);
-      t.move(-20);
-      await t.tick(20_000);
-      for (let i = 0; i < 5; i++) await Promise.resolve();
-      return Math.round((t.c.trip!.itinerary.arriveAt - arrives) / 60_000);
+    /** Minutes the trip arrives later than planned, `min` further on with the rider at `x`. */
+    const run = () => {
+      const t = setup(null, net);
+      expect(t.it.arriveAt).toBeLessThan(T0 + 40 * 60_000);
+      const after = async (min: number, x: number) => {
+        await t.tick(min * 60_000);
+        t.move(x);
+        await t.tick(20_000);
+        for (let i = 0; i < 5; i++) await Promise.resolve();
+        return Math.round((t.c.trip!.itinerary.arriveAt - t.it.arriveAt) / 60_000);
+      };
+      return { t, after };
     };
-    expect(await after(17)).toBe(0); // 11:17
-    expect(await after(4)).toBe(0); // 11:21, it may just be late
-    expect(await after(11)).toBe(130); // 11:33
+    it('waits on for it in the last minutes, and a little after, before turning to the next', async () => {
+      const { t, after } = run();
+      t.move(-20);
+      expect(await after(17, -20)).toBe(0); // 11:17
+      expect(await after(4, -20)).toBe(0); // 11:21, it may just be late
+      expect(await after(11, -20)).toBe(130); // 11:33
+    });
+    it('walking, keeps it only while the rider can be about in time for it', async () => {
+      const near = run();
+      near.t.c.startNow();
+      expect(await near.after(17, -150)).toBe(0);
+      expect(near.t.c.trip?.stage).toBe('walk');
+      const far = run();
+      far.t.c.startNow();
+      expect(await far.after(17, -600)).toBe(130);
+    });
   });
   it('ends by itself long after its time when nobody went', async () => {
     const t = setup();

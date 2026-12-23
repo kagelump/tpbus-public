@@ -298,8 +298,6 @@ export interface PresentedPlan {
   options: { row: OptionRow; itinerary: Itinerary }[];
   /** How many options were left out as similar to a shown one. */
   hidden: number;
-  /** Whole minutes the soonest of those arrives before every shown option the rider can count on; 0 when it does not. */
-  hiddenSooner: number;
 }
 
 /** Ends the key of the option for a bus leaving now (`Plan.leaving`): the surer one for its next departure has the same rides. */
@@ -349,9 +347,8 @@ export function presentPlan(
       shown.push(train);
     }
   }
-  const soonest = Math.min(...all.map(it => it.arriveAt));
   const leaving = plan.leaving;
-  const labels = optionLabels(shown, soonest, leaving);
+  const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)), leaving);
   const options = shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it }));
   // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
   if (leaving) {
@@ -361,7 +358,6 @@ export function presentPlan(
   return {
     options,
     hidden: all.length - shown.length,
-    hiddenSooner: shown.length ? Math.floor((Math.min(...shown.map(it => it.arriveAt)) - soonest) / 60_000) : 0,
   };
 }
 

@@ -231,7 +231,6 @@ describe('presentPlan', () => {
     expect(p.options.map(o => o.row.label)).not.toContain('fastest');
     const all = presentPlan(plan, INDEX2, 'zh-Hant', true).options;
     expect(all.find(o => o.row.label === 'fastest')?.itinerary).toBe(sooner);
-    expect([p.hiddenSooner, presentPlan(plan, INDEX2, 'zh-Hant', true).hiddenSooner]).toEqual([4, 0]);
   });
   it('puts a bus about to leave second, under a key of its own, with no label for it and no "fastest" above it', () => {
     const later = (min: number, it: Itinerary) => ({ ...it, arriveAt: it.arriveAt + min * 60_000 });

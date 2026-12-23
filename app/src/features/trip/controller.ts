@@ -347,12 +347,14 @@ export class TripController {
     const soonest = (list: Itinerary[]) => list.reduce<Itinerary | null>((a, it) => (!a || it.arriveAt < a.arriveAt ? it : a), null);
     const best = soonest(p.itineraries.filter(it => first(it)));
     const kept = soonest(same);
-    // The trip's own listed bus is still to come here, though too soon for a new plan to count on it: not on to its next, hours later.
+    // The trip's own listed bus is still to come here, though too soon for a new plan to count on it, and the rider is at the stop or
+    // about in time for it: not on to its next, hours later.
     const due =
       leg.kind === 'bus' &&
       leg.wait === 'timetable' &&
       !!kept &&
       first(kept)!.departAt > leg.departAt + SAME_BUS_MS &&
+      (s.stage === 'wait' || first(kept)!.readyAt <= leg.departAt + SAME_BUS_MS) &&
       this.rows.some(r => r.routeId === leg.routeId && r.time.kind === 'listed' && Math.abs(r.time.at - leg.departAt) <= SAME_BUS_MS);
     const keep = due ? null : kept;
     const pulling = this.rows.some(r => r.time.kind === 'arriving');
