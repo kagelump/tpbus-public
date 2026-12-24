@@ -188,14 +188,41 @@ try {
   await page.evaluate(to => window.__tpbus.openPlan(to), S.BL12);
   await onScreen('plan');
   await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'BL12');
-  assert.equal(await page.locator('#trip-pill').isVisible(), false, 'no pill over the planner');
+  assert.ok((await pill.textContent()).includes(S.A12.name), 'the pill over another plan is the trip’s');
   assert.equal(await tripTo(), S.A12.name);
   await browserBack();
   await onScreen('stop');
   await pill.waitFor();
 
-  // ---- The last train goes without the rider: the pill says it, once aloud.
+  // ---- The rider may miss the last train: "Plan again" shows a new plan, and the trip goes on under it.
   const far = { lat: S.A1.lat + 0.0055, lon: S.A1.lon };
+  await at(far, 29);
+  await pill.click();
+  await onScreen('plan');
+  const atTrip = await depth();
+  await page.locator('#trip-sheet [data-act="again"]').focus({ timeout: 45000 });
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'A12');
+  assert.equal(await tripTo(), S.A12.name, 'Plan again must not end a trip that may still go');
+  await pill.waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  assert.match(await pill.textContent(), /Your trip: you might miss the last train/);
+  await page.waitForFunction(() => document.activeElement?.matches('#plan-sheet .pl-end[data-end="from"]')); // not lost with the button
+  // Back, ✕ and the pill all return to the trip, with no history piling up.
+  for (const way of [browserBack, () => page.locator('#plan-sheet .pl-close').click(), () => pill.click()]) {
+    await way();
+    await page.locator('#trip-sheet .tp-panel').waitFor();
+    assert.equal(await depth(), atTrip);
+    await page.locator('#trip-sheet [data-act="again"]').click();
+    await pill.waitFor();
+    assert.equal(await depth(), atTrip + 1);
+  }
+  await browserBack();
+  await page.locator('#trip-sheet .tp-panel').waitFor();
+  await browserBack();
+  await onScreen('stop');
+
+  // ---- The last train goes without the rider: the pill says it, once aloud.
   await at(far, 36);
   await page.waitForFunction(
     () => /Last train has left/.test(document.querySelector('#trip-pill.is-away .tp-msg')?.textContent ?? ''),

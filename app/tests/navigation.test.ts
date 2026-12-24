@@ -5,6 +5,7 @@ import {
   closeToMap,
   endpointKey,
   firstAvailableDirection,
+  dropTrip,
   frameKey,
   initialNavigation,
   MAX_NAVIGATION_HISTORY,
@@ -331,5 +332,29 @@ describe('plan frames', () => {
     expect(c.destination).not.toBe(f.destination);
     expect(c.camera).not.toBe(f.camera);
     expect(c.origin).toBeNull();
+  });
+});
+
+describe('a started trip in the history', () => {
+  const plan = (trip?: number) =>
+    ({
+      kind: 'plan',
+      origin: { kind: 'you' },
+      destination: null,
+      departAt: null,
+      selectedKey: null,
+      detent: 'half',
+      camera: cam(),
+      trip,
+    }) as unknown as PlanFrame;
+  it('is under a new plan to the same place, until another trip replaces it', () => {
+    let state = pushFrame(pushFrame(initialNavigation(map()), stop('pA', 'lA')), plan(1));
+    state = pushFrame(state, plan());
+    expect(state.stack.map(frameKey)).toEqual(['map', 'stop:pA:lA', 'plan:you>#1']);
+    expect(frameKey(back(state).state.current)).toBe('plan:you>#1');
+    // The same plan twice is one Back step, as ever.
+    expect(pushFrame(state, plan()).stack).toHaveLength(3);
+    expect(dropTrip(state, 1).stack.map(frameKey)).toEqual(['map', 'stop:pA:lA']);
+    expect(dropTrip(state, 2).stack).toHaveLength(3);
   });
 });

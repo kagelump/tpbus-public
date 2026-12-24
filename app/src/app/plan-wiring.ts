@@ -71,7 +71,7 @@ export interface PlanDeps {
   /** The get-off alert, which a trip sets for its bus rides; none in a browser. */
   readonly journey: () => JourneyRuntime | undefined;
   readonly mapIntent: Pick<MapIntentStore, 'writePlan'>;
-  readonly router: Pick<Router, 'mounted' | 'nav' | 'state' | 'update'>;
+  readonly router: Pick<Router, 'mounted' | 'nav' | 'state' | 'update' | 'dropTrip'>;
   readonly ctl: Pick<SceneController, 'p' | 'settle' | 'settleMotion'>;
   readonly camera: Pick<CameraDirector, 'request'>;
   readonly routeMap: Pick<typeof routeMapCore, 'ROUTE_FIT_DURATION_MS'>;
@@ -222,6 +222,12 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     updateFrame: fn => d.router.update(f => (f.kind === 'plan' ? fn(f) : f)),
     detent: () => (picker.open ? 'half' : d.detentOf(Math.max(0, d.ctl.settleMotion()?.to ?? d.ctl.p))), // half for the picker and the full sheet
     back: d.back,
+    openPlan: frame => {
+      const focused = $('trip-sheet').contains(document.activeElement);
+      d.push({ ...frame, camera: d.snapshotCamera() });
+      if (focused) $('plan-sheet').querySelector<HTMLElement>('.pl-end[data-end="from"]')?.focus({ preventScroll: true });
+    },
+    dropTrip: trip => d.router.dropTrip(trip),
     openTrip: frame => {
       d.hidePin();
       const under = d.router.nav.stack.at(-1);

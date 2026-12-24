@@ -1094,6 +1094,16 @@ body.riding.ride-search #q-back {
 .bus .time.dueNow {
   font-size: 19px;
 }
+/* Long words take two lines before they take the route's number; the destination gives way first. */
+#sheet:not(.is-peek) .bus.status .who {
+  flex: 1 0 auto;
+  min-width: 52px;
+  max-width: 60%;
+}
+#sheet:not(.is-peek) .bus.status .dest {
+  width: 0;
+  min-width: 100%;
+}
 .bus.status .time {
   font-size: 13px;
   font-weight: 700;
@@ -1101,6 +1111,8 @@ body.riding.ride-search #q-back {
   line-height: 1.25;
   white-space: normal;
   text-align: right;
+  text-wrap: balance;
+  flex-shrink: 1;
 }
 #sheet.is-peek .bus.status .time {
   font-size: 13px;

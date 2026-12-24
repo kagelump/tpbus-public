@@ -6,6 +6,7 @@ import {
   etaLabel,
   etaUnconfirmed,
   freshness,
+  lastLateText,
   notInServiceText,
   remainingSeconds,
   tierOf,
@@ -197,7 +198,7 @@ const statusText = (arrival: RouteArrival, lang: Lang): string => {
     case 'skipped':
       return tr(lang, '不停靠', 'Skipped');
     case 'last_bus_gone':
-      return tr(lang, '末班已過', 'Last bus gone');
+      return arrival.inferred ? lastLateText(lang) : tr(lang, '末班已過', 'Last bus gone');
     case 'not_in_service':
       return notInServiceText(arrival, lang);
     default:
