@@ -65,6 +65,8 @@ interface Ride {
   mps?: number;
   /** The live site's seconds to the coach, or null while it says nothing. */
   live?: (now: number) => number | null;
+  /** The time the live site itself lists for the coach. */
+  site?: number;
   /** Where the phone says the rider is at the stop, in metres before it. */
   drift?: (now: number) => number;
   leaves?: number[];
@@ -72,7 +74,7 @@ interface Ride {
   silent?: number;
 }
 /** What the trip shows from 21:19:17, 10 minutes' walk away in a straight line; the walking map comes in 20 s later. */
-async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, leaves = [11, 26, 41], silent = Infinity }: Ride) {
+async function ride({ detour, mps = 1.45, live = () => null, site, drift = () => 0, leaves = [11, 26, 41], silent = Infinity }: Ride) {
   const index = coach(...leaves);
   const net = buildTransitNetwork(index);
   let now = T0 + 17_000,
@@ -91,7 +93,8 @@ async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, le
     arrivals: async () => {
       const etaSeconds = live(now);
       const row = { routeId: 'thb:1571', stopId: 's0', tier: 'mid', status: 'eta', etaSeconds, sourceUpdatedAt: now };
-      return { arrivals: etaSeconds === null ? [] : [row], sourceUpdatedAt: now } as unknown as ArrivalsResult;
+      const listed = { ...row, etaSeconds: null, tier: 'scheduled', scheduledAt: site, siteListed: true, fallback: 'none' };
+      return { arrivals: site ? [listed] : etaSeconds === null ? [] : [row], sourceUpdatedAt: now } as unknown as ArrivalsResult;
     },
     fix: () => seenAt ?? fix(),
     onFix: fn => ((onFix = fn), () => {}),
@@ -167,6 +170,13 @@ describe('a coach the rider may just miss', () => {
     }
     // Half way between two: which one it is, nobody knows.
     expect(await next(7, [11, 26, 41])).toEqual([undefined]);
+  });
+  it('keeps the time its live site lists, a few minutes ahead of the timetable: that is no later coach', async () => {
+    const slow = { detour: 2.4, mps: 0.6, site: LEAVES - 4 * MIN };
+    const last = await ride({ ...slow, leaves: [11] });
+    expect(distinct(last.filter(s => s.at < slow.site).map(s => `${s.row}|${s.next}`))).toEqual(['~21:26|undefined']);
+    const more = await ride({ ...slow, leaves: [11, 26, 41] });
+    expect(distinct(more.map(s => s.row))).toEqual(['~21:26', '~21:45']);
   });
   it('does not name the next where the trip counts on one later still', async () => {
     const seen = await ride({ detour: 2.6, mps: 1, leaves: [11, 16, 21, 26, 31] });

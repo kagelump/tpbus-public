@@ -353,7 +353,9 @@ export function listedAfter(pattern: Pattern, pos: number, busAt: number, now: n
   if (off > SAME_BUS_MIN * 60_000 || off * 2 >= other) return null;
   // Past the found one: nothing else is early for it (half a minute allows for rounding).
   const next = listedNext(pattern, pos, now, own - EARLY_AT_STOP_MS + 30_000);
-  return next && 'at' in next && next.at > Math.max(own, busAt) + 30_000 ? next : null;
+  if (!next || !('at' in next) || next.at <= Math.max(own, busAt) + 30_000) return null;
+  // Nor with one between them that is timed only at its first stops: when it comes here is not published.
+  return all.some(x => x > own + 30_000 && x < next.at - 30_000) ? null : next;
 }
 
 /** `listedNext` by a published timetable. */

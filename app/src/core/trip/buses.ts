@@ -171,7 +171,9 @@ export function busRows(
     const later = reachAt > now ? listedNext(pat, c.boarding, now, Math.max(cameAt, reachAt - EARLY_AT_STOP_MS)) : null;
     const inReach = later && 'at' in later && later.at >= reachAt ? later : null;
     const site = a ? siteDeparture(a) : null;
-    const listed = site !== null && site < reachAt && inReach ? null : site;
+    // The site's own word goes for a later bus on the timetable, not for the same one a few minutes off.
+    const passed = site !== null && site < reachAt && inReach ? listedAfter(pat, c.boarding, site, now) : null;
+    const listed = passed && 'at' in inReach! && inReach.at >= passed.at ? null : site;
     if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
       const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : after(listed)) };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
