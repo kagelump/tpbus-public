@@ -39,4 +39,4 @@ name: trip-alert
     visible: 'End trip'
     timeout: 15000
 # Still walking: nothing is said of an alert yet.
-- assertNotVisible: '.*We’ll alert you before your stop.*'
+- assertNotVisible: '.*We’ll alert you.* before your stop.*'

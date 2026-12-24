@@ -87,6 +87,8 @@ export interface TripState {
   slow: { since: number; from: TripFix } | null;
   /** The last usable fix, for speed. */
   last: TripFix | null;
+  /** Before a bus: the latest fixes, which the speed it leaves the stop at is measured from. */
+  leaving?: readonly TripFix[];
   /** The first fix after a silence (TRIP.upGapMs, or none before it): where a rider comes up from below ground. */
   upFrom?: TripFix | null;
   /** On board and not yet placed along the way since boarding or a gap in the fixes (TRIP.gapMs): how many metres it may have come. */
@@ -131,6 +133,8 @@ export const TRIP = {
   maxAccuracyM: 75,
   /** Speed needs two fixes at most this far apart. */
   speedWindowMs: 30_000,
+  /** Leaving the stop, at least this far apart: over a second or two, the jumps of a walker's position alone look like a bus. */
+  leaveWindowMs: 10_000,
   /** Right at the get-off stop: where the bus pulls in. */
   poleM: 25,
   /** Off the bus: at walking pace or slower for this long at the get-off stop (a bus at a light starts again sooner)... */
@@ -318,6 +322,23 @@ function speed(a: TripFix | null, b: TripFix): number | null {
   return distM(a.lat, a.lon, b.lat, b.lon) / ((b.at - a.at) / 1000);
 }
 
+/**
+ * The rider goes at a bus's speed for sure: over some stretch of TRIP.leaveWindowMs or more, what the two positions may be off by taken off the
+ * way between them. Any stretch, not only the latest or longest: a bus in town stops every half minute.
+ */
+const busSpeed = (from: readonly TripFix[] | undefined, f: TripFix): boolean =>
+  !!from?.some(a => {
+    const ms = f.at - a.at;
+    if (ms < TRIP.leaveWindowMs || ms > TRIP.speedWindowMs) return false;
+    return (distM(a.lat, a.lon, f.lat, f.lon) - Math.hypot(a.accuracy ?? 0, f.accuracy ?? 0)) / (ms / 1000) >= TRIP.vehicleMps;
+  });
+/** The positions of the last TRIP.speedWindowMs, one every LEAVE_STEP_MS at most. */
+function leavingFrom(from: readonly TripFix[] = [], f: TripFix): readonly TripFix[] {
+  const kept = from.filter(a => f.at - a.at <= TRIP.speedWindowMs);
+  return kept.length && f.at - kept.at(-1)!.at < LEAVE_STEP_MS ? kept : [...kept, f];
+}
+const LEAVE_STEP_MS = 5_000;
+
 const near = (f: TripFix, p: { lat: number; lon: number }, m: number) => distM(f.lat, f.lon, p.lat, p.lon) <= m;
 const atStopRadius = (f: TripFix) => Math.min(TRIP.atStopMaxM, Math.max(TRIP.atStopM, f.accuracy ?? 0));
 
@@ -480,6 +501,9 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const up = !s.last || (f.at - s.last.at >= TRIP.upGapMs && !near(f, s.last, TRIP.upMovedM));
   let n: TripState = { ...s, last: f, ...(up ? { upFrom: f } : {}) };
   const b = currentBus(n);
+  n.leaving = leavingFrom(s.leaving, f);
+  // Left the stop at a bus's speed: on one (which, the feed will say).
+  const left = () => b?.kind === 'bus' && !near(f, b.from, TRIP.leftStopM) && busSpeed(s.leaving, f);
   if (n.stage === 'armed') {
     const a = n.armed;
     // Once in position, kept while the rider is on the way: no farther from the stop than the start is (a rider who set off from the
@@ -512,17 +536,13 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
     case 'walk': {
       if (b && (near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM))) n = { ...n, nearBoard: true };
       // Never placed at the stop (its point off the pole, poor fixes), but left its area at bus speed: on a bus.
-      if (b?.kind === 'bus' && n.nearBoard && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
-        return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
+      if (n.nearBoard && left()) return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
       return arriveChecks(n, f);
     }
     case 'finalWalk':
       return arriveChecks(n, f);
     case 'wait': {
-      // Left the stop at vehicle speed: on a bus (which one, the feed will say).
-      if (b?.kind === 'bus' && v !== null && v >= TRIP.vehicleMps && !near(f, b.from, TRIP.leftStopM))
-        return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
-      return n;
+      return left() ? ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null }) : n;
     }
     case 'ride':
     case 'getOff': {
@@ -569,8 +589,8 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         if (n.atGetOff && span >= TRIP.offSlowMs && (n.atPole || walked >= TRIP.offWalkedM)) return alight(n, f);
         if (span >= TRIP.strayMs && walked >= TRIP.strayM) return alight(n, f);
       }
-      const left = stopsLeft(n, noStopsIn(net));
-      const soon = left !== null ? left <= 1 : near(f, b.to, TRIP.getOffUnknownM);
+      const toGo = stopsLeft(n, noStopsIn(net));
+      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
       return n;
     }
@@ -667,7 +687,7 @@ export function tripBoarded(
 /** Replace the plan (a silent re-plan while walking or waiting): same place, the new way, from its start. */
 export function tripReplan(s: TripState, itinerary: Itinerary): TripState {
   if (s.stage !== 'walk' && s.stage !== 'wait') return s;
-  const fresh = startTrip(s.destination, itinerary, null);
+  const fresh = { ...startTrip(s.destination, itinerary, null), ...(s.leaving ? { leaving: s.leaving } : {}) };
   // Still waiting at the same stop: GPS drift must not send the rider back to "walk".
   const was = currentBus(s),
     now = currentBus(fresh);

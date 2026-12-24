@@ -49,7 +49,7 @@ export function mount(
   const journeyState = store<JourneyState>({ ...idleJourney(0), view: { routeId: 'tpe:R1', direction: 0, lang: 'en' }, ...state });
   const runtime = {
     state: journeyState,
-    session: { ready: true, expireUndo() {}, undo: undefined, holdPlate() {} },
+    session: { ready: true, expireUndo() {}, undo: undefined, holdPlate() {}, alertPlan: { steps: 'once' } },
     view: () => journeyState.set({ ...journeyState.get() }),
     prefetch: () => Promise.resolve(),
     destination: () => undefined,

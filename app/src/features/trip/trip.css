@@ -204,11 +204,13 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   margin: 0;
   padding: 0;
 }
+/* A long route name shows whole: a time without room beside it takes its own line, at the right as ever. */
 #trip-sheet .tp-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 2px 12px;
   padding: 8px 0;
   border-top: 1px solid #0000000f;
 }
@@ -217,16 +219,14 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 }
 #trip-sheet .tp-badge {
   display: inline-block;
-  max-width: 60%;
+  max-width: 100%;
   padding: 3px 10px;
   border-radius: 8px;
   background: #66717a;
   color: #fff;
   font-weight: 700;
   font-size: 16px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 #trip-sheet .tp-badge.is-main {
   background: var(--tp-c, #1d6b4f);
@@ -243,13 +243,11 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 /* The last bus tag goes before the time, so every row's time keeps the same right edge; without room they go below the number together. */
 #trip-sheet .tp-when {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 12px;
   margin-left: auto;
-}
-#trip-sheet .tp-row:has(.last-bus) {
-  flex-wrap: wrap;
-  row-gap: 2px;
 }
 #trip-sheet .tp-time {
   display: inline-flex;
@@ -284,16 +282,6 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   align-self: center;
   fill: currentColor;
 }
-/* An aged time is long: next to a long route name it takes its own line. */
-#trip-sheet .tp-row.is-old {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-#trip-sheet .tp-row.is-old .tp-badge {
-  flex: 0 1 auto;
-  max-width: 100%;
-  white-space: normal;
-}
 #trip-sheet .tp-num {
   white-space: nowrap;
 }
@@ -304,7 +292,6 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 }
 /* The bus may leave before the rider gets there: said under its time. */
 #trip-sheet .tp-row:has(.tp-tight) {
-  flex-wrap: wrap;
   row-gap: 0;
 }
 #trip-sheet .tp-tight {
@@ -332,6 +319,7 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 }
 #trip-sheet .tp-ridehead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
