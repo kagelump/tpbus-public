@@ -6,7 +6,9 @@ import { walkSeconds, type TransitNetwork } from '../planner/network';
 import { TRANSFER_BUFFER_S } from '../planner/router';
 import { headwayWait, type WaitEstimate } from '../planner/timing';
 import type { Itinerary, Leg, PlannerWalks, RailLeg, RideLeg, WalkInfo, WalkLeg } from '../planner/router';
-import { currentBus, patternOf, street, type TripFix, type TripState } from './trip';
+import { FIX_FRESH_MS, onRide } from './ride-left';
+import { toSegment } from './segment';
+import { currentBus, street, type TripFix, type TripState } from './trip';
 
 /** Within this of the plan's own start, the plan's walk is still the walk. */
 const AT_START_M = 15;
@@ -17,9 +19,6 @@ const ROUTE_MAX_M = 2000;
 
 /** A rider this close to a station's other building when the trip starts comes from its platforms (RailLeg.notCounted). */
 const AT_BUILDING_M = 150;
-
-/** A fix says where the rider is for this long. */
-const FIX_FRESH_MS = 60_000;
 
 /** A train this long past its minute has left. */
 const LATE_MS = 60_000;
@@ -331,40 +330,8 @@ function stayedBehind(
 
 /** When a rider on board, where their last fix is, reaches the get-off stop, by the plan's own times between the stops; null: unknown. */
 function rideEnd(net: TransitNetwork, ride: RideLeg, s: TripState, at: number): number | null {
-  const p = net.patterns?.[patternOf(net, ride.routeId, ride.direction) ?? -1];
-  const whole = p ? p.at[ride.alighting]! - p.at[ride.boarding]! : 0;
-  if (!p || !(whole > 0)) return null;
-  const from = s.onBus?.routeId === ride.routeId ? (s.reached ?? ride.boarding) : ride.boarding;
-  // The nearest stretch between two stops; the first of those about as near (a route can come back along the same street).
-  let best: { m: number; left: number } | null = null;
-  let last = -1;
-  for (let pos = from; pos <= ride.alighting; pos++) {
-    const b = p.stops[pos]!;
-    if (b < 0) continue;
-    if (last >= 0) {
-      const a = p.stops[last]!;
-      const { m, t } = toSegment(s.last!, [net.lon[a]!, net.lat[a]!], [net.lon[b]!, net.lat[b]!]);
-      // Between two stops far apart, the road can lie well off the straight line.
-      const off = Math.max(OFF_WAY_M, distM(net.lat[a]!, net.lon[a]!, net.lat[b]!, net.lon[b]!) * 0.3) + (s.last!.accuracy ?? 0);
-      const left = p.at[ride.alighting]! - (p.at[last]! + t * (p.at[pos]! - p.at[last]!));
-      if (m <= off && (!best || m < best.m - SAME_WAY_M)) best = { m, left };
-    }
-    last = pos;
-  }
-  // At the get-off stop already.
-  if (last === from) return at;
-  return best && at + (best.left / whole) * (ride.arriveAt - ride.departAt);
-}
-const SAME_WAY_M = 100;
-
-/** Metres from a point to a segment of [lon, lat] points, and how far along it the nearest point is (0 to 1). */
-function toSegment(p: { lat: number; lon: number }, a: readonly [number, number], b: readonly [number, number]): { m: number; t: number } {
-  const kx = 111_195 * Math.cos((p.lat * Math.PI) / 180);
-  const [ax, ay, bx, by] = [(a[0] - p.lon) * kx, (a[1] - p.lat) * 111_195, (b[0] - p.lon) * kx, (b[1] - p.lat) * 111_195];
-  const dx = bx - ax,
-    dy = by - ay;
-  const t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / (dx * dx + dy * dy || 1)));
-  return { m: Math.hypot(ax + t * dx, ay + t * dy), t };
+  const on = onRide(net, ride, s);
+  return on && at + (on.leftS / on.wholeS) * (ride.arriveAt - ride.departAt);
 }
 
 /** Metres from a point to a line of [lon, lat] points. */

@@ -27,6 +27,7 @@ import type { Itinerary, Leg, RideLeg } from '../planner/router';
 import type { TransitNetwork } from '../planner/network';
 import type { VehicleKey } from '../prediction/types';
 import type { Direction, Id } from '../types';
+import { toSegment } from './segment';
 
 export type TripStage = 'armed' | 'walk' | 'wait' | 'ride' | 'getOff' | 'finalWalk' | 'arrived';
 
@@ -63,6 +64,8 @@ export interface TripDestination {
   exits?: readonly { lat: number; lon: number; of?: readonly string[] }[];
   /** A bus stop chosen by name: its poles (PlanEnd). Off the bus at any of them, the trip is over. */
   poles?: readonly { id: Id; lat: number; lon: number }[];
+  /** A place, whose point can lie well inside a large building: reached from the pavement around it (TRIP.arrivedPlaceM). */
+  place?: boolean;
 }
 
 export interface TripState {
@@ -106,11 +109,14 @@ export const TRIP = {
   atStopMaxM: 60,
   /** At the place. */
   arrivedM: 50,
+  arrivedPlaceM: 100,
   /** At the get-off stop (a bus stops a little before or after the pole). */
   getOffM: 80,
   /** A stop counts as reached right at it, or once past it having come this close (nearer the next stop than it is). */
   atStopPassM: 30,
   passedM: 120,
+  /** A train is placed along its track from this far off it. */
+  railOffM: 250,
   /** So long without a fix may hide a stop: then the rider is placed by the way between the stops too. */
   gapMs: 25_000,
   /** No bus goes faster than this from stop to stop (m/s). */
@@ -385,10 +391,41 @@ function legAfterGap(net: TransitNetwork | null, bus: OnBus, reached: number | n
   return on;
 }
 
+/** Where each station of a train's ride is on its drawn track: the index of the nearest point, one after the other. */
+const stationsOn = new WeakMap<object, number[]>();
+/** The last station a train has passed by a fix near its track, or null: off it, or its track or stations are not known. */
+function trainAt(net: TransitNetwork | null, b: RideLeg, f: TripFix): number | null {
+  const p = net ? patternOf(net, b.routeId, b.direction) : null;
+  if (!net || p === null || b.kind !== 'rail' || b.path.length < 2) return null;
+  const { path } = b;
+  let at = stationsOn.get(path);
+  if (!at) {
+    at = [];
+    for (let pos = b.boarding; pos <= b.alighting; pos++) {
+      const s = net.patterns[p]!.stops[pos]!;
+      let i = at.at(-1) ?? 0,
+        m = Infinity;
+      for (let k = i; k < path.length; k++) {
+        const d = distM(net.lat[s]!, net.lon[s]!, path[k]![1], path[k]![0]);
+        if (d < m) [i, m] = [k, d];
+      }
+      at.push(i);
+    }
+    stationsOn.set(path, at);
+  }
+  let on = 0,
+    nearest = Infinity;
+  for (let k = 1; k < path.length; k++) {
+    const { m, t } = toSegment(f, path[k - 1]!, path[k]!);
+    if (m < nearest) [on, nearest] = [k - 1 + t, m];
+  }
+  return nearest > TRIP.railOffM ? null : b.boarding + Math.max(0, at.filter(k => k <= on).length - 1);
+}
+
 /** Counts the positions strictly between two that are no stop: points the bus only drives past (core/pass-by). */
 type NoStops = (routeId: Id, direction: Direction, after: number, before: number) => number;
 /** `NoStops` from the network, where such a position has no stop (-1). */
-const noStopsIn =
+export const noStopsIn =
   (net: TransitNetwork | null): NoStops =>
   (routeId, direction, after, before) => {
     const p = net ? patternOf(net, routeId, direction) : null;
@@ -429,7 +466,7 @@ function arriveChecks(s: TripState, f: TripFix): TripState {
     const b = currentBus(s);
     if (b && near(f, street(b.from), atStopRadius(f))) return { ...s, stage: 'wait' };
   }
-  const arrivedM = Math.max(TRIP.arrivedM, Math.min(TRIP.atStopMaxM, f.accuracy ?? 0));
+  const arrivedM = Math.max(s.destination.place ? TRIP.arrivedPlaceM : TRIP.arrivedM, Math.min(TRIP.atStopMaxM, f.accuracy ?? 0));
   if (s.stage === 'finalWalk' && near(f, nearestDoor(s.destination, f), arrivedM)) return { ...s, stage: 'arrived', arrivedAt: f.at };
   return s;
 }
@@ -508,9 +545,14 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         const came = quiet >= TRIP.gapMs ? (TRIP.gapMps * quiet) / 1000 : distM(s.last.lat, s.last.lon, f.lat, f.lon);
         n = { ...n, unplaced: (n.unplaced ?? 0) + came };
       }
-      // A train may be first seen anywhere along its line, and its line does not double back.
-      const seen =
-        n.unplaced != null && n.onBus ? legAfterGap(net, n.onBus, n.reached, f, b.kind === 'rail' ? Infinity : n.unplaced) : null;
+      // A train is placed by every fix: its track is known, and does not double back.
+      const seen = !n.onBus
+        ? null
+        : b.kind === 'rail'
+          ? trainAt(net, b, f)
+          : n.unplaced != null
+            ? legAfterGap(net, n.onBus, n.reached, f, n.unplaced)
+            : null;
       if (seen !== null) n = { ...n, reached: Math.max(n.reached ?? 0, seen), unplaced: null };
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
@@ -551,6 +593,12 @@ function ride(s: TripState, bus: OnBus): TripState {
   };
 }
 
+/** The rider is on the bus they waited for (core/trip/hold). The feed may still name it. */
+export function tripAboard(s: TripState): TripState {
+  if (currentBus(s)?.kind !== 'bus' || !(s.stage === 'walk' || s.stage === 'wait')) return s;
+  return ride(s, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
+}
+
 /** The train after this one when the trip changes trains next (only walks between): its leg index, or −1. */
 function followingTrain(s: TripState): number {
   const j = nextBus(s.itinerary, s.bus + 1);
@@ -584,7 +632,7 @@ const nearRide = (net: TransitNetwork | null, leg: RideLeg, f: TripFix, m: numbe
 
 /** Just on a train: where along it the fix is (stations passed, near the get-off station). */
 function trainProgress(s: TripState, b: RideLeg, f: TripFix, net: TransitNetwork | null): TripState {
-  const reached = s.onBus ? progress(net, s.onBus, s.reached, f) : s.reached;
+  const reached = s.onBus ? progress(net, s.onBus, trainAt(net, b, f) ?? s.reached, f) : s.reached;
   const atGetOff = atRideEnd(s, b, f, TRIP.getOffM);
   const n = { ...s, reached, atGetOff };
   const left = stopsLeft(n, noStopsIn(net));

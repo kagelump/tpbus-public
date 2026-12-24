@@ -185,6 +185,20 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   border-radius: 50%;
   background: #8a949c;
 }
+/* Which side of the road the stop is. */
+#trip-sheet .tp-side {
+  display: block;
+  font-size: 14px;
+  color: var(--muted, #5b6670);
+}
+/* What the trip will not do, or that a bus has just left. */
+#trip-sheet .tp-note {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: #2b3238;
+}
 #trip-sheet .tp-rows {
   list-style: none;
   margin: 0;
@@ -258,6 +272,24 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   height: 18px;
   align-self: center;
   fill: currentColor;
+}
+/* An aged time is long: next to a long route name it takes its own line. */
+#trip-sheet .tp-row.is-old {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+#trip-sheet .tp-row.is-old .tp-badge {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+#trip-sheet .tp-num {
+  white-space: nowrap;
+}
+#trip-sheet .tp-row.is-old .tp-time {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 /* The bus may leave before the rider gets there: said under its time. */
 #trip-sheet .tp-row:has(.tp-tight) {
@@ -346,6 +378,12 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-strip li.is-ahead {
   background: #fff;
   border: 3px solid #b9c3c9;
+}
+/* Stops left out: "···" on the line. */
+#trip-sheet .tp-strip li.is-more {
+  width: 28px;
+  border-radius: 0;
+  background: radial-gradient(circle, #6b767e 2px, transparent 2.5px) center / 9px 100% repeat-x var(--bg);
 }
 #trip-sheet .tp-strip li.is-here {
   width: 22px;
@@ -450,8 +488,19 @@ body.is-trip #menubtn {
 /* Riding: the count and the ride time on one baseline. */
 #trip-sheet .tp-count {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   margin: 0;
+}
+#trip-sheet .tp-ridehead .tp-badge {
+  max-width: 80%;
+  white-space: normal;
+}
+html[data-text='xl'] #trip-sheet .tp-armed {
+  flex-wrap: wrap;
+}
+html[data-text='xl'] #trip-sheet .tp-armed .tp-status {
+  flex-basis: 100%;
 }
 /* The next train's direction: ink, not grey (it is what the rider changes by). */
 #trip-sheet .tp-next.is-train {
