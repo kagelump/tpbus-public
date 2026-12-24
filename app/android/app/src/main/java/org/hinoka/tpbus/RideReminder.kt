@@ -1061,8 +1061,8 @@ class RideReminderService : Service() {
     private fun getReady(ride: Ride) {
         val (title, body) = RideReminderPolicy.readyText(ride.zh, ride.status.optString("destinationName"))
         val n = NotificationCompat.Builder(this, READY).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
-            .setContentTitle(title).setContentText(body).setSubText(ride.route.optString("routeName"))
-            .setContentIntent(tap(ride)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_SOUND).setVibrate(RideReminderPolicy.READY_VIBRATION) // before Android 8
             .setTimeoutAfter(RideReminderPolicy.READY_NOTICE_MS).build()

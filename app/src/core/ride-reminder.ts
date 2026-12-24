@@ -454,10 +454,11 @@ export function buildProximityRideSnapshot(
   // A stop before without a known place could be anywhere on the way: 130 m at most.
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
-  // Without the road, the stops must say which way it comes: all of them known, in an order that is sure.
+  // Where that order is not sure the road helps: drawn through the stops as listed, it does not prove the order, but a wrong one
+  // nearly always shows as a detour, which cuts the distance. Without it, all stops must be known, in an order that is sure.
   const lastRoad = roadTo(occurrence);
   const wayKnown =
-    !!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail) && !detail.directions[direction].duplicateSeq);
+    !detail.directions[direction].duplicateSeq && (!!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail)));
   const ready =
     previous && wayKnown ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30) : 0;
   return {
