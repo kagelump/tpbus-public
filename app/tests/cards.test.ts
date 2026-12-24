@@ -139,4 +139,41 @@ describe('the strip order hook (features/stop/tiles)', () => {
     expect(routes(html)).toEqual(['r2', 'r1', 'r3']);
     expect(html).toMatch(/No estimate<\/strong><span><em>[^<]*<\/em> 4<\/span>/);
   });
+
+  it('one number at both directions of a pole: the summary names the end, and leaves out what a better row says', () => {
+    const coach = (n: string, id: string, to: string, more: Partial<Arrival>) =>
+      a({
+        routeId: `hua:${id}`,
+        stopId: `s${id}`,
+        routeName: n,
+        routeNameEn: n,
+        destination: to,
+        destinationEn: to,
+        etaSeconds: null,
+        ...more,
+      });
+    const r: ArrivalsResult = {
+      provider: 'tpe',
+      simulated: false,
+      arrivals: [
+        coach('1139', '1', 'Hualien', { status: 'eta', etaSeconds: 420 }),
+        coach('1139', '2', 'Guangfu', { status: 'last_bus_gone' }),
+        coach('1139', '3', 'Hualien', { status: 'last_bus_gone' }), // a branch to the card's own end
+        coach('1128', '4', 'Hualien', { status: 'last_bus_gone' }),
+        coach('1128', '5', 'Hualien', { status: 'no_data' }),
+        coach('1132', '6', 'Hualien', { status: 'last_bus_gone' }),
+        coach('1132', '7', 'Taroko', { status: 'no_data' }),
+        coach('308', '8', 'Hualien', { status: 'last_bus_gone' }),
+        coach('308', '9', 'Airport', { status: 'last_bus_gone' }),
+      ],
+      sourceUpdatedAt: t0,
+      fetchedAt: t0,
+    };
+    const summary = (lang: 'en' | 'zh-Hant') =>
+      renderCardsHtml(presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang }), lang)
+        .split('class="group none">')[1]!
+        .replace(/<[^>]+>/g, '');
+    expect(summary('en')).toBe('No estimateLast bus gone 308, 1128, 1132 to Hualien, 1139 to Guangfu · No data 1132 to Taroko');
+    expect(summary('zh-Hant')).toBe('無預估末班已過 308、1128、1132 往 Hualien、1139 往 Guangfu · 無資料 1132 往 Taroko');
+  });
 });
