@@ -539,7 +539,7 @@ describe('a trip’s get-off alert', () => {
     await t.move(GAP);
     await t.start();
     for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
-    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 3);
     expect(t.c.trip!.stage).toBe('finalWalk');
     expect(['tracking', 'uncertain', 'approaching']).toContain(t.state()!.state);
     expect(t.journey.state.get().owned).toBe('s1');
@@ -669,7 +669,7 @@ describe('a trip’s get-off alert', () => {
     await t.move(GAP);
     await t.start();
     for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
-    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 3);
     expect(t.c.trip!.stage).toBe('finalWalk');
     await t.sim.updateDestination({ sessionId: 's1', destinationRevision: 0, occurrence: 5 });
     await flushMicrotasks();

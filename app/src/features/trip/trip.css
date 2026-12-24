@@ -202,6 +202,22 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-weight: 600;
   color: #2b3238;
 }
+/* The rider knows their stop: a long name must not push what to do off a small screen. */
+#trip-sheet .tp-title.is-past {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The largest text on a small phone: the room goes to what to do, not to the bus's name. */
+html[data-text='xl'] #trip-sheet .tp-ridehead:has(+ .tp-title.is-past) {
+  display: none;
+}
+#trip-sheet .tp-note.is-past {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
 #trip-sheet .tp-rows {
   list-style: none;
   margin: 0;

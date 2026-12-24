@@ -114,8 +114,8 @@ function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): stri
 }
 
 /** Plan again from here: the way on when the last train or bus is missed. */
-const againHtml = (lang: Lang) =>
-  `<button type="button" class="tp-now tp-again" data-act="again">${esc(tr(lang, '重新規劃', 'Plan again'))}</button>`;
+const againHtml = (lang: Lang, back = false) =>
+  `<button type="button" class="tp-now tp-again" data-act="again">${esc(back ? tr(lang, '規劃回去的路', 'Plan the way back') : tr(lang, '重新規劃', 'Plan again'))}</button>`;
 
 const BELL = '<span class="tp-bell" aria-hidden="true">🔔</span>';
 /** Whether an alert will come for this ride: the bell only when one is set. */
@@ -174,12 +174,14 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
       const top = `<div class="tp-ridehead">${n.train ? trainHtml(n.train, 'small', lang, false) : n.badge ? badge(n.badge) : ''}${next}</div>`;
       // The stops and minutes left, on one baseline.
       const main = n.title
-        ? `<b class="tp-title">${esc(n.title)}</b>`
+        ? `<b class="tp-title${n.past ? ' is-past' : ''}">${esc(n.title)}</b>`
         : n.stops
           ? `<p class="tp-count"><span class="sr-only">${esc(n.spoken)}</span><b class="tp-big" aria-hidden="true">${esc(
               n.stops,
             )}</b><span class="tp-every" aria-hidden="true">${esc(n.minutes)}</span></p>`
           : '';
+      if (n.past)
+        return `${top}${main}<p class="tp-note is-past">${esc(n.past.note)}</p>${againHtml(lang, true)}${stripHtml(n.strip, lang)}`;
       return `${top}${main}<p class="tp-getoff">${alert?.on && !alert.text ? BELL : PIN}${esc(n.getOff)}${exitRing(n.exit)}</p>${alertHtml(alert, lang)}${stripHtml(
         n.strip,
         lang,
@@ -231,7 +233,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 export function rideNews(v: TripView): string | null {
   const n = v.now;
   if (n.kind !== 'ride' && n.kind !== 'getOff') return null;
-  return [n.title ?? n.stops?.replace('~', 'about '), n.getOff, v.late].filter(Boolean).join(' · ');
+  return [n.title ?? n.stops?.replace('~', 'about '), n.past?.news ?? n.getOff, v.late].filter(Boolean).join(' · ');
 }
 
 /** The sheet's "now", and the trip's steps below it before the first ride. */

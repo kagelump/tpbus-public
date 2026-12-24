@@ -1,5 +1,5 @@
 // Plan to be somewhere by a time. The router only searches forward (router.ts), and its waits depend on the time of day, so this plans the
-// same trip from a few departures before the deadline and keeps, for each way of going, the latest one that is still in time. Pure.
+// same trip from departures before the deadline, the latest first, and keeps, for each way of going, the latest that is still in time. Pure.
 import type { TransitNetwork } from './network';
 import { allRail, RAIL_KEEP_S } from './rail';
 import {
@@ -19,18 +19,28 @@ import { headwayWait, type WaitEstimate, type WaitProvider } from './timing';
 import { distM } from '../geo';
 
 const MIN = 60_000;
-/** Each way a plan finds is tried leaving up to this much sooner and later than that plan does, to the minute. */
-const SHIFT_MIN = 30;
-/** Plans that follow the latest departure found so far, to find the ways that only it, or a later one, has. */
-const FORWARD_TRIES = 4;
-/** Then plans this long before it: ways that take longer. */
-const EARLIER_MS = [20 * MIN, 50 * MIN];
-/** Nothing in time: this far apart, back past the night's gap, or a long one between rare buses. */
-const BACK_STEP_MS = 55 * MIN;
-const BACK_TRIES = 7;
-/** A first guess at how long a trip takes: this, and this per straight kilometre. */
-const TRIP_MS = 25 * MIN;
-const PER_KM_MS = 4 * MIN;
+/**
+ * The departures planned from are on a fixed grid of the clock, tried from the latest down. A way found from one of them counts when it can
+ * leave within WINDOW_MS of it, so once a departure is found, only the grid down to WINDOW_MS before it could still beat it. The same
+ * grid for every deadline is what keeps a later one from leaving much sooner: what an earlier one finds is in time for it too. (A few
+ * minutes can remain: ways are pushed later than the window, and rides take longer in some hours.) No step is
+ * skipped after one that is too late: the planner leaves out a bus that is a long wait away, so a later start can get there sooner.
+ */
+const GRID_MS = 15 * MIN;
+const WINDOW_MS = 30 * MIN;
+/** How far back at least: past the night's gap, or a long one between rare buses. */
+const BACK_MS = 10 * 60 * MIN;
+/** And on to the noon or midnight before that, so that a deadline a few minutes later rarely ends the search just short of the only way. */
+const END_MS = 12 * 60 * MIN;
+const TAIPEI_MS = 8 * 60 * MIN;
+/** With only ways whose waits nobody knows, this long before them for a surer one; one that leaves sooner still is not worth showing. */
+const SURER_MS = 90 * MIN;
+/** One more plan this long before the latest departure: ways that take longer, but change or walk less. */
+const EASIER_MS = 45 * MIN;
+/** Each way found leaves as late as its rides allow, up to this much later than where it was found. */
+const LATER_MS = 3 * 60 * MIN;
+/** No trip is faster than this per straight kilometre. */
+const PER_KM_MS = MIN;
 /** Time in hand at the stop for a ride that leaves at a known time: missing it is missing the deadline. */
 const IN_HAND_S = 5 * 60;
 /** Walks this much apart are the same (router.ts). */
@@ -157,50 +167,61 @@ export async function planArriveBy(
     }
     return null;
   };
-  /** Plan from `at`, and keep the latest departure in time of each way it finds. False: stopped. */
+  /** The same, by the ride times and departures of the hour it leaves in. Undefined: stopped. */
+  const latest = async (it: Itinerary, last: number, first: number, net: TransitNetwork): Promise<Itinerary | null | undefined> => {
+    const sure = inTime(it, last, first, net);
+    if (!sure) return null;
+    const own = await on(sure.departAt);
+    if (!own) return undefined;
+    return own.net === net ? sure : inTime(sure, sure.departAt, first, own.net);
+  };
+  /** With no waiting at all: nobody can leave later than this. */
+  const noWait = (it: Itinerary) => by - it.legs.reduce((ms, l) => ms + l.arriveAt - l.departAt, 0);
+  /** Plan from `at`, and keep each way that can leave within WINDOW_MS of it and be in time. False: stopped. */
   const tryFrom = async (at: number): Promise<boolean> => {
+    if (tried.has(at)) return true;
     tried.add(at);
     const timed = await on(at);
     if (!timed) return false;
     const { net, walks } = timed;
-    const p = plan(net, { ...req, departAt: at }, { wait, walks });
+    // The first pass alone says whether anything gets there in time; the others, for other ways to go, only then.
+    const soonest = plan(net, { ...req, departAt: at }, { wait, walks, soonest: true });
+    const arrives = Math.min(...soonest.itineraries.map(it => it.arriveAt));
+    const p = arrives > by ? soonest : plan(net, { ...req, departAt: at }, { wait, walks });
     empty = p.empty;
     for (const it of p.itineraries) {
       const key = wayKey(it);
-      const had = found.get(key)?.departAt ?? -Infinity;
-      // A walk takes as long whenever it is: straight to the last minute.
+      const first = Math.max(from, at - WINDOW_MS, (found.get(key)?.departAt ?? -Infinity) + MIN);
       const onFoot = !it.legs.some(isRide);
-      const last = onFoot ? by - (it.arriveAt - it.departAt) : at + SHIFT_MIN * MIN;
-      const first = Math.max(from, onFoot ? last - MIN : at - SHIFT_MIN * MIN, had + MIN);
-      const sure = inTime(it, last, first, net);
+      const sure = await latest(it, onFoot ? noWait(it) : Math.min(noWait(it), at + WINDOW_MS - MIN), first, net);
+      if (sure === undefined) return false;
       if (sure) found.set(key, sure);
     }
     return true;
   };
-  const clamp = (at: number) => Math.max(from, Math.floor(at / MIN) * MIN);
-  const latest = () => Math.max(...[...found.values()].map(it => it.departAt));
+  const settled = (its = [...found.values()]) => Math.max(...its.filter(it => !unsure(it) && !closes(it)).map(it => it.departAt));
   const nowhere = () => empty === 'noStopsNearOrigin' || empty === 'noStopsNearDestination';
-  const start = clamp(by - TRIP_MS - (distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon) / 1000) * PER_KM_MS);
-  if (start < by && !(await tryFrom(start))) return null;
-  // No way in time: further back, step by step.
-  for (let i = 1; i <= BACK_TRIES && !found.size && !nowhere(); i++) {
-    const at = clamp(start - i * BACK_STEP_MS);
-    if (tried.has(at)) break;
+  /** Whether a plan from `at` could still find a later departure than those found. */
+  const open = (at: number) => settled() < at + WINDOW_MS && Math.max(...[...found.values()].map(it => it.departAt)) < at + SURER_MS;
+  const top = Math.floor((by - (distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon) / 1000) * PER_KM_MS) / GRID_MS) * GRID_MS;
+  const end = Math.floor((top - BACK_MS + TAIPEI_MS) / END_MS) * END_MS - TAIPEI_MS;
+  for (let at = Math.max(top, from); at < by && at >= end && open(at); at = Math.max(at - GRID_MS, from)) {
     if (!(await tryFrom(at))) return null;
+    if (nowhere() || at === from) break;
   }
-  for (let i = 0; i < FORWARD_TRIES && found.size && !tried.has(latest()); i++) if (!(await tryFrom(latest()))) return null;
-  const last = found.size ? latest() : 0;
-  for (const ms of last ? EARLIER_MS : []) {
-    const at = clamp(last - ms);
-    if (!tried.has(at) && !(await tryFrom(at))) return null;
+  const last = settled();
+  if (last > -Infinity) {
+    const easier = Math.floor((last - EASIER_MS) / GRID_MS) * GRID_MS;
+    if (easier >= from && !(await tryFrom(easier))) return null;
   }
-  // Rides take longer at some hours: each way once more on the network of its own departure.
+  // As late as each goes: no waiting at a stop for a bus that a later start would catch.
   for (const [key, it] of [...found]) {
-    const timed = await on(it.departAt);
-    if (!timed) return null;
-    const sure = inTime(it, it.departAt, Math.max(from, it.departAt - SHIFT_MIN * MIN), timed.net);
-    if (sure) found.set(key, sure);
-    else found.delete(key);
+    if (!it.legs.some(isRide)) continue;
+    const own = await on(it.departAt);
+    if (!own) return null;
+    const later = await latest(it, Math.min(noWait(it), it.departAt + LATER_MS), it.departAt + MIN, own.net);
+    if (later === undefined) return null;
+    if (later) found.set(key, later);
   }
   const itineraries = best([...found.values()]).sort((a, b) => b.departAt - a.departAt || a.transfers - b.transfers || a.walkS - b.walkS);
   return itineraries.length ? { itineraries, arriveBy: by } : { itineraries, arriveBy: by, empty: nowhere() ? empty : 'noRoute' };
