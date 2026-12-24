@@ -5,7 +5,9 @@ import type { StaticIndex } from '../src/core/types';
 const stop = (name: string, nameEn: string) => ({ locationId: name, name, nameEn });
 const index = {
   locations: { 甲: { bearing: 'E' }, 乙: {} },
-  sequences: { 'A:0': [stop('甲', 'First'), stop('丙(虛擬站不停靠)', 'Passed'), stop('乙', 'Second'), stop('丁(市府)', 'Third (City Hall)')] },
+  sequences: {
+    'A:0': [stop('甲', 'First'), stop('丙(虛擬站不停靠)', 'Passed'), stop('乙', 'Second'), stop('丁(市府)', 'Third (City Hall)')],
+  },
 } as unknown as StaticIndex;
 const ride = (boarding: number, locationId: string) => ({ routeId: 'A', direction: 0 as const, boarding, from: { locationId } });
 
