@@ -468,11 +468,12 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   align-items: center;
   gap: 4px;
 }
-/* A ride and its last bus tag, never on two lines. */
+/* A ride and its last bus tag, never on two lines: a long route name is shortened, the tag stays whole. */
 :is(#plan-sheet, #trip-sheet) .pl-with-last {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  max-width: 100%;
 }
 :is(#plan-sheet, #trip-sheet) .pl-then {
   color: #9aa3ab;
