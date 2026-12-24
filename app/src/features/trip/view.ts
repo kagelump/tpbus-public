@@ -174,14 +174,14 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
       const top = `<div class="tp-ridehead">${n.train ? trainHtml(n.train, 'small', lang, false) : n.badge ? badge(n.badge) : ''}${next}</div>`;
       // The stops and minutes left, on one baseline.
       const main = n.title
-        ? `<b class="tp-title">${esc(n.title)}</b>`
+        ? `<b class="tp-title${n.past ? ' is-past' : ''}">${esc(n.title)}</b>`
         : n.stops
           ? `<p class="tp-count"><span class="sr-only">${esc(n.spoken)}</span><b class="tp-big" aria-hidden="true">${esc(
               n.stops,
             )}</b><span class="tp-every" aria-hidden="true">${esc(n.minutes)}</span></p>`
           : '';
       if (n.past)
-        return `${top}${main}<p class="tp-note is-past">${esc(n.past.note)}</p>${stripHtml(n.strip, lang)}${againHtml(lang, true)}`;
+        return `${top}${main}<p class="tp-note is-past">${esc(n.past.note)}</p>${againHtml(lang, true)}${stripHtml(n.strip, lang)}`;
       return `${top}${main}<p class="tp-getoff">${alert?.on && !alert.text ? BELL : PIN}${esc(n.getOff)}${exitRing(n.exit)}</p>${alertHtml(alert, lang)}${stripHtml(
         n.strip,
         lang,
@@ -233,7 +233,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 export function rideNews(v: TripView): string | null {
   const n = v.now;
   if (n.kind !== 'ride' && n.kind !== 'getOff') return null;
-  return [n.title ?? n.stops?.replace('~', 'about '), n.past?.note ?? n.getOff, v.late].filter(Boolean).join(' · ');
+  return [n.title ?? n.stops?.replace('~', 'about '), n.past?.news ?? n.getOff, v.late].filter(Boolean).join(' · ');
 }
 
 /** The sheet's "now", and the trip's steps below it before the first ride. */

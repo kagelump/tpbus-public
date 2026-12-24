@@ -226,10 +226,11 @@ try {
   await page.evaluate(() => window.__hide(true));
   await later(20 * 60000);
   await page.evaluate(() => window.__hide(false));
-  await stand(between(0.1), 2);
+  await stand(between(0.1), 1);
+  await says(zh ? /正在確認位置/ : /Checking where you are/);
   await later(6000);
   await stand(between(0.1), 2);
-  await says(zh ? /已過下車站.*走回/ : /You’re past your stop.*back to/);
+  await says(zh ? /已過下車站.*請在下一站下車.*走回/ : /You’re past your stop.*Get off at the next stop.*back to/);
   await shot('5-past');
   await later(12000);
   await stand(between(0.8), 2);

@@ -24,7 +24,7 @@ import {
   type TripFix,
   type TripState,
 } from '../src/core/trip/trip';
-import { beyondEnd } from '../src/core/trip/past';
+import { beyondEnd, comesByFirst } from '../src/core/trip/past';
 import { distM } from '../src/core/geo';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -289,6 +289,66 @@ describe('trip stages', () => {
       const off = go(held, 1808, -1.35, 90);
       expect(off.at(-1)!.stage).toBe('finalWalk');
       expect(off.at(-1)!.past).toBeNull();
+    });
+    /** A bus that moves `m` metres at `mps`, stands `still` seconds, and again. */
+    const queue = (s: TripState, from: number, m: number, mps: number, still: number, seconds: number) => {
+      let x = from;
+      const t = s.last!.at;
+      for (let k = 1; k <= seconds; k++) {
+        if ((k - 1) % Math.round(m / mps + still) < m / mps) x += mps;
+        s = tripFix(s, fix(x, t + k * 1000), NET);
+      }
+      return s;
+    };
+    it('a bus in a queue is not a walk: on the way, short of the stop and past it', () => {
+      for (const [m, mps, still] of [
+        [25, 5, 25],
+        [16, 4, 15],
+        [28, 7, 30],
+      ] as const) {
+        const way = go(riding(), 0, 8, 80).at(-1)!;
+        expect(queue(way, 640, m, mps, still, 240)).toMatchObject({ stage: 'ride' });
+        const near = go(riding(), 0, 8, 178).at(-1)!;
+        expect(queue(near, 1424, m, mps, still, 240)).toMatchObject({ stage: 'getOff' });
+        const past = go(toStop(), 1488, 8, 40).at(-1)!;
+        expect(queue(past, 1808, m, mps, still, 240)).toMatchObject({ stage: 'getOff', past: { sure: true } });
+      }
+    });
+    it('off at the stop with the phone locked, then still where the trip goes: off, not past the stop', () => {
+      const there = (s: TripState, x: number) =>
+        go({ ...s, destination: { name: 'D', ...at(x) } }, x, 0, 60, { after: 5 * 60_000 }).at(-1)!;
+      const off = go(toStop(), 1500, 0, 8).at(-1)!;
+      expect(there(off, 1700).stage).toBe('arrived');
+      // Standing anywhere else tells nothing.
+      expect(go(off, 1700, 0, 200, { after: 5 * 60_000 }).at(-1)).toMatchObject({ stage: 'getOff', past: { sure: false } });
+      // At the next boarding stop: waiting there.
+      const bus = off.itinerary.legs[off.bus]!;
+      const second = {
+        ...bus,
+        boarding: 4,
+        alighting: 5,
+        from: { ...at(1700), locationId: 'tpe:X' },
+        to: { ...at(2500), locationId: 'tpe:S5' },
+      };
+      const change = { ...off, itinerary: { ...off.itinerary, legs: [bus, second] }, bus: 0 } as unknown as TripState;
+      expect(go(change, 1700, 0, 60, { after: 5 * 60_000 }).at(-1)).toMatchObject({ stage: 'wait', bus: 1 });
+    });
+    it('another bus than the one it was judged by: judged anew', () => {
+      const sure = go(toStop(), 1488, 8, 40).at(-1)!;
+      expect(sure.past?.sure).toBe(true);
+      const other = tripBoarded(sure, { routeId: 'tpe:B', direction: 0, boarding: 0, alighting: 2, vehicle: { plate: 'x' } as never });
+      expect(other.onBus?.routeId).toBe('tpe:B');
+      expect(other.past).toBeNull();
+    });
+    it('seen on the way after all: the stop is still ahead', () => {
+      const sure = { ...go(riding(), 0, 8, 60).at(-1)!, past: { sure: false }, unseen: true } as TripState;
+      const s = go(sure, 480, 8, 5).at(-1)!;
+      expect([s.past, s.unseen]).toEqual([null, false]);
+    });
+    it('a ride that comes by its stop first says so', () => {
+      const m = patternOf(NETS.bend, 'tpe:M', 0)!;
+      expect(comesByFirst(NETS.bend, m, 0, 3, 80)).toBe(false);
+      expect(comesByFirst(NETS.bend, m, 0, NETS.bend.patterns[m]!.stops.length - 1, 1300)).toBe(true);
     });
     it('a way back that comes near the road before the stop says nothing', () => {
       // M: out along the street, and back 200 m beside it. Off at M3 (2000), asleep, seen near both legs.

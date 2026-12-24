@@ -28,7 +28,7 @@ import type { Itinerary, Leg, RideLeg } from '../planner/router';
 import type { TransitNetwork } from '../planner/network';
 import type { VehicleKey } from '../prediction/types';
 import type { Direction, Id } from '../types';
-import { beyondEnd, PAST, type Past } from './past';
+import { beforeEnd, beyondEnd, comesByFirst, PAST, type Past } from './past';
 import { toSegment } from './segment';
 
 export type TripStage = 'armed' | 'walk' | 'wait' | 'ride' | 'getOff' | 'finalWalk' | 'arrived';
@@ -85,8 +85,11 @@ export interface TripState {
   /** The rider has been near the get-off stop on this ride, and right at it (where the bus stops; for a train see `offTrainAt`). */
   atGetOff: boolean;
   atPole: boolean;
-  /** Riding: since when, and from where, every fix has been at walking pace or slower (null: moving faster now). */
-  slow: { since: number; from: TripFix } | null;
+  /**
+   * Riding: since when, and from where, the rider has gone at walking pace or slower (null: moving faster now). On a bus, `stride`: where a
+   * steady walk began, and `walked`: it has gone on for TRIP.strideMs. A bus in a queue is as slow, but stands and drives by turns.
+   */
+  slow: { since: number; from: TripFix; stride?: TripFix | null; walked?: boolean } | null;
   /** Riding a bus: the get-off stop is behind (core/trip/past). Kept until the rider is back at it, or off. */
   past?: Past | null;
   /** The bus is the one waited for, no other having been there to board, though nobody has named it. */
@@ -151,6 +154,13 @@ export const TRIP = {
   leaveWindowMs: 10_000,
   /** Right at the get-off stop: where the bus pulls in. */
   poleM: 25,
+  /** On foot: every stretch of TRIP.leaveWindowMs at this pace (m/s), for this long. */
+  strideMps: [0.6, 2.4],
+  strideMs: 30_000,
+  /** ...and none from one kept position to the next at this one, a bus moving up. */
+  burstMps: 2.8,
+  /** Standing: no farther than this from where it began. */
+  stillM: 20,
   /** Off the bus: at walking pace or slower for this long at the get-off stop (a bus at a light starts again sooner)... */
   offSlowMs: 45_000,
   /** ...and either was right at the stop, or walked this far meanwhile (not a bus crawling in traffic). */
@@ -354,15 +364,23 @@ function leavingFrom(from: readonly TripFix[] = [], f: TripFix): readonly TripFi
 const LEAVE_STEP_MS = 5_000;
 
 /**
- * Whether the rider goes at walking pace or slower, and where they were some seconds ago. From one second to the next, the jumps of a walker's
- * position alone are faster than a walk: judged over the longest stretch there is, TRIP.leaveWindowMs or more, and over the latest such
- * stretch too, less strictly, for a bus that moves off again. Null: not known.
+ * Since when the rider goes at walking pace or slower. From one second to the next, the jumps of a walker's position alone are faster than a
+ * walk: judged over the longest stretch there is, TRIP.leaveWindowMs or more, and over the latest such stretch too, less strictly, for a
+ * bus that moves off again.
  */
-function walking(from: readonly TripFix[] | undefined, f: TripFix): { slow: boolean; from: TripFix } | null {
+function walking(s: TripState, from: readonly TripFix[] | undefined, f: TripFix): TripState['slow'] {
   const past = from?.filter(a => f.at - a.at >= TRIP.leaveWindowMs && f.at - a.at <= TRIP.speedWindowMs) ?? [];
   const mps = (a: TripFix) => distM(a.lat, a.lon, f.lat, f.lon) / ((f.at - a.at) / 1000);
   const latest = past.at(-1);
-  return latest ? { slow: mps(past[0]!) <= TRIP.walkMps && mps(latest) <= TRIP.offBusMps, from: latest } : null;
+  if (!latest) return s.slow;
+  if (mps(past[0]!) > TRIP.walkMps || mps(latest) > TRIP.offBusMps) return null;
+  const slow = s.slow ?? { since: latest.at, from: latest };
+  // Judged at the positions kept only, LEAVE_STEP_MS apart: one of many in a row can always jump.
+  if (slow.walked || s.leaving?.at(-1) !== f) return slow;
+  const [least, most] = TRIP.strideMps;
+  const step = from!.at(-1)!;
+  const stride = mps(latest) >= least && mps(latest) <= most && mps(step) <= TRIP.burstMps ? (slow.stride ?? latest) : null;
+  return { ...slow, stride, walked: !!stride && f.at - stride.at >= TRIP.strideMs };
 }
 
 /** Good enough to tell a bus from a walk. */
@@ -517,14 +535,16 @@ function alight(s: TripState, f: TripFix): TripState {
   return arriveChecks(next, f);
 }
 
+const arrivedM = (s: TripState, f: TripFix) =>
+  Math.max(s.destination.place ? TRIP.arrivedPlaceM : TRIP.arrivedM, Math.min(TRIP.atStopMaxM, f.accuracy ?? 0));
+
 /** Walking stages that the fix alone settles: at the stop, at the place. */
 function arriveChecks(s: TripState, f: TripFix): TripState {
   if (s.stage === 'walk') {
     const b = currentBus(s);
     if (b && near(f, street(b.from), atStopRadius(f))) return { ...s, stage: 'wait' };
   }
-  const arrivedM = Math.max(s.destination.place ? TRIP.arrivedPlaceM : TRIP.arrivedM, Math.min(TRIP.atStopMaxM, f.accuracy ?? 0));
-  if (s.stage === 'finalWalk' && near(f, nearestDoor(s.destination, f), arrivedM)) return { ...s, stage: 'arrived', arrivedAt: f.at };
+  if (s.stage === 'finalWalk' && near(f, nearestDoor(s.destination, f), arrivedM(s, f))) return { ...s, stage: 'arrived', arrivedAt: f.at };
   return s;
 }
 
@@ -613,27 +633,29 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       const reached = n.onBus ? progress(net, n.onBus, n.reached, f) : n.reached;
       n = { ...n, reached };
       if (atRideEnd(n, b, f, TRIP.getOffM)) n = { ...n, atGetOff: true };
-      const toCome = s.by?.now ? null : stopsLeft(s, noStopsIn(net));
-      const here = near(f, b.to, TRIP.getOffM);
-      n = { ...n, by: { now: here, end: !!s.by?.end || (here && !s.by?.now && (toCome === null || toCome <= 1 || !!n.unseen)) } };
       if (near(f, b.to, TRIP.poleM) || (b.kind === 'rail' && offTrainAt(n, b, f))) n = { ...n, atPole: true };
-      if (s.last && quiet >= TRIP.gapMs && toEnd(s.last) + toEnd(f) <= (TRIP.gapMps * quiet) / 1000) n = { ...n, unseen: true };
-      if (b.kind === 'bus') n = pastStop(n, b, f, s.leaving, net);
-      // Walking pace or slower since when (going faster, or a silence, starts it again).
-      const w = walking(s.leaving, f);
-      // A train rider is seen again only above ground, on foot: the first slow position counts at once.
-      const slowNow = v !== null && v <= TRIP.walkMps;
-      const from = w?.slow && !(b.kind === 'rail' && slowNow) ? w.from : s.last;
-      const isSlow = b.kind === 'rail' ? slowNow || !!w?.slow : w ? w.slow : v !== null && n.slow !== null;
-      const slow = isSlow && from ? (n.slow ?? { since: from.at, from }) : null;
+      if (b.kind === 'bus') {
+        if (s.last && quiet >= TRIP.gapMs && toEnd(s.last) + toEnd(f) <= (TRIP.gapMps * quiet) / 1000) n = { ...n, unseen: true };
+        n = pastStop(n, b, f, s, net);
+      }
+      // Walking pace or slower since when (going faster, or none to tell, starts it again).
+      const slow =
+        b.kind === 'bus'
+          ? walking(n, s.leaving, f)
+          : v !== null && v <= TRIP.walkMps
+            ? (n.slow ?? { since: s.last!.at, from: s.last! })
+            : null;
       n = { ...n, slow };
       if (slow) {
         const span = f.at - slow.since;
-        const walked = distM(slow.from.lat, slow.from.lon, f.lat, f.lon);
+        const m = distM(slow.from.lat, slow.from.lon, f.lat, f.lon);
+        const onFoot = b.kind === 'rail' || !!slow.walked;
+        const stood = b.kind === 'rail' || m <= TRIP.stillM;
         // Off the bus at the stop: slow for a while, having been where the bus stops or having walked on (a bus held at a light
         // short of the stop is neither, nor one past it). Or off somewhere else: walking for longer, well away from where it slowed.
-        if ((n.atGetOff || n.past) && span >= TRIP.offSlowMs && ((n.atPole && !n.past) || walked >= TRIP.offWalkedM)) return alight(n, f);
-        if (span >= TRIP.strayMs && walked >= TRIP.strayM) return alight(n, f);
+        const off = (n.atPole && stood && (!n.past || whereTheyGo(n, f))) || (m >= TRIP.offWalkedM && onFoot);
+        if ((n.atGetOff || n.past) && span >= TRIP.offSlowMs && off) return alight(n, f);
+        if (span >= TRIP.strayMs && m >= TRIP.strayM && onFoot) return alight(n, f);
       }
       if (n.past) return { ...n, stage: 'getOff' };
       const toGo = stopsLeft(n, noStopsIn(net));
@@ -645,26 +667,51 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   return n;
 }
 
-/** On a bus: whether the get-off stop is behind the rider by this fix, and whether they are still on board. */
-function pastStop(s: TripState, b: RideLeg, f: TripFix, from: readonly TripFix[] | undefined, net: TransitNetwork | null): TripState {
-  if (near(f, b.to, TRIP.poleM)) return { ...s, past: null, beyond: null };
+/** Standing where the trip goes after this ride: at the next boarding stop, or the place. */
+function whereTheyGo(s: TripState, f: TripFix): boolean {
+  const next = s.itinerary.legs[nextBus(s.itinerary, s.bus + 1)];
+  return (
+    !s.past?.sure && (isBus(next) ? near(f, street(next.from), TRIP.atStopMaxM) : near(f, nearestDoor(s.destination, f), arrivedM(s, f)))
+  );
+}
+
+/** On a bus (`s`, `was` before this fix): whether the get-off stop is behind the rider, and whether they are still on board. */
+function pastStop(s: TripState, b: RideLeg, f: TripFix, was: TripState, net: TransitNetwork | null): TripState {
   // Not named yet: every bus that would do stops here too, and most go on along the planned one's way.
   const named = s.onBus?.routeId != null && s.onBus.direction !== null && s.onBus.boarding !== null && s.onBus.alighting !== null;
   const on = named ? (s.onBus as RideLeg | OnBus) : b;
   const p = net ? patternOf(net, on.routeId!, on.direction!) : null;
+  const ride = [net!, p!, on.boarding!, on.alighting!] as const;
+  const here = near(f, b.to, TRIP.getOffM);
+  // Come by the stop as the ride's end: by the stops left, or, not counted, where the ride comes by it once only.
+  const isEnd = () => {
+    const toCome = stopsLeft(was, noStopsIn(net));
+    return s.unseen || (toCome !== null ? toCome <= 1 : p !== null && !comesByFirst(...ride, TRIP.getOffM));
+  };
+  const n: TripState = { ...s, by: { now: here, end: !!s.by?.end || (here && !s.by?.now && isEnd()) } };
+  if (near(f, b.to, TRIP.poleM)) return { ...n, past: null, beyond: null };
+  if (p === null || !good(f)) return n;
+  // Seen on the way to the stop: whatever said it was behind was wrong, or a silence hid nothing.
+  if (!near(f, b.to, PAST.beyondM) && beforeEnd(...ride, f))
+    return { ...n, by: { now: here, end: false }, past: null, beyond: null, unseen: false };
   // Followed all the way, a rider who passed the stop was seen near it: only a silence hides that (`unseen`).
-  const seen = !!s.by?.end;
-  const at = p !== null && (seen || s.unseen) && good(f) ? beyondEnd(net!, p, on.boarding!, on.alighting!, f, seen ? 0 : PAST.bend) : null;
+  const seen = !!n.by?.end;
+  const at = seen || n.unseen ? beyondEnd(...ride, f, seen ? 0 : PAST.bend) : null;
   // The road may leave the straight line between two stops for one the route takes later: then a second position tells.
-  const first = at && s.beyond && at.m >= s.beyond.m - PAST.backM ? s.beyond : at && { fix: f, m: at.m };
+  const first = at && (n.beyond && at.m >= n.beyond.m - PAST.backM ? n.beyond : { fix: f, m: at.m });
   const there = !!at && at.m >= PAST.beyondM && (seen || f.at - first!.fix.at >= PAST.confirmMs);
-  const n = { ...s, beyond: first };
-  if (!there && !s.past && !(seen && s.atPole && good(f) && !near(f, b.to, PAST.beyondM))) return n;
-  const sure = !!s.past?.sure || (there && at.m >= PAST.sureM && busSpeed(from?.filter(good).map(rough), rough(f)));
-  const next = named || s.awaited ? (at ? at.next : s.past?.next) : undefined;
+  const m = { ...n, beyond: first };
+  if (!there && !n.past) return m;
+  const known = named || !!n.awaited;
+  const driven = () => busSpeed(was.leaving?.filter(good).map(rough), rough(f));
+  const sure = !!n.past?.sure || (there && (seen || known) && at.m >= PAST.sureM && driven());
+  const next = known ? (at ? at.next : n.past?.next) : undefined;
   // Every stop of the ride is behind: none is left to count.
-  return { ...n, past: { sure, ...(next !== undefined ? { next } : {}) }, ...(named ? { reached: s.onBus!.alighting } : {}) };
+  return { ...m, past: { sure, ...(next !== undefined ? { next } : {}) }, ...(named ? { reached: on.alighting } : {}) };
 }
+
+/** One position says the stop may be behind; the next will tell. */
+export const maybePast = (s: TripState): boolean => !s.past && !!s.beyond && s.beyond.m >= PAST.beyondM;
 
 function ride(s: TripState, bus: OnBus): TripState {
   return {
@@ -749,7 +796,10 @@ export function tripBoarded(
   const legs = s.itinerary.legs.slice();
   legs[s.bus] = { ...leg, routeId: bus.routeId, direction: bus.direction, boarding: bus.boarding, alighting: bus.alighting };
   const itinerary = { ...s.itinerary, legs };
-  const n = { ...s, itinerary };
+  // Which stop is behind was judged on the way of the bus it was taken to be.
+  const same =
+    leg.routeId === bus.routeId && leg.direction === bus.direction && leg.boarding === bus.boarding && leg.alighting === bus.alighting;
+  const n: TripState = { ...s, itinerary, ...(same ? {} : { past: null, beyond: null, by: { now: false, end: false } }) };
   // The other route counts its own stops: placed on it by the next fix, wherever that is.
   if (other) return { ...n, onBus: { ...bus }, reached: bus.boarding, unplaced: Infinity };
   if (riding) return { ...n, onBus: { ...bus }, reached: Math.max(s.reached ?? bus.boarding, bus.boarding) };

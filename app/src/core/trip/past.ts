@@ -39,12 +39,8 @@ export interface Beyond {
   next: { pos: number; backM: number } | null;
 }
 
-/**
- * Where a position is on the route after the stop at `alighting`, or null: not there, or as near to a part of the route before that stop
- * (from `boarding` on), where the bus may still be on its way. `bend` (PAST.bend): how far the road there may leave those lines, for a rider
- * nobody saw come by the stop.
- */
-export function beyondEnd(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix, bend = 0): Beyond | null {
+/** How far a position is from the ride up to the stop at `alighting` (`before`) and from the route after it, and where on that it is. */
+function sides(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix, bend: number) {
   const { stops } = net.patterns[pattern]!;
   const point = (s: number): [number, number] => [net.lon[s]!, net.lat[s]!];
   let last = -1,
@@ -71,5 +67,35 @@ export function beyondEnd(net: TransitNetwork, pattern: number, boarding: number
   }
   // At the route's last stop there is none to go on to.
   if (found && found.m >= along - PAST.offM) found = { ...found, next: null };
+  return { before, after, found };
+}
+
+/**
+ * Where a position is on the route after the stop at `alighting`, or null: not there, or as near to a part of the route before that stop
+ * (from `boarding` on), where the bus may still be on its way. `bend` (PAST.bend): how far the road there may leave those lines, for a rider
+ * nobody saw come by the stop.
+ */
+export function beyondEnd(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix, bend = 0): Beyond | null {
+  const { before, after, found } = sides(net, pattern, boarding, alighting, f, bend);
   return after <= PAST.offM && before - after >= PAST.clearM ? found : null;
+}
+
+/** Whether a position is on the ride before that stop, where the rest of the route does not come. */
+export function beforeEnd(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix): boolean {
+  const { before, after } = sides(net, pattern, boarding, alighting, f, 0);
+  return before <= PAST.offM && after - before >= PAST.clearM;
+}
+
+/** Whether the ride comes by its get-off stop, within `m`, before the stretch that leads to it: seen there, the rider may have far to go. */
+export function comesByFirst(net: TransitNetwork, pattern: number, boarding: number, alighting: number, m: number): boolean {
+  const stops = net.patterns[pattern]!.stops.subarray(boarding, alighting + 1).filter(s => s >= 0);
+  const end = stops.at(-1)!;
+  const f = { lat: net.lat[end]!, lon: net.lon[end]!, at: 0 };
+  for (let i = 1; i < stops.length - 1; i++) {
+    const [a, b] = [stops[i - 1]!, stops[i]!];
+    // The stop before it can lie that near: the ride is then all but over.
+    if (i === stops.length - 2 && distM(f.lat, f.lon, net.lat[b]!, net.lon[b]!) <= m) continue;
+    if (toSegment(f, [net.lon[a]!, net.lat[a]!], [net.lon[b]!, net.lat[b]!]).m <= m) return true;
+  }
+  return false;
 }

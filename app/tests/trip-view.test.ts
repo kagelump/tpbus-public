@@ -9,7 +9,7 @@ import type { StaticIndex } from '../src/core/types';
 import type { RideLeft } from '../src/core/trip/ride-left';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView, type TripView } from '../src/features/trip/model';
-import { TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
+import { rideNews, TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
 import { rideSpoken, type PlanStep } from '../src/features/plan/model';
 import type { PlanSheetUi } from '../src/features/plan/view';
 
@@ -198,38 +198,61 @@ describe('tripView', () => {
       const html = tripSheetHtml(v, lang);
       expect(html).toContain('data-act="again"');
       expect([v.arrive, v.alert ?? null, v.now.strip]).toEqual(['', null, ['passed', 'getOff', 'here']]);
-      return [v.now.title, v.now.past!.note, tripAwayHtml(v, lang).match(/tp-msg">([^<]*)/)![1], html.match(/tp-again"[^>]*>([^<]*)/)![1]];
+      expect(html.indexOf('is-past">' + v.now.past!.note)).toBeLessThan(html.indexOf('data-act="again"'));
+      return [
+        v.now.title,
+        v.now.past!.note.replace(/\u00a0/g, ' '),
+        tripAwayHtml(v, lang).match(/tp-msg">([^<]*)/)![1],
+        html.match(/tp-again"[^>]*>([^<]*)/)![1],
+      ];
     };
     it('for sure: where to get off, and the walk back', () => {
       const next = { pos: 9, backM: 600 };
       expect(show({ sure: true, next }, 'zh-Hant')).toEqual([
         '已過站：信義敦化路口',
-        '請在下一站「台泥大樓」下車，走回去約 10 分',
-        '已過站',
+        '請在下一站「台泥大樓」下車，走回去約 10 分。',
+        '已過站，請在下一站下車',
         '規劃回去的路',
       ]);
       expect(show({ sure: true, next }, 'en')).toEqual([
         'You’ve passed 信義敦化路口',
         'Get off at the next stop, 台泥大樓. About 10 min walk back.',
-        'Passed your stop',
+        'Passed your stop, get off at the next one',
         'Plan the way back',
       ]);
     });
     it('too far to walk back, or no stop left', () => {
       const far = { pos: 9, backM: 1800 };
-      expect(show({ sure: true, next: far }, 'zh-Hant')[1]).toBe('請在下一站「台泥大樓」下車，離 信義敦化路口 約 1.8 公里');
+      expect(show({ sure: true, next: far }, 'zh-Hant')[1]).toBe('請在下一站「台泥大樓」下車，離「信義敦化路口」約 1.8 公里。');
       expect(show({ sure: true, next: far }, 'en')[1]).toBe('Get off at the next stop, 台泥大樓. About 1.8 km from 信義敦化路口.');
-      expect(show({ sure: true, next: null }, 'en')[1]).toBe('Get off as soon as you can');
-      expect(show({ sure: true }, 'en')[1]).toBe('Get off at the next stop');
+      expect(show({ sure: true, next: null }, 'en')[1]).toBe('Get off as soon as you can.');
+      expect(show({ sure: true }, 'en')[1]).toBe('Get off at the next stop.');
+    });
+    it('said once, not again as the distance back changes', () => {
+      const news = (lat: number) =>
+        rideNews(
+          tripView({ ...base, stage: 'getOff', past: { sure: false }, last: { lat, lon: 121.5, at: T } } as TripState, [], index, 'en', {}),
+        );
+      expect(news(25.0318)).toBe('You’re past your stop · Still on the bus? Get off at the next stop.');
+      expect(news(25.028)).toBe(news(25.0318));
+    });
+    it('one position beyond it: neither "next stop" nor "passed" until the next', () => {
+      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400 } } as TripState;
+      const v = tripView(s, [], index, 'en', { alert: { on: true, text: 'x' } });
+      expect(v.now).toMatchObject({ title: 'Checking where you are…', strip: [] });
+      expect(v.alert ?? null).toBeNull();
     });
     it('on the bus or on foot, nobody knows: words true of both', () => {
       expect(show({ sure: false }, 'en')).toEqual([
         'You’re past your stop',
-        'About 200 m back to 信義敦化路口',
+        'Still on the bus? Get off at the next stop. About 200 m back to 信義敦化路口.',
         'You’re past your stop',
         'Plan the way back',
       ]);
-      expect(show({ sure: false }, 'zh-Hant').slice(0, 2)).toEqual(['已過下車站', '走回 信義敦化路口 約 200 m']);
+      expect(show({ sure: false }, 'zh-Hant').slice(0, 2)).toEqual([
+        '已過下車站',
+        '還在車上的話，請在下一站下車。走回「信義敦化路口」約 200 公尺。',
+      ]);
     });
   });
 

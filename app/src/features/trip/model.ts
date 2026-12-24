@@ -7,7 +7,7 @@ import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { lastSpoken } from '../../ui/last-tag';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
 import { busAt, type BusRow, type BusTime } from '../../core/trip/buses';
-import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
+import { armedFrom, currentBus, maybePast, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import type { Later } from '../../core/planner/later';
 import { closingWords, dayChip, lastBusText, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
@@ -140,8 +140,11 @@ export type TripNow =
       getOff: string;
       /** "下一站下車" on the get-off stage; "已過站：…" or "已過下車站" once the stop is behind. */
       title: string | null;
-      /** The stop is behind (core/trip/past): what to do, and `short` for the pill. A button plans the way back. */
-      past?: { note: string; short: string };
+      /**
+       * The stop is behind (core/trip/past): what to do, `short` for the pill, and `news`, what a screen reader is told (without the
+       * distance back, which changes all the time). A button plans the way back.
+       */
+      past?: { note: string; short: string; news: string };
       strip: StripDot[];
       /**
        * The tiny hint of what follows: the next bus or train, or a walk. `inStation`: a change of train inside one station (no walk to
@@ -471,7 +474,8 @@ export function tripView(
         : null;
   const { past } = s;
   // Past the stop, there is no more to alert of, and no arrival time holds.
-  const alert = past ? null : ctx.alert;
+  const unsettled = maybePast(s);
+  const alert = past || unsettled ? null : ctx.alert;
   const overdue = !missed && !ctx.notServed;
   const pill = late
     ? {
@@ -607,11 +611,21 @@ export function tripView(
           getOff: leg ? endName(index, leg.to, lang) : '',
           ...(leg && past
             ? pastWords(past, endName(index, leg.to, lang), nextStop(index, s, lang), away ?? 0, lang)
-            : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
+            : unsettled
+              ? { title: tr(lang, '正在確認位置…', 'Checking where you are…') }
+              : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
           // Underground there is no fix to place the train, nor a bus by the clock: a static strip, no moving bead.
-          strip: past ? ['passed', 'getOff', 'here'] : train || stopsAbout ? staticStrip(left) : strip(left, s.stage === 'getOff'),
-          next:
-            afterLeg && afterLeg.kind !== 'walk'
+          strip: past
+            ? ['passed', 'getOff', 'here']
+            : unsettled
+              ? []
+              : train || stopsAbout
+                ? staticStrip(left)
+                : strip(left, s.stage === 'getOff'),
+          // Past the stop, the way on is another one.
+          next: past
+            ? null
+            : afterLeg && afterLeg.kind !== 'walk'
               ? {
                   kind: 'bus',
                   label: rideName(index, afterLeg, lang),
@@ -661,23 +675,24 @@ function pastWords(
   next: string,
   awayM: number,
   lang: Lang,
-): { title: string; past: { note: string; short: string } } {
+): { title: string; past: { note: string; short: string; news: string } } {
+  // "13 分" and "400 公尺" never break in the middle.
+  const whole = (t: string) => t.replace(/ /g, '\u00a0');
+  const metres = (m: number) => {
+    const t = distanceText(m).slice(1);
+    return whole(t.replace('km', tr(lang, '公里', 'km')).replace(/m$/, tr(lang, '公尺', 'm')));
+  };
   if (!past.sure) {
-    const m = distanceText(awayM).slice(1);
-    return {
-      title: tr(lang, '已過下車站', 'You’re past your stop'),
-      past: {
-        note: tr(lang, `走回 ${stop} 約 ${m}`, `About ${m} back to ${stop}`),
-        short: tr(lang, '已過下車站', 'You’re past your stop'),
-      },
-    };
+    const short = tr(lang, '已過下車站', 'You’re past your stop');
+    const off =
+      past.next === null
+        ? tr(lang, '還在車上的話，請儘快下車。', 'Still on the bus? Get off as soon as you can.')
+        : tr(lang, '還在車上的話，請在下一站下車。', 'Still on the bus? Get off at the next stop.');
+    const m = metres(awayM);
+    const back = tr(lang, `走回「${stop}」${whole(`約 ${m}`)}。`, ` About ${m} back to ${stop}.`);
+    return { title: short, past: { note: off + back, short, news: off } };
   }
   const min = past.next ? Math.max(1, Math.round(walkSeconds(past.next.backM) / 60)) : 0;
-  const km = past.next
-    ? distanceText(past.next.backM)
-        .slice(1)
-        .replace('km', lang === 'en' ? 'km' : '公里')
-    : '';
   const off =
     past.next === null
       ? tr(lang, '請儘快下車', 'Get off as soon as you can')
@@ -687,11 +702,19 @@ function pastWords(
   const back = !past.next
     ? ''
     : min > WALK_BACK_MAX_MIN
-      ? tr(lang, `，離 ${stop} 約 ${km}`, `. About ${km} from ${stop}.`)
-      : tr(lang, `，走回去約 ${min} 分`, `. About ${min} min walk back.`);
+      ? tr(lang, `，離「${stop}」${whole(`約 ${metres(past.next.backM)}`)}`, ` About ${metres(past.next.backM)} from ${stop}.`)
+      : tr(lang, `，走回去${whole(`約 ${min} 分`)}`, ` About ${whole(`${min} min`)} walk back.`);
+  const note = lang === 'en' ? `${off}.${back}` : `${off}${back}。`;
   return {
     title: tr(lang, `已過站：${stop}`, `You’ve passed ${stop}`),
-    past: { note: off + back, short: tr(lang, '已過站', 'Passed your stop') },
+    past: {
+      note,
+      short:
+        past.next === null
+          ? tr(lang, '已過站，請儘快下車', 'Passed your stop, get off as soon as you can')
+          : tr(lang, '已過站，請在下一站下車', 'Passed your stop, get off at the next one'),
+      news: note,
+    },
   };
 }
 

@@ -282,7 +282,7 @@ it('driven past the stop, the trip says so and buzzes once; not again after a lo
   expect(t.c.trip).toMatchObject({ stage: 'getOff', past: { sure: true } });
   expect(v.now).toMatchObject({
     title: 'You’ve passed S9',
-    past: { short: 'Passed your stop', note: 'Get off at the next stop, S10. About 9 min walk back.' },
+    past: { short: 'Passed your stop, get off at the next one', note: 'Get off at the next stop, S10. About 9\u00a0min walk back.' },
   });
   expect(v.arrive).toBe('');
   expect(t.buzzed()).toBe(1);
