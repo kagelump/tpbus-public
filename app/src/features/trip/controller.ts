@@ -100,6 +100,8 @@ export interface TripControllerDeps {
   presence?: Pick<Presence, 'hidden' | 'subscribe'>;
   /** The cities whose bus feed the trip wants changed. */
   feedsChanged?(): void;
+  /** The rider has been carried past their stop, for sure, with the app on screen. */
+  carriedPast?(): void;
   /** The trip ended by itself (arrived and closed). */
   ended?(): void;
   /** Where the planner has the rider (features/plan/here): `none` says location is off or not allowed (`denied`). */
@@ -385,9 +387,10 @@ export class TripController {
     const prev = this.state;
     const next = this.alert?.follow(to, prev) ?? to;
     this.state = next;
+    if (next.past?.sure && !prev?.past?.sure && !this.d.presence?.hidden()) this.d.carriedPast?.();
     // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
     if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
-      this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone;
+      this.state = { ...next, awaited: (this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone) };
     if (prev?.stage !== next.stage && next.stage === 'arrived') {
       this.cancelClose = this.d.after(ARRIVED_CLOSE_MS, () => {
         this.end();

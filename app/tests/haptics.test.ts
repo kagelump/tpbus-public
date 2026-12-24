@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const impact = vi.fn(() => Promise.resolve());
+const vibrate = vi.fn(() => Promise.resolve());
 const env = { native: false, plugin: false };
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => env.native, isPluginAvailable: (n: string) => env.plugin && n === 'Haptics' },
-  registerPlugin: () => ({ impact }),
+  registerPlugin: () => ({ impact, vibrate }),
 }));
-const { haptic, resetHapticsForTest } = await import('../src/ui/haptics');
+const { buzz, haptic, resetHapticsForTest } = await import('../src/ui/haptics');
 
 describe('key haptics', () => {
   afterEach(() => {
@@ -28,6 +29,12 @@ describe('key haptics', () => {
     resetHapticsForTest();
     haptic();
     expect(impact).not.toHaveBeenCalled();
+  });
+  it('a buzz is one vibration', () => {
+    env.native = true;
+    env.plugin = true;
+    buzz();
+    expect(vibrate).toHaveBeenCalledWith({ duration: 600 });
   });
   it('never throws when the native call fails', async () => {
     env.native = true;

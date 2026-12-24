@@ -43,6 +43,7 @@ import type { PageLocationService } from '../services/location';
 import type { Router } from '../shell/router';
 import type { SceneController } from '../ui/controller';
 import { $ } from '../ui/dom';
+import { buzz } from '../ui/haptics';
 import type { MetroMap } from './metro-map';
 import type { PlaceSource } from './place-source';
 
@@ -167,6 +168,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     presence: livePresence,
     feedsChanged: d.feedsChanged,
     here: d.here,
+    carriedPast: buzz,
     ended: () => planScreen.tripEnded(),
   });
   const alert = wireTripAlert(tripController, {
