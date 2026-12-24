@@ -11,6 +11,7 @@ import { inCoverage } from '../../core/nearby';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { FirstRide } from '../../core/planner/first';
 import {
+  latest,
   unsure,
   type BusLeg,
   type Itinerary,
@@ -455,7 +456,9 @@ export function presentPlan(
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
   const labels = optionLabels(shown, Math.min(...all.map(soonestArrival)), leaving);
-  const several = shown.length > 1 || !!leaving;
+  // The first is not the best when one with an unknown wait, though listed after it, is sooner even at its longest wait.
+  const beaten = shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
+  const several = !beaten && (shown.length > 1 || !!leaving);
   const options = shown.map((it, i) => ({
     row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0),
     itinerary: it,

@@ -154,6 +154,14 @@ describe('optionRow', () => {
     second!.guess = true;
     expect(arrive()).toBe('');
   });
+  it('calls no option the best that an unknown wait would beat even at its longest', () => {
+    const open = trip('unknown');
+    open.legs = open.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l));
+    const after = (min: number): Itinerary => ({ ...trip('headway'), transfers: 0, arriveAt: open.arriveAt + min * 60_000 });
+    const best = (min: number) => presentPlan({ itineraries: [after(min), open] }, INDEX, 'en').options.map(o => !!o.row.best);
+    expect(best(30)).toEqual([true, false]);
+    expect(best(90)).toEqual([false, false]);
+  });
   it('says no clock time for a later bus after an unknown wait', () => {
     const it = change();
     const [first, second] = it.legs.filter((l): l is BusLeg => l.kind === 'bus');
