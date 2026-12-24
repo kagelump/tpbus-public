@@ -405,6 +405,37 @@ describe('armed trip (trip detail)', () => {
   });
 });
 
+describe('the get-off alert on the sheet', () => {
+  it('Turn on keeps the focus on its line, and a new word on it is said once on board', () => {
+    document.body.innerHTML = '<div id="sheet"></div><div id="pill"></div>';
+    const [sheet, pill] = ['sheet', 'pill'].map(id => document.getElementById(id)!) as [HTMLElement, HTMLElement];
+    let asked = 0;
+    const view = new TripSheetView(sheet, pill, { end: () => {}, alert: () => asked++ });
+    const ride = (stops: string, alert: TripView['alert']) =>
+      ({
+        place: 'Night Market',
+        arrive: '~19:20',
+        steps: [],
+        alert,
+        now: { kind: 'ride', badge: null, stops, minutes: '~9 min', spoken: '', getOff: 'Stop', title: null, strip: [], next: null },
+      }) as unknown as TripView;
+    const off = { on: false, text: 'Alert turned off', action: true as const };
+    const said = () => document.querySelector('[role="status"]')!.textContent;
+    view.render(ride('5 stops', off), 'en');
+    expect(said()).toBe('5 stops · Stop · Alert turned off');
+    const button = sheet.querySelector<HTMLElement>('[data-act="alert"]')!;
+    button.focus();
+    button.click();
+    expect(asked).toBe(1);
+    view.render(ride('4 stops', off), 'en');
+    expect(said()).toBe('4 stops · Stop');
+    expect(document.activeElement).toBe(sheet.querySelector('[data-act="alert"]'));
+    view.render(ride('4 stops', { on: true, text: 'We’ll alert you before your stop' }), 'en');
+    expect(said()).toBe('4 stops · Stop · We’ll alert you before your stop');
+    expect(document.activeElement).toBe(sheet.querySelector('.tp-alert'));
+  });
+});
+
 describe('the pill over another screen', () => {
   const trip = (now: Partial<TripView['now']>, more: Partial<TripView> = {}) =>
     ({ place: 'Night Market', arrive: '~19:20', steps: [], now: { kind: 'walk', ...now }, ...more }) as TripView;

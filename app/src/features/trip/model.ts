@@ -129,7 +129,18 @@ export type TripNow =
   | { kind: 'finalWalk'; distance: string; place: string }
   | { kind: 'arrived'; place: string; title: string; time: string };
 
+/** What the trip says of the get-off alert for the ride at hand. */
+export interface TripAlertView {
+  /** A real alert is set (or has just gone off): the only time a bell shows. */
+  on: boolean;
+  /** Empty once the alert has gone off: the trip's own "get off" says it. */
+  text: string;
+  /** "Turn on" beside it. */
+  action?: true;
+}
+
 export interface TripView {
+  alert?: TripAlertView | null;
   /** The destination pill: "士林夜市" and "~19:20". */
   place: string;
   /** Empty while no arrival holds (a last train missed). */
@@ -150,6 +161,7 @@ export interface TripViewContext {
   /** Location on, off (or unsupported), or not allowed. */
   location?: 'on' | 'off' | 'denied';
   steps?: PlanStep[];
+  alert?: TripAlertView | null;
   /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
   missed?: Missed | null;
   /** On board: what is left of the ride (core/trip/ride-left). */
@@ -346,15 +358,17 @@ export function tripView(
     : ctx.notServed
       ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
       : null;
+  const { alert } = ctx;
   const pill = late
     ? {
+        ...(alert ? { alert } : {}),
         place: s.destination.name,
         arrive: '',
         late,
         // No arrival time holds: the last row is only where to.
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }
-    : { place: s.destination.name, arrive, steps };
+    : { ...(alert ? { alert } : {}), place: s.destination.name, arrive, steps };
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);

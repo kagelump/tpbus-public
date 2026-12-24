@@ -26,6 +26,7 @@ import {
   tripArrivals,
   mapsTarget,
   wirePlanTelemetry,
+  wireTripAlert,
 } from '../features/plan/feature';
 import { progressOf } from '../features/route/model';
 import type { RouteScreenController } from '../features/route/screen';
@@ -36,6 +37,7 @@ import type { MapIntentStore } from '../presentation/map-intent';
 import type { ArrivalsService } from '../services/arrivals';
 import type { GeoBundles } from '../services/geo-bundles';
 import type { IntercityService } from '../services/intercity';
+import type { JourneyRuntime } from '../services/journey';
 import type { PageLocationService } from '../services/location';
 import type { Router } from '../shell/router';
 import type { SceneController } from '../ui/controller';
@@ -63,6 +65,8 @@ export interface PlanDeps {
   /** Today's departures, as app/departures-load takes its hosts: the `?fixture` copies, null where off, undefined for the live feeds. */
   readonly departureFeeds: Parameters<typeof import('./departures-load').load>[1];
   readonly geo: Pick<GeoBundles, 'cityShapes'>;
+  /** The get-off alert, which a trip sets for its bus rides; none in a browser. */
+  readonly journey: () => JourneyRuntime | undefined;
   readonly mapIntent: Pick<MapIntentStore, 'writePlan'>;
   readonly router: Pick<Router, 'mounted' | 'nav' | 'state' | 'update'>;
   readonly ctl: Pick<SceneController, 'p' | 'settle' | 'settleMotion'>;
@@ -98,6 +102,8 @@ export interface LoadedPlan {
   openPicker(end: 'from' | 'to'): void;
   /** Back to the plan sheet from the picker (or its map pick), at half height; false when it was not open. */
   closePicker(): boolean;
+  /** The get-off alert's notification was tapped: back to the trip when the alert is the trip's; false when it is not. */
+  openAlert(): boolean;
 }
 
 export function wirePlan(d: PlanDeps): LoadedPlan {
@@ -152,6 +158,12 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     here: d.here,
     ended: () => planScreen.tripEnded(),
   });
+  const alert = wireTripAlert(tripController, {
+    journey: d.journey,
+    network: () => planController.network(),
+    index: d.index,
+    presence: livePresence,
+  });
   // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
   const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
   const locate = (then: () => void) => d.nearby.locateThen(then);
@@ -165,6 +177,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
         end: () => planScreen.endTrip(),
         startNow: () => planScreen.startNow(),
         location: settings => (settings ? openLocationSettings() : locate(() => {})),
+        alert: () => alert.turnOn(),
       },
       sheetUi,
     ),
@@ -267,7 +280,20 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     $('plan-sheet').querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
     return true;
   }
-  const plan: LoadedPlan = { controller: planController, screen: planScreen, picker, trip: tripController, openPicker, closePicker };
+  const openAlert = () => {
+    if (!alert.owns) return false;
+    planScreen.openTrip();
+    return true;
+  };
+  const plan: LoadedPlan = {
+    controller: planController,
+    screen: planScreen,
+    picker,
+    trip: tripController,
+    openPicker,
+    closePicker,
+    openAlert,
+  };
   wirePlanTelemetry(plan, d.analytics, d.router.state);
   return plan;
 }

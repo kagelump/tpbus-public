@@ -29,7 +29,7 @@ import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
-import { rideLeft } from '../../core/trip/ride-left';
+import { rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
   ARMED_EXPIRE_MS,
   nextBus,
@@ -53,7 +53,7 @@ import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { Presence } from '../../ports';
 import type { PlanDestination } from '../plan/model';
-import { SAME_BUS_MS, tripView, type TripView } from './model';
+import { SAME_BUS_MS, tripView, type TripAlertView, type TripView } from './model';
 
 /** An armed start: where the plan starts, when it leaves (null: now). */
 export interface ArmOptions {
@@ -148,8 +148,14 @@ export class TripController {
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
   private walkNow = new WalkNow();
+  /** The get-off alert the trip sets for its rides (features/trip/alert), when wired. */
+  alert?: { view(s: TripState, lang: Lang): TripAlertView | null; follow(s: TripState): TripState; stops(s: TripState): number | null };
 
   constructor(private readonly d: TripControllerDeps) {}
+
+  get lang(): Lang {
+    return this.d.lang();
+  }
 
   get active(): boolean {
     return this.state !== null;
@@ -336,8 +342,14 @@ export class TripController {
     return true;
   }
 
-  private set(next: TripState): void {
+  /** The alert's words or its place on the route changed. */
+  alertChanged(): void {
+    if (this.state) this.set(this.state);
+  }
+
+  private set(to: TripState): void {
     const prev = this.state;
+    const next = this.alert?.follow(to) ?? to;
     this.state = next;
     // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
     if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
@@ -417,16 +429,24 @@ export class TripController {
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now,
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,
-            left: ride && rideLeft(this.d.network(), ride, shown, now),
+            left: ride && this.left(ride, shown, now),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
             notServed: !this.holding && (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
+            alert: this.alert?.view(s!, lang) ?? null,
           })
         : null,
     );
+  }
+
+  /** What is left of the ride; the alert's own count while it is sure of it (just unlocked, it knows before the trip has a position). */
+  private left(ride: RideLeg, s: TripState, now: number): RideLeft | null {
+    const left = rideLeft(this.d.network(), ride, s, now);
+    const stops = this.alert?.stops(s) ?? null;
+    return left && stops !== null ? { ...left, stops, stopsAbout: false, minutesAbout: true } : left; // the minutes are the plan's
   }
 
   /** Poll again after `ms`; not while hidden (`wake` does). */

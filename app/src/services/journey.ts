@@ -23,7 +23,7 @@ import {
   type JourneyState,
   type StopPlan,
 } from '../core/journey-controller';
-import { reminderActive } from '../core/journey';
+import { freshJourneyProgress, reminderActive } from '../core/journey';
 import type { EncodedPattern, RoadBundle } from '../core/geometry/roadshapes';
 import { planReminder, reminderNeeds, reminderPatternKey, reminderSessionConfig } from '../core/plan-reminder';
 import type { Batch, SourceId } from '../core/prediction/types';
@@ -32,7 +32,9 @@ import {
   type RideOperationResult,
   type RideReason,
   type RideReminderBridge,
+  type RideRouteSnapshot,
   type RideServiceResult,
+  type RideSessionConfig,
   type RideStatus,
 } from '../core/ride-reminder';
 import type { RouteDetail } from '../core/route-detail';
@@ -100,6 +102,11 @@ export const PREFLIGHT_BACKOFF_MS = 45_000;
 export class JourneyRuntime {
   /** The page's mirror of the native session: `connect`, `reconcile` and the page's visibility (the UI calls them), the plate, Undo. */
   readonly session: ReminderSession;
+  /**
+   * How a trip's alert (features/trip/alert, loaded late) reads the native ride. From here, not by its own imports: those would cut this
+   * code out of the entry chunk into one of its own, at the cost of the launch budget.
+   */
+  readonly read = { active: reminderActive, fresh: freshJourneyProgress, shown: rideDisplayedOccurrence };
   private readonly store;
   private target: RouteTarget | undefined;
   /** The preflight of a stop, started when its bell shows so a tap starts at once. */
@@ -110,7 +117,7 @@ export class JourneyRuntime {
   /** After the alert, what watches the rider leave the stop. */
   private leaving?: { sessionId: string; watch: Promise<RideLeftWatch> };
 
-  constructor(private readonly d: JourneyDeps) {
+  constructor(readonly d: JourneyDeps) {
     let dismissed: string | undefined;
     try {
       dismissed = d.kv.getItem(DISMISSED_KEY) || undefined;
@@ -209,24 +216,9 @@ export class JourneyRuntime {
         const { plan, route, index, key } = effect;
         let result: RideOperationResult | undefined;
         try {
-          const previous = this.session.status && reminderActive(this.session.status) ? this.session.status : undefined;
-          const config = reminderSessionConfig({
-            route,
-            occurrence: plan.occurrence,
-            index,
-            detail: plan.detail,
-            direction: plan.direction,
-            context: plan.context,
-            riderFix: this.d.riderFix(),
-            now: this.d.clock.now(),
-            sessionId: this.d.newId(),
-            language: this.d.language(),
-            replaceSessionId: previous?.sessionId,
-            alertVia: this.d.alertVia?.(),
-            trace: this.d.trace?.(),
-          });
+          const config = this.config(plan, route, index);
           this.prepared = undefined;
-          this.d.telemetry?.replacing(previous?.sessionId);
+          this.d.telemetry?.replacing(config.replaceSessionId);
           result = await this.session.start(config); // a refusal is counted there
         } catch {
           result = { reason: 'start-failed' };
@@ -278,6 +270,26 @@ export class JourneyRuntime {
         this.d.demand?.(effect.candidates);
         return;
     }
+  }
+
+  /** The session to ask the phone for, in place of the one that runs. A trip builds its own with it (features/trip/alert). */
+  config(plan: StopPlan, route: RideRouteSnapshot, index?: number): RideSessionConfig {
+    const previous = this.session.status;
+    return reminderSessionConfig({
+      route,
+      occurrence: plan.occurrence,
+      index,
+      detail: plan.detail,
+      direction: plan.direction,
+      context: plan.context,
+      riderFix: this.d.riderFix(),
+      now: this.d.clock.now(),
+      sessionId: this.d.newId(),
+      language: this.d.language(),
+      replaceSessionId: reminderActive(previous) ? previous.sessionId : undefined,
+      alertVia: this.d.alertVia?.(),
+      trace: this.d.trace?.(),
+    });
   }
 
   // ---- the actions the reminder UI calls

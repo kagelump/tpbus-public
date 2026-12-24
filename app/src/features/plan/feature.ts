@@ -9,4 +9,5 @@ export { PlanSheetView, mapsTarget } from './view';
 export { PlanPicker } from './picker';
 export { TripController } from '../trip/controller';
 export { TripSheetView } from '../trip/view';
+export { wireTripAlert } from '../trip/alert';
 export { wirePlanTelemetry } from './telemetry';

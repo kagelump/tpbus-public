@@ -650,11 +650,16 @@ export function tripBoarded(
   const leg = currentBus(s);
   if (!leg || leg.kind !== 'bus') return s;
   const riding = s.stage === 'ride' || s.stage === 'getOff';
-  if (!(s.stage === 'wait' || s.stage === 'walk' || (riding && (s.onBus?.routeId == null || s.onBus.routeId === bus.routeId)))) return s;
+  const on = s.onBus;
+  // The get-off alert takes the rider to be on the bus it was set for (no vehicle): the feed, which names one, knows better.
+  const other = riding && on?.routeId != null && on.routeId !== bus.routeId;
+  if (!(s.stage === 'wait' || s.stage === 'walk' || (riding && (!other || (on!.vehicle === null && bus.vehicle !== null))))) return s;
   const legs = s.itinerary.legs.slice();
   legs[s.bus] = { ...leg, routeId: bus.routeId, direction: bus.direction, boarding: bus.boarding, alighting: bus.alighting };
   const itinerary = { ...s.itinerary, legs };
   const n = { ...s, itinerary };
+  // The other route counts its own stops: placed on it by the next fix, wherever that is.
+  if (other) return { ...n, onBus: { ...bus }, reached: bus.boarding, unplaced: Infinity };
   if (riding) return { ...n, onBus: { ...bus }, reached: Math.max(s.reached ?? bus.boarding, bus.boarding) };
   return ride(n, { ...bus });
 }

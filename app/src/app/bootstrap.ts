@@ -2111,6 +2111,7 @@ export function bootstrap(env: AppEnv): void {
           walkFailed: rethrow(failed('data', 'walk')),
           departureFeeds: FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null,
           geo,
+          journey: () => journey,
           mapIntent,
           router,
           ctl,
@@ -4726,7 +4727,7 @@ export function bootstrap(env: AppEnv): void {
         mapReminderDestination = occurrence;
         mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
       },
-      open: openJourneyRoute,
+      open: (...ride) => void (plan?.openAlert() || openJourneyRoute(...ride)),
       debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1' ? (...args) => console.debug(...args) : undefined,
     });
     journey = runtime;

@@ -9,7 +9,17 @@ import { lastTag } from '../../ui/last-tag';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
-import { ageText, tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
+import {
+  ageText,
+  tripMessage,
+  type Badge,
+  type RowView,
+  type StripDot,
+  type TrainView,
+  type TripAlertView,
+  type TripNow,
+  type TripView,
+} from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
 const badge = (b: Badge, big = false) =>
@@ -73,7 +83,18 @@ function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): stri
 const againHtml = (lang: Lang) =>
   `<button type="button" class="tp-now tp-again" data-act="again">${esc(tr(lang, '重新規劃', 'Plan again'))}</button>`;
 
-function nowHtml(n: TripNow, lang: Lang): string {
+const BELL = '<span class="tp-bell" aria-hidden="true">🔔</span>';
+/** Whether an alert will come for this ride: the bell only when one is set. */
+const alertHtml = (a: TripAlertView | null | undefined, lang: Lang) =>
+  a?.text
+    ? `<p class="tp-alert${a.on ? ' is-on' : ''}" tabindex="-1">${a.on ? BELL : ''}<span>${esc(a.text)}</span>${
+        a.action
+          ? `<button type="button" class="tp-now" data-act="alert" aria-label="${esc(tr(lang, '開啟下車提醒', 'Turn on get-off alert'))}">${esc(tr(lang, '開啟', 'Turn on'))}</button>`
+          : ''
+      }</p>`
+    : '';
+
+function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
   switch (n.kind) {
     case 'armed': {
       // Trip detail: the status line in place of the instruction (location off: it turns location on), "Start now" for a rider whose
@@ -98,7 +119,7 @@ function nowHtml(n: TripNow, lang: Lang): string {
       }`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}`;
+      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -127,7 +148,7 @@ function nowHtml(n: TripNow, lang: Lang): string {
               n.stops,
             )}</b><span class="tp-every" aria-hidden="true">${esc(n.minutes)}</span></p>`
           : '';
-      return `${top}${main}<p class="tp-getoff"><span class="tp-bell" aria-hidden="true">🔔</span>${esc(n.getOff)}${exitRing(n.exit)}</p>${stripHtml(
+      return `${top}${main}<p class="tp-getoff">${alert?.on && !alert.text ? BELL : PIN}${esc(n.getOff)}${exitRing(n.exit)}</p>${alertHtml(alert, lang)}${stripHtml(
         n.strip,
         lang,
         n.train?.strip,
@@ -173,7 +194,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 export function rideNews(v: TripView): string | null {
   const n = v.now;
   if (n.kind !== 'ride' && n.kind !== 'getOff') return null;
-  return [n.title ?? n.stops?.replace('~', ''), n.getOff, v.late].filter(Boolean).join(' · ');
+  return [n.title ?? n.stops?.replace('~', 'about '), n.getOff, v.late].filter(Boolean).join(' · ');
 }
 
 /** The sheet's "now", and the trip's steps below it before the first ride. */
@@ -181,7 +202,7 @@ export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string
   // Only "now" is announced: the timeline below it is reading matter.
   // On board its minutes move all the time: TripSheetView says what counts there.
   const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
-  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang)}${
+  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang, v.alert)}${
     v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
@@ -205,7 +226,8 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
           `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
           `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
         );
-  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label)}"><span class="tp-flag" aria-hidden="true">${v.now.kind === 'getOff' ? '🔔' : '⚑'}</span>${
+  const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
+  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
     msg
       ? `<span class="tp-msg">${esc(msg)}</span>`
       : `<b>${esc(v.place)}</b>${v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''}`
@@ -225,7 +247,7 @@ export class TripSheetView {
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
     /** `location(denied)`: ask for location, or (not allowed) open the system settings. */
-    a: { end(): void; startNow?(): void; location?(denied: boolean): void },
+    a: { end(): void; startNow?(): void; location?(denied: boolean): void; alert?(): void },
     private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     this.status = pill.ownerDocument.createElement('div');
@@ -240,6 +262,7 @@ export class TripSheetView {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.again();
       else if (act === 'now') a.startNow?.();
+      else if (act === 'alert') a.alert?.();
       else if (act === 'locate' || act === 'settings') a.location?.(act === 'settings');
     });
   }
@@ -256,14 +279,25 @@ export class TripSheetView {
     if (sheet !== this.sheetHtml) {
       // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
       const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
+      const alert = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="alert"], .tp-alert');
       const reopen = openOthers(this.sheet);
       this.sheet.innerHTML = this.sheetHtml = sheet;
       reopen();
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
+      // "Turn on" worked: its line says so.
+      if (alert)
+        (this.sheet.querySelector<HTMLElement>('[data-act="alert"]') ?? this.sheet.querySelector<HTMLElement>('.tp-alert'))?.focus({
+          preventScroll: true,
+        });
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
-    const news = rideNews(v) ?? '';
-    if (news !== this.status.textContent) this.status.textContent = news;
+    // On board, a new word on the alert is said once, not again at every stop.
+    const news = rideNews(v) ?? '',
+      alert = v.alert?.text ?? '';
+    const fresh = alert && alert !== this.alertSaid ? alert : '';
+    if (news !== this.news || (news && fresh)) this.status.textContent = [news, news && fresh].filter(Boolean).join(' · ');
+    this.news = news;
+    this.alertSaid = alert;
   }
   /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. */
   away(v: TripView | null, lang: Lang, focus = false): void {
@@ -285,6 +319,9 @@ export class TripSheetView {
     if (focus) setTimeout(() => this.isAway && this.pill.querySelector('button')?.focus({ preventScroll: true }));
   }
   private isAway = false;
+  /** What a screen reader was last told on board, and the alert's last words. */
+  private news = '';
+  private alertSaid = '';
   private said = '';
   /** Whether the keyboard's or a screen reader's focus is in the trip. */
   get focused(): boolean {
@@ -295,7 +332,7 @@ export class TripSheetView {
     const back = !h && this.isAway && this.pill.contains(document.activeElement);
     this.isAway = false;
     this.pill.classList.remove('is-away');
-    this.status.textContent = '';
+    this.status.textContent = this.news = '';
     if (back) setTimeout(() => this.pill.querySelector<HTMLElement>('.tp-end')?.focus({ preventScroll: true }));
     this.sheet.hidden = h;
     this.pill.hidden = h;

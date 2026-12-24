@@ -116,6 +116,8 @@ export interface JourneyState {
   dismissed?: string;
   /** After the alert, the rider was clearly past or away from the get-off stop (core/ride-left): the bar says so once, until this time. */
   leftUntil?: number;
+  /** The session a trip set (features/trip/alert): the trip's screen and pill show it, the journey bar does not. */
+  owned?: string;
   /** The route view the rider is looking at, if any. */
   view: RouteKey | null;
   /** The stop whose bell is starting (the preflight, then the native start). */
@@ -135,6 +137,8 @@ export type JourneyEvent =
   /** The preflight answered (`plan`) or threw. */
   | { type: 'planned'; key: string; occurrence: number; plan: StopPlan }
   | { type: 'planFailed'; key: string; occurrence: number }
+  /** The trip's own session (features/trip/alert), or none any more; `busy` around its native start. */
+  | { type: 'own'; sessionId?: string; busy?: boolean }
   /** The rider confirmed the draft under the stop. */
   | { type: 'confirm' }
   /** The rider picked a service in the problem's selection. */
@@ -396,6 +400,8 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
         starting: s.starting === e.key ? undefined : s.starting,
         problem: { key: e.key, occurrence: e.occurrence, reason: 'start-failed' },
       });
+    case 'own':
+      return done({ ...s, owned: e.sessionId, busy: e.busy ?? s.busy });
     case 'confirm': {
       const problem = s.problem;
       if (!problem?.plan || !problem.draft || s.busy) return done(s);

@@ -147,7 +147,8 @@ export class RideReminderUi {
     const key = this.alertKey();
     if (!this.how || key === this.how.key) return;
     this.how = { key, until: key && !this.host.simulated ? Date.now() + HOW_MS : 0 };
-    if (!this.how.until) return;
+    // A trip says it of its own alert.
+    if (!this.how.until || this.state.reminder?.sessionId === this.state.owned) return;
     setTimeout(() => this.paintBar(), HOW_MS + 50);
     const text = this.howText();
     if (!text || this.back) return;
@@ -197,11 +198,14 @@ export class RideReminderUi {
       lang = this.language,
       now = Date.now();
     this.session.expireUndo(now);
-    const undo = this.session.undo;
-    const { reminder, dismissed, leftUntil } = this.state;
+    const { reminder, dismissed, leftUntil, owned, busy } = this.state;
+    // A trip's alert shows on the trip and its pill, not here.
+    // Nor the one it is replacing, for the moment that takes.
+    const trips = !!reminder && !!owned && (reminder.sessionId === owned || busy);
+    const undo = trips ? undefined : this.session.undo;
     if (reminder?.plate && !document.hidden) this.session.holdPlate(now);
     const view =
-      !reminder || reminder.sessionId === dismissed
+      !reminder || trips || reminder.sessionId === dismissed
         ? null
         : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined);
     const how = view?.active && this.how && now < this.how.until && this.how.key === this.alertKey() ? this.howText() : undefined;

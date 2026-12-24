@@ -1,0 +1,9 @@
+# Part 2: at the stop, the trip has set the alert through the native plugin and says so; the journey bar (its End) stays away.
+appId: org.hinoka.tpbus
+name: trip-alert-set
+---
+- extendedWaitUntil:
+    visible: '.*We’ll alert you before your stop.*'
+    timeout: 45000
+- assertNotVisible: 'End'
+- takeScreenshot: map-trip-alert-set
