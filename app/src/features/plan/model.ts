@@ -396,7 +396,8 @@ export function presentPlan(
   kept.sort((a, b) =>
     Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b) ? guesses(a) - guesses(b) : a.arriveAt - b.arriveAt,
   );
-  bestFirst(kept);
+  const soonest = Math.min(...all.map(it => it.arriveAt));
+  bestFirst(kept, soonest);
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
   // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
@@ -412,7 +413,7 @@ export function presentPlan(
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
-  const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)), leaving);
+  const labels = optionLabels(shown, soonest, leaving);
   const several = shown.length > 1 || !!leaving;
   const options = shown.map((it, i) => ({
     row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0),
@@ -436,20 +437,21 @@ const mayMiss = (it: Itinerary): boolean => {
 };
 
 /**
- * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the soonest, the one
- * with the least walking when that saves BEST_WALK_GAIN_S on the first; with equal walking, the one with fewer changes. Never one that
- * rests on more guessed waits than the first, or whose bus the rider may miss. The others keep their order.
+ * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the `soonest` (shown or
+ * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. Never
+ * one that rests on more guessed waits than the first. When the rider may miss the first one's bus, the choice is among those they can
+ * catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order.
  */
-function bestFirst(sorted: Itinerary[]): void {
-  const first = sorted[0];
-  if (!first) return;
-  const soonest = Math.min(...sorted.map(it => it.arriveAt));
-  const near = sorted.filter(
-    it => it === first || (it.arriveAt - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(first) && !mayMiss(it)),
-  );
-  const least = Math.min(...near.map(it => it.walkS));
+function bestFirst(sorted: Itinerary[], soonest: number): void {
+  const top = sorted[0];
+  if (!top) return;
+  const near = sorted.filter(it => it === top || (it.arriveAt - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
+  const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
+  const pool = sure.length ? sure : near;
+  const first = pool[0]!;
+  const least = Math.min(...pool.map(it => it.walkS));
   const walkS = first.walkS - least >= BEST_WALK_GAIN_S ? least : first.walkS;
-  const best = near
+  const best = pool
     .filter(it => it.walkS <= walkS + SAME_WALK_S)
     .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || a.arriveAt - b.arriveAt)[0]!;
   sorted.splice(sorted.indexOf(best), 1);
@@ -496,10 +498,11 @@ export function optionRow(
 ): OptionRow {
   const minutes = minutesOf((it.arriveAt - it.departAt) / 1000);
   const buses = busesOf(it);
-  // A listed bus they may miss is praised for nothing: the card says so where the label goes (view.ts optionHtml).
-  if (buses[0]?.kind === 'bus' && buses[0].tight && buses[0].wait === 'timetable') {
-    label = null;
+  // "Best" beside "might miss it" would contradict itself. A listed bus they may miss takes no label at all: the card says so in its
+  // place (view.ts optionHtml).
+  if (mayMiss(it)) {
     best = false;
+    if (buses[0]!.wait === 'timetable') label = null;
   }
   const seq: SeqItem[] = [];
   const spoken: string[] = [];
@@ -799,7 +802,7 @@ export function optionSteps(
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
     // Not at a change at one pole: the rider is standing at it.
-    const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l.from.locationId, lang) : '';
+    const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',
       ride,

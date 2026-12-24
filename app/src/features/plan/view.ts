@@ -607,8 +607,9 @@ export class PlanSheetView {
     }
     // The rider's place in the list survives the live pass and a tap on an option.
     const panel = this.el.querySelector<HTMLElement>('.pl-scroll');
-    if (panel && scroll) panel.scrollTop = scroll;
+    // Opened first: a shorter list would not scroll as far.
     reopen();
+    if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
   }
 
@@ -624,11 +625,10 @@ export class PlanSheetView {
 
 /** Remembers which rides' other routes are open in `root`; the function it returns opens them again after a re-render. */
 export function openOthers(root: HTMLElement): () => void {
-  const was = [...root.querySelectorAll<HTMLElement>('details.pl-others[open]')].map(d => `${d.dataset.others}|${d.textContent}`);
+  const was = [...root.querySelectorAll<HTMLElement>('details.pl-others[open]')].map(d => d.dataset.others);
   return () => {
     if (!was.length) return;
-    for (const d of root.querySelectorAll<HTMLDetailsElement>('details.pl-others'))
-      if (was.includes(`${d.dataset.others}|${d.textContent}`)) d.open = true;
+    for (const d of root.querySelectorAll<HTMLDetailsElement>('details.pl-others')) if (was.includes(d.dataset.others)) d.open = true;
   };
 }
 

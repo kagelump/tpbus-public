@@ -275,9 +275,14 @@ function nearestDoor(d: TripDestination, f: TripFix | null): { lat: number; lon:
 /** The trip ends on this train: its destination is the station the last ride goes to, with no walk after it. */
 const endsOnTrain = (s: TripState): boolean =>
   !!s.destination.exits && s.bus === s.itinerary.legs.length - 1 && currentBus(s)?.kind === 'rail';
-/** The trip ends where this bus stops: its destination is that stop, by whichever pole. */
-const endsAtPole = (s: TripState): boolean =>
-  s.bus === s.itinerary.legs.length - 1 && !!s.destination.poles?.some(p => p.id === currentBus(s)?.to.locationId);
+/**
+ * The trip ends where this bus stops: its destination is that stop, by whichever pole. Only while the rider is about there: one who
+ * rode past it, or got off early, is walked to it.
+ */
+const endsAtPole = (s: TripState, f: TripFix): boolean =>
+  s.bus === s.itinerary.legs.length - 1 &&
+  !!s.destination.poles?.some(p => p.id === currentBus(s)?.to.locationId) &&
+  s.destination.poles.some(p => near(f, p, TRIP.getOffM));
 /** At the current ride's get-off end: its stop or station, or its exit; any exit of the building there, for a station the trip ends at. */
 const atRideEnd = (s: TripState, b: RideLeg, f: TripFix, m: number): boolean =>
   near(f, b.to, m) ||
@@ -401,7 +406,7 @@ export function stopsLeft(s: TripState, noStops: NoStops = () => 0): number | nu
 /** On to the next leg after getting off: walk to the next stop, or to the place. */
 function alight(s: TripState, f: TripFix): TripState {
   // Off the train at the station, or the bus at the stop, that the trip was to: there, wherever in it the rider is.
-  if (s.atGetOff && (endsOnTrain(s) || endsAtPole(s)))
+  if (s.atGetOff && (endsOnTrain(s) || endsAtPole(s, f)))
     return { ...s, bus: -1, onBus: null, reached: null, slow: null, stage: 'arrived', arrivedAt: f.at };
   const bus = nextBus(s.itinerary, s.bus + 1);
   const next: TripState = {

@@ -19,9 +19,21 @@ export const stopNameKey = (name: string): string => stopWithoutPart(name).norma
 
 type EndShape = NonNullable<Parameters<typeof stationEnd>[0]> & Partial<LatLon> & { locationId?: Id };
 
+/** Poles found, by catalog (never changed in place) and end: a scan of every stop, asked again on each update of the sheet. */
+const found = new WeakMap<object, Map<string, readonly Pole[]>>();
+
 /** The poles of the stop a trip end is; none for any other end. An id the index no longer has (an old recent) goes by its name. */
-export function stopPoles(index: Pick<StaticIndex, 'locations'>, e: EndShape | null | undefined): Pole[] {
+export function stopPoles(index: Pick<StaticIndex, 'locations'>, e: EndShape | null | undefined): readonly Pole[] {
   if (e?.kind !== 'stop' || e.lat === undefined || e.lon === undefined) return [];
+  let byEnd = found.get(index.locations);
+  if (!byEnd) found.set(index.locations, (byEnd = new Map()));
+  const key = [e.locationId, e.name, e.lat, e.lon].join('|');
+  let poles = byEnd.get(key);
+  if (!poles) byEnd.set(key, (poles = findPoles(index, { ...e, lat: e.lat, lon: e.lon })));
+  return poles;
+}
+
+function findPoles(index: Pick<StaticIndex, 'locations'>, e: EndShape & LatLon): Pole[] {
   const own = index.locations[(e.locationId ?? '').replace(/^place:/, '')];
   const keys = new Set([own?.name ?? e.name ?? ''].filter(Boolean).map(stopNameKey));
   if (!keys.size) return [];

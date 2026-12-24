@@ -309,6 +309,12 @@ html[data-text] #plan-sheet .pl-end {
 html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
   font-size: calc(13px * var(--grow-title));
 }
+html[data-text='xl'] :is(#plan-sheet, #trip-sheet) :is(.pl-others, .pl-side, .pl-maps:not(.is-primary)) {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text] :is(#plan-sheet, #trip-sheet) .pl-wrow {
+  flex-wrap: wrap;
+}
 html[data-text='xl'] #plan-sheet .pl-rchip {
   line-height: calc(22px * var(--grow-title));
 }

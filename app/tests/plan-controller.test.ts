@@ -969,6 +969,47 @@ describe('planSheetHtml', () => {
     el.querySelector<HTMLElement>('.pl-start')!.click();
     expect(calls).toEqual(['BL']);
   });
+  it('names the other routes of a ride on a tap, and keeps them open, and the focus there, as the sheet updates', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const v = c.view.get();
+    const at = v.steps.findIndex(s => s.kind === 'ride');
+    const withRoutes = (routes: string[]): PlanView => ({
+      ...v,
+      steps: v.steps.map((s, i) => (i === at && s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes } } : s)),
+    });
+    const el = document.createElement('div');
+    document.body.append(el);
+    const view = new PlanSheetView(el, {} as PlanSheetActions, { maps: () => UI.maps, now: () => T0 });
+    view.render(withRoutes(['1', '2', '3', '4', '5']), 'en');
+    const others = () => el.querySelector<HTMLDetailsElement>('details.pl-others')!;
+    expect([others().open, others().querySelector('summary')!.textContent, others().querySelector('p')!.textContent]).toEqual([
+      false,
+      'or 2 other routes',
+      '4, 5',
+    ]);
+    others().open = true;
+    others().querySelector('summary')!.focus();
+    // One of them has stopped running meanwhile.
+    view.render(withRoutes(['1', '2', '3', '5']), 'en');
+    expect([others().open, others().querySelector('p')!.textContent]).toEqual([true, '5']);
+    expect(document.activeElement).toBe(others().querySelector('summary'));
+    el.remove();
+  });
+  it('says MRT before the first train of the steps, and not before the next', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const v = c.view.get();
+    const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };
+    const ride = v.steps.find(s => s.kind === 'ride')! as Extract<PlanView['steps'][number], { kind: 'ride' }>;
+    const train = (first: boolean): PlanView['steps'][number] => ({
+      ...ride,
+      ride: { ...ride.ride, routes: ['BL'], rail },
+      ...(first ? { firstTrain: true as const } : {}),
+    });
+    const html = planSheetHtml({ ...v, steps: [train(true), train(false)] }, 'zh-Hant', UI);
+    expect(html.match(/class="pl-mrt"/g)).toHaveLength(1);
+  });
   it('shows Start for a leave-at trip too (it arms), and says its waits are frequencies', async () => {
     const c = controller();
     await c.start({ ...TRIP, departAt: T0 + 86_400_000 });

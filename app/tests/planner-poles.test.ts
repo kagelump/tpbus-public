@@ -86,6 +86,11 @@ describe('a stop chosen by name', () => {
       onBus: { routeId: bus.routeId, direction: 0, boarding: bus.boarding, alighting: bus.alighting, vehicle: null },
       reached: 1,
     };
+    // Carried past it to the next stop, 500 m on, and walking there: guided back, not told they have arrived.
+    let past = riding;
+    for (let i = 0; i <= 12; i++) past = tripFix(past, { ...at(3300 + i * 50), at: T0 + i * 5000, accuracy: 10 }, NET);
+    for (let i = 1; i <= 40; i++) past = tripFix(past, { ...at(3900 + i * 4), at: T0 + 60_000 + i * 5000, accuracy: 10 }, NET);
+    expect(past.stage).toBe('finalWalk');
     let s = riding;
     // Pulls in at the pole, then a slow walk along the pavement, 150 m from the stop's point.
     for (let i = 0; i <= 14; i++) s = tripFix(s, { ...at(3400 + i * 4), at: T0 + i * 5000, accuracy: 10 }, NET);

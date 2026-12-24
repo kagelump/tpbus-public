@@ -207,7 +207,7 @@ describe('optionSteps', () => {
       optionSteps(change(), index, lang, names).filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
     expect(rides('zh-Hant').map(s => s.side)).toEqual(['往東 · 下一站 B站', undefined]);
     expect(rides('zh-Hant')[0]!.aria).toContain('在 A站 上車，往東，下一站 B站');
-    expect(rides('en')[0]!.side).toBe('Eastbound to B Stop');
+    expect(rides('en')[0]!.side).toBe('Eastbound · next stop B Stop');
   });
   it("names the day's first bus by its time, with the clock mark, not as a frequency", () => {
     const it0 = change();
@@ -327,6 +327,34 @@ describe('optionRow', () => {
       expect(shown(fast, bus({ wait: 'unknown' }))[0]!.itinerary).toBe(fast);
       expect(shown(fast, bus({ tight: true }))[0]!.itinerary).toBe(fast);
       expect(shown(fast, bus({}))[0]!.itinerary).not.toBe(fast);
+    });
+    const tight = (it: Itinerary): Itinerary => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) });
+    it('is one the rider can catch, before a bus they may miss, unless it walks much further', () => {
+      const run = far(tight(at(42, 9, trip('live'))), 700);
+      const safe = far(at(43, 10, change()), 100);
+      const p = shown(run, safe);
+      expect(p.map(o => [o.itinerary, o.row.best, o.row.label])).toEqual([
+        [safe, true, 'leastWalking'],
+        [run, undefined, 'fastest'],
+      ]);
+      expect(shown(run, far(at(43, 15, change()), 100))[0]!.itinerary).toBe(run);
+    });
+    it('goes by walking when they may miss every one, and is not called the best then', () => {
+      const long = far(tight(at(29, 20, trip('live'))), 1200);
+      const short = far(tight(at(30, 11, trip('live'))), 100);
+      const p = shown(long, short);
+      expect(p.map(o => [o.itinerary, o.row.best])).toEqual([
+        [short, undefined],
+        [long, undefined],
+      ]);
+    });
+    it('is within minutes of the fastest even when that one is folded away', () => {
+      const fastest = far(at(42, 10, change()), 700);
+      const direct = far(at(46, 10, trip('live')), 700);
+      const late = far(at(50, 2, trip('live')), 100);
+      const p = presentPlan({ itineraries: [fastest, direct, late] }, INDEX2, 'en');
+      expect([p.hidden, p.options[0]!.itinerary]).toEqual([1, direct]);
+      expect(presentPlan({ itineraries: [fastest, direct, late] }, INDEX2, 'en', true).options[0]!.itinerary).toBe(direct);
     });
     it('is always among those shown, and an only option is not called the best', () => {
       const walked = [40, 41, 42].map((min, i) => far(at(min, 20, i ? change() : trip('live')), 1500 - i * 400));

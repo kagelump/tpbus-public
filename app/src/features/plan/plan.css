@@ -462,6 +462,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  white-space: nowrap;
   color: var(--muted, #5b6670);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -567,6 +568,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
 }
 :is(#plan-sheet, #trip-sheet) details.pl-others {
+  margin-top: -6px;
   margin-left: 9px;
   padding-left: 19px;
   border-left: 3px solid var(--pl-c);
