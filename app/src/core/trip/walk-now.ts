@@ -1,6 +1,7 @@
 // The walk to the next stop from where the rider is now (the active trip's walk stage). The trip sheet names one walking time twice, in
 // "now" and in the first step of its timeline, so both read this one leg: along the walking map when it is loaded, as the plan's own
 // walks are, else the straight-line estimate, and with a station's street-to-platform time in it either way. Pure.
+import { LAST_LATE_MS } from '../last-bus';
 import { distM } from '../geo';
 import { walkSeconds, type TransitNetwork } from '../planner/network';
 import { TRANSFER_BUFFER_S } from '../planner/router';
@@ -36,13 +37,17 @@ const SOONER_MS = 2 * 60_000;
 
 /**
  * The day's last service of a ride that the rider has not caught: it has left (`gone`), or will have at this pace. `ahead`: not of the
- * next ride but of one changed to later.
+ * next ride but of one changed to later. `unseen`: only its time says so, for buses can run very late.
  */
 export interface Missed {
   ride: RideLeg;
   gone: boolean;
   ahead: boolean;
+  unseen?: true;
 }
+
+/** No bus of the ride at hand is left to come: a sign says so (the feed, or it was at the stop), or only the time. */
+export type NoBus = false | 'seen' | 'unseen';
 
 interface Followed {
   itinerary: Itinerary;
@@ -67,14 +72,14 @@ export class WalkNow {
   missed: Missed | null = null;
 
   /** The trip with the walk to its next stop starting now from the rider's last fix (as it is outside the walk stage, or with no fix), and
-   *  its times moved by what that walk to a train adds to the plan (a bus has its live times: `noBus` says none is left to come). On board,
+   *  its times moved by what that walk to a train adds to the plan (a bus has its live times: `noBus` says none is left to come, by a sign of it or by the time alone). On board,
    *  `board` is when the ride ends by the get-off alert, or the bus's pace for the plan's one while the alert says nothing. */
   of(
     s: TripState,
     walks: PlannerWalks | undefined,
     net: TransitNetwork,
     now = s.last?.at ?? 0,
-    noBus = false,
+    noBus: NoBus = false,
     board: { endAt: number | null; pace: number } = { endAt: null, pace: 1 },
   ): TripState {
     const shown = this.follow(s, walks, net, now, noBus, board);
@@ -90,7 +95,7 @@ export class WalkNow {
     walks: PlannerWalks | undefined,
     net: TransitNetwork,
     now: number,
-    noBus: boolean,
+    noBus: NoBus,
     board: { endAt: number | null; pace: number },
   ): TripState {
     this.missed = null;
@@ -106,11 +111,11 @@ export class WalkNow {
     let behind = true;
     let aboard = false;
     if (ride && boarding) {
-      const over = (at: number) => (ride.kind === 'rail' || noBus) && lastGone(net, ride, at);
+      const over = (at: number) => (ride.kind === 'rail' || !!noBus) && lastGone(net, ride, at);
       if (!over(here.at)) trip.before = { ride, lat: here.lat, lon: here.lon };
       else {
         behind = stayedBehind(net, ride, here, trip.before?.ride === ride ? trip.before : null);
-        if (behind) this.missed = { ride, gone: true, ahead: false };
+        if (behind) this.missed = { ride, gone: true, ahead: false, ...(noBus === 'unseen' ? { unseen: true } : {}) };
       }
       // In silence, only a rider who was in time when last seen may have caught it.
       aboard = !this.missed && over(now) && (!behind || (now - here.at > FIX_FRESH_MS && trip.warned !== ride));
@@ -193,14 +198,14 @@ export class WalkNow {
         if (wait === null && here && here < readyAt) wait = waitAt(net, l, (readyAt = here), change);
         const ahead = l !== ride;
         // That a later ride's last one has left without them takes a fix as well. One on its way says that they are on it.
-        const gone = wait === null && ahead && i > taken && lastGone(net, l, s.last!.at);
+        const gone = wait === null && ahead && i > taken && lastGone(net, l, s.last!.at, LAST_LATE_MS);
         // But not one where the next ride is boarded or goes: the two can share a street.
         const onNext = () => !!ride && (whereBoarded(ride, s.last!) || !stayedBehind(net, ride, s.last!, null));
         const onItsWay = gone && !stayedBehind(net, l, s.last!, null, OFF_WAY_M);
         const caught = i <= taken || (onItsWay && !onNext());
         // Under way where both go, nobody knows.
         const left = gone && (!onItsWay || whereBoarded(ride!, s.last!));
-        if (wait === null && !caught) this.missed ??= { ride: l, gone: left, ahead };
+        if (wait === null && !caught) this.missed ??= { ride: l, gone: left, ahead, ...(left && l.kind === 'bus' ? { unseen: true } : {}) };
         // Caught all the same: it was the last one, at the latest.
         if (wait === null && caught) ms = l.kind === 'rail' && l.lastTrainAt ? Math.max(0, l.lastTrainAt - l.departAt) : 0;
         const planned = wait && waitAt(net, l, l.readyAt, change);
@@ -315,9 +320,9 @@ function waitAt(net: TransitNetwork, ride: RideLeg, at: number, change: boolean)
 
 /** Whether a ride's last service had left by `at`, some time allowed for one that runs late. Not before the plan's own time: a trip can be
  *  set for tomorrow. */
-function lastGone(net: TransitNetwork, ride: RideLeg, at: number): boolean {
+function lastGone(net: TransitNetwork, ride: RideLeg, at: number, busLateMs = BUS_LATE_MS): boolean {
   if (ride.kind === 'rail') return waitAt(net, ride, at - LATE_MS, false) === null;
-  const t = at - BUS_LATE_MS;
+  const t = at - busLateMs;
   // Nor before a live bus is due: one can run after the timetable's last, and its times stop coming when the signal does.
   const due = ride.wait === 'live' || ride.wait === 'timetable' ? Math.max(ride.readyAt, ride.departAt) : ride.readyAt;
   return t >= due && askLater(net, ride, t, false) === null;

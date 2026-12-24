@@ -54,16 +54,17 @@ const withCounted = (text: string, c: RowView['counted'], lang: Lang) => {
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
+  const was = t.kind === 'listed' && !!t.was;
   const unit = () => esc(r.timeText.replace(String('min' in t ? t.min : ''), '').trim());
   const num =
     t.kind === 'live'
       ? `<b>${t.min}</b><small>${unit()}</small>`
       : t.kind === 'old'
         ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
-        : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
+        : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' && !was ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
+  }${was || t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
     r.tight
       ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${withCounted(r.next, r.counted, lang)}</span>` : ''}</span>`
       : ''
@@ -167,7 +168,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
     case 'missed':
       return `<div class="tp-missed"><b class="tp-title">${esc(n.title)}</b><p class="tp-stop">${PIN}${esc(n.place)}</p>${
         n.train ? trainHtml(n.train, 'small', lang, !!n.train.last) : n.badge ? badge(n.badge) : ''
-      }</div>${againHtml(lang)}`;
+      }${noteHtml(n.note)}</div>${againHtml(lang)}`;
     case 'finalWalk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}</span></div></div>`;
     case 'arrived':
@@ -215,7 +216,7 @@ export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string
   // On board its minutes move all the time: TripSheetView says what counts there.
   const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
   return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang, v.alert)}${
-    v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
+    v.late ? `<div class="tp-late"><span>${v.overdue ? '' : ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
 

@@ -198,9 +198,10 @@ describe('a coach or another city’s arrivals', () => {
     expect(at('22:20', [-1, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']); // nothing published: no telling
     expect(at('21:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
   });
-  it('say the last bus has gone as the live site’s own word, so that the planner and a started trip leave the route out too', () => {
+  it('say the last bus has gone as the live site’s own word, so that the planner leaves the route out too', () => {
     const row = rowsAt('22:20', [-1, -1, -1, 120], tt(), hours('05:45', '22:00'))[2]!;
-    expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20') });
+    // Worked out, not said by the site: a started trip does not take it for a sign that the bus has gone (core/trip/buses).
+    expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20'), inferred: true });
     const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row.stopId] } as unknown as Pattern;
     const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
     expect(liveWait([row], taipei('22:20'), guess)(pattern, 0, taipei('22:20'))).toBeNull();

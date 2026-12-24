@@ -7,7 +7,7 @@ import { hopeful, liveWait, tonightWait, type LiveArrival } from '../src/core/pl
 import type { Pattern, TransitNetwork } from '../src/core/planner/network';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan, type PlanRequest } from '../src/core/planner/router';
-import { headwayWait } from '../src/core/planner/timing';
+import { headwayWait, lastDue } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const taipei = (hhmm: string, date = '2026-12-24') => Date.parse(`${date}T${hhmm}:00+08:00`);
@@ -62,6 +62,13 @@ describe('a route near its published last departure', () => {
     expect(ask('22:32')).toMatchObject({ waitS: 0, guess: true });
     expect(ask('22:39')).toMatchObject({ waitS: 0, guess: true });
     expect(ask('22:45')).toBeNull();
+  });
+  it('that reaches a stop after midnight is still to come there, and was due by the hours and the ride', () => {
+    const p = far(pattern(hours('05:45', '23:45', '1010')), 18); // passes the third stop at 00:21
+    expect(headwayWait(p, 2, taipei('00:05'))).toMatchObject({ source: 'headway' });
+    expect(headwayWait(p, 2, taipei('00:25'))).toBeNull();
+    expect(lastDue(p, 2, taipei('00:25'))).toEqual({ at: taipei('00:21'), last: true });
+    expect(lastDue(pattern(hours(null, null)), 0, taipei('23:10'))).toBeNull(); // publishes no hours: no telling
   });
   it('has no bus after it, and none that would leave after it', () => {
     const p = pattern(hours('05:00', '00:20', '2030')); // the 212 night bus
