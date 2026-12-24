@@ -54,6 +54,7 @@ export interface ReminderSessionDeps {
 export class ReminderSession {
   private _ready = false;
   private _stopSequence = false;
+  private _roadGaps = false;
   private _proximity = false;
   private _capabilities: Awaited<ReturnType<typeof getRideCapabilities>>;
   private _status: RideStatus | null = null;
@@ -76,7 +77,7 @@ export class ReminderSession {
     return this._ready;
   }
   get caps() {
-    return { stopSequence: this._stopSequence, proximity: this._proximity };
+    return { stopSequence: this._stopSequence, roadGaps: this._roadGaps, proximity: this._proximity };
   }
   /** How the current session's alert comes. */
   get alertPlan(): AlertPlan {
@@ -117,6 +118,7 @@ export class ReminderSession {
     const capabilities = await getRideCapabilities(this.d.bridge);
     if (!capabilities) return false;
     this._stopSequence = capabilities.stopSequence === true;
+    this._roadGaps = capabilities.roadGaps === true;
     this._proximity = capabilities.proximity === true;
     this._capabilities = capabilities;
     this._ready = true;
