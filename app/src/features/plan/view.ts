@@ -29,10 +29,15 @@ import { mascotSvg } from '../../ui/mascot';
 import { tierMark } from '../../ui/icons';
 import { exitRingHtml, ICON, othersText, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
+/** With no way to be there by a time this close, the time is what is short; later, it is what runs. */
+const TOO_SOON_MS = 2 * 3600_000;
+
 /** The time panel's draft: null = 現在出發; `arrive`: the time is when to be there by. */
 interface TimeDraft {
   departAt: number | null;
   arrive?: boolean;
+  /** The rider set the time: it stays when they change what it is for. */
+  set?: boolean;
 }
 
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
@@ -261,6 +266,8 @@ function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
 }
 
 function liveNoteText(v: PlanView, lang: Lang): string {
+  if (v.trip.arrive && v.rows.length)
+    return tr(lang, '已預留等車最久的時間，所以可能提早到', 'Allows for the longest waits, so you may arrive early');
   switch (v.liveNote) {
     case 'offline':
       return tr(lang, '離線中', 'Offline');
@@ -404,9 +411,12 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
       );
     if (v.trip.arrive) {
       const by = leaveAtText(v.trip.departAt, ui.now, lang, true);
+      const soon = v.trip.departAt! - ui.now < TOO_SOON_MS;
       return stateHtml(
-        tr(lang, `找不到能在 ${by.replace(/抵達$/, '到')}的路線`, `No way to ${by.replace('Arrive', 'arrive')}`),
-        tr(lang, '時間可能太趕，或那時還沒有車。', 'It may be too soon, or nothing runs that early.'),
+        tr(lang, `${by.replace('抵達', '')}到不了`, `No way to ${by.replace('Arrive', 'arrive')}`),
+        soon
+          ? tr(lang, '時間太趕，現在出發也來不及。', 'Too soon to get there in time, even leaving now.')
+          : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
         [
           ['time', tr(lang, '改時間', 'Change time')],
           ['now', tr(lang, '現在出發', 'Leave now')],
@@ -549,9 +559,10 @@ export class PlanSheetView {
       const now = this.env.now();
       const { mode } = seg.dataset;
       const arrive = mode === 'by';
-      // The time already chosen stays when it changes between leaving and arriving. A first arrival time leaves time for the trip.
-      const at = this.timePanel.departAt ?? this.v?.trip.departAt ?? defaultLeaveAt(now) + (arrive ? 3600_000 : 0);
-      this.timePanel = mode === 'now' ? { departAt: null } : { departAt: at, arrive };
+      // A time the rider chose stays when it changes between leaving and arriving. A suggested arrival leaves time for the trip.
+      const chosen = (this.timePanel.set ? this.timePanel.departAt : null) ?? this.v?.trip.departAt;
+      const at = chosen ?? defaultLeaveAt(now) + (arrive ? 3600_000 : 0);
+      this.timePanel = mode === 'now' ? { departAt: null } : { departAt: at, arrive, set: this.timePanel.set };
       return this.rerender();
     }
     const day = t.closest<HTMLElement>('.pl-day');
@@ -603,7 +614,7 @@ export class PlanSheetView {
 
   private setDraft(ms: number | null) {
     if (ms === null || !this.timePanel) return;
-    this.timePanel = { ...this.timePanel, departAt: clampLeaveAt(ms, this.env.now()) };
+    this.timePanel = { ...this.timePanel, departAt: clampLeaveAt(ms, this.env.now()), set: true };
     this.rerender();
   }
 

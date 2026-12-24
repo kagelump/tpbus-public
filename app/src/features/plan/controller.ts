@@ -522,7 +522,7 @@ export class PlanController {
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
     if (last.arrive) {
-      void this.planArrival(last.run, last.req, last.wait);
+      this.planArrival(last.run, last.req).catch(err => console.warn('[tpbus] arrival plan failed', err));
       return;
     }
     const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
@@ -569,25 +569,33 @@ export class PlanController {
   }
 
   /** Plan to be there by `req.departAt`, and show it. Planned again when more of the data came in meanwhile. */
-  private async planArrival(run: number, req: PlanRequest, wait?: WaitProvider): Promise<void> {
+  private async planArrival(run: number, req: PlanRequest): Promise<void> {
     const mine = ++this.search;
+    const over = () => run !== this.run || mine !== this.search;
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
     const stamp = () => [this.untimed().net, this.rideTimes, this.departures.get(taipeiServiceDay(req.departAt).date)?.city];
     for (let round = 0; round < 3; round++) {
       const had = stamp();
-      const p = await planArriveBy(
-        req,
-        req.departAt,
-        this.d.now(),
-        async at => {
-          await pause();
-          const planning = this.planning(at);
-          this.plannedOn = planning.net;
-          return planning;
-        },
-        wait,
-      );
-      if (run !== this.run || mine !== this.search) return;
+      let net: TransitNetwork | null = null;
+      const on = async (at: number) => {
+        await pause();
+        if (over()) return null;
+        const planning = this.planning(at);
+        net ??= planning.net;
+        return planning;
+      };
+      let p: Plan | null;
+      try {
+        p = await planArriveBy(req, req.departAt, this.d.now(), on);
+      } catch (err) {
+        // With the walking map it failed: straight-line walks from here on, as in prepareWalks.
+        if (over() || !this.net?.walked) throw err;
+        console.warn('[tpbus] walking map not used for planning', err);
+        this.net.walked = null;
+        continue;
+      }
+      if (!p || over()) return;
+      this.plannedOn = net ?? this.plannedOn;
       this.apply(p, 'ready', null);
       if (stamp().every((x, i) => x === had[i])) return;
     }
@@ -704,8 +712,9 @@ export class PlanController {
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
     const later = leaveAt ? this.tonight : undefined;
-    this.last = { run, req, wait: later, ...(arrive ? { arrive } : {}) };
-    if (arrive) return this.planArrival(run, req, later);
+    // To be there by a time: from what is published alone, whatever tonight's live times said.
+    this.last = arrive ? { run, req, arrive } : { run, req, wait: later };
+    if (arrive) return this.planArrival(run, req);
     let p = this.planOn(planning, req, later);
     // Nothing to go by now, late at night: still "planning" until the first departure of the morning is found.
     if (mayWait(p, req.departAt)) {

@@ -192,12 +192,15 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-seg {
   display: flex;
+  flex-wrap: wrap;
   border: 1px solid #146d50;
   border-radius: 10px;
   overflow: hidden;
 }
 :is(#plan-sheet, #trip-sheet) .pl-seg-btn {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 0 6px;
+  word-break: keep-all;
   min-height: 40px;
   border: 0;
   background: transparent;
@@ -234,6 +237,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-clock {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }

@@ -7,7 +7,7 @@ import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
-import { withBuilding, type PlanStep } from '../plan/model';
+import { dayChip, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { RideLeft } from '../../core/trip/ride-left';
@@ -72,6 +72,8 @@ export type TripNow =
       /** The status line's action: ask for location, or open the system settings (location not allowed). */
       action: 'locate' | 'settings' | null;
       countdown: string | null;
+      /** A trip for later with location off: when to leave, above the status. */
+      leave?: string;
       /** A trip for later: that nothing reminds the rider of it. */
       note?: string;
       /** "~2.0 km": how far the first stop is, when the rider's fix says (from elsewhere). */
@@ -359,13 +361,16 @@ export function tripView(
       const loc = ctx.location ?? 'on';
       const reason: ArmedReason = loc !== 'on' ? 'location' : later ? 'later' : 'origin';
       const leave = taipeiClock(s.itinerary.departAt);
+      const { dayOffset } = leaveAtParts(s.itinerary.departAt, now);
+      const day = dayOffset > 0 ? dayChip(dayOffset, now, lang).text : '';
+      const leaves = tr(lang, `${day && `${day} `}${leave} 出發`, `Leaves ${day && `${day.replace('Tomorrow', 'tomorrow')} `}at ${leave}`);
       const status =
         reason === 'location'
           ? loc === 'denied'
             ? tr(lang, '在設定中允許定位即可導引', 'Allow location in Settings for guidance')
             : tr(lang, '開啟定位即可導引', 'Turn on location for guidance')
           : reason === 'later'
-            ? tr(lang, `${leave} 出發`, `Leaves at ${leave}`)
+            ? leaves
             : tr(lang, `到 ${place} 後開始導引`, `Guidance starts when you reach ${place}`);
       const left = Math.ceil((s.itinerary.departAt - now) / 60_000);
       const countdown =
@@ -378,6 +383,7 @@ export function tripView(
           status,
           action: reason !== 'location' ? null : loc === 'denied' ? 'settings' : 'locate',
           countdown,
+          ...(later && reason === 'location' ? { leave: leaves } : {}),
           ...(reason === 'later'
             ? { note: tr(lang, '到時間不會提醒，請自己設鬧鐘', 'The app won’t remind you then. Set your own alarm.') }
             : {}),

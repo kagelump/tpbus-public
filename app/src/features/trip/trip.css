@@ -538,6 +538,12 @@ html[data-text='xl'] #trip-sheet .tp-armed .tp-status {
   color: #2b3238;
 }
 /* Trip detail (armed): the status line in place of the instruction, and a quiet "Start now" beside it. */
+#trip-sheet .tp-leave {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #183d33;
+}
 #trip-sheet .tp-armed {
   display: flex;
   align-items: center;

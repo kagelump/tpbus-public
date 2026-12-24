@@ -1263,15 +1263,17 @@ describe('planSheetHtml', () => {
     expect(v.rows[0]!.arriveText).toMatch(/^約 \d+ 分$/);
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('11:30 前抵達 ▾');
     expect(planSheetHtml(v, 'en', UI)).toContain('Arrive by 11:30 ▾');
+    expect(planSheetHtml(v, 'en', UI)).toContain('Allows for the longest waits, so you may arrive early');
     // Both ways round, the time is kept.
     expect(c.swapped()).toMatchObject({ departAt: by, arrive: true });
     // Too soon to be there.
     await c.start({ ...TRIP, departAt: T0 + 60_000, arrive: true });
     const none = planSheetHtml(c.view.get(), 'en', UI);
     expect(none).toContain('No way to arrive by 10:01');
+    expect(none).toContain('Too soon to get there in time');
     expect(none).toContain('data-act="now"');
   });
-  it('sets when to leave or when to be there in the time panel, keeping the time between the two', async () => {
+  it('sets when to leave or when to be there in the time panel, keeping a time the rider chose between the two', async () => {
     const c = controller();
     await c.start(TRIP);
     const el = document.createElement('div');
@@ -1298,9 +1300,16 @@ describe('planSheetHtml', () => {
     tap('[data-mode="by"]');
     tap('[data-mode="at"]');
     tap('.pl-time-done');
+    // Chosen for arriving, then turned to leaving: it stays.
+    tap('.pl-time-chip');
+    tap('[data-mode="by"]');
+    tap('[data-shift="15"]');
+    tap('[data-mode="at"]');
+    tap('.pl-time-done');
     expect(set).toEqual([
       [at, true],
-      [at - 15 * 60_000, false],
+      [T0 + 15 * 60_000, false], // a suggested time is suggested anew
+      [at, false],
     ]);
   });
   it('says MRT before the first train of the steps, and not before the next', async () => {
