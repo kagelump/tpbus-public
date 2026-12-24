@@ -30,6 +30,8 @@ export interface RideRouteSnapshot {
   proximityOccurrence?: number;
   /** Location only: how far out, in metres, the alert may go (20 to 400; older apps ignore it and use at most 130). */
   alertWithinM?: number;
+  /** Location only: how far out, in metres, the early "Get ready" step may go. Absent where this ride gets none. */
+  getReadyWithinM?: number;
   prefixBounded?: true;
   routeId: string;
   direction: Direction;
@@ -166,6 +168,10 @@ interface RideCapabilities {
   backgroundTracking: boolean;
   stopSequence?: boolean;
   proximity?: boolean;
+  /** Every get-off alert is strong and repeats. Absent: one ordinary notification. */
+  repeatedAlert?: boolean;
+  /** A GPS alert can have an early "Get ready" step (`RideRouteSnapshot.getReadyWithinM`). Only with `repeatedAlert`. */
+  getReady?: boolean;
 }
 
 export interface RideReminderBridge {

@@ -7,7 +7,7 @@ name: trip-alert-set
     text: 'Allow'
     optional: true
 - extendedWaitUntil:
-    visible: '.*We’ll alert you before your stop.*'
+    visible: '.*We’ll alert you.* before your stop.*'
     timeout: 45000
 - assertNotVisible: 'End'
 - takeScreenshot: map-trip-alert-set

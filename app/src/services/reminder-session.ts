@@ -9,7 +9,7 @@
 // builds this and runs the operations the journey's reducer asks for.
 
 import type { Batch, SourceId } from '../core/prediction/types';
-import { reminderActive } from '../core/journey';
+import { alertPlan, reminderActive, type AlertPlan } from '../core/journey';
 import { journeyPlate, JourneyVehicleMatcher, restoredPlate, type SavedJourneyPlate } from '../core/journey-vehicle';
 import {
   getRideCapabilities,
@@ -53,6 +53,7 @@ export class ReminderSession {
   private _ready = false;
   private _stopSequence = false;
   private _proximity = false;
+  private _capabilities: Awaited<ReturnType<typeof getRideCapabilities>>;
   private _status: RideStatus | null = null;
   private _snapshot: RideRouteSnapshot | undefined;
   private _busy = false;
@@ -74,6 +75,10 @@ export class ReminderSession {
   }
   get caps() {
     return { stopSequence: this._stopSequence, proximity: this._proximity };
+  }
+  /** How the current session's alert comes. */
+  get alertPlan(): AlertPlan {
+    return alertPlan(this._capabilities, this._snapshot);
   }
   /** The native session's last status, null without one. */
   get status() {
@@ -111,6 +116,7 @@ export class ReminderSession {
     if (!capabilities) return false;
     this._stopSequence = capabilities.stopSequence === true;
     this._proximity = capabilities.proximity === true;
+    this._capabilities = capabilities;
     this._ready = true;
     await this.d.bridge.addListener('statusChanged', status => {
       void this.receive(status);

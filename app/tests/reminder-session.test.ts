@@ -82,6 +82,24 @@ describe('ReminderSession', () => {
     }
   });
 
+  it('tells how the alert comes from what the installed app can do and the ride', async () => {
+    const steps = async (extra: object, ready?: number) => {
+      const { session, config } = setup(sim => {
+        const has = sim.getCapabilities;
+        return Object.assign(sim, { getCapabilities: async () => ({ ...(await has()), ...extra }) });
+      });
+      await session.connect();
+      await session.start(config({ route: { ...route, ...(ready ? { getReadyWithinM: ready } : {}) } }));
+      expect(session.status).not.toBeNull();
+      return session.alertPlan.steps;
+    };
+    expect(await steps({})).toBe('once');
+    expect(await steps({ getReady: true }, 400)).toBe('once');
+    expect(await steps({ repeatedAlert: true }, 400)).toBe('repeated');
+    expect(await steps({ repeatedAlert: true, getReady: true })).toBe('repeated'); // no early step on this ride
+    expect(await steps({ repeatedAlert: true, getReady: true }, 400)).toBe('ready-first');
+  });
+
   it('keeps Undo until six seconds after End', async () => {
     const { session, config, clock } = setup();
     await session.connect();
