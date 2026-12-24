@@ -20,8 +20,8 @@ name: trip-alert
     visible: 'Search for a destination|Destination: stop, place or address'
     timeout: 20000
 - tapOn: 'Search for a destination|Destination: stop, place or address'
-# Three stops on, along one road: every bus there is a direct one, at any hour (a farther place has a change at some hours, and the ride
-# would go past it).
+# Three stops on, along one road: every bus there is a direct one (a farther place has a change at some hours, and the ride would go
+# past it).
 - inputText: 'Xinyi & Guangfu'
 - extendedWaitUntil:
     visible: '.*XinYi & GuangFu Intersection.*'

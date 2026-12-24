@@ -28,8 +28,9 @@ export const ROUTE_22_TO_HSNU = [
 /** From the flows' start to Xinyi & Dunhua's eastbound side, on foot. */
 export const WALK_TO_EASTBOUND = [XINYI_DUNHUA, [25.03328, 121.54821]];
 /**
- * A ride eastbound along Xinyi Rd from there, on the shape its buses share (tpe:R15708:1, vertices 47-54), to 50 m short of XinYi &
- * GuangFu: past the stop before it, where the get-off alert goes out.
+ * A ride eastbound along Xinyi Rd from there, to about 60 m short of XinYi & GuangFu: past the stop before it, where the get-off alert
+ * goes out. On the shape of tpe:R15708:1 (vertices 47-54), which the planner puts first; tpe:R11245 and tpe:R10873 run close enough to it
+ * too. The other routes there are drawn up to 20 m off, too far for the native matcher: a plan on one of those gives no alert here.
  */
 export const RIDE_TO_GUANGFU = [
   [25.03338, 121.54821],
