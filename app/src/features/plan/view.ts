@@ -581,15 +581,17 @@ export interface PlanSheetActions {
   start(step: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
-/** How long Start ignores taps when it takes the place of 完成 (Done). */
+/** How long the button there ignores taps when it takes the place of 完成 (Done). */
 const START_AFTER_DONE_MS = 1000;
+/** What stands in its place: Start, or a walk's Open in Maps. */
+const FOLLOW = '.pl-foot :is(.pl-start, .pl-maps)';
 
 export class PlanSheetView {
   private steps: PlanStep[] = [];
   private v: PlanView | null = null;
   private lang: Lang = 'zh-Hant';
   private timePanel: TimeDraft | null = null;
-  /** Since 完成 (Done): when Start counts again. Start takes its place, and a second tap there must not start a trip. */
+  /** Since 完成 (Done): when the button in its place counts again. Start comes there, and a second tap there must not start a trip. */
   private startFrom: number | null = null;
   /** A render was skipped while the time field had focus. */
   private held = false;
@@ -675,10 +677,16 @@ export class PlanSheetView {
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
     }
+    // The button in Done's place (Start, or a walk's Open in Maps). Each tap it ignores starts its second again.
+    if (this.startFrom !== null && t.closest(FOLLOW)) {
+      if (performance.now() < this.startFrom) {
+        this.startFrom = performance.now() + START_AFTER_DONE_MS;
+        return e.preventDefault();
+      }
+      this.startFrom = null;
+    }
     const start = t.closest<HTMLElement>('.pl-start');
     if (start?.dataset.step) {
-      if (this.startFrom !== null && performance.now() < this.startFrom) return;
-      this.startFrom = null;
       const s = this.steps[Number(start.dataset.step)];
       if (s?.kind === 'ride') a.start(s);
       return;
@@ -740,7 +748,7 @@ export class PlanSheetView {
     const regions = ['.pl-live-note', '.pl-lastway'].map(q => [q, this.el.querySelector<HTMLElement>(q)] as const);
     const scroll = this.el.querySelector<HTMLElement>('.pl-scroll')?.scrollTop ?? 0;
     const reopen = openOthers(this.el);
-    const started = !!this.el.querySelector('.pl-start');
+    const started = !!this.el.querySelector(FOLLOW);
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
     for (const [q, kept] of regions) {
       const fresh = this.el.querySelector<HTMLElement>(q);
@@ -756,7 +764,7 @@ export class PlanSheetView {
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
     // The new time's trips came in: their Start is as new under the finger as the first.
-    if (this.startFrom !== null && !started && this.el.querySelector('.pl-start')) this.startFrom = performance.now() + START_AFTER_DONE_MS;
+    if (this.startFrom !== null && !started && this.el.querySelector(FOLLOW)) this.startFrom = performance.now() + START_AFTER_DONE_MS;
   }
 
   /** Close the time panel without applying it (the sheet left). */

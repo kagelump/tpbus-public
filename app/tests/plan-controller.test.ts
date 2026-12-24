@@ -1421,6 +1421,11 @@ describe('planSheetHtml', () => {
     view.render(ready, 'en'); // the new time's trips
     tap('.pl-start');
     expect(start).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(900);
+    tap('.pl-start'); // tapping on and on
+    vi.advanceTimersByTime(900);
+    tap('.pl-start');
+    expect(start).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1100);
     tap('.pl-start');
     expect(start).toHaveBeenCalledTimes(1);
