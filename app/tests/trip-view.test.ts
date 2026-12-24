@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // features/trip model and view (Ryan's v2 active-trip design, 2026-12-11): only "now", badges and times, no sentences.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
 import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
@@ -618,6 +618,52 @@ describe('the pill over another screen', () => {
     const t = setup();
     t.view.away(trip({ kind: 'missed', title: 'Last bus has left' }, { arrive: '' }), 'en');
     expect(t.said()).toBe('');
+  });
+  it('over a plan, leaves out the station of a last train, on screen and aloud', () => {
+    const t = setup();
+    const v = trip({}, { arrive: '', late: 'The last train from Ximen has left', lateShort: 'A last train has left' });
+    t.view.away(trip({}), 'en', false, true);
+    t.view.away(v, 'en', false, true);
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('Your trip: a last train has left');
+    expect(t.said()).toBe('Your trip: a last train has left');
+    t.view.away(v, 'en');
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('The last train from Ximen has left');
+    // Nor does the largest text leave room for it, over any screen.
+    document.documentElement.dataset.text = 'xl';
+    t.view.away(v, 'en');
+    delete document.documentElement.dataset.text;
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('A last train has left');
+  });
+  it('goes while a sheet leaves less of it in view than a tap target, its focus to the sheet, and comes back', () => {
+    const t = setup();
+    let resized = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(f: () => void) {
+          resized = f;
+        }
+        observe() {}
+      },
+    );
+    const [over, bar] = [document.createElement('div'), document.createElement('div')];
+    over.innerHTML = '<button></button>';
+    document.body.append(over);
+    t.view.keepClearOf(over, bar);
+    t.view.away(trip({}), 'en');
+    const box = (top: number, height: number) => () => ({ top, height, bottom: top + height, left: 0, right: 300 }) as DOMRect;
+    t.button().getBoundingClientRect = box(180, 128);
+    const covered = (top: number) => {
+      over.getBoundingClientRect = box(top, 400);
+      resized();
+      return t.pill.classList.contains('is-covered');
+    };
+    expect([284, 224].map(covered)).toEqual([false, false]);
+    t.button().focus();
+    expect(covered(223)).toBe(true);
+    expect(document.activeElement).toBe(over.firstElementChild);
+    expect(covered(284)).toBe(false);
+    vi.unstubAllGlobals();
   });
   it('gives way to the trip’s own pill, with its ✕', () => {
     const t = setup();

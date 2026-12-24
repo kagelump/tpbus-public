@@ -115,6 +115,20 @@ try {
     await pill.waitFor();
     assert.equal(await depth(), 0);
   }
+  // The nearby sheet over it, resized meanwhile, and down again: the pill is still there.
+  const homeTo = async detent => {
+    await page.locator('#home-handle').click();
+    await page.waitForFunction(d => window.__tpbus.homeState.detent === d, detent);
+    await page.waitForTimeout(700);
+  };
+  await homeTo(0);
+  await homeTo(-1);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.waitForTimeout(300);
+  await homeTo(1);
+  assert.equal(await pill.isVisible(), true, 'the pill is back once the nearby sheet is down');
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.waitForTimeout(600);
   // Full-screen search has the whole screen.
   await page.locator('#q').click();
   await page.waitForFunction(() => document.body.classList.contains('search-full'));
@@ -209,14 +223,27 @@ try {
   assert.match(await pill.textContent(), /Your trip: you might miss the last train/);
   await page.waitForFunction(() => document.activeElement?.matches('#plan-sheet .pl-end[data-end="from"]')); // not lost with the button
   // Back, ✕ and the pill all return to the trip, with no history piling up.
-  for (const way of [browserBack, () => page.locator('#plan-sheet .pl-close').click(), () => pill.click()]) {
+  const ways = [
+    [browserBack, '#trip-sheet [data-act="again"]'],
+    [() => page.locator('#plan-sheet .pl-close').click(), '#trip-sheet [data-act="again"]'],
+    [() => pill.click(), '#trip-pill .tp-end'],
+  ];
+  for (const [way, focus] of ways) {
     await way();
     await page.locator('#trip-sheet .tp-panel').waitFor();
     assert.equal(await depth(), atTrip);
+    await page.waitForFunction(sel => document.activeElement?.matches(sel), focus, { timeout: 5000 }); // not lost with the plan
     await page.locator('#trip-sheet [data-act="again"]').click();
     await pill.waitFor();
     assert.equal(await depth(), atTrip + 1);
   }
+  // No pill over the map while a point is picked on it.
+  await page.locator('#plan-sheet .pl-end[data-end="to"]').click();
+  await page.locator('#plan-picker .pk-row').filter({ hasText: 'on map' }).first().click();
+  await page.locator('#plan-picker .mp-set').waitFor();
+  assert.equal(await pill.isVisible(), false, 'no pill while a point is picked on the map');
+  await page.locator('#plan-picker .mp-cancel').click();
+  await pill.waitFor();
   await browserBack();
   await page.locator('#trip-sheet .tp-panel').waitFor();
   await browserBack();
@@ -235,6 +262,7 @@ try {
   await pill.click();
   await page.locator('#trip-sheet [data-act="again"]').click();
   await page.waitForFunction(() => !window.__tpbus.tripState && window.__tpbus.planView?.trip.to?.station === 'A12');
+  await page.waitForFunction(() => document.activeElement?.matches('#plan-sheet .pl-end[data-end="from"]'));
 
   // ---- Another Start replaces the trip.
   await page.evaluate(() => window.__tpbus.back());

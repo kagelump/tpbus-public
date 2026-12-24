@@ -722,6 +722,14 @@ export class PlanSheetView {
     this.rerender();
   }
 
+  /** Whether the keyboard's or a screen reader's focus is in the plan. */
+  get focused(): boolean {
+    return this.el.contains(document.activeElement);
+  }
+  /** To the row of one end (從 / 到). */
+  focusEnd(end: 'from' | 'to'): void {
+    this.el.querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
+  }
   private focus(sel: string) {
     const maps = /^@maps:(\d+)$/.exec(sel);
     (maps ? this.el.querySelectorAll<HTMLElement>('.pl-maps')[Number(maps[1])] : this.el.querySelector<HTMLElement>(sel))?.focus();
