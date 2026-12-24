@@ -699,11 +699,19 @@ export function closingWords(l: BusLeg, index: Pick<StaticIndex, 'routes'>, lang
   const gone = l.closing.gone || (now >= l.closing.at && !named);
   // Still to leave: when it is due at the rider's own stop is named instead (`lastBusAt`).
   if (!gone && l.lastBusAt !== undefined) return '';
-  const leaves = now >= l.closing.at ? 'was due to leave' : 'leaves';
-  return tr(
-    lang,
-    `${named ? `${name} ` : ''}末班 ${at} 發車${gone ? '，可能已經過站' : ''}`,
-    `${named ? `${name}'s last` : 'Last'} bus ${leaves} at ${at}.${gone ? ' It may have passed.' : ''}`,
+  const left = now >= l.closing.at;
+  // It leaves after now but before the rider is at the stop.
+  const may = !gone
+    ? ''
+    : left
+      ? tr(lang, '，可能已經過站', ' It may have passed.')
+      : tr(lang, '，你到站時可能已經過站', ' It may have passed by the time you get there.');
+  return (
+    tr(
+      lang,
+      `${named ? `${name} ` : ''}末班 ${at} 發車`,
+      `${named ? `${name}'s last` : 'Last'} bus ${left ? 'was due to leave' : 'leaves'} at ${at}.`,
+    ) + may
   );
 }
 

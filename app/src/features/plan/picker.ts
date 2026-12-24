@@ -177,8 +177,11 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
   else if (q && !rows.length) {
     const more = i.noPlaces ? tr(lang, '。', '. ') + placesOnlyIn(lang) + tr(lang, '請試試站名。', 'Try a stop name.') : '';
     items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`) + more)}</span></li>`);
-  } else if (q && i.noPlaces && i.placeState === 'ready')
-    items.push(`<li class="pk-note"><span role="status">${esc(noPlacesLine(lang))}</span></li>`);
+  } else if (q && i.noPlaces && i.placeState === 'ready') {
+    // Above the far-off places, as in search.
+    const far = rows.findIndex(r => r.kind === 'end' && (r.chip === 'place' || r.chip === 'address'));
+    items.splice(far < 0 ? rows.length : far, 0, `<li class="pk-note"><span role="status">${esc(noPlacesLine(lang))}</span></li>`);
+  }
   return items.join('');
 }
 

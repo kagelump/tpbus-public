@@ -140,7 +140,9 @@ describe('the trip end picker', () => {
     expect(pickerRowsHtml([], none, 'en')).toContain(
       'Nothing found for “台北”. Places and addresses can be searched only in Taipei and New Taipei so far. Try a stop name.',
     );
-    expect(pickerRowsHtml(rows, { ...typing, noPlaces: true }, 'zh-Hant')).toMatch(/這裡還不能搜尋地點和地址<\/span><\/li>$/);
+    expect(pickerRowsHtml(rows, { ...typing, noPlaces: true }, 'zh-Hant')).toMatch(
+      /市政府.*這裡還不能搜尋地點和地址<\/span><\/li>.*台北101/s,
+    );
   });
   const RED = { id: 'R', nameZh: '淡水信義線', nameEn: 'Tamsui-Xinyi Line', colour: '#e3002c', operator: 'TRTC' };
   const STATION: MetroSearchRow = {
