@@ -20,13 +20,15 @@ name: trip-alert
     visible: 'Search for a destination|Destination: stop, place or address'
     timeout: 20000
 - tapOn: 'Search for a destination|Destination: stop, place or address'
-- inputText: 'Songzhi'
+# Three stops on, along one road: every bus there is a direct one (a farther place has a change at some hours, and the ride would go
+# past it).
+- inputText: 'Xinyi & Guangfu'
 - extendedWaitUntil:
-    visible: 'Taipei City Hall.?Songzhi'
+    visible: '.*XinYi & GuangFu Intersection.*'
     timeout: 20000
-- tapOn: 'Taipei City Hall.?Songzhi'
+- tapOn: '.*XinYi & GuangFu Intersection.*'
 - extendedWaitUntil:
-    visible: 'Routes to Taipei City Hall \(Songzhi\)'
+    visible: 'Routes to XinYi & GuangFu Intersection'
     timeout: 20000
 - extendedWaitUntil:
     visible: '.*about .* min, arrive .*'
