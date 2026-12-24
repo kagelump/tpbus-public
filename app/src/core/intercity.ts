@@ -18,7 +18,7 @@ export const sourceOfId = (id: string): string => {
   const i = id.indexOf(':');
   return i > 0 ? id.slice(0, i) : '';
 };
-/** A source with a city ETA feed (`tpe`, `ntpc`). Active Journey, reminders and the ride preflight serve only these. */
+/** A source with a city ETA feed (`tpe`, `ntpc`). Get-off alerts are not limited to these. */
 export const isCitySource = (source: string): boolean => CITY_SOURCES.includes(source);
 /**
  * An id (route, stop, location) of the scheduled layer: its source is not a city feed (`kl:`, `kee:`, `thb:` …). An id with no
