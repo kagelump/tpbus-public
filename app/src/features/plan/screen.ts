@@ -91,7 +91,14 @@ export class PlanScreen {
   private replanWith(trip: PlanTrip): void {
     this.framedKey = null;
     this.endsKey = null;
-    this.d.updateFrame(f => ({ ...f, origin: trip.from, destination: trip.to, departAt: trip.departAt, selectedKey: null }));
+    this.d.updateFrame(f => ({
+      ...f,
+      origin: trip.from,
+      destination: trip.to,
+      departAt: trip.departAt,
+      arrive: trip.arrive,
+      selectedKey: null,
+    }));
     void this.d.controller.start(trip);
   }
 
@@ -106,8 +113,9 @@ export class PlanScreen {
     if (t) this.replanWith(t);
   }
 
-  setDepartAt(ms: number | null): void {
-    this.replanWith({ ...this.d.controller.view.get().trip, departAt: ms });
+  /** Leave at `ms`, or with `arrive` be there by then; null: leave now. */
+  setDepartAt(ms: number | null, arrive = false): void {
+    this.replanWith({ ...this.d.controller.view.get().trip, departAt: ms, arrive: arrive && ms !== null ? true : undefined });
   }
 
   /** Plan the same trip again (重新規劃, a new fix after 開啟定位). */
@@ -145,7 +153,11 @@ export class PlanScreen {
     this.showing = 'trip';
     d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...tripEnd(d.index(), v.trip.to) }, it, {
       steps: (itinerary, lang, fromYou) => d.controller.stepsOf(itinerary, lang, this.tripPlan(started.plan), fromYou),
-      ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
+      ...(now
+        ? {}
+        : {
+            arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.arrive ? it.departAt : v.trip.departAt },
+          }),
     });
     d.updateFrame(f => (started.frame = { ...f, trip: started.id, selectedKey: sel.row.key, detent: 'half' }));
     this.unsub?.();
@@ -273,7 +285,10 @@ export class PlanScreen {
     const d = this.d;
     d.view.render(v, d.lang());
     // A chosen time that passed became now: keep the frame in step, so Back returns to the same trip.
-    if (v.status !== 'idle') d.updateFrame(f => (f.departAt === v.trip.departAt ? f : { ...f, departAt: v.trip.departAt }));
+    if (v.status !== 'idle')
+      d.updateFrame(f =>
+        f.departAt === v.trip.departAt && f.arrive === v.trip.arrive ? f : { ...f, departAt: v.trip.departAt, arrive: v.trip.arrive },
+      );
     if (!v.plan) {
       d.writeLegs(endMarks(v.from, v.to));
       return this.frameEnds(v);
@@ -346,4 +361,9 @@ export class PlanScreen {
 /** A single end of the trip: close enough to read the streets around it (z15–16). */
 const END_ZOOM = 15.5;
 
-const tripOf = (f: PlanFrame): PlanTrip => ({ from: f.origin, to: f.destination, departAt: f.departAt });
+const tripOf = (f: PlanFrame): PlanTrip => ({
+  from: f.origin,
+  to: f.destination,
+  departAt: f.departAt,
+  ...(f.arrive ? { arrive: f.arrive } : {}),
+});

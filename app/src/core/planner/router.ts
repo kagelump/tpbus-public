@@ -235,6 +235,8 @@ export interface Plan {
    * far sooner (LEAVING_GAIN_S, LEAVING_WALK_GAIN_S). Never one to count on: it is shown below them.
    */
   leaving?: Itinerary;
+  /** Made to be there by this time (core/planner/arrive-by.ts): its options leave at different times, the latest first. */
+  arriveBy?: number;
   /** Why there is nothing, when there is nothing. */
   empty?: 'noStopsNearOrigin' | 'noStopsNearDestination' | 'noRoute';
 }

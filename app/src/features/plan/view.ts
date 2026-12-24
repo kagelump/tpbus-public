@@ -29,10 +29,16 @@ import { mascotSvg } from '../../ui/mascot';
 import { tierMark } from '../../ui/icons';
 import { exitRingHtml, ICON, othersText, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
+/** The time panel's draft: null = 現在出發; `arrive`: the time is when to be there by. */
+interface TimeDraft {
+  departAt: number | null;
+  arrive?: boolean;
+}
+
 /** Sheet-local state the session does not hold: the leave-at panel while it is open. */
 export interface PlanSheetUi {
-  /** The time panel is open, with its draft: null draft = 現在出發. */
-  timePanel: { departAt: number | null } | null;
+  /** The time panel is open, with its draft. */
+  timePanel: TimeDraft | null;
   /** Where "Open in Maps" goes, and whether the app is known (web: "a maps app"). */
   maps: { target: MapsTarget; named: boolean };
   /** The trusted current time, for the day chips. */
@@ -267,18 +273,21 @@ function liveNoteText(v: PlanView, lang: Lang): string {
   }
 }
 
-function timePanelHtml(draft: number | null, lang: Lang, ui: PlanSheetUi): string {
+function timePanelHtml({ departAt: draft, arrive }: TimeDraft, lang: Lang, ui: PlanSheetUi): string {
   const chosen = draft !== null;
+  const name = arrive ? tr(lang, '抵達時間', 'Arrival time') : tr(lang, '出發時間', 'Departure time');
+  const mode = (id: string, on: boolean, text: string) =>
+    `<button type="button" role="radio" class="pl-seg-btn" data-mode="${id}" aria-checked="${on}">${text}</button>`;
   const parts = chosen ? leaveAtParts(draft, ui.now) : null;
   const days = chosen
     ? `<div class="pl-days" role="radiogroup" aria-label="${tr(lang, '日期', 'Day')}">${Array.from({ length: LEAVE_AT_DAYS }, (_, i) => {
         const d = dayChip(i, ui.now, lang);
         return `<button type="button" role="radio" class="pl-day" data-day="${i}" aria-checked="${parts!.dayOffset === i}" aria-label="${esc(d.label)}">${esc(d.text)}</button>`;
       }).join('')}</div>
-<div class="pl-clock"><input type="time" class="pl-time-input" value="${parts!.hhmm}" aria-label="${tr(lang, '出發時間', 'Departure time')}"><button type="button" class="pl-step-btn" data-shift="-15">${tr(lang, '−15 分', '−15 min')}</button><button type="button" class="pl-step-btn" data-shift="15">${tr(lang, '＋15 分', '+15 min')}</button></div>`
+<div class="pl-clock"><input type="time" class="pl-time-input" value="${parts!.hhmm}" aria-label="${name}"><button type="button" class="pl-step-btn" data-shift="-15">${tr(lang, '−15 分', '−15 min')}</button><button type="button" class="pl-step-btn" data-shift="15">${tr(lang, '＋15 分', '+15 min')}</button></div>`
     : '';
-  return `<div class="pl-time-panel" role="group" aria-label="${tr(lang, '出發時間', 'Departure time')}">
-<div class="pl-seg" role="radiogroup"><button type="button" role="radio" class="pl-seg-btn" data-mode="now" aria-checked="${!chosen}">${tr(lang, '現在出發', 'Now')}</button><button type="button" role="radio" class="pl-seg-btn" data-mode="at" aria-checked="${chosen}">${tr(lang, '指定時間', 'Choose a time')}</button></div>
+  return `<div class="pl-time-panel" role="group" aria-label="${name}">
+<div class="pl-seg" role="radiogroup">${mode('now', !chosen, tr(lang, '現在出發', 'Leave now'))}${mode('at', chosen && !arrive, tr(lang, '出發時間', 'Leave at'))}${mode('by', chosen && !!arrive, tr(lang, '抵達時間', 'Arrive by'))}</div>
 ${days}<button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>`;
 }
 
@@ -393,6 +402,18 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         '',
         [['pick-to', tr(lang, '更改目的地', 'Change destination')]],
       );
+    if (v.trip.arrive) {
+      const by = leaveAtText(v.trip.departAt, ui.now, lang, true);
+      return stateHtml(
+        tr(lang, `找不到能在 ${by.replace(/抵達$/, '到')}的路線`, `No way to ${by.replace('Arrive', 'arrive')}`),
+        tr(lang, '時間可能太趕，或那時還沒有車。', 'It may be too soon, or nothing runs that early.'),
+        [
+          ['time', tr(lang, '改時間', 'Change time')],
+          ['now', tr(lang, '現在出發', 'Leave now')],
+        ],
+        true,
+      );
+    }
     if (v.first) return firstHtml(v.first, leaveAt, lang);
     return leaveAt
       ? stateHtml(
@@ -441,10 +462,10 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
 <div class="pl-head-btns"><button type="button" class="pl-close" aria-label="${tr(lang, '關閉路線規劃', 'Close route planning')}">✕</button><button type="button" class="pl-swap" aria-label="${tr(lang, '對調出發地和目的地', 'Swap start and destination')}"${canSwap ? '' : ' aria-disabled="true"'}>⇅</button></div></div>
 <div class="pl-scroll">
-<div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang))} ▾</button>${
+<div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang, !!v.trip.arrive))} ▾</button>${
     otherTimeZone(ui.now) ? `<span class="pl-tz">${tr(lang, '台北時間', 'Taipei time')}</span>` : ''
   }<span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
-${ui.timePanel ? timePanelHtml(ui.timePanel.departAt, lang, ui) : ''}
+${ui.timePanel ? timePanelHtml(ui.timePanel, lang, ui) : ''}
 ${noticeHtml(v, lang)}
 ${bodyHtml(v, lang, ui)}
 </div>${actionHtml(v, lang, ui)}
@@ -460,8 +481,8 @@ export interface PlanSheetActions {
   /** Choose a trip end (the picker). */
   pick(end: 'from' | 'to'): void;
   swap(): void;
-  /** Leave at this time; null: now. */
-  setDepartAt(ms: number | null): void;
+  /** Leave at this time, or with `arrive` be there by it; null: leave now. */
+  setDepartAt(ms: number | null, arrive?: boolean): void;
   /** Ask for the rider's location (開啟定位 / 重新定位). */
   locate(): void;
   /** Open the OS settings for location. */
@@ -476,7 +497,7 @@ export class PlanSheetView {
   private steps: PlanStep[] = [];
   private v: PlanView | null = null;
   private lang: Lang = 'zh-Hant';
-  private timePanel: { departAt: number | null } | null = null;
+  private timePanel: TimeDraft | null = null;
   /** A render was skipped while the time field had focus. */
   private held = false;
   constructor(
@@ -526,7 +547,11 @@ export class PlanSheetView {
     const seg = t.closest<HTMLElement>('.pl-seg-btn');
     if (seg && this.timePanel) {
       const now = this.env.now();
-      this.timePanel = { departAt: seg.dataset.mode === 'now' ? null : (this.v?.trip.departAt ?? defaultLeaveAt(now)) };
+      const { mode } = seg.dataset;
+      const arrive = mode === 'by';
+      // The time already chosen stays when it changes between leaving and arriving. A first arrival time leaves time for the trip.
+      const at = this.timePanel.departAt ?? this.v?.trip.departAt ?? defaultLeaveAt(now) + (arrive ? 3600_000 : 0);
+      this.timePanel = mode === 'now' ? { departAt: null } : { departAt: at, arrive };
       return this.rerender();
     }
     const day = t.closest<HTMLElement>('.pl-day');
@@ -537,9 +562,9 @@ export class PlanSheetView {
     const shift = t.closest<HTMLElement>('.pl-step-btn');
     if (shift && this.timePanel?.departAt != null) return this.setDraft(this.timePanel.departAt + Number(shift.dataset.shift) * 60_000);
     if (t.closest('.pl-time-done')) {
-      const draft = this.timePanel?.departAt ?? null;
+      const draft = this.timePanel;
       this.timePanel = null;
-      a.setDepartAt(draft);
+      a.setDepartAt(draft?.departAt ?? null, !!draft?.arrive);
       this.focus('.pl-time-chip');
       return;
     }
@@ -571,14 +596,14 @@ export class PlanSheetView {
   }
 
   private toggleTime(open = !this.timePanel) {
-    this.timePanel = open ? { departAt: this.v?.trip.departAt ?? null } : null;
+    this.timePanel = open ? { departAt: this.v?.trip.departAt ?? null, arrive: !!this.v?.trip.arrive } : null;
     this.rerender();
     this.focus(open ? '.pl-seg-btn[aria-checked="true"]' : '.pl-time-chip');
   }
 
   private setDraft(ms: number | null) {
     if (ms === null || !this.timePanel) return;
-    this.timePanel = { departAt: clampLeaveAt(ms, this.env.now()) };
+    this.timePanel = { ...this.timePanel, departAt: clampLeaveAt(ms, this.env.now()) };
     this.rerender();
   }
 

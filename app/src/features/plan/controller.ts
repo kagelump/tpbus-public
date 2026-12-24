@@ -36,6 +36,7 @@ import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import { patternKey } from '../../core/intercity';
 import type { MetroNetwork } from '../../core/metro';
+import { planArriveBy } from '../../core/planner/arrive-by';
 import { beats, firstMorningRide, mayWait, type FirstRide } from '../../core/planner/first';
 import { withDepartures, type CityDays } from '../../core/planner/departures';
 import type { LiveSites } from './live-sites';
@@ -83,6 +84,8 @@ export interface PlanTrip {
   to: PlanEndpoint | null;
   /** Leave at (epoch ms); null: now. */
   departAt: number | null;
+  /** `departAt` is when to be there by, not when to leave. */
+  arrive?: true;
 }
 
 /** A trip end resolved to a point, with its name. */
@@ -296,7 +299,7 @@ export class PlanController {
    */
   private wanted: string | null = null;
   /** The last plan's request and live waits (`live`: made with live times), to plan again once walks are ready. */
-  private last: { run: number; req: PlanRequest; wait?: WaitProvider; live?: true } | null = null;
+  private last: { run: number; req: PlanRequest; wait?: WaitProvider; live?: true; arrive?: true } | null = null;
 
   /** The waits for a later start tonight, once live times have come: the first departure named and the trip planned for it skip the same buses. */
   private tonight: WaitProvider | undefined;
@@ -518,6 +521,10 @@ export class PlanController {
     const v = this.s.get();
     const last = this.last;
     if (!last || last.run !== this.run || (v.status !== 'ready' && v.status !== 'live')) return;
+    if (last.arrive) {
+      void this.planArrival(last.run, last.req, last.wait);
+      return;
+    }
     const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
     if (!mayWait(p, last.req.departAt)) {
       this.search++; // one still running looked for a trip that had no way to go
@@ -561,6 +568,31 @@ export class PlanController {
     return true;
   }
 
+  /** Plan to be there by `req.departAt`, and show it. Planned again when more of the data came in meanwhile. */
+  private async planArrival(run: number, req: PlanRequest, wait?: WaitProvider): Promise<void> {
+    const mine = ++this.search;
+    const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
+    const stamp = () => [this.untimed().net, this.rideTimes, this.departures.get(taipeiServiceDay(req.departAt).date)?.city];
+    for (let round = 0; round < 3; round++) {
+      const had = stamp();
+      const p = await planArriveBy(
+        req,
+        req.departAt,
+        this.d.now(),
+        async at => {
+          await pause();
+          const planning = this.planning(at);
+          this.plannedOn = planning.net;
+          return planning;
+        },
+        wait,
+      );
+      if (run !== this.run || mine !== this.search) return;
+      this.apply(p, 'ready', null);
+      if (stamp().every((x, i) => x === had[i])) return;
+    }
+  }
+
   /** Whether this run has a first departure that tonight's live times leave standing. */
   private firstHolds(run: number): boolean {
     const first = this.first?.run === run ? this.first.ride : null;
@@ -598,11 +630,13 @@ export class PlanController {
     const showAll = this.s.get().showAll && sameTrip(this.s.get().trip, trip);
     // A chosen time that has passed (the app was away) becomes now, once said.
     let departAt = trip.departAt;
-    if (departAt !== null && departAt - d.now() < LEAVE_NOW_SNAP_MS) {
+    let arrive = trip.arrive && departAt !== null;
+    if (departAt !== null && departAt - d.now() < (arrive ? 0 : LEAVE_NOW_SNAP_MS)) {
       if (departAt < d.now()) notice = { kind: 'timePassed' };
       departAt = null;
+      arrive = false;
     }
-    trip = { ...trip, departAt };
+    trip = { from: trip.from, to: trip.to, departAt, ...(arrive ? { arrive } : {}) };
     const base: PlanView = { ...IDLE, trip, showAll, selectedKey, selectedByUser: selectedKey !== null, notice };
     if (!trip.from) return this.s.set({ ...base, status: 'blocked', problem: 'noOrigin' });
     if (!trip.to) return this.s.set({ ...base, status: 'blocked', problem: 'noDestination' });
@@ -670,7 +704,8 @@ export class PlanController {
     const online = d.online();
     this.s.set({ ...resolved, status: 'loading', close, plannedAt: now });
     const later = leaveAt ? this.tonight : undefined;
-    this.last = { run, req, wait: later };
+    this.last = { run, req, wait: later, ...(arrive ? { arrive } : {}) };
+    if (arrive) return this.planArrival(run, req, later);
     let p = this.planOn(planning, req, later);
     // Nothing to go by now, late at night: still "planning" until the first departure of the morning is found.
     if (mayWait(p, req.departAt)) {
@@ -844,11 +879,11 @@ export class PlanController {
    */
   swapped(): PlanTrip | null {
     const v = this.s.get();
-    const { from, to, departAt } = v.trip;
+    const { from, to, departAt, arrive } = v.trip;
     if (!from || !to) return null;
     const pin = (e: PlanEndpoint, r: ResolvedEnd | null): PlanEndpoint =>
       e.kind === 'you' && r?.lastAt !== undefined ? { kind: 'pin', name: '', lat: r.lat, lon: r.lon } : e;
-    return { from: pin(to, v.to), to: pin(from, v.from), departAt };
+    return { from: pin(to, v.to), to: pin(from, v.from), departAt, ...(arrive ? { arrive } : {}) };
   }
 
   /** Whether the rider, planned from "your location", is now far from where the plan started. */
@@ -871,7 +906,9 @@ export class PlanController {
     const v = this.s.get();
     if (v.status === 'idle' || v.status === 'locating') return false;
     const passed = v.trip.departAt !== null && v.trip.departAt < this.d.now();
-    const stale = v.trip.departAt === null && this.d.now() - v.plannedAt > RESUME_REPLAN_MS;
+    // To be there by a time: an option the rider should have left for is no option.
+    const left = !!v.trip.arrive && v.itineraries.some(it => it.departAt < this.d.now());
+    const stale = (v.trip.departAt === null || left) && this.d.now() - v.plannedAt > RESUME_REPLAN_MS;
     if (!passed && !stale) return false;
     await this.start(v.trip, v.selectedByUser ? (this.wanted ?? v.selectedKey) : null, v.notice?.kind === 'lastFix' ? null : v.notice);
     return true;
@@ -910,7 +947,12 @@ function lastFixName(at: number, lang: Lang): string {
 }
 
 function sameTrip(a: PlanTrip, b: PlanTrip): boolean {
-  return endpointKey(a.from) === endpointKey(b.from) && endpointKey(a.to) === endpointKey(b.to) && a.departAt === b.departAt;
+  return (
+    endpointKey(a.from) === endpointKey(b.from) &&
+    endpointKey(a.to) === endpointKey(b.to) &&
+    a.departAt === b.departAt &&
+    a.arrive === b.arrive
+  );
 }
 
 /** The fare line under the timeline: hidden until fares are loaded, then it says so when none is known (the row's slot is just empty). */
