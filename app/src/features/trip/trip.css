@@ -226,6 +226,10 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   padding: 2px 7px;
   background: #4b4f9c;
 }
+/* Before the time, so every row's time keeps the same right edge. */
+#trip-sheet .tp-row .last-bus {
+  margin-left: auto;
+}
 #trip-sheet .tp-time {
   display: inline-flex;
   align-items: baseline;

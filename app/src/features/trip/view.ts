@@ -40,9 +40,9 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
     t.kind === 'live'
       ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>`
       : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
-  return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
+  return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${lastTag(r.last, lang)}${
+  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
     r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
   }</li>`;
 }
