@@ -1,7 +1,7 @@
-// Whether a plan is the night's last way there, and until when: "Last way there tonight. Leave by 23:55." Found by planning again for a little
+// Whether a plan is the night's last way there, and until when: "Maybe the last way there tonight. Leave by 23:55." Found by planning again for a little
 // later, so it takes in every change on the way.
 import { LAST_NEAR_MS } from './rail';
-import type { Itinerary, Plan } from './router';
+import { closes, type Itinerary, type Plan } from './router';
 
 /** How much later the trip is planned again. Nothing is said when there is still a way after the longest. */
 export const LATER_MS = [5, 10, 20, 30].map(min => min * 60_000);
@@ -19,20 +19,24 @@ export const nearEnd = (it: Pick<Itinerary, 'legs'>): boolean =>
 /** Whether a plan could be the last: every way there is near its end. One on foot is there all night. */
 export const mayBeLast = (its: readonly Itinerary[]): boolean => its.length > 0 && its.every(it => !walkOnly(it) && nearEnd(it));
 
-/** A way there that a rider can count on: not one whose bus they may miss. */
-const good = (p: Plan) => p.itineraries.some(it => !it.legs.some(l => l.kind === 'bus' && l.tight));
+/** What a later start still has: a way to count on, one to hurry for (a gap between buses, not the end), or none but a last bus that may have passed. */
+function has(p: Plan): 'way' | 'hurry' | 'none' {
+  const its = p.itineraries.filter(it => !closes(it));
+  if (!its.length) return 'none';
+  return its.some(it => !it.legs.some(l => l.kind === 'bus' && l.tight)) ? 'way' : 'hurry';
+}
 
 /**
- * The latest start found that still gets there (epoch ms), `departAt` itself when there is none a few minutes later; null when there is
- * one after the longest of `LATER_MS`, or when `on` gave up (null). `on` plans the trip for a later start.
+ * The latest start found that still gets there (epoch ms), `departAt` itself when none of the later ones does; null when there is still a
+ * way after the longest of `LATER_MS`, or when `on` gave up (null). `on` plans the trip for a later start.
  */
 export async function lastStart(departAt: number, on: (at: number) => Promise<Plan | null>): Promise<number | null> {
-  let latest = departAt;
-  for (const ms of LATER_MS) {
+  for (const [i, ms] of [...LATER_MS].reverse().entries()) {
     const p = await on(departAt + ms);
     if (!p) return null;
-    if (!good(p)) return latest;
-    latest = departAt + ms;
+    const found = has(p);
+    if (!i && found !== 'none') return null;
+    if (found === 'way') return departAt + ms;
   }
-  return null;
+  return departAt;
 }

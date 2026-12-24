@@ -394,18 +394,17 @@ const metroMayRun = (at: number): boolean => {
   return min >= METRO_DAY_MIN[0] || min < METRO_DAY_MIN[1] - 24 * 60;
 };
 
-/** Above the options: they are the night's last ways there, and when to leave. */
-function lastWayHtml(v: PlanView, lang: Lang): string {
+/** Above the options: they may be the night's last ways there, and when to leave. '' while not known. */
+function lastWayText(v: PlanView, lang: Lang): string {
   if (!v.lastStart) return '';
   const { at, now } = v.lastStart;
   const min = (at - taipeiMidnight(at)) / 60_000;
   const night = min >= 18 * 60 || min < 5 * 60;
-  const head = night
-    ? tr(lang, '這是今晚最後能到的走法', 'Last way there tonight.')
-    : tr(lang, '這是今天最後能到的走法', 'Last way there today.');
+  const day = night ? tr(lang, '今晚', 'tonight') : tr(lang, '今天', 'today');
   const clock = taipeiClock(at);
-  const by = now ? tr(lang, '，請現在出發。', ' Leave now.') : tr(lang, `，最晚 ${clock} 出發。`, ` Leave by ${clock}.`);
-  return `<p class="pl-lastway" role="status">${esc(head + by)}</p>`;
+  return now
+    ? tr(lang, `這可能是${day}最後的走法，請現在出發。`, `Maybe the last way there ${day}. Leave now.`)
+    : tr(lang, `這可能是${day}最後的走法，請在 ${clock} 前出發。`, `Maybe the last way there ${day}. Leave by ${clock}.`);
 }
 
 /** Above the options: that only buses were looked at, but where one end has a metro the app knows, only which one is missing. */
@@ -525,7 +524,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         );
   }
   const gap = gapText(v.gaps, lang);
-  return `${lastWayHtml(v, lang)}${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  return `${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll
@@ -550,6 +549,7 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   }<span class="pl-live-note${v.trip.arrive ? ' is-arrive' : ''}" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel, lang, ui) : ''}
 ${noticeHtml(v, lang)}
+<p class="pl-lastway" role="status">${esc(v.rows.length && (v.status === 'ready' || v.status === 'live') ? lastWayText(v, lang) : '')}</p>
 ${bodyHtml(v, lang, ui)}
 </div>${actionHtml(v, lang, ui)}
 </div>`;
@@ -712,16 +712,18 @@ export class PlanSheetView {
     this.held = false;
     this.steps = v.steps;
     const restore = inside ? focusKeyOf(active, this.el) : null;
-    // The live note is a live region: keep its node so screen readers announce changes to it, not a new region each render.
-    const liveNote = this.el.querySelector<HTMLElement>('.pl-live-note');
+    // The live note and the "last way" line are live regions: keep their nodes so screen readers announce changes to them, not a new region
+    // each render.
+    const regions = ['.pl-live-note', '.pl-lastway'].map(q => [q, this.el.querySelector<HTMLElement>(q)] as const);
     const scroll = this.el.querySelector<HTMLElement>('.pl-scroll')?.scrollTop ?? 0;
     const reopen = openOthers(this.el);
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
-    const fresh = this.el.querySelector<HTMLElement>('.pl-live-note');
-    if (liveNote && fresh) {
-      if (liveNote.textContent !== fresh.textContent) liveNote.textContent = fresh.textContent;
-      liveNote.className = fresh.className;
-      fresh.replaceWith(liveNote);
+    for (const [q, kept] of regions) {
+      const fresh = this.el.querySelector<HTMLElement>(q);
+      if (!kept || !fresh) continue;
+      if (kept.textContent !== fresh.textContent) kept.textContent = fresh.textContent;
+      kept.className = fresh.className;
+      fresh.replaceWith(kept);
     }
     // The rider's place in the list survives the live pass and a tap on an option.
     const panel = this.el.querySelector<HTMLElement>('.pl-scroll');

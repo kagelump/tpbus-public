@@ -1093,15 +1093,15 @@ describe('planSheetHtml', () => {
     gaps: { metro: null, busOnly: false },
     lastStart: null,
   };
-  it('says above the options that they are the last ways there, and when to leave', () => {
+  it('says above the options that they may be the last ways there, and when to leave', () => {
     const at = Date.parse('2026-12-24T23:49:30+08:00');
     const ready = { ...base, status: 'ready' as const, rows: [ROW] };
     const html = (now: boolean, lang: 'en' | 'zh-Hant', ms = at) => planSheetHtml({ ...ready, lastStart: { at: ms, now } }, lang, UI);
-    expect(html(true, 'en')).toContain('Last way there tonight. Leave now.</p><ol class="pl-options"');
-    expect(html(true, 'zh-Hant')).toContain('這是今晚最後能到的走法，請現在出發。');
-    expect(html(false, 'en')).toContain('Last way there tonight. Leave by 23:49.');
-    expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這是今天最後能到的走法，最晚 15:49 出發。');
-    expect(planSheetHtml(ready, 'en', UI)).not.toContain('Last way');
+    expect(html(true, 'en')).toContain('Maybe the last way there tonight. Leave now.</p>');
+    expect(html(true, 'zh-Hant')).toContain('這可能是今晚最後的走法，請現在出發。');
+    expect(html(false, 'en')).toContain('Maybe the last way there tonight. Leave by 23:49.');
+    expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這可能是今天最後的走法，請在 15:49 前出發。');
+    expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
   });
   it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
     const gaps = { metro: 'khh' as const, busOnly: true };

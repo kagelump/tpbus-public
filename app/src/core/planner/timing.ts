@@ -32,8 +32,13 @@ export interface WaitEstimate {
   lastInS?: number;
   /** A live bus the rider reaches with under CATCH_MARGIN_S to spare, or a listed one about to leave: they may miss it. */
   tight?: boolean;
-  /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
+  /**
+   * A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). A bus: when the
+   * day's last is due at this stop by the published hours, near the end of them.
+   */
   lastAt?: number;
+  /** A live bus that may be the last by the published hours (`lastBeside`); `last` when that is sure. */
+  maybeLast?: true;
   /** A scheduled coach: the minutes of the published trip waited for, at each index of its timetable (`Pattern.timetable.seq`). */
   tripAt?: readonly (number | null)[];
   /** By the departures the city lists for the day (core/planner/departures.ts): the bus missed is already left out. */
@@ -460,15 +465,17 @@ export function lastDue(pattern: Pattern, pos: number, at: number): { at: number
 }
 
 /**
- * When the day's last bus is due at a stop (epoch ms), near the end of a route's published hours and up to LAST_LATE_MS after it. Undefined
- * further off, where departures are listed (their waits say which is the last), and where buses are known to run on after it.
+ * What a live bus due at `busAt` is to the day's last by a route's published hours, near the end of them and up to LAST_LATE_MS after:
+ * `lastAt`, when that one is due at the stop (epoch ms), and `maybeLast` when the live one may be it: due within a headway before it, or
+ * later. Nothing further off, where departures are listed (their waits say which is the last), and where buses are known to run on.
  */
-export function lastBusNear(pattern: Pattern, pos: number, at: number): number | undefined {
-  if (pattern.rail || pattern.timetable) return undefined;
+export function lastBeside(pattern: Pattern, pos: number, at: number, busAt: number): Pick<WaitEstimate, 'lastAt' | 'maybeLast'> {
+  if (pattern.rail) return {};
   const w = headwayWait(pattern, pos, at, { anyLeft: true });
-  if (w) return w.listed ? undefined : w.lastAt;
-  const due = lastDue(pattern, pos, at);
-  return due?.last && at - due.at <= LAST_LATE_MS ? due.at : undefined;
+  const due = w ? null : lastDue(pattern, pos, at);
+  const lastAt = w ? w.lastAt : due?.last && at - due.at <= LAST_LATE_MS ? due.at : undefined;
+  if (lastAt === undefined) return {};
+  return { lastAt, ...(busAt >= lastAt - (w?.headwayS ?? LAST_BUS_NEAR_S) * 1000 ? { maybeLast: true as const } : {}) };
 }
 
 /**

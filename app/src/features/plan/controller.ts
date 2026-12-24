@@ -89,6 +89,8 @@ export const LEAVE_NOW_SNAP_MS = 5 * 60_000;
 export const MOVED_M = 150;
 /** On return to the app, a depart-now plan older than this is planned again. */
 export const RESUME_REPLAN_MS = 60_000;
+/** "Leave now" or "Leave by 23:55" is out of date this long after that time. */
+const LAST_START_SHOWN_MS = 60_000;
 
 export interface PlanTrip {
   from: PlanEndpoint | null;
@@ -816,12 +818,18 @@ export class PlanController {
     return true;
   }
 
+  /** Counts the searches for the last start; the newest one's answer counts. Its line goes a minute after the time it names. */
+  private lastSearch = 0;
+  private lastTimer: ReturnType<typeof setTimeout> | undefined;
+
   /** Whether the plan shown is the night's last way there, by planning again for a few minutes later: each plan is a slice of its own. */
   private async findLastStart(p: Plan): Promise<void> {
     const last = this.last;
+    const mine = ++this.lastSearch;
+    clearTimeout(this.lastTimer);
     if (!last || last.arrive || !mayBeLast(p.itineraries)) return;
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
-    const shown = () => this.s.get().plan === p && this.last === last;
+    const shown = () => mine === this.lastSearch && this.s.get().plan === p && this.last === last;
     const { net, walks } = this.planning(last.req.departAt);
     const at = await lastStart(last.req.departAt, async departAt => {
       await pause();
@@ -830,6 +838,9 @@ export class PlanController {
     if (!shown()) return;
     const v = this.s.get();
     this.s.set({ ...v, lastStart: at === null ? null : { at, now: v.trip.departAt === null && at === last.req.departAt } });
+    if (at === null) return;
+    const passed = () => shown() && this.s.set({ ...this.s.get(), lastStart: null });
+    this.lastTimer = setTimeout(passed, Math.max(0, at - this.d.now()) + LAST_START_SHOWN_MS);
   }
 
   private cityOf(end: ResolvedEnd | null): string | null {

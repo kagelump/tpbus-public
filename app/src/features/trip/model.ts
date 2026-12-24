@@ -376,10 +376,10 @@ export function tripView(
       const next = tight ? nextOf(leg, r) : null;
       const nextClock = next && taipeiClock(next.at);
       const own = leg?.kind === 'bus' && r.routeId === leg.routeId && r.direction === leg.direction;
-      const untimed = r.time.kind === 'none' || r.time.kind === 'every';
+      const untimed = r.time.kind === 'none' || r.time.kind === 'every' || !!r.byHours;
       const closing = own && untimed && ctx.now !== undefined ? closingWords(leg, index, lang, ctx.now, false) : '';
       const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
-      if (r.lastAt !== undefined && !after.later && !closing) after.later = lastBusText(r.lastAt, lang);
+      if (!after.later && !closing) after.later = lastBusText(r.lastAt, r.maybeLast, lang) || undefined;
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,

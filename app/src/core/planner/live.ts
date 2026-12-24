@@ -11,7 +11,7 @@ import { stopsNear, type TransitNetwork } from './network';
 import type { Itinerary } from './router';
 import { RAIL_PREFIX } from './rail';
 import { NIGHT_END_MIN } from './departures';
-import { headwayWait, lastBusNear, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
+import { headwayWait, lastBeside, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
@@ -94,14 +94,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
     }
     const waitS = (busAt - readyAt) / 1000;
-    // Nothing sure says that this one is the last; when that one is due is known all the same.
-    const lastAt = a.last ? undefined : lastBusNear(pattern, pos, readyAt);
     return {
       waitS,
       source: 'live',
       ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}),
-      ...(a.last ? { last: true } : {}),
-      ...(lastAt !== undefined ? { lastAt } : {}),
+      ...(a.last ? { last: true } : lastBeside(pattern, pos, readyAt, busAt)),
     };
   };
 }

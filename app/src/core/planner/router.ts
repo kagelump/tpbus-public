@@ -175,6 +175,8 @@ export interface BusLeg {
   closing?: Closing;
   /** When the day's last bus is due at the boarding stop (epoch ms), near the end of service: the latest of the routes that do the ride. */
   lastBusAt?: number;
+  /** The live bus waited for may be that one (`WaitEstimate.maybeLast`). */
+  maybeLast?: true;
   /** Other routes from the same boarding stop to the same get-off stop ("也可搭"), by route id; absent when there are none. */
   alsoRoutes?: Id[];
 }
@@ -281,6 +283,7 @@ interface RideParent {
   last?: true;
   guess?: true;
   closing?: Closing;
+  maybeLast?: true;
   lastAt?: number;
   /** The published trip ridden (`WaitEstimate.tripAt`). */
   tripAt?: readonly (number | null)[];
@@ -825,6 +828,7 @@ function raptor(
             guess: w.guess,
             closing: w.closing,
             lastAt: w.lastAt,
+            maybeLast: w.maybeLast,
             tripAt: w.tripAt,
           };
         }
@@ -942,8 +946,8 @@ function alsoRoutes(
   wait: WaitProvider,
   readyAt: number,
   rides: number,
-  { closing, lastAt }: Pick<WaitEstimate, 'closing' | 'lastAt'>,
-): Pick<BusLeg, 'alsoRoutes' | 'closing' | 'lastBusAt'> {
+  { closing, lastAt, maybeLast }: Pick<WaitEstimate, 'closing' | 'lastAt' | 'maybeLast'>,
+): Pick<BusLeg, 'alsoRoutes' | 'closing' | 'lastBusAt' | 'maybeLast'> {
   const own = net.patterns[ridden]!.routeId;
   const out: Id[] = [];
   for (let e = net.patternsAt[board]!; e < net.patternsAt[board + 1]!; e++) {
@@ -958,14 +962,18 @@ function alsoRoutes(
         if (w) out.push(p.routeId);
         if (w && !w.closing) closing = undefined;
         // One that runs on, or may, leaves no last bus to name.
-        if (w && lastAt !== undefined) lastAt = w.lastAt === undefined ? undefined : Math.max(lastAt, w.lastAt);
+        if (w && lastAt !== undefined) {
+          const end = w.last ? readyAt + w.waitS * 1000 : w.lastAt;
+          if (end === undefined || end > lastAt) maybeLast = undefined;
+          lastAt = end && Math.max(lastAt, end);
+        }
         break;
       }
   }
   return {
     ...(out.length ? { alsoRoutes: out } : {}),
     ...(closing ? { closing } : {}),
-    ...(lastAt !== undefined ? { lastBusAt: lastAt } : {}),
+    ...(lastAt !== undefined ? { lastBusAt: lastAt, ...(maybeLast ? { maybeLast } : {}) } : {}),
   };
 }
 
@@ -976,8 +984,8 @@ export function othersFor(
   wait: WaitProvider,
   readyAt: number,
   rides: number,
-  own: Pick<WaitEstimate, 'closing' | 'lastAt'>,
-): Pick<BusLeg, 'alsoRoutes' | 'closing' | 'lastBusAt'> {
+  own: Pick<WaitEstimate, 'closing' | 'lastAt' | 'maybeLast'>,
+): Pick<BusLeg, 'alsoRoutes' | 'closing' | 'lastBusAt' | 'maybeLast'> {
   const [board, alight] = [net.indexOf.get(l.from.locationId), net.indexOf.get(l.to.locationId)];
   const ridden = net.patterns.findIndex(p => p.routeId === l.routeId && p.direction === l.direction);
   return board === undefined || alight === undefined || ridden < 0 ? {} : alsoRoutes(net, ridden, board, alight, wait, readyAt, rides, own);

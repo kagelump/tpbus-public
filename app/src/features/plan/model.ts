@@ -69,8 +69,8 @@ export type RideWhen =
   | { kind: 'sched'; min: number; clock: string; tight?: true }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
   | { kind: 'last'; clock: string; soon: boolean }
-  /** The same for a bus: the day's last is due at the stop about `clock`, by the route's published hours. */
-  | { kind: 'lastBus'; clock: string; soon: boolean };
+  /** The same for a bus: the day's last is due at the stop about `clock`, by the route's published hours. `every`: others are due before it, this often. */
+  | { kind: 'lastBus'; clock: string; soon: boolean; every?: number };
 
 /** The ride primitive: which buses (the planned route first, then interchangeable ones), their colour, and when. */
 export interface Ride {
@@ -254,7 +254,14 @@ export function rideOf(
           }
         : { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
   else if (l.lastBusAt !== undefined && l.maxWaitS !== undefined)
-    when = { kind: 'lastBus', clock: taipeiClock(l.lastBusAt), soon: l.lastBusAt - l.readyAt <= LAST_SOON_MS };
+    when = {
+      kind: 'lastBus',
+      clock: taipeiClock(l.lastBusAt),
+      soon: l.lastBusAt - l.readyAt <= LAST_SOON_MS,
+      ...(l.headwayS !== undefined && l.lastBusAt - l.readyAt >= l.headwayS * 1000
+        ? { every: Math.max(1, Math.round(l.headwayS / 60)) }
+        : {}),
+    };
   else if (l.headwayS !== undefined) when = { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) };
   // No longest wait: not a frequency or a guess, but the day's first bus, by the route's published hours.
   else if (l.maxWaitS === undefined) when = { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
@@ -348,7 +355,8 @@ export function rideSpoken(r: Ride, lang: Lang): string {
             : w.kind === 'last'
               ? tr(lang, `，末班車 ${w.clock}`, `, last train ${w.clock}`)
               : w.kind === 'lastBus'
-                ? tr(lang, `，末班公車約 ${w.clock} 到站`, `, last bus about ${w.clock}`)
+                ? (w.every ? tr(lang, `，約每 ${w.every} 分一班`, `, about every ${w.every} min`) : '') +
+                  tr(lang, `，末班公車約 ${w.clock} 到站`, `, last bus about ${w.clock}`)
                 : w.kind === 'sched'
                   ? (w.min < 1
                       ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
@@ -615,8 +623,14 @@ export function optionRow(
   const buses = busesOf(it);
   // "Best" beside "might miss it", or beside a time nobody knows, would contradict itself. A listed bus they may miss takes no label at
   // all: the card says so in its place (view.ts optionHtml).
-  const closing = busesOf(it).find(l => l.kind === 'bus' && l.closing);
-  const closingText = closing?.kind === 'bus' ? closingWords(closing, index, lang, it.departAt) : '';
+  const closing = buses.find(l => l.kind === 'bus' && l.closing);
+  const maybe = buses.find(l => l.kind === 'bus' && l.maybeLast);
+  const closingText =
+    closing?.kind === 'bus'
+      ? closingWords(closing, index, lang, it.departAt)
+      : maybe?.kind === 'bus'
+        ? tr(lang, `${routeName(index, maybe.routeId, lang)} 可能是末班`, `${routeName(index, maybe.routeId, lang)} may be the last bus`)
+        : '';
   if (open || closes(it)) best = false;
   if (mayMiss(it)) {
     best = false;
@@ -871,9 +885,13 @@ export function laterText(l: Later, lang: Lang, further = false): string {
   return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
 
-/** Beside a live time: when the day's last bus is due at the stop. '' far from the end of service. */
-export const lastBusText = (at: number | undefined, lang: Lang): string =>
-  at === undefined ? '' : tr(lang, `末班約 ${taipeiClock(at)}`, `Last bus ~${taipeiClock(at)}`);
+/** Beside a live time near the end of service: that this may be the last bus, or when that one is due at the stop. '' further off. */
+export const lastBusText = (at: number | undefined, maybeLast: true | undefined, lang: Lang): string =>
+  maybeLast
+    ? tr(lang, '可能是末班', 'May be the last bus')
+    : at === undefined
+      ? ''
+      : tr(lang, `末班約 ${taipeiClock(at)}`, `Last bus about ${taipeiClock(at)}`);
 
 export function optionSteps(
   it: Itinerary,
@@ -978,7 +996,11 @@ export function optionSteps(
     // Beside a time only: a frequency, or a wait nobody can say, has no bus for these to come after.
     // Nor under the day's last bus.
     const after = l.kind === 'bus' && ride.when && !l.last && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
-    const later = after ? laterText(after, lang) : l.kind === 'bus' && l.wait === 'live' && ride.when ? lastBusText(l.lastBusAt, lang) : '';
+    const later = after
+      ? laterText(after, lang)
+      : l.kind === 'bus' && l.wait === 'live' && ride.when
+        ? lastBusText(l.lastBusAt, l.maybeLast, lang)
+        : '';
     const closing = l.kind === 'bus' ? closingWords(l, index, lang, it.departAt) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
