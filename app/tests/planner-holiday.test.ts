@@ -50,6 +50,10 @@ describe('holidayUnsure', () => {
     // Tainan's timetable speaks of holidays throughout: no mark means that the weekday already says it.
     expect(unsure([bus(DAY, 'timetable', 'tnn:R0')], coach(undefined, 'tnn:R0'))).toBe(false);
     expect(unsure([bus(DAY, 'guess' as WaitSource, 'tnn:R0')], pattern({}, 'tnn:R0'))).toBe(true);
+    const tt = (headways: object[]) =>
+      ({ timetable: { tt: { trips: [], headways, noService: [] }, seq: new Int32Array(1) } }) as unknown as Partial<Pattern>;
+    expect(unsure([bus(DAY, 'guess' as WaitSource, 'tnn:R0')], pattern(tt([]), 'tnn:R0'))).toBe(true); // an empty timetable says nothing
+    expect(unsure([bus(DAY)], pattern(tt([{ hol: 1 }])))).toBe(false);
   });
   it('is true when any ride of any option is one', () => {
     const net = { patterns: [pattern({}, 'tpe:950'), pattern({}, 'tpe:208')] };

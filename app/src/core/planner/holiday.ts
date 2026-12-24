@@ -16,7 +16,7 @@ const serviceDay = (at: number): number => taipeiDayNumber(at - NIGHT_END_MIN * 
 function says(p: Pattern | undefined, day: number): boolean {
   if (p?.departures?.forDate && p.departures.dayAt === onDay(day, 0)) return true;
   const tt = p?.timetable?.tt;
-  return !!tt && (p.routeId.startsWith('tnn:') || [...tt.trips, ...tt.headways].some(t => t.hol !== undefined));
+  return !!tt && [...tt.trips, ...tt.headways].some(t => p.routeId.startsWith('tnn:') || t.hol !== undefined);
 }
 
 /** Whether one of the trips rides, on a public holiday, a bus that is neither live nor known to run that day. `net`: timed for that day. */
