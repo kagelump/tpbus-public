@@ -5,6 +5,7 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 
 interface HapticsPlugin {
   impact(options: { style: 'LIGHT' | 'MEDIUM' | 'HEAVY' }): Promise<void>;
+  vibrate(options: { duration: number }): Promise<void>;
 }
 
 let plugin: HapticsPlugin | null | undefined;
@@ -22,6 +23,12 @@ function hapticsPlugin(): HapticsPlugin | null {
 export function haptic(): void {
   const p = hapticsPlugin();
   if (p) void p.impact({ style: 'LIGHT' }).catch(() => {});
+}
+
+/** One vibration to be noticed by, for something the rider must act on now. */
+export function buzz(): void {
+  const p = hapticsPlugin();
+  if (p) void p.vibrate({ duration: 600 }).catch(() => {});
 }
 
 /** Tests only: forget the cached plugin lookup. */

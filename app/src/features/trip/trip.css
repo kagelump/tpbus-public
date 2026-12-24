@@ -202,6 +202,11 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-weight: 600;
   color: #2b3238;
 }
+#trip-sheet .tp-note.is-past {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
 #trip-sheet .tp-rows {
   list-style: none;
   margin: 0;

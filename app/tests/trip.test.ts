@@ -12,6 +12,7 @@ import {
   armedReady,
   armTrip,
   currentBus,
+  patternOf,
   remainingLegs,
   tripActivate,
   startTrip,
@@ -23,6 +24,8 @@ import {
   type TripFix,
   type TripState,
 } from '../src/core/trip/trip';
+import { beyondEnd } from '../src/core/trip/past';
+import { distM } from '../src/core/geo';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const LAT0 = 25,
@@ -90,6 +93,9 @@ const NETS = {
 const T0 = Date.UTC(2026, 11, 11, 3, 0); // 11:00 Taipei, a Friday: off-peak
 
 const fix = (x: number, t: number, accuracy = 8): TripFix => ({ ...at(x), at: t, accuracy });
+
+/** Metres east of S3. */
+const distOf = (s: TripState) => distM(at(1500).lat, at(1500).lon, s.last!.lat, s.last!.lon);
 
 function tripTo(destX: number, fromX = -200): TripState {
   const p = plan(NET, { from: at(fromX), to: at(destX), departAt: T0 });
@@ -203,6 +209,96 @@ describe('trip stages', () => {
     s = tripFix(s, fix(2140, t + 60_000), NET);
     expect(s.stage).toBe('arrived');
     expect(remainingLegs(s)).toEqual([]);
+  });
+
+  describe('past the get-off stop', () => {
+    // Off at S3 (1500), with S4 and S5 after it on the route.
+    const riding = () => {
+      const s = tripBoarded(tripFix(tripTo(2150, -5), fix(-5, T0), NET), {
+        routeId: 'tpe:A',
+        direction: 0,
+        boarding: 0,
+        alighting: 3,
+        vehicle: null,
+      });
+      const legs = s.itinerary.legs.map(l => (l.kind === 'bus' ? { ...l, to: { ...l.to, ...at(1500), locationId: 'tpe:S3' } } : l));
+      return { ...s, itinerary: { ...s.itinerary, legs } } as TripState;
+    };
+    /** From `from` metres along at `mps`, a position every `every` seconds. */
+    const go = (
+      s: TripState,
+      from: number,
+      mps: number,
+      seconds: number,
+      o: { every?: number; accuracy?: number; noise?: number; after?: number } = {},
+    ) => {
+      const { every = 1, accuracy = 8, noise = 0, after = 0 } = o;
+      const out: TripState[] = [];
+      let seed = 7;
+      const jump = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 2 * noise;
+      const t = s.last!.at + after;
+      for (let k = every; k <= seconds; k += every) out.push((s = tripFix(s, fix(from + mps * k + jump(), t + k * 1000, accuracy), NET)));
+      return out;
+    };
+    const toStop = () => go(riding(), 0, 8, 186).at(-1)!;
+
+    it('a bus that drives on: past it for sure after 150 m, with the next stop and the way back, also at the next light', () => {
+      expect(toStop()).toMatchObject({ stage: 'getOff', past: null });
+      const on = go(toStop(), 1488, 8, 60);
+      const sure = on.find(s => s.past?.sure)!;
+      expect(distOf(sure)).toBeGreaterThan(145);
+      expect(distOf(sure)).toBeLessThan(200);
+      expect(sure).toMatchObject({ stage: 'getOff', past: { next: { pos: 4 } } });
+      expect(sure.past!.next!.backM).toBeCloseTo(500, -1);
+      expect(stopsLeft(sure)).toBe(0);
+      const light = go(sure, 1660, 0, 60).at(-1)!;
+      expect([light.stage, light.past?.sure]).toEqual(['getOff', true]);
+      expect(on.at(-1)!.past).toMatchObject({ sure: true });
+      // Past S4: the next is S5, the last one.
+      expect(go(light, 1660, 8, 60).at(-1)!.past!.next).toMatchObject({ pos: 5 });
+    });
+    it('a phone locked meanwhile: past it at once or within seconds, for sure once it has seen the bus drive', () => {
+      const asleep = go(riding(), 0, 8, 60).at(-1)!;
+      const on = go(asleep, 2100, 8, 20, { after: 5 * 60_000 });
+      expect(on.findIndex(s => s.past)).toBeLessThan(6);
+      expect(on.find(s => s.past)!.past!.sure).toBe(false);
+      expect(on.at(-1)).toMatchObject({ stage: 'getOff', past: { sure: true, next: { pos: 5 } } });
+      // A short silence cannot have hidden it.
+      expect(go(asleep, 2100, 8, 20).some(s => s.past)).toBe(false);
+    });
+    it('poor positions say it only as "past your stop", and back at the stop it is no longer behind', () => {
+      const poor = go(toStop(), 1488, 8, 40, { accuracy: 28 });
+      expect(poor.at(-1)!.past).toBeTruthy();
+      const none = go(toStop(), 1488, 8, 40, { accuracy: 60 });
+      expect(none.some(s => s.past)).toBe(false);
+      const sure = go(toStop(), 1488, 8, 40).at(-1)!;
+      expect(go(sure, 1800, -8, 38).at(-1)!.past).toBeNull();
+    });
+    it('a rider who walks on got off, also with a position every second that jumps', () => {
+      for (const every of [1, 2, 5])
+        for (const noise of [0, 2, 5]) {
+          const walk = go(toStop(), 1500, 1.35, 90, { every, noise });
+          expect(walk.some(s => s.past?.sure)).toBe(false);
+          expect(walk.find(s => s.stage === 'finalWalk')).toBeTruthy();
+        }
+    });
+    it('carried past, the ride ends with a walk, not with a long light', () => {
+      const sure = go(toStop(), 1488, 8, 40).at(-1)!;
+      const held = go(sure, 1808, 0, 80).at(-1)!;
+      expect(held.stage).toBe('getOff');
+      const off = go(held, 1808, -1.35, 90);
+      expect(off.at(-1)!.stage).toBe('finalWalk');
+      expect(off.at(-1)!.past).toBeNull();
+    });
+    it('a way back that comes near the road before the stop says nothing', () => {
+      // M: out along the street, and back 200 m beside it. Off at M3 (2000), asleep, seen near both legs.
+      const f = { ...at(1900, 100), at: T0, accuracy: 5 };
+      const net = NETS.bend;
+      const m = patternOf(net, 'tpe:M', 0)!;
+      expect(beyondEnd(net, m, 0, 3, { ...f, ...at(2600) })).toMatchObject({ next: { pos: 4 } });
+      expect(beyondEnd(net, m, 0, 3, { ...f, ...at(700, 110) })).toBeNull();
+      expect(beyondEnd(net, m, 0, 9, { ...f, ...at(0, 1200) })).toBeNull(); // the route's end
+    });
   });
 
   it('approaching a stop is not reaching it: no early "get off next"', () => {

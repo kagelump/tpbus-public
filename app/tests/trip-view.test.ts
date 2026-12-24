@@ -183,6 +183,56 @@ describe('tripView', () => {
     expect(v.now.strip.at(-1)).toBe('getOff');
   });
 
+  describe('past the get-off stop', () => {
+    const index = {
+      ...INDEX,
+      locations: { ...INDEX.locations, 'tpe:N': { id: 'tpe:N', name: '台泥大樓', address: '', bearing: '', lat: 25.034, lon: 121.5 } },
+      sequences: { 'tpe:R1:0': Array.from({ length: 11 }, () => ({ locationId: 'tpe:N', name: '台泥大樓' })) },
+    } as unknown as StaticIndex;
+    const show = (past: TripState['past'], lang: 'en' | 'zh-Hant', lat = 25.0318) => {
+      const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+      const last = { lat, lon: 121.5, at: T, accuracy: 8 };
+      const s: TripState = { ...base, stage: 'getOff', onBus, reached: 8, past: past!, last };
+      const v = tripView(s, [], index, lang, { alert: { on: true, text: 'We’ll alert you before your stop' } });
+      if (v.now.kind !== 'getOff') throw new Error(v.now.kind);
+      const html = tripSheetHtml(v, lang);
+      expect(html).toContain('data-act="again"');
+      expect([v.arrive, v.alert ?? null, v.now.strip]).toEqual(['', null, ['passed', 'getOff', 'here']]);
+      return [v.now.title, v.now.past!.note, tripAwayHtml(v, lang).match(/tp-msg">([^<]*)/)![1], html.match(/tp-again"[^>]*>([^<]*)/)![1]];
+    };
+    it('for sure: where to get off, and the walk back', () => {
+      const next = { pos: 9, backM: 600 };
+      expect(show({ sure: true, next }, 'zh-Hant')).toEqual([
+        '已過站：信義敦化路口',
+        '請在下一站「台泥大樓」下車，走回去約 10 分',
+        '已過站',
+        '規劃回去的路',
+      ]);
+      expect(show({ sure: true, next }, 'en')).toEqual([
+        'You’ve passed 信義敦化路口',
+        'Get off at the next stop, 台泥大樓. About 10 min walk back.',
+        'Passed your stop',
+        'Plan the way back',
+      ]);
+    });
+    it('too far to walk back, or no stop left', () => {
+      const far = { pos: 9, backM: 1800 };
+      expect(show({ sure: true, next: far }, 'zh-Hant')[1]).toBe('請在下一站「台泥大樓」下車，離 信義敦化路口 約 1.8 公里');
+      expect(show({ sure: true, next: far }, 'en')[1]).toBe('Get off at the next stop, 台泥大樓. About 1.8 km from 信義敦化路口.');
+      expect(show({ sure: true, next: null }, 'en')[1]).toBe('Get off as soon as you can');
+      expect(show({ sure: true }, 'en')[1]).toBe('Get off at the next stop');
+    });
+    it('on the bus or on foot, nobody knows: words true of both', () => {
+      expect(show({ sure: false }, 'en')).toEqual([
+        'You’re past your stop',
+        'About 200 m back to 信義敦化路口',
+        'You’re past your stop',
+        'Plan the way back',
+      ]);
+      expect(show({ sure: false }, 'zh-Hant').slice(0, 2)).toEqual(['已過下車站', '走回 信義敦化路口 約 200 m']);
+    });
+  });
+
   it('distances are approximate', () => {
     expect([distanceText(87), distanceText(312), distanceText(980), distanceText(1234)]).toEqual(['~90 m', '~300 m', '~1.0 km', '~1.2 km']);
   });

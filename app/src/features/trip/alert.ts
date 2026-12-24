@@ -470,6 +470,8 @@ export class TripAlert {
   follow(s: TripState, was: TripState | null = null): TripState {
     const at = this.place(s),
       leg = currentBus(s);
+    // Seen past the stop: the alert's last word is from before it.
+    if (s.past) return s;
     if (!at || !leg || (at.passed === null && !at.alerted)) return s;
     const { routeId, direction, boarding, alighting } = leg;
     // No vehicle: the bus feed may still name another bus of the ride (core/trip `tripBoarded`), and the alert then moves to it.
