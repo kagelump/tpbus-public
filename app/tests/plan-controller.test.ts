@@ -87,6 +87,27 @@ describe('a public holiday', () => {
     expect(await on(Date.UTC(2026, 11, 25, 2, 0))).toBe(true);
     expect(await on(Date.UTC(2026, 11, 24, 2, 0))).toBe(false);
   });
+  it("goes by the ride's own day for the first bus of a holiday morning", async () => {
+    const eve = Date.UTC(2026, 11, 24, 15, 30); // Thursday 23:30 in Taipei
+    const said = async (tonight: 'weekly' | 'operator-plan', morning: 'weekly' | 'operator-plan') => {
+      const idx = { ...index(), routeIdByPath: { 'tpe:P1': 'tpe:R' } };
+      const items = ['05:30', '22:00'].map(time => ({ kind: 'departure' as const, time, last: false }));
+      const days = (source: 'weekly' | 'operator-plan'): CityDays => ({ tpe: new Map([[1, [{ source, items }]]]) });
+      const c = controller(
+        {
+          index: () => idx,
+          online: () => false,
+          departures: async ({ at }) => days(at < Date.UTC(2026, 11, 24, 16) ? tonight : morning),
+        },
+        { now: eve },
+      );
+      await c.start(TRIP);
+      await vi.waitFor(() => expect(c.view.get().first).not.toBeNull());
+      return c.view.get().holidayUnsure;
+    };
+    expect(await said('operator-plan', 'weekly')).toBe(true);
+    expect(await said('weekly', 'operator-plan')).toBe(false);
+  });
 });
 
 describe('the last way there', () => {

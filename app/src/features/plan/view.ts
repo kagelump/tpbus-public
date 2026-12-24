@@ -417,7 +417,7 @@ const gapText = ({ metro, busOnly }: PlanView['gaps'], lang: Lang): string => {
 /** Above the options, or the first departure of the morning. */
 const holidayHtml = (v: PlanView, lang: Lang): string =>
   v.holidayUnsure
-    ? `<p class="pl-gap">${tr(lang, '國定假日，部分公車可能減班或停駛。', 'Public holiday: some buses may run less often or not at all.')}</p>`
+    ? `<p class="pl-holiday">${tr(lang, '國定假日，部分公車可能減班或停駛。', 'Public holiday: some buses may run less often or not at all.')}</p>`
     : '';
 
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {

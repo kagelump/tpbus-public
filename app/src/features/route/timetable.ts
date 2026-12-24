@@ -198,7 +198,7 @@ export function timetableHtml(branches: readonly BranchTimetable[], lang: Lang, 
   // The weekly tables go by the weekday and do not say what a holiday runs; the operators' plan and one-date rows are for the date itself.
   const unsure = isPublicHoliday(taipeiDayNumber(now)) && branches.some(b => b.days.some(d => d.source === 'weekly'));
   const holiday = unsure
-    ? `<p class="rd-tt-holiday">${tr(lang, '今天是國定假日，班次可能較少或停駛。', 'Today is a public holiday: buses may run less often or not at all.')}</p>`
+    ? `<p class="rd-tt-holiday">${tr(lang, '今天是國定假日，可能減班或停駛。', 'Today is a public holiday: buses may run less often or not at all.')}</p>`
     : '';
   const nowMin = taipeiMinutes(now);
   const groups = branches

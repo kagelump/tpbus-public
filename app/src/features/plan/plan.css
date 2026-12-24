@@ -599,6 +599,14 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 15px;
   font-weight: 700;
 }
+/* The options may not keep these times on a public holiday. */
+#plan-sheet .pl-holiday {
+  margin: 0;
+  text-wrap: balance;
+  color: #8a5a00;
+  font-size: 13px;
+  font-weight: 700;
+}
 #plan-sheet .pl-lastway:empty {
   display: none;
 }

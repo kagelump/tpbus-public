@@ -885,7 +885,10 @@ export class PlanController {
       optionGone: v.optionGone || (gone && !hold),
       withMetro: !!this.net?.metro,
       gaps: planGaps(this.cityOf(v.from), this.cityOf(v.to)),
-      holidayUnsure: holidayUnsure(first ? [first.itinerary] : itineraries, this.plannedOn),
+      // The first ride of the morning was found on its own day's departures.
+      holidayUnsure: first
+        ? holidayUnsure([first.itinerary], this.planning(first.leaveAt).net)
+        : holidayUnsure(itineraries, this.plannedOn),
       // The one found for the plan before stays until this one's is in.
       lastStart: mayBeLast(p.itineraries) ? v.lastStart : null,
     });
