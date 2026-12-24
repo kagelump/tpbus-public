@@ -76,6 +76,33 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
   });
 }
 
+describe('the last way there', () => {
+  /** Leaving at `T0` + `min`, with the route's last bus 25 minutes after `T0`. */
+  const ending = (clock: { now: number }) => {
+    const idx = index();
+    idx.routes['tpe:R']!.service = { 0: { ...ALL_DAY, last: '10:25' } };
+    return controller({ index: () => idx, online: () => false }, clock);
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('stays on screen, and turns from "leave by" to "leave now" when that time comes', async () => {
+    const clock = { now: T0 };
+    const c = ending(clock);
+    void c.start(TRIP);
+    await vi.advanceTimersByTimeAsync(2000);
+    const { lastStart } = c.view.get();
+    expect(lastStart).toMatchObject({ now: false });
+    expect(lastStart!.at).toBeGreaterThan(T0);
+    clock.now = lastStart!.at;
+    await vi.advanceTimersByTimeAsync(lastStart!.at - T0);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+    clock.now += 10 * 60_000;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+  });
+});
+
 /**
  * Another city, no headways and no timetables: route 79 A→C, then 305 C→E, the only way there; and routes nobody would ride from A
  * (`idle` of them, off the other way).
@@ -1091,7 +1118,18 @@ describe('planSheetHtml', () => {
     fareSummary: null,
     withMetro: false,
     gaps: { metro: null, busOnly: false },
+    lastStart: null,
   };
+  it('says above the options that they may be the last ways there, and when to leave', () => {
+    const at = Date.parse('2026-12-24T23:49:30+08:00');
+    const ready = { ...base, status: 'ready' as const, rows: [ROW] };
+    const html = (now: boolean, lang: 'en' | 'zh-Hant', ms = at) => planSheetHtml({ ...ready, lastStart: { at: ms, now } }, lang, UI);
+    expect(html(true, 'en')).toContain('Maybe the last way there tonight. Leave now.</p>');
+    expect(html(true, 'zh-Hant')).toContain('這可能是今晚最後的走法，請現在出發。');
+    expect(html(false, 'en')).toContain('Maybe the last way there tonight. Leave by 23:49.');
+    expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這可能是今天最後的走法，請在 15:49 前出發。');
+    expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
+  });
   it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
     const gaps = { metro: 'khh' as const, busOnly: true };
     const at = (hhmm: string) => ({ ...UI, now: Date.parse(`2026-12-09T${hhmm}:00+08:00`) });

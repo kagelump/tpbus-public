@@ -9,7 +9,7 @@ import { CATCH_MARGIN_S } from '../../core/planner/live';
 import { busAt, type BusRow, type BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import type { Later } from '../../core/planner/later';
-import { closingWords, dayChip, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
+import { closingWords, dayChip, lastBusText, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { RideLeft } from '../../core/trip/ride-left';
@@ -376,9 +376,10 @@ export function tripView(
       const next = tight ? nextOf(leg, r) : null;
       const nextClock = next && taipeiClock(next.at);
       const own = leg?.kind === 'bus' && r.routeId === leg.routeId && r.direction === leg.direction;
-      const untimed = r.time.kind === 'none' || r.time.kind === 'every';
+      const untimed = r.time.kind === 'none' || r.time.kind === 'every' || !!r.byHours;
       const closing = own && untimed && ctx.now !== undefined ? closingWords(leg, index, lang, ctx.now, false) : '';
       const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
+      if (!after.later && !closing) after.later = lastBusText(r.lastAt, r.maybeLast, lang) || undefined;
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
