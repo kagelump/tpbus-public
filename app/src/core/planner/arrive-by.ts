@@ -91,13 +91,13 @@ export function leaveAt(it: Itinerary, departAt: number, net: TransitNetwork, wa
       ...(w.headwayS !== undefined ? { headwayS: w.headwayS } : {}),
     };
     if (ride.kind === 'bus') {
-      const { guess: _g, tight: _t, last: _z, closing: _c, alsoRoutes: _a, ...bus } = ride;
+      const { guess: _g, tight: _t, last: _z, closing: _c, lastBusAt: _b, maybeLast: _n, alsoRoutes: _a, ...bus } = ride;
       legs.push({
         ...bus,
         ...times,
         ...(w.last ? { last: true as const } : {}),
         ...(w.guess ? { guess: true as const } : {}),
-        ...othersFor(net, ride, wait, at, rides, w.closing),
+        ...othersFor(net, ride, wait, at, rides, w),
       });
     } else {
       const { lastTrainAt: _l, ...train } = ride;

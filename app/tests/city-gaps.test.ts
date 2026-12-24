@@ -140,9 +140,10 @@ describe('a last bus that may have passed, with no timetable to go by', () => {
       "92's last bus leaves at 22:45. It may have passed by the time you get there.",
     );
   });
-  it('before it leaves its first stop, only that it is the last', () => {
+  it('before it leaves its first stop, only when the last one is due at the stop', () => {
     const [o] = presentPlan(plan(one.net, { from: lonOf(0), to: lonOf(8000), departAt: taipei('22:35') }), one.index, 'en').options;
-    expect(o!.row.closingText).toBe("92's last bus leaves at 22:45.");
+    expect(o!.row.closingText).toBeUndefined();
+    expect(o!.row.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { when: { kind: 'lastBus', clock: '22:45' } } });
   });
   it('goes below a way without one that arrives up to half an hour later, which it does not hide', () => {
     // From a stop 300 m off, a longer way, with its last bus still far off.
