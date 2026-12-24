@@ -73,8 +73,12 @@
 body:has(#compass:not([hidden])) #trip-pill.is-away {
   right: calc(env(safe-area-inset-right) + 66px);
 }
-body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away {
+body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away,
+body:has(#plan-picker.is-map:not([hidden])) #trip-pill.is-away {
   display: none;
+}
+#trip-pill.is-away.is-covered {
+  visibility: hidden;
 }
 #trip-pill.is-away .tp-dest {
   min-height: 44px;
