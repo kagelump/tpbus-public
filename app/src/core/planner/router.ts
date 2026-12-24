@@ -73,6 +73,8 @@ export interface PlanOptions {
   walks?: PlannerWalks;
   /** Only the way that arrives soonest is wanted (core/planner/first.ts): no search for a bus about to leave or a shorter walk. */
   soonest?: boolean;
+  /** Leave out the direct bus of unknown times that stands beside a long wait (GUESS_BESIDE_S): one to be on time with is not guessed. */
+  noGuessBeside?: boolean;
   /**
    * Only the way with these rides, by their stops, however much sooner another or the walk would be (a trip under way: the one its rider
    * picked). `elsewhere`: its first route may also be boarded at another of its stops.
@@ -552,6 +554,8 @@ const SAME_BUS_S = 30;
  * traffic) for a bus due later at the second stop, or up to this again for one due sooner: on a longer way round it is another bus.
  */
 const SAME_LIVE_BUS_S = 90;
+/** A live bus further off than this many times the ride from the stop before has not passed that one yet (rides are slower in traffic). */
+const STILL_TO_COME = 1.5;
 
 /** A bus the rider may just miss is worth showing beside the options they can count on when it arrives this much sooner than every ride. */
 const LEAVING_GAIN_S = 60 * 60;
@@ -638,7 +642,19 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     };
     rides.push(...raptor(net, req, open, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks).itineraries);
   }
-  itineraries.push(...paretoFront(rides));
+  const front = paretoFront(rides);
+  // A bus nobody can say the time of counts as a long wait, so a coach in 43 minutes hides one that may come any minute. They are searched
+  // alone when it would save much if it came at once.
+  const surely = Math.min(...[...itineraries, ...front].map(it => (unsure(it) ? Infinity : it.arriveAt)));
+  if (!opts.noGuessBeside && front.length && !front.some(unsure) && surely - req.departAt > GUESS_BESIDE_S * 1000) {
+    const guessed: WaitProvider = (p, pos, readyAt, ctx) => {
+      const w = wait(p, pos, readyAt, ctx);
+      return w?.guess ? w : null;
+    };
+    const direct = raptor(net, req, guessed, accessM, INF, opts.walks).itineraries.find(it => it.transfers === 0);
+    if (direct && !closes(direct) && surely - atOnce(direct) >= GUESS_BESIDE_S * 1000) front.push(direct);
+  }
+  itineraries.push(...front);
   itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
   return { itineraries, ...beside };
 }
@@ -659,6 +675,12 @@ export const CLOSING_GAIN_S = 30 * 60;
 /** When an itinerary arrives if each guessed wait is as long as it is taken to get (`maxWaitS`). */
 export const latest = (it: Itinerary): number =>
   it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
+
+/** When it arrives if every bus of unknown times came at once. */
+const atOnce = (it: Itinerary): number =>
+  it.arriveAt - it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? l.departAt - l.readyAt : 0), 0);
+/** A direct bus of unknown times is listed beside the ways whose times are known when it would arrive this much sooner if it came at once. */
+export const GUESS_BESIDE_S = 20 * 60;
 
 /** With this much in hand even at its longest wait, a trip with a guessed one leads the plan sheet (features/plan/model presentPlan). */
 export const GUESS_GAIN_S = 5 * 60;
@@ -806,6 +828,8 @@ function raptor(
         }
         const r = prevReady[s]!;
         if (r === INF || !p.boardable[pos] || (k && farOut(s))) continue;
+        // Still on foot from the origin: the first round boarded here, or a stop before for the same bus. A later one would only undo that.
+        if (k && readyFrom[k]![s]!.round < 0) continue;
         if (as && net.ids[s] !== as.from.locationId && !(way.elsewhere && !k && p.routeId === as.routeId)) continue;
         const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
@@ -814,7 +838,9 @@ function raptor(
         const between = board < 0 ? 0 : rideS(p, board, pos, boardInfo!.tripAt);
         const sooner = board < 0 ? INF : boardDepart + between - dep;
         const live = board >= 0 && w.source === 'live' && boardInfo!.wait === 'live';
-        const same = live ? SAME_LIVE_BUS_S + Math.min(between, SAME_LIVE_BUS_S) : SAME_BUS_S;
+        // Due here after the stop before, and later than a bus that had passed that one would take: it is still to come there.
+        const toCome = live && dep >= boardDepart && dep - t0 >= between * STILL_TO_COME;
+        const same = toCome ? INF : live ? SAME_LIVE_BUS_S + Math.min(between, SAME_LIVE_BUS_S) : SAME_BUS_S;
         const sameLater = live ? SAME_LIVE_BUS_S + between : SAME_BUS_S;
         // The walk to this stop, from the origin or the last ride.
         const by = readyFrom[k]![s]!;
