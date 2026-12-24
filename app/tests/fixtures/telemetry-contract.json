@@ -241,7 +241,6 @@
     "mode": [
       "road",
       "stop_sequence",
-      "road_gaps",
       "proximity",
       "unknown"
     ],
