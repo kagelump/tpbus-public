@@ -353,6 +353,10 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   color: #2b3238;
   outline: none;
 }
+/* Large text: the words take the line, and the button goes below them. */
+html[data-text] #trip-sheet .tp-alert:not(.is-on) {
+  flex-wrap: wrap;
+}
 #trip-sheet .tp-alert.is-on {
   font-weight: 400;
   color: #146d50;
