@@ -25,6 +25,29 @@ export const ROUTE_22_TO_HSNU = [
   [25.0334, 121.54336],
   [25.0334, 121.543],
 ];
+/** From the flows' start to Xinyi & Dunhua's eastbound side, on foot. */
+export const WALK_TO_EASTBOUND = [XINYI_DUNHUA, [25.03328, 121.54821]];
+/**
+ * A ride eastbound along Xinyi Rd from there, on the shape its buses share (tpe:R15708:1, vertices 47-61), to just short of MRT Taipei
+ * 101/World Trade Center: past the stop before it, where the get-off alert goes out.
+ */
+export const RIDE_TO_101 = [
+  [25.03338, 121.54821],
+  [25.03331, 121.55123],
+  [25.03329, 121.55244],
+  [25.03313, 121.55244],
+  [25.03309, 121.55399],
+  [25.03309, 121.55429],
+  [25.03325, 121.55429],
+  [25.03319, 121.55687],
+  [25.03318, 121.55743],
+  [25.0331, 121.55743],
+  [25.0331, 121.55754],
+  [25.03303, 121.55771],
+  [25.03301, 121.55932],
+  [25.03298, 121.55985],
+  [25.03288, 121.5641],
+];
 /**
  * What the gate runs on: an OS and the map renderer the build uses. `all` runs the shipped pair (iOS native, Android GL JS);
  * `android-native` is Android with the native renderer, switched on at build time only until it ships.
@@ -369,6 +392,23 @@ export const FLOWS = [
       { notifications: posted => (ALERT_TITLE.test(posted) ? 'the alert notification is still there after Dismiss' : undefined) },
     ],
     covers: 'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, Dismiss',
+    platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'trip-alert',
+    file: 'trip-alert.yaml',
+    phases: [
+      'trip-alert.yaml',
+      { drive: WALK_TO_EASTBOUND, speed: 1.3 },
+      'trip-alert-set.yaml',
+      { drive: RIDE_TO_101, speed: 9 },
+      { notifications: posted => (ALERT_TITLE.test(posted) ? undefined : 'no alert notification posted (dumpsys notification)') },
+      'trip-alert-off.yaml',
+    ],
+    covers:
+      'a started trip sets the native get-off alert at the boarding stop, simulated ride, "Get off next stop", ending the trip clears it',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
     at: XINYI_DUNHUA,

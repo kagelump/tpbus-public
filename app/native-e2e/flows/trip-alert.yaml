@@ -1,0 +1,40 @@
+# A started trip sets the real get-off alert (features/trip/alert), part 1: plan to a stop along Xinyi Rd and Start, a short walk from the
+# boarding stop. The runner then walks the simulated position to the stop (flows.mjs WALK_TO_EASTBOUND).
+# Only while buses run: late at night there is no option to start, and the flow stops at the planner.
+appId: org.hinoka.tpbus
+name: trip-alert
+---
+- runFlow:
+    file: common/launch.yaml
+    env:
+      LOCATION: granted
+- extendedWaitUntil:
+    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    timeout: 90000
+- runFlow:
+    file: common/menu.yaml
+    env:
+      MENU: Menu
+      LABEL: 'Plan a trip'
+- extendedWaitUntil:
+    visible: 'Search for a destination|Destination: stop, place or address'
+    timeout: 20000
+- tapOn: 'Search for a destination|Destination: stop, place or address'
+- inputText: 'Songzhi'
+- extendedWaitUntil:
+    visible: 'Taipei City Hall.?Songzhi'
+    timeout: 20000
+- tapOn: 'Taipei City Hall.?Songzhi'
+- extendedWaitUntil:
+    visible: 'Routes to Taipei City Hall \(Songzhi\)'
+    timeout: 20000
+- extendedWaitUntil:
+    visible: '.*about .* min, arrive .*'
+    timeout: 30000
+# Not "Start: Your location", the From row.
+- tapOn: 'Start\. .*'
+- extendedWaitUntil:
+    visible: 'End trip'
+    timeout: 15000
+# Still walking: nothing is said of an alert yet.
+- assertNotVisible: '.*We’ll alert you before your stop.*'

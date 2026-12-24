@@ -448,7 +448,7 @@ export class TripAlert {
     const h = this.held;
     if (!h || h.ride !== rideOf(leg)) return null;
     const waiting = h.phase === 'idle' || h.phase === 'starting';
-    switch (waiting && !h.sessionId && !h.failures && h.said ? h.said : h.phase) {
+    switch (waiting && !h.sessionId && !h.failures && h.said && s.stage !== 'getOff' ? h.said : h.phase) {
       case 'done':
         return { on: true, text: '' };
       case 'refused':

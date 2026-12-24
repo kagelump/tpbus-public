@@ -1,0 +1,15 @@
+# Part 3, after a simulated ride to just short of the get-off stop: the native alert went out, the trip says to get off, and ending the
+# trip leaves no journey bar behind.
+appId: org.hinoka.tpbus
+name: trip-alert-off
+---
+- extendedWaitUntil:
+    visible: '.*Get off next stop.*'
+    timeout: 45000
+- assertNotVisible: 'Dismiss'
+- takeScreenshot: map-trip-alert-off
+- tapOn: 'End trip'
+- extendedWaitUntil:
+    notVisible: 'End trip'
+    timeout: 15000
+- assertNotVisible: 'End|Dismiss|Undo'
