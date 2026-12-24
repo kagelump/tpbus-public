@@ -94,6 +94,8 @@ private const val ALERT = "ride_reminder_get_off"
  * alert, with the ride's card up, came without a sound. One that names a group is left out of that until 3 s later.
  */
 private const val ALERT_GROUP = "ride_reminder_alert"
+/** The same for the early step. Not the alert's: it is another notice. */
+private const val READY_GROUP = "ride_reminder_ready"
 private const val OLD_ALERT = "ride_reminder_alert"
 /** The early "get ready" step of a GPS alert: a channel of its own, as it vibrates once. */
 private const val READY = "ride_reminder_get_ready"
@@ -1069,7 +1071,7 @@ class RideReminderService : Service() {
     /** The early step of a GPS alert, about a minute out: once, and gone when the alert comes or the ride ends. */
     private fun getReady(ride: Ride) {
         val (title, body) = RideReminderPolicy.readyText(ride.zh, ride.status.optString("destinationName"))
-        val n = NotificationCompat.Builder(this, READY).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+        val n = NotificationCompat.Builder(this, READY).setGroup(READY_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
