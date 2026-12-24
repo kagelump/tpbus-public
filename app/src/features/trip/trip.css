@@ -331,9 +331,12 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   margin: 0;
   font-size: 15px;
   line-height: 1.35;
-  color: #5b6670;
+  font-weight: 500;
+  color: #2b3238;
+  outline: none;
 }
 #trip-sheet .tp-alert.is-on {
+  font-weight: 400;
   color: #146d50;
 }
 #trip-sheet .tp-alert .tp-bell {

@@ -145,6 +145,7 @@ describe('a trip’s get-off alert', () => {
     const v = t.c.view.get()!;
     expect(tripSheetHtml(v, 'en')).toContain('tp-bell');
     expect(tripAwayHtml(v, 'en')).toContain('🔔');
+    expect(tripAwayHtml(v, 'en')).toContain('get-off alert on"');
     // Waiting there, a little up the road: still waiting.
     for (let i = 0; i < 5; i++) await t.move(GAP + 25 + i);
     expect(t.c.trip!.stage).toBe('wait');
@@ -518,5 +519,56 @@ describe('a trip’s get-off alert', () => {
     await t.show(true);
     expect(t.sim.starts).toHaveLength(0);
     expect(text(t)?.text).toBe('No alert on this bus. Watch the stop names.');
+  });
+
+  it('keeps a working alert when the data of the bus the rider is on does not load, and moves once it does', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    t.net.road = false;
+    const onB = { routeId: 'tpe:B', direction: 0 as const, boarding: 1, alighting: 4, vehicle: 'tpe:EAL-1' as never };
+    (t.c as unknown as { set(s: unknown): void }).set(tripBoarded(t.c.trip!, onB));
+    for (let i = 1; i <= 6; i++) await t.move(GAP + 192 + 60 * i, 21);
+    expect(t.state()).toMatchObject({ sessionId: 's1' });
+    expect(t.state()!.state).not.toBe('cancelled');
+    expect(text(t)?.on).toBe(true);
+    t.net.road = true;
+    await t.move(GAP + 720, 61);
+    expect(t.sim.starts.at(-1)).toMatchObject({ route: { routeId: 'tpe:B' }, replaceSessionId: 's1' });
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('recovers after a long outage of the stop data', async () => {
+    const t = await setup({ road: false });
+    await t.move(GAP);
+    await t.start();
+    for (let i = 0; i < 12; i++) await t.move(GAP, 20);
+    t.net.road = true;
+    for (let i = 0; i < 4; i++) await t.move(GAP, 20);
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('nor for one jump of the position', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 160; x += x === GAP + 40 ? 16 : 4) await t.move(x);
+    expect(t.c.trip!.stage).toBe('wait');
+  });
+
+  it('keeps an alert from before the trip that the rider moves during it', async () => {
+    const t = await setup();
+    await t.move(0);
+    await bell(t, 5);
+    await t.start();
+    for (let x = 0; x <= GAP - 40; x += 24) await t.move(x);
+    const moved = await t.sim.updateDestination({ sessionId: 's1', destinationRevision: 0, occurrence: 3 });
+    expect(moved).toHaveProperty('status');
+    await flushMicrotasks();
+    await t.move(GAP - 5, 5);
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(t.sim.starts).toHaveLength(1);
+    expect(t.state()).toMatchObject({ sessionId: 's1', destinationOccurrence: 3 });
   });
 });

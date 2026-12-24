@@ -423,7 +423,7 @@ export class TripController {
   private left(ride: RideLeg, s: TripState, now: number): RideLeft | null {
     const left = rideLeft(this.d.network(), ride, s, now);
     const stops = this.alert?.stops(s) ?? null;
-    return left && stops !== null ? { ...left, stops, stopsAbout: false } : left;
+    return left && stops !== null ? { ...left, stops, stopsAbout: false, minutesAbout: true } : left; // the minutes are the plan's
   }
 
   /** Poll again after `ms`; not while hidden (`wake` does). */

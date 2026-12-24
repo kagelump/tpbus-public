@@ -83,8 +83,10 @@ const BELL = '<span class="tp-bell" aria-hidden="true">🔔</span>';
 /** Whether an alert will come for this ride: the bell only when one is set. */
 const alertHtml = (a: TripAlertView | null | undefined, lang: Lang) =>
   a?.text
-    ? `<p class="tp-alert${a.on ? ' is-on' : ''}">${a.on ? BELL : ''}<span>${esc(a.text)}</span>${
-        a.action ? `<button type="button" class="tp-now" data-act="alert">${esc(tr(lang, '開啟', 'Turn on'))}</button>` : ''
+    ? `<p class="tp-alert${a.on ? ' is-on' : ''}" tabindex="-1">${a.on ? BELL : ''}<span>${esc(a.text)}</span>${
+        a.action
+          ? `<button type="button" class="tp-now" data-act="alert" aria-label="${esc(tr(lang, '開啟下車提醒', 'Turn on get-off alert'))}">${esc(tr(lang, '開啟', 'Turn on'))}</button>`
+          : ''
       }</p>`
     : '';
 
@@ -209,7 +211,8 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
         `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
         `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
       );
-  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
+  const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
+  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
     msg ? `<span class="tp-msg">${esc(msg)}</span>` : `<b>${esc(v.place)}</b><span class="tp-eta">${esc(v.arrive)}</span>`
   }<span class="tp-go" aria-hidden="true">›</span></button>`;
 }
@@ -259,8 +262,11 @@ export class TripSheetView {
     if (sheet !== this.sheetHtml) {
       // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
       const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
+      const alert = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="alert"], .tp-alert');
       this.sheet.innerHTML = this.sheetHtml = sheet;
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
+      // "Turn on" worked: its line says so.
+      if (alert) this.sheet.querySelector<HTMLElement>('[data-act="alert"], .tp-alert')?.focus({ preventScroll: true });
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
   }
