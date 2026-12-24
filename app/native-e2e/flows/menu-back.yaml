@@ -1,4 +1,5 @@
-# Android's Back button with the ⋯ menu open closes the menu, not the app.
+# Android's Back button with the ⋯ menu open closes the menu, not the app. "Starred stops" is only in the menu ("Plan a trip" is also
+# the search bar's button).
 appId: org.hinoka.tpbus
 name: menu-back
 ---
@@ -14,10 +15,10 @@ name: menu-back
     commands:
       - tapOn: 'Menu'
       - extendedWaitUntil:
-          visible: 'Plan a trip'
+          visible: 'Starred stops'
           timeout: 10000
 - pressKey: Back
 - extendedWaitUntil:
-    notVisible: 'Plan a trip'
+    notVisible: 'Starred stops'
     timeout: 10000
 - assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'

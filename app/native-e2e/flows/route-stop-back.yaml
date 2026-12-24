@@ -10,7 +10,7 @@ name: route-stop-back
     env:
       LOCATION: granted
 - extendedWaitUntil:
-    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    visible: 'MRT Zhongshan Junior High School Sta., .*min walk.*'
     timeout: 90000
 - runFlow:
     file: common/open-route.yaml
@@ -22,7 +22,7 @@ name: route-stop-back
     timeout: 20000
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-route
-# The list opens at its first stops (no stop of yours): stop 4 is in view at half height.
+# The list opens at its first stops (no stop within 1 km of you: flows.mjs, AWAY_FROM_22): stop 4 is in view at half height.
 - tapOn: 'Stop 4, Songren Rd.*'
 - extendedWaitUntil:
     visible: 'Open this stop'

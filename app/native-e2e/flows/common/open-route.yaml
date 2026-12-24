@@ -1,5 +1,5 @@
-# Search for QUERY and open the route result named ROUTE (its accessible name, e.g. "Route, 22, .*"). A route opened from search has no
-# stop of yours, so it opens at half height on the whole route.
+# Search for QUERY and open the route result named ROUTE (its accessible name, e.g. "Route, 22, .*"). A route opened from search opens at
+# half height: at your nearest stop when one is within 1 km, else on the whole route from its first stop.
 appId: org.hinoka.tpbus
 ---
 - runFlow: search.yaml
