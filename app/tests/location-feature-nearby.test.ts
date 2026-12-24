@@ -175,7 +175,7 @@ describe('NearbyController', () => {
     expect([ctl.pending, ctl.origin, ctl.accuracy]).toEqual([false, { lat: 25.04, lon: 121.51 }, 30]);
   });
 
-  it('a miss gets no toast (the sheet says it) and no recentre; a stale answer is dropped', async () => {
+  it('a miss gets no toast (the sheet says it) and the map still goes to you; a stale answer is dropped', async () => {
     const { ctl, calls, answer } = setup({ find: () => res({ status: 'none' }) });
     ctl.locate();
     const first = answer();
@@ -188,9 +188,24 @@ describe('NearbyController', () => {
     calls.length = 0;
     answer().ok(fix());
     await flush();
-    expect(calls.some(c => c.startsWith('centre'))).toBe(false);
+    expect(calls).toContain('centre 25.04,121.51');
     expect(calls.filter(c => c.startsWith('toast'))).toHaveLength(0);
     expect(calls.filter(c => c.startsWith('say'))).toHaveLength(1);
+  });
+
+  it('in a county whose stops are not loaded yet the map goes to you and nobody says there are none; abroad it stays', async () => {
+    const { ctl, calls, answer } = setup({ find: () => res({ status: 'outside', nearestIndexedM: 280_000 }) });
+    ctl.locate();
+    answer().ok(fix({ lat: 22.6874, lon: 120.3075 })); // Zuoying, Kaohsiung
+    await flush();
+    expect(calls).toContain('centre 22.6874,120.3075');
+    expect(calls.at(-1)).toBe('say Map moved to your location');
+    calls.length = 0;
+    ctl.locate();
+    answer().ok(fix({ lat: 35.68, lon: 139.77 })); // Tokyo
+    await flush();
+    expect(calls.some(c => c.startsWith('centre'))).toBe(false);
+    expect(calls.at(-1)).toMatch(/^say .*far from the boarding sides/);
   });
 
   it('failures: the hint, its repeat count, focus on a retry from the hint, the watchdog', async () => {

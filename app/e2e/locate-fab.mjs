@@ -341,6 +341,17 @@ try {
   assert.doesNotMatch(await off.locator('#locate').getAttribute('aria-label'), /定位未開啟|Location off/);
   await off.close();
 
+  // ---- The first ◎ of a visitor in a city whose stops are not loaded (the fixture has Taipei's only): the map goes there at once.
+  const visitor = await makePage('prompt');
+  const zuoying = { lat: 22.6874, lon: 120.3075 };
+  await visitor.locator('#locate').click();
+  await visitor.waitForFunction(() => window.__geo.st.onces.length === 1);
+  await visitor.evaluate(() => (window.__geo.st.perm = 'granted'));
+  await geo(visitor, 'resolve', { latitude: zuoying.lat, longitude: zuoying.lon });
+  await visitor.waitForFunction(() => window.__tpbus.location.mode === 'centered', null, { timeout: 15000 });
+  assert.ok(metres(at(await settled(visitor)), zuoying) < 3, 'one ◎ takes the map to another city');
+  await visitor.close();
+
   // ---- ◎ in a route without permission: the OS prompt is asked; a refusal is a short toast and the route stays.
   const denied = await makePage('prompt');
   await denied.evaluate(() => window.__tpbus.openRouteDetail('tpe:R810', 0));
@@ -361,7 +372,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    'ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, a late fix, a dot gone grey, an approximate location, ◎ in a route',
+    'ok: ◎ cycle free → centred → 3D → 2D, drag to free, remembered 3D, slashed ◎ without location, the first ◎ in another city, a late fix, a dot gone grey, an approximate location, ◎ in a route',
   );
 } catch (e) {
   console.error(e);
