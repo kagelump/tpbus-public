@@ -59,6 +59,8 @@ export interface EtaLabel {
   nearby?: true;
   /** The time is the last bus's (Arrival.last): the 「末班」 tag goes beside it (ui/last-tag). */
   last?: true;
+  /** A last bus past its time: how long ago the timetable had it here ("Timetabled 15 min ago"), where that is published. */
+  overdue?: string;
 }
 /**
  * Timed rows as a row shows them, in time order, except which bus leads: a live estimate outranks a timetable one (tier `scheduled`)
@@ -106,7 +108,18 @@ const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
 };
 /** The day's last bus past its time, with nothing to show that it has gone: a started trip says the same (core/trip/buses). */
 export const lastLateText = (lang: Lang): string => tr(lang, '末班誤點或已過', 'Last bus late/gone');
-const lastLate = (lang: Lang, tier: EtaTier): EtaLabel => ({ kind: 'status', text: lastLateText(lang), sortKey: 9e7, tier });
+/** How long ago the timetable had that bus at the stop, for a row that reads so; null where its time there is not published. */
+export function lastOverdueText(a: Pick<Arrival, 'scheduledAt'>, now: number, lang: Lang): string | null {
+  const m = a.scheduledAt === undefined ? 0 : Math.floor((now - a.scheduledAt) / 60_000);
+  return m >= 1 ? tr(lang, `表定 ${m} 分前`, `Timetabled ${m} min ago`) : null;
+}
+/** The same after the row's words in an accessible name. */
+export const overdueSpoken = (overdue: string | null | undefined, lang: Lang): string =>
+  overdue ? tr(lang, `，${overdue}`, `, ${overdue.charAt(0).toLowerCase()}${overdue.slice(1)}`) : '';
+const lastLate = (a: EtaInput, now: number, lang: Lang, tier: EtaTier): EtaLabel => {
+  const overdue = lastOverdueText(a, now, lang);
+  return { kind: 'status', text: lastLateText(lang), sortKey: 9e7, tier, ...(overdue ? { overdue } : {}) };
+};
 /**
  * A timetable row: "即將" when due (no GPS, so never 進站中), a minutes countdown under 2 h, then "約 N 小時"; a headway window as
  * "每 5–20 分". Never judged by a feed clock.
@@ -125,7 +138,7 @@ function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
   }
   if (a.scheduledAt === undefined || !Number.isFinite(a.scheduledAt)) return null;
   const r = Math.round((a.scheduledAt - now) / 1000);
-  if (r < -120 && a.last) return lastLate(lang, 'scheduled'); // no next poll moves it on
+  if (r < -120 && a.last) return lastLate(a, now, lang, 'scheduled'); // no next poll moves it on
   if (r < -120) return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier: 'scheduled' }; // the next poll moves on
   if (r < 60) {
     const value = tr(lang, '即將', 'Soon');
@@ -233,7 +246,7 @@ function baseLabel(
   )
     return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier }; // bus probably gone; wait for the next feed
   if (r !== null) return r < 60 ? { kind: 'now', text: tr(lang, '進站中', 'Arriving'), sortKey: r, tier } : minutesLabel(r, tier, lang);
-  if (a.status === 'last_bus_gone' && a.inferred) return lastLate(lang, tier);
+  if (a.status === 'last_bus_gone' && a.inferred) return lastLate(a, now, lang, tier);
   const t: Record<string, string> = {
     not_departed: tr(lang, '未發車', 'Not departed'),
     skipped: tr(lang, '交管不停靠', 'Skipped (traffic control)'),

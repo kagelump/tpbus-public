@@ -57,6 +57,13 @@ describe('departed card markup', () => {
     expect(render([a({ status: 'last_bus_gone', etaSeconds: null })], [entry('k')], 'en')).toContain('Last bus gone');
     expect(render([a({ status: 'not_departed', etaSeconds: null })], [entry('k')], 'en')).toContain('Next not departed yet');
   });
+  it('a last bus past its time says in its name how long ago it was due', () => {
+    const late = a({ status: 'last_bus_gone', etaSeconds: null, inferred: true, scheduledAt: t0 - 15 * 60_000 });
+    expect(render([late], [])).toContain('末班誤點或已過，表定 15 分前');
+    const en = render([late], [], 'en');
+    expect(en).toContain('Last bus late/gone, timetabled 15 min ago');
+    expect(en).toContain('aria-hidden="true">Last bus late/gone</span>'); // the card itself has no room for it
+  });
   it('strip order: due cards, then departed, then minute cards', () => {
     const html = render(
       [a({ key: 'm', routeName: '5', etaSeconds: 600 }), a({ key: 'k', routeName: '1' }), a({ key: 'd', routeName: '9', etaSeconds: 20 })],

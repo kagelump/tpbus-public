@@ -349,6 +349,12 @@ html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
   html[data-text='xl'] #sheet.is-route #route-sheet .rd-next-bus {
     font-size: calc(12px * var(--grow-title));
   }
+  /* Status words ("Last bus late/gone") take a second line before the stop's name does. */
+  html[data-text='xl'] #sheet.is-route #route-sheet .rd-eta.status {
+    max-width: 112px;
+    font-size: calc(12px * var(--grow-title));
+    text-wrap: balance;
+  }
   html[data-text='xl'] #sheet.is-route #route-sheet .rd-tag {
     font-size: calc(9px * var(--grow-title));
   }
