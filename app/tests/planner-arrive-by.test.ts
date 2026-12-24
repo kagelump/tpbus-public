@@ -10,7 +10,14 @@ const at = (x: number, y = 0) => ({ lat: 25 + y / 111_195, lon: 121.5 + x / 100_
 const taipei = (hhmm: string) => Date.parse(`2026-12-09T${hhmm}:00+08:00`); // a Wednesday
 const MIN = 60_000;
 
-const STOPS: Record<string, [x: number, y: number]> = { a: [0, 0], b: [4000, 0], c: [8000, 0], far: [0, 700], c2: [8000, 60] };
+const STOPS: Record<string, [x: number, y: number]> = {
+  a: [0, 0],
+  b: [4000, 0],
+  c: [8000, 0],
+  far: [0, 700],
+  d: [30_000, 0],
+  c2: [8000, 60],
+};
 const locations: Record<string, StopLocation> = {};
 for (const [id, [x, y]] of Object.entries(STOPS))
   locations[`tpe:${id}`] = { id: `tpe:${id}`, name: id, address: '', bearing: '', ...at(x, y) };
@@ -193,6 +200,48 @@ describe('a trip to be there by a time', () => {
     const p = await arrive(REQ, taipei('05:00') + day, taipei('22:00'), on());
     expect(rides(p.itineraries[0]!)).toEqual(['tpe:Often']);
     expect(p.itineraries[0]!.departAt).toBeGreaterThan(taipei('22:00'));
+  });
+
+  // Departures in minutes of the day, of two variants of one coach line: the planner shows only the sooner at a time.
+  it.each([
+    { a: [260, 270, 355], b: [205, 230, 285] },
+    { a: [260, 280, 345, 355], b: [285] },
+    { a: [215, 225, 290], b: [275, 330] },
+    { a: [230, 260, 270], b: [315] }, // a start at 04:30 is too late for 05:50 and one at 03:45 finds nothing: 04:22 is between
+    { a: [230, 315], b: [245, 255, 270] },
+  ])('never leaves sooner for a later deadline, on a coach line of two variants: $a and $b', async ({ a, b }) => {
+    const service = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+    const net = network({ 'tpe:A': { ids: ['a', 'd'], service }, 'tpe:B': { ids: ['a', 'd'], service } });
+    for (const p of net.patterns) {
+      const leave = p.routeId === 'tpe:A' ? a : b;
+      p.departures = { dayAt: taipei('00:00'), leave: Float64Array.from(leave), outMin: new Float64Array(leave.length), windows: [] };
+    }
+    let before = 0;
+    for (let by = taipei('04:30'); by <= taipei('07:30'); by += 5 * MIN) {
+      const p = await arrive({ ...REQ, to: at(30_000, -80) }, by, taipei('01:30'), on(net));
+      const leaves = Math.max(0, ...p.itineraries.map(it => it.departAt));
+      expect(leaves).toBeGreaterThanOrEqual(before);
+      before = leaves;
+    }
+    // In the end the last coach of the day, the usual time in hand before it: not one before it.
+    const last = taipei('00:00') + Math.max(...a, ...b) * MIN;
+    expect(last - before).toBeLessThanOrEqual(10 * MIN);
+  });
+
+  it.each(['05:30', '07:00', '19:00', '23:40'])('never leaves sooner for a later deadline, from %s on', async hhmm => {
+    const net = network({
+      'tpe:Often': { ids: ['a', 'b', 'c'], service: often },
+      'tpe:First': { ids: ['a', 'b'], service: { ...often, first: '06:10', last: '21:30' } },
+      'tpe:Second': { ids: ['b', 'c2'], service: { ...often, first: '05:10', peakHeadway: '0508', offPeakHeadway: '3040' } },
+    });
+    let before = 0;
+    for (let by = taipei(hhmm); by <= taipei(hhmm) + 90 * MIN; by += 5 * MIN) {
+      const p = await arrive(REQ, by, taipei(hhmm) - 12 * 60 * MIN, on(net));
+      const leaves = Math.max(0, ...p.itineraries.map(it => it.departAt));
+      expect(leaves).toBeGreaterThanOrEqual(before);
+      before = leaves;
+    }
+    expect(before).toBeGreaterThan(0);
   });
 
   it('stops when told to', async () => {
