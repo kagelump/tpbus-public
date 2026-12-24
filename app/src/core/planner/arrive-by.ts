@@ -22,14 +22,18 @@ const MIN = 60_000;
 /**
  * The departures planned from are on a fixed grid of the clock, tried from the latest down. A way found from one of them counts when it can
  * leave within WINDOW_MS of it, so once a departure is found, only the grid down to WINDOW_MS before it could still beat it. The same
- * grid for every deadline is what keeps a later one from leaving sooner: all that an earlier one finds is in time for it too. No step is
+ * grid for every deadline is what keeps a later one from leaving much sooner: what an earlier one finds is in time for it too. (A few
+ * minutes can remain: ways are pushed later than the window, and rides take longer in some hours.) No step is
  * skipped after one that is too late: the planner leaves out a bus that is a long wait away, so a later start can get there sooner.
  */
 const GRID_MS = 15 * MIN;
 const WINDOW_MS = 30 * MIN;
-/** How far back: past the night's gap, or a long one between rare buses. */
+/** How far back at least: past the night's gap, or a long one between rare buses. */
 const BACK_MS = 10 * 60 * MIN;
-/** With only ways whose waits nobody knows, this long before them for a surer one. */
+/** And on to the noon or midnight before that, so that a deadline a few minutes later doesn't end the search just short of the only way. */
+const END_MS = 12 * 60 * MIN;
+const TAIPEI_MS = 8 * 60 * MIN;
+/** With only ways whose waits nobody knows, this long before them for a surer one; one that leaves sooner still is not worth showing. */
 const SURER_MS = 90 * MIN;
 /** One more plan this long before the latest departure: ways that take longer, but change or walk less. */
 const EASIER_MS = 45 * MIN;
@@ -173,12 +177,12 @@ export async function planArriveBy(
   };
   /** With no waiting at all: nobody can leave later than this. */
   const noWait = (it: Itinerary) => by - it.legs.reduce((ms, l) => ms + l.arriveAt - l.departAt, 0);
-  /** Plan from `at`, and keep each way that can leave within WINDOW_MS of it and be in time. The soonest any of them arrives; null: stopped. */
-  const tryFrom = async (at: number): Promise<number | null> => {
-    if (tried.has(at)) return -Infinity;
+  /** Plan from `at`, and keep each way that can leave within WINDOW_MS of it and be in time. False: stopped. */
+  const tryFrom = async (at: number): Promise<boolean> => {
+    if (tried.has(at)) return true;
     tried.add(at);
     const timed = await on(at);
-    if (!timed) return null;
+    if (!timed) return false;
     const { net, walks } = timed;
     // The first pass alone says whether anything gets there in time; the others, for other ways to go, only then.
     const soonest = plan(net, { ...req, departAt: at }, { wait, walks, soonest: true });
@@ -190,24 +194,25 @@ export async function planArriveBy(
       const first = Math.max(from, at - WINDOW_MS, (found.get(key)?.departAt ?? -Infinity) + MIN);
       const onFoot = !it.legs.some(isRide);
       const sure = await latest(it, onFoot ? noWait(it) : Math.min(noWait(it), at + WINDOW_MS - MIN), first, net);
-      if (sure === undefined) return null;
+      if (sure === undefined) return false;
       if (sure) found.set(key, sure);
     }
-    return arrives;
+    return true;
   };
   const settled = (its = [...found.values()]) => Math.max(...its.filter(it => !unsure(it) && !closes(it)).map(it => it.departAt));
   const nowhere = () => empty === 'noStopsNearOrigin' || empty === 'noStopsNearDestination';
   /** Whether a plan from `at` could still find a later departure than those found. */
   const open = (at: number) => settled() < at + WINDOW_MS && Math.max(...[...found.values()].map(it => it.departAt)) < at + SURER_MS;
   const top = Math.floor((by - (distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon) / 1000) * PER_KM_MS) / GRID_MS) * GRID_MS;
-  for (let at = Math.max(top, from); at < by && at >= top - BACK_MS && open(at); at = Math.max(at - GRID_MS, from)) {
-    if ((await tryFrom(at)) === null) return null;
+  const end = Math.floor((top - BACK_MS + TAIPEI_MS) / END_MS) * END_MS - TAIPEI_MS;
+  for (let at = Math.max(top, from); at < by && at >= end && open(at); at = Math.max(at - GRID_MS, from)) {
+    if (!(await tryFrom(at))) return null;
     if (nowhere() || at === from) break;
   }
   const last = settled();
   if (last > -Infinity) {
     const easier = Math.floor((last - EASIER_MS) / GRID_MS) * GRID_MS;
-    if (easier >= from && (await tryFrom(easier)) === null) return null;
+    if (easier >= from && !(await tryFrom(easier))) return null;
   }
   // As late as each goes: no waiting at a stop for a bus that a later start would catch.
   for (const [key, it] of [...found]) {

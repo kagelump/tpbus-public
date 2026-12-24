@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { leaveAt, planArriveBy } from '../src/core/planner/arrive-by';
 import { buildTransitNetwork } from '../src/core/planner/network';
-import { plan, type Itinerary } from '../src/core/planner/router';
+import { plan, unsure, type Itinerary } from '../src/core/planner/router';
 import { headwayWait, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -202,6 +202,56 @@ describe('a trip to be there by a time', () => {
     expect(p.itineraries[0]!.departAt).toBeGreaterThan(taipei('22:00'));
   });
 
+  /** A network of these routes, those with minutes of the day listed leaving then only. */
+  const listed = (routes: Record<string, { ids: string[]; leave?: number[] }>, dayAt = taipei('00:00')) => {
+    const service = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+    const net = network(
+      Object.fromEntries(Object.entries(routes).map(([id, r]) => [id, { ids: r.ids, service: r.leave ? service : often }])),
+    );
+    for (const p of net.patterns) {
+      const leave = routes[p.routeId]!.leave;
+      if (leave) p.departures = { dayAt, leave: Float64Array.from(leave), outMin: new Float64Array(leave.length), windows: [] };
+    }
+    return net;
+  };
+
+  it('keeps the only coach, of the evening before, for every deadline of the morning', async () => {
+    const coach = taipei('20:30') - 24 * 60 * MIN;
+    const wait: WaitProvider = (_p, _pos, readyAt) =>
+      readyAt <= coach && coach - readyAt < 30 * MIN ? { waitS: (coach - readyAt) / 1000, source: 'timetable' } : null;
+    for (let by = taipei('05:00'); by <= taipei('09:30'); by += 15 * MIN) {
+      const p = await arrive(REQ, by, coach - 3 * 60 * MIN, on(), wait);
+      expect(p.itineraries.map(it => it.legs.find(l => l.kind === 'bus')!.departAt)).toEqual([coach]);
+    }
+  });
+
+  it('shows a rare bus without a change beside the later way with one', async () => {
+    const net = network({
+      'tpe:One': { ids: ['a', 'b'], service: often },
+      'tpe:Two': { ids: ['b', 'c'], service: often },
+      'tpe:Direct': { ids: ['a', 'b', 'c2'], service: often },
+    });
+    const wait: WaitProvider = p => {
+      const s = (p.routeId === 'tpe:Direct' ? 95 : 2) * 60;
+      return { waitS: s, maxS: s, headwayS: s, source: 'headway' };
+    };
+    const p = await arrive(REQ, taipei('14:00'), taipei('09:00'), on(net), wait);
+    expect(p.itineraries.map(rides)).toEqual([['tpe:One', 'tpe:Two'], ['tpe:Direct']]);
+    expect(p.itineraries[0]!.departAt - p.itineraries[1]!.departAt).toBeGreaterThan(45 * MIN);
+  });
+
+  it('looks further back for a listed bus when nobody knows when the later one comes', async () => {
+    const service = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+    const net = network({ 'tpe:Listed': { ids: ['a', 'c'], service }, 'tpe:Unknown': { ids: ['a', 'b', 'c2'], service } });
+    const listedBus = net.patterns.find(p => p.routeId === 'tpe:Listed')!;
+    listedBus.departures = { dayAt: taipei('00:00'), leave: Float64Array.of(11 * 60 + 45), outMin: new Float64Array(1), windows: [] };
+    const p = await arrive(REQ, taipei('14:00'), taipei('09:00'), on(net));
+    expect(p.itineraries.map(it => [rides(it)[0], unsure(it)])).toEqual([
+      ['tpe:Unknown', true],
+      ['tpe:Listed', false],
+    ]);
+  });
+
   // Departures in minutes of the day, of two variants of one coach line: the planner shows only the sooner at a time.
   it.each([
     { a: [260, 270, 355], b: [205, 230, 285] },
@@ -210,12 +260,7 @@ describe('a trip to be there by a time', () => {
     { a: [230, 260, 270], b: [315] }, // a start at 04:30 is too late for 05:50 and one at 03:45 finds nothing: 04:22 is between
     { a: [230, 315], b: [245, 255, 270] },
   ])('never leaves sooner for a later deadline, on a coach line of two variants: $a and $b', async ({ a, b }) => {
-    const service = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
-    const net = network({ 'tpe:A': { ids: ['a', 'd'], service }, 'tpe:B': { ids: ['a', 'd'], service } });
-    for (const p of net.patterns) {
-      const leave = p.routeId === 'tpe:A' ? a : b;
-      p.departures = { dayAt: taipei('00:00'), leave: Float64Array.from(leave), outMin: new Float64Array(leave.length), windows: [] };
-    }
+    const net = listed({ 'tpe:A': { ids: ['a', 'd'], leave: a }, 'tpe:B': { ids: ['a', 'd'], leave: b } });
     let before = 0;
     for (let by = taipei('04:30'); by <= taipei('07:30'); by += 5 * MIN) {
       const p = await arrive({ ...REQ, to: at(30_000, -80) }, by, taipei('01:30'), on(net));
