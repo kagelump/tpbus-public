@@ -405,6 +405,10 @@ html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box:has(> .tp-a
 html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
   font-size: calc(30px * var(--grow-title));
 }
+/* It may go on a line of its own: no dot in front. */
+html[data-text] #trip-sheet .tp-then::before {
+  content: none;
+}
 html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time b {
   font-size: calc(38px * var(--grow-title));
 }
