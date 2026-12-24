@@ -125,10 +125,18 @@ const isBlank = (rows: (IntercityLiveRow | undefined)[] | undefined, now: number
   return !!r && r.feed === 'tc' && r.code === -1 && liveClockAt(r, now) === null;
 };
 
-/** The first stop after `i` with something to say has a listed time still to come, so a blank stop `i` has just lost its own. */
+/** A listed time this much further off than the ride to it says nothing of the stops before it. */
+const LISTED_SLACK_MS = 2 * 60_000;
+/**
+ * The first stop after `i` with something to say has a listed time about to come, so a blank stop `i` has just lost its own. Further off,
+ * the bus has yet to reach `i`, which the site then never times.
+ */
 const listedNext = (rows: (IntercityLiveRow | undefined)[][], i: number, now: number): boolean => {
-  const r = bestRow(rows.slice(i + 1).find(rs => !isBlank(rs, now)) ?? [], now);
-  return !!r && liveClockAt(r, now) !== null;
+  let k = i + 1;
+  while (k < rows.length && isBlank(rows[k], now)) k++;
+  const r = bestRow(rows[k] ?? [], now);
+  const at = r ? liveClockAt(r, now) : null;
+  return at !== null && at - now <= (k - i) * STOP_RIDE_MS + LISTED_SLACK_MS;
 };
 
 const LIVE_STATUS: Record<number, ArrivalStatus> = { [-1]: 'not_departed', [-2]: 'skipped', [-3]: 'last_bus_gone', [-4]: 'not_in_service' };
@@ -268,23 +276,20 @@ export function intercityArrivals(
         const mark = row.code === -3 && row.feed === 'tc' ? markSays(key, v, state.rows) : null;
         const status = (row.code !== null && mark !== 'no' && LIVE_STATUS[row.code]) || 'no_data';
         const inferred = mark === 'late' && mayCome() ? { inferred: true as const, ...dueHere() } : {};
-        // The last bus's time here is over, and the site has lost it: it may still be on its way.
-        if (
-          mode !== 'live' &&
-          isBlank(state.rows[v.seq], now) &&
-          markSays(key, v, state.rows) !== 'no' &&
-          ((mayCome() && now >= latestBy(lastTimes(), now) + ride) || listedNext(state.rows, v.seq, now))
-        ) {
-          out.push({
-            ...base,
-            status: 'last_bus_gone',
-            etaSeconds: null,
-            sourceUpdatedAt: row.clock,
-            tier: 'mid',
-            inferred: true,
-            ...dueHere(),
-          });
-          continue;
+        // Nothing said here, after the last departure. Once the bus's time here is over, the site has lost it, and it may still be on its
+        // way; before that it is not late. The timetable says more where it has a time to come.
+        const dueLater = () => timedHere && here().some(d => d.at > now && d.at - now < NIGHT_GAP_MS);
+        if (mode !== 'live' && isBlank(state.rows[v.seq], now) && markSays(key, v, state.rows) !== 'no' && !dueLater()) {
+          const over = now >= latestBy(lastTimes(), now) + ride;
+          const blank = { ...base, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid' as const };
+          if ((over && mayCome()) || listedNext(state.rows, v.seq, now)) {
+            out.push({ ...blank, status: 'last_bus_gone', inferred: true, ...dueHere() });
+            continue;
+          }
+          if (!over) {
+            out.push({ ...blank, status: 'no_data' });
+            continue;
+          }
         }
         // "Not departed" alone says nothing about when: the timetable's next trip says more (below), unless only live is allowed.
         if (status !== 'not_departed' || mode === 'live') {

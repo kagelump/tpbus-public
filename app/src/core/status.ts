@@ -59,7 +59,7 @@ export interface EtaLabel {
   nearby?: true;
   /** The time is the last bus's (Arrival.last): the 「末班」 tag goes beside it (ui/last-tag). */
   last?: true;
-  /** A last bus past its time: how long ago the timetable had it here ("Timetabled 15 min ago"), where that is published. */
+  /** A last bus past its time: how long ago the timetable had it here ("Due 15 min ago by the timetable"), where that is published. */
   overdue?: string;
 }
 /**
@@ -111,7 +111,7 @@ export const lastLateText = (lang: Lang): string => tr(lang, '末班誤點或已
 /** How long ago the timetable had that bus at the stop, for a row that reads so; null where its time there is not published. */
 export function lastOverdueText(a: Pick<Arrival, 'scheduledAt'>, now: number, lang: Lang): string | null {
   const m = a.scheduledAt === undefined ? 0 : Math.floor((now - a.scheduledAt) / 60_000);
-  return m >= 1 ? tr(lang, `表定 ${m} 分前`, `Timetabled ${m} min ago`) : null;
+  return m >= 1 ? tr(lang, `表定 ${m} 分前到站`, `Due ${m} min ago by the timetable`) : null;
 }
 /** The same after the row's words in an accessible name. */
 export const overdueSpoken = (overdue: string | null | undefined, lang: Lang): string =>

@@ -261,7 +261,7 @@ describe('a coach or another city’s arrivals', () => {
     expect(said('22:22', [-3, -3, -3, -1])).toEqual([late, late, late, late]);
     // That stop too, once its estimated time is over, or where the next to say anything still lists a time to come.
     expect(said('22:03', [-3, -3, -1, -1])).toEqual([late, late, late, 'No data']);
-    expect(said('22:01', [-3, -1, -1, '22:05'])).toEqual([late, late, late, '4 min']);
+    expect(said('22:01', [-3, -1, -1, '22:04'])).toEqual([late, late, late, '3 min']);
     expect(said('22:01', [-3, -1, -1, 300])).toEqual([late, 'No data', 'No data', '5 min']);
     expect(said('21:30', [-3, -1, -1, '22:05']).slice(0, 3)).toEqual(Array(3).fill('No data')); // by day
     expect(said('22:22', [-3, -3, -3, 60])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus gone', '1 min']);
@@ -282,15 +282,28 @@ describe('a coach or another city’s arrivals', () => {
     expect(said('22:32', [-3, -3, -3, -1]).slice(0, 3)).toEqual(['Last bus gone', 'Last bus gone', late]);
     expect(said('22:22', [-3, -3, -3, -3], 'tb')).toEqual(Array(4).fill('Last bus gone'));
   });
+  it('do not call a last bus late at a stop Taichung’s site never times, while it is still some way off', () => {
+    const said = (time: string, codes: (number | string | null)[], timetable: IntercityTimetable) =>
+      rowsAt(time, codes, timetable, hours('05:45', '22:00')).map(a => etaLabel(a, taipei(time), taipei(time), 'en').text);
+    // Its own timetable has a time to come there, or the next stop's is still far off.
+    expect(said('22:05', [-3, '22:10', -1, '22:30'], tt({ trips }))[2]).toBe('15 min');
+    const first = tt({ trips: [{ ...trips[1]!, at: [22 * 60, null, null, null] }] });
+    const headways = [{ days: 0b1111111, start: 20 * 60, end: 22 * 60, min: 10, max: 10, sub: '' }];
+    for (const t of [first, tt(), tt({ headways })]) {
+      expect(said('22:01', [-3, '22:06', -1, '22:09'], t)[2]).toBe('No data');
+      expect(said('22:01', [-3, -3, -1, 240], t)[2]).toBe('No data');
+      expect(said('22:04', [-3, -3, -1, '22:05'], t)[2]).toBe('Last bus late/gone');
+    }
+  });
   it('say how long ago the last bus was due, only where its time at that stop is published', () => {
     const overdue = (time: string, codes: (number | null)[], timetable: IntercityTimetable, service?: RouteService) =>
       rowsAt(time, codes, timetable, service).map(a => etaLabel(a, taipei(time), taipei(time), 'en').overdue);
     const none = [null, null, null, null];
-    expect(overdue('22:25', none, tt({ trips }))).toEqual([25, 15, 5, undefined].map(m => m && `Timetabled ${m} min ago`));
+    expect(overdue('22:25', none, tt({ trips }))).toEqual([25, 15, 5, undefined].map(m => m && `Due ${m} min ago by the timetable`));
     const first = tt({ trips: [{ ...trips[1]!, at: [22 * 60, null, null, null] }] });
     for (const t of [first, tt()])
       expect(overdue('22:10', [-3, -3, -3, -1], t, hours('05:45', '22:00'))).toEqual([
-        'Timetabled 10 min ago',
+        'Due 10 min ago by the timetable',
         undefined,
         undefined,
         undefined,

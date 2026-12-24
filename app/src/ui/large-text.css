@@ -350,7 +350,7 @@ html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
     font-size: calc(12px * var(--grow-title));
   }
   /* Status words ("Last bus late/gone") take a second line before the stop's name does. */
-  html[data-text='xl'] #sheet.is-route #route-sheet .rd-eta.status {
+  html[data-text] #sheet.is-route #route-sheet .rd-eta.status {
     max-width: 112px;
     font-size: calc(12px * var(--grow-title));
     text-wrap: balance;
