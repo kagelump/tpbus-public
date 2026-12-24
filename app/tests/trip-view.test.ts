@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // features/trip model and view (Ryan's v2 active-trip design, 2026-12-11): only "now", badges and times, no sentences.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
 import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
@@ -603,6 +603,41 @@ describe('the pill over another screen', () => {
     const t = setup();
     t.view.away(trip({ kind: 'missed', title: 'Last bus has left' }, { arrive: '' }), 'en');
     expect(t.said()).toBe('');
+  });
+  it('over a plan, leaves out the station of a later last train, on screen and aloud', () => {
+    const t = setup();
+    const v = trip({}, { arrive: '', late: 'The last train from Ximen has left', lateShort: 'A later last train has left' });
+    t.view.away(trip({}), 'en', false, true);
+    t.view.away(v, 'en', false, true);
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('Your trip: a later last train has left');
+    expect(t.said()).toBe('Your trip: a later last train has left');
+    t.view.away(v, 'en');
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('The last train from Ximen has left');
+  });
+  it('goes while a sheet leaves less than half of it in view, and comes back', () => {
+    const t = setup();
+    let resized = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(f: () => void) {
+          resized = f;
+        }
+        observe() {}
+      },
+    );
+    const [over, bar] = [document.createElement('div'), document.createElement('div')];
+    t.view.keepClearOf([over], bar);
+    t.view.away(trip({}), 'en');
+    const box = (top: number, height: number) => () => ({ top, height, bottom: top + height, left: 0, right: 300 }) as DOMRect;
+    t.button().getBoundingClientRect = box(180, 128);
+    const covered = (top: number) => {
+      over.getBoundingClientRect = box(top, 400);
+      resized();
+      return t.pill.classList.contains('is-covered');
+    };
+    expect([284, 190, 243, 245].map(covered)).toEqual([false, true, true, false]);
+    vi.unstubAllGlobals();
   });
   it('gives way to the trip’s own pill, with its ✕', () => {
     const t = setup();

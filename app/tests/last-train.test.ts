@@ -368,9 +368,13 @@ describe('the last train', () => {
     const t = start(station('R16'), station('A12'), '23:00', { pick });
     const v = await t.until('23:20', north(st('R16'), 600));
     expect([v.arrive, v.late]).toEqual(['', 'You might miss the last train from Taipei Main (Airport MRT)']);
+    // Its pill over a plan has no room for the station.
+    expect(tripMessage(v)).toBe('You might miss the last train from Taipei Main (Airport MRT)');
+    expect(tripMessage(v, true)).toBe('You might miss the last train');
     // Left already: said as it is, with the way there still shown.
     const late = await t.until('23:42', north(st('R16'), 600));
     expect([late.now.kind, late.arrive, late.late]).toEqual(['walk', '', 'The last train from Taipei Main (Airport MRT) has left']);
+    expect(tripMessage(late, true)).toBe('A later last train has left');
   });
 });
 

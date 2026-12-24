@@ -267,7 +267,7 @@ const ofTrip = (msg: string, lang: Lang): string => tr(lang, `原行程：${msg}
 
 /** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
 export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string {
-  const own = tripMessage(v);
+  const own = tripMessage(v, overPlan);
   const depart = own ? null : departMessage(v);
   const msg = own ?? depart?.short;
   const said = msg && overPlan ? ofTrip(msg, lang) : msg;
@@ -382,12 +382,35 @@ export class TripSheetView {
     // The button's own name has what it said when it came up.
     // A time to leave by moves with every step: only that it is time to go, or too late, is said.
     const depart = v && departMessage(v);
-    const news = (v && (tripMessage(v) ?? (depart?.warn ? depart.short : null))) ?? '';
+    const news = (v && (tripMessage(v, overPlan) ?? (depart?.warn ? depart.short : null))) ?? '';
     const msg = news && overPlan ? ofTrip(news, lang) : news;
     if (first) this.said = msg;
     else if (msg !== this.said) this.status.textContent = this.said = msg;
     // Once the screen under it is up.
     if (focus) setTimeout(() => this.isAway && this.pill.querySelector('button')?.focus({ preventScroll: true }));
+  }
+  /** The focus was in the plan over the trip: its way on is the button that led there, else ✕. */
+  focus(): void {
+    (this.sheet.querySelector<HTMLElement>('[data-act="again"]') ?? this.pill.querySelector<HTMLElement>('.tp-end'))?.focus({
+      preventScroll: true,
+    });
+  }
+  /** Gone while one of `sheets` leaves less than half of it, or than a tap target, in view: large text on a small phone, with a reminder's bar above. */
+  keepClearOf(sheets: readonly HTMLElement[], bar: HTMLElement): void {
+    const place = () => {
+      const p = this.isAway && this.pill.firstElementChild?.getBoundingClientRect();
+      const covered =
+        !!p &&
+        p.height > 0 &&
+        sheets.some(s => {
+          const r = s.getBoundingClientRect();
+          return r.height > 0 && r.left < p.right && r.right > p.left && r.top - p.top < Math.max(44, p.height / 2);
+        });
+      this.pill.classList.toggle('is-covered', covered);
+    };
+    // The bar moves the pill without changing its size.
+    const sizes = new ResizeObserver(place);
+    for (const el of [this.pill, ...sheets, bar]) sizes.observe(el);
   }
   private isAway = false;
   /** The route's number or row last opened: where Back's focus goes. */
