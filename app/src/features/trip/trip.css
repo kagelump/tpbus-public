@@ -597,7 +597,7 @@ html[data-text='xl'] #trip-sheet .tp-armed .tp-status {
   line-height: 1;
   vertical-align: 1px;
 }
-/* "Now" and, before the first ride, the trip's steps below it (the plan's timeline, rows open nothing). */
+/* "Now" and, before the first ride, the trip's steps below it (the plan's timeline, bus rows open their route). */
 #trip-sheet .tp-now-box {
   display: flex;
   flex-direction: column;

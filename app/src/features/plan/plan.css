@@ -254,15 +254,22 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   font-size: 16px;
 }
+/* The options of the old time, while another is being set. */
+:is(#plan-sheet, #trip-sheet) .pl-stale {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.5;
+}
 :is(#plan-sheet, #trip-sheet) .pl-time-done {
-  align-self: flex-end;
-  min-height: 40px;
-  padding: 0 18px;
+  width: 100%;
+  min-height: 52px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 14px;
   background: #146d50;
   color: #fff;
   font: inherit;
+  font-size: 17px;
   font-weight: 600;
 }
 :is(#plan-sheet, #trip-sheet) .pl-notice {
