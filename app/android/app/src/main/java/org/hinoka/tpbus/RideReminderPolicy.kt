@@ -189,6 +189,12 @@ internal object RideReminderPolicy {
     /** The alert comes again this long after it first did, unless the rider has seen it or the bus has passed the stop. */
     val ALERT_REPEATS_MS = listOf(8_000L, 16_000L)
 
+    /** With the app on screen and touched this recently the rider is awake, and the alert comes once. */
+    const val AWAKE_TOUCH_MS = 30_000L
+
+    /** Whether the alert comes again. `sinceTouchMs`: since the rider last touched or opened the app; null when they have not. */
+    fun repeats(appOnScreen: Boolean, sinceTouchMs: Long?) = !(appOnScreen && sinceTouchMs != null && sinceTouchMs in 0..AWAKE_TOUCH_MS)
+
     /** A fix less accurate than this does not say that the bus has passed the stop. */
     const val PASSED_ACCURACY_M = 35f
 

@@ -23,6 +23,8 @@ private final class RideSession {
     var systemAlertCarried = false
     /// The system is being asked whether that copy has gone out (`systemAlerted`).
     var checkingSystemAlert = false
+    /// The rider answered the system's copy before the app found that it had gone out.
+    var alertSeen = false
     /// The last fix's time, for the longest gap in `rideStats` (not kept across a relaunch: that first gap is not counted).
     var lastFixTime: Double?
     /// The ride's trace on the device, when the rider asked for one (`config.trace`, debug builds).
@@ -55,8 +57,8 @@ private final class RideSession {
     /// Where the get-off stop is.
     var destination: CLLocation? {
         guard let points = route["coordinates"] as? [[Double]], let index = status["destinationOccurrence"] as? Int else { return nil }
-        let vertex = route["mode"] as? String == "proximity" ? 0 : stops.indices.contains(index) ? stops[index]["vertex"] as? Int : nil
-        guard let vertex, points.indices.contains(vertex), points[vertex].count == 2 else { return nil }
+        let at = route["mode"] as? String == "proximity" ? 0 : stops.indices.contains(index) ? stops[index]["vertex"] as? Int : nil
+        guard let vertex = at, points.indices.contains(vertex), points[vertex].count == 2 else { return nil }
         return CLLocation(latitude: points[vertex][1], longitude: points[vertex][0])
     }
     var stops: [JSObject] { route["stops"] as? [JSObject] ?? [] }
@@ -166,6 +168,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         }
     }
     private var repeats: Repeats?
+    /// When the rider last touched or opened the app (system uptime).
+    private var touchedAt: Double?
     private static let repeatsClientId = "ride-reminder-repeats"
     weak var plugin: RideReminderPlugin?
 
@@ -340,6 +344,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     }
 
     func didBecomeActive() {
+        touchedAt = ProcessInfo.processInfo.systemUptime
         checkExpiry()
         endRepeats()
         // Before the reconcile below: a resuming ride claims its activity first, or the reconcile ends it as left over.
@@ -487,7 +492,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         notifications.setNotificationCategories([UNNotificationCategory(
             identifier: rideAlertCategory,
             actions: [UNNotificationAction(identifier: "got-it", title: session.zh ? "知道了" : "Got it", options: [])],
-            intentIdentifiers: [], options: [.customDismissAction])])
+            intentIdentifiers: [], options: [.customDismissAction, .hiddenPreviewsShowTitle])])
         expiryTimer?.invalidate()
         expiryTimer = Timer.scheduledTimer(withTimeInterval: max(0, session.expiry - rideNow()) / 1000, repeats: false) { [weak self] _ in
             self?.checkExpiry()
@@ -745,8 +750,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                 session.silentTimer?.invalidate()
                 session.silentTimer = nil
                 session.systemAlertAt = nil
-                // Its repeats are the system's too. With the app open the rider has seen it.
-                let seen = UIApplication.shared.applicationState == .active
+                // Its repeats are the system's too.
+                let seen = session.alertSeen || !self.mayRepeat
                 if !seen { self.followRepeats(session, from: at) }
                 self.terminal(session, "alerted", nil, "submitted", final: RideLiveActivityContent.alerted(
                     destination: session.status["destinationName"] as? String ?? "", qualified: true, locationOnly: false))
@@ -816,6 +821,11 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         )
     }
 
+    private var mayRepeat: Bool {
+        RideReminderPolicy.repeats(appOnScreen: UIApplication.shared.applicationState == .active,
+                                   sinceTouchMs: touchedAt.map { (ProcessInfo.processInfo.systemUptime - $0) * 1000 })
+    }
+
     /// The alert does not come again. What was shown stays.
     private func endRepeats() {
         // The copies may be left from a process that ended; those of a ride still tracked are `armSilentAlert`'s.
@@ -835,12 +845,18 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
 
     /// The rider has seen the alert: it goes, and does not come again.
     private func seen(_ session: RideSession) {
+        session.alertSeen = true
         endRepeats()
+        // The system's copy may have gone out without the app: its ride still reads as tracked, and its repeats still wait.
+        notifications.removePendingNotificationRequests(withIdentifiers: Array(session.notificationIds.dropFirst()))
         notifications.removeDeliveredNotifications(withIdentifiers: session.notificationIds)
     }
 
     /// The rider touched the app.
-    func noteTouch() { if repeats != nil { endRepeats() } }
+    func noteTouch() {
+        touchedAt = ProcessInfo.processInfo.systemUptime
+        if repeats != nil { endRepeats() }
+    }
 
     private func setSampling(_ accuracy: CLLocationAccuracy, _ distance: CLLocationDistance) {
         LocationService.shared.updateClient(
@@ -886,7 +902,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             // otherwise, or when the debug variant asks for it, a Time Sensitive notification does.
             let viaActivity = RideReminderPolicy.alertViaLiveActivity(alertVia: session.config["alertVia"] as? String,
                                                                       appActive: UIApplication.shared.applicationState == .active)
-            self.startRepeats(session, text, settings)
+            if self.mayRepeat { self.startRepeats(session, text, settings) }
             session.trace?.write(["k": "alert", "at": rideNow(), "fixAt": latest.time, "kind": next ? "next" : "qualified",
                                   "via": viaActivity ? "activity" : "notification",
                                   "timeSensitive": settings.timeSensitiveSetting == .enabled])
@@ -936,7 +952,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         guard let id = RideReminderPolicy.session(ofNotification: response.notification.request.identifier) else { return }
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         DispatchQueue.main.async {
-            if tapped { self.openReminder(id) } else if let ride = self.ride, ride.id == id { self.seen(ride) }
+            if let ride = self.ride, ride.id == id { self.seen(ride) }
+            if tapped { self.openReminder(id) }
         }
     }
 

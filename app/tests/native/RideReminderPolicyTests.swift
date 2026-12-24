@@ -242,6 +242,10 @@ struct RideReminderPolicyTests {
       check((kind == .next ? "next" : kind == .qualified ? "qualified" : nil) == str(c["expect"]), c)
     }
     precondition((fixture["alertRepeatsMs"] as! [NSNumber]).map(\.doubleValue) == P.alertRepeatsMs)
+    for c in cases("repeats") {
+      let since = (c["sinceTouchMs"] as? NSNumber)?.doubleValue
+      check(P.repeats(appOnScreen: c["appOnScreen"] as! Bool, sinceTouchMs: since) == c["expect"] as! Bool, c)
+    }
     for c in cases("passedStop") {
       let nearest = (c["nearest"] as? NSNumber)?.doubleValue ?? .infinity
       check(P.passedStop(nearestM: nearest, awayM: (c["away"] as! NSNumber).doubleValue) == c["expect"] as! Bool, c)

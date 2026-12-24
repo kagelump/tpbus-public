@@ -53,6 +53,10 @@ class RideReminderDecisionsTest {
     @Test fun repeats() {
         val at = fixture.getJSONArray("alertRepeatsMs")
         assertEquals((0 until at.length()).map { at.getLong(it) }, p.ALERT_REPEATS_MS)
+        for (c in cases("repeats")) {
+            val since = if (c.isNull("sinceTouchMs")) null else c.getLong("sinceTouchMs")
+            assertEquals(c.getString("name"), c.getBoolean("expect"), p.repeats(c.getBoolean("appOnScreen"), since))
+        }
         for (c in cases("passedStop")) {
             val nearest = if (c.isNull("nearest")) Double.POSITIVE_INFINITY else c.getDouble("nearest")
             assertEquals(c.getString("name"), c.getBoolean("expect"), p.passedStop(nearest, c.getDouble("away")))

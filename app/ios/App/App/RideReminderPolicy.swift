@@ -227,6 +227,15 @@ enum RideReminderPolicy {
 
     private static let alertPrefix = "tpbus.ride."
 
+    /// With the app on screen and touched this recently the rider is awake, and the alert comes once.
+    static let awakeTouchMs = 30_000.0
+
+    /// Whether the alert comes again. `sinceTouchMs`: since the rider last touched or opened the app; nil when they have not.
+    static func repeats(appOnScreen: Bool, sinceTouchMs: Double?) -> Bool {
+        guard appOnScreen, let since = sinceTouchMs else { return true }
+        return !(0...awakeTouchMs).contains(since)
+    }
+
     /// The identifiers of a session's notifications: the alert's (or that of its ending without one), then one for each repeat.
     static func notificationIds(session: String) -> [String] {
         [alertPrefix + session] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).\($0 + 2)" }
