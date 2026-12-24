@@ -167,6 +167,8 @@ export interface BusLeg {
   headwayS?: number;
   /** A live bus reached with little time to spare (live.ts CATCH_MARGIN_S): the rider may miss it. */
   tight?: boolean;
+  /** The bus is the day's last one there (core/last-bus). Only when that is sure. */
+  last?: true;
   /** Nothing says when this bus comes (`WaitEstimate.guess`): the wait only ranks the trip and is never shown, nor any time after it. */
   guess?: true;
   /** Other routes from the same boarding stop to the same get-off stop ("也可搭"), by route id; absent when there are none. */
@@ -272,6 +274,7 @@ interface RideParent {
   maxWaitS?: number;
   headwayS?: number;
   tight?: boolean;
+  last?: true;
   guess?: true;
   lastAt?: number;
   /** The published trip ridden (`WaitEstimate.tripAt`). */
@@ -761,6 +764,7 @@ function raptor(
             maxWaitS: w.maxS,
             headwayS: w.headwayS,
             tight: w.tight,
+            last: w.last,
             guess: w.guess,
             lastAt: w.lastAt,
             tripAt: w.tripAt,
@@ -1043,6 +1047,7 @@ function rebuild(
         direction: p.direction,
         ...times,
         ...(ride.tight ? { tight: true } : {}),
+        ...(ride.last ? { last: true as const } : {}),
         ...(ride.guess ? { guess: true as const } : {}),
         ...alsoRoutes(net, ride.pattern, boardStop, stop, wait, ride.ready * 1000, round),
       });

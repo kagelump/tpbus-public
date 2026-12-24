@@ -1,9 +1,10 @@
 import { inlineLocateIcon, tierMark } from './icons';
+import { lastSpoken, lastTag } from './last-tag';
 // Pure renderer for the zero-state sheet on the free map: state → HTML. bootstrap.ts owns the DOM, the drawer and the poller.
 // Peek and mid show the glance (a carousel of boarding-side cards, then the nearby list); full shows the 附近 | 收藏 | 最近 tabs.
 // Distances are straight-line and the sheet says so; a coarse fix says it may rank the wrong side of the street.
 import type { DeviceClockEstimate } from '../core/device-clock';
-import type { ArrivalsResult } from '../core/types';
+import type { Arrival, ArrivalsResult } from '../core/types';
 import type { HomeModel, HomeRecent, HomeSide } from '../core/zero-state';
 import { originIsCoarse } from '../core/zero-state';
 import { etaLabel, leadFirst, tierSuffix, type EtaLabel } from '../core/status';
@@ -15,7 +16,7 @@ import { NEARBY_RADIUS_M } from '../core/nearby';
 import { accuracyWarning, nearbyHint, nearbyRadiusText } from './nearby';
 import type { LocateAvailability } from '../core/location/locate-cycle';
 import { howFarHtml, howFarWords } from './walk-label';
-import { disp, esc, mins, routeNameFor } from './cards';
+import { destinationFor, disp, esc, mins, routeNameFor, short } from './cards';
 import { buttonNameHtml } from './button-name';
 import { mascotSvg } from './mascot';
 import './home-sheet.css';
@@ -36,6 +37,8 @@ export interface HomeEta {
   label?: EtaLabel;
   /** The pill's route when it differs from `route`: an English 307 Xizang Sanmin is "307", the number painted on the bus. */
   pill?: string;
+  /** Where it goes, named where the same number leaves from another card of this stop for somewhere else (`splitNumbers`). */
+  to?: string;
 }
 /**
  * The branch of an intended look-alike gives way to its number: core/short-name EXACT holds just 307西藏三民 → 307, the bus that shows
@@ -57,16 +60,22 @@ export function homeEtas(
   n = 3,
   covered?: ReadonlySet<string> | null,
   deviceClock?: DeviceClockEstimate | null,
+  ends?: ReadonlySet<string>,
 ): HomeEta[] | null {
   if (!result || (covered && !covered.has(locationId))) return null;
   const rows = result.arrivals
     .filter(a => a.locationId === locationId)
     .map(a => ({ a, e: etaLabel(a, result.sourceUpdatedAt, now, lang, deviceClock) }));
   const timed = leadFirst(rows.filter(x => x.e.kind === 'now' || x.e.kind === 'minutes'));
+  const toward = (a: Arrival) => {
+    const to = ends?.has(shownNumber(a)) ? short(destinationFor(a, lang)) : '';
+    return to ? { to: tr(lang, `往${to}`, `to ${to}`) } : {};
+  };
   if (timed.length)
     return timed.slice(0, n).map(({ a, e }) => ({
       route: disp(routeNameFor(a, lang), a.routeId),
       pill: pillOf(a),
+      ...toward(a),
       minutes: e.kind === 'minutes' && e.parts?.unit && !e.parts.prefix ? mins(e.sortKey) : null,
       text: e.kind === 'now' ? tr(lang, '進站中', 'Arriving') : e.kind === 'minutes' && !(e.parts?.unit && !e.parts.prefix) ? e.text : null,
       label: e,
@@ -74,23 +83,45 @@ export function homeEtas(
   return rows
     .sort((x, y) => x.e.sortKey - y.e.sortKey)
     .slice(0, n)
-    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang), a.routeId), pill: pillOf(a), minutes: null, text: e.text }));
+    .map(({ a, e }) => ({ route: disp(routeNameFor(a, lang), a.routeId), pill: pillOf(a), ...toward(a), minutes: null, text: e.text }));
+}
+
+/** The number a pill shows for a route. */
+const shownNumber = (a: Pick<Arrival, 'routeId' | 'routeName'>) => pillOf(a) ?? disp(a.routeName, a.routeId);
+/** The numbers that leave from two or more of `sides` for different ends: a rider has to tell which side is theirs. */
+export function splitNumbers(sides: readonly HomeSide[], result: ArrivalsResult | null): ReadonlySet<string> {
+  const listed = new Set(sides.map(s => s.locationId));
+  const ends = new Map<string, Map<string, Set<string>>>();
+  for (const a of result?.arrivals ?? []) {
+    if (!listed.has(a.locationId)) continue;
+    const n = shownNumber(a);
+    let bySide = ends.get(n);
+    if (!bySide) ends.set(n, (bySide = new Map()));
+    const to = bySide.get(a.locationId);
+    if (to) to.add(short(a.destination));
+    else bySide.set(a.locationId, new Set([short(a.destination)]));
+  }
+  const split = [...ends].filter(([, bySide]) => bySide.size > 1 && new Set([...bySide.values()].flatMap(to => [...to])).size > 1);
+  return new Set(split.map(([n]) => n));
 }
 
 /** A pill's route: the whole name (the CSS ellipsis cuts a long one) less a trailing " Metro Bus"; the spoken name keeps it all. */
 const pillRoute = (e: HomeEta) => esc(e.pill ?? e.route.replace(/ Metro Bus$/, ''));
-const etaChip = (e: HomeEta) => {
+const etaChip = (e: HomeEta, lang: Lang) => {
   const mark = e.label ? tierMark(e.label.tier, e.label.pending) : '';
   const p = e.label?.kind === 'minutes' ? e.label.parts : undefined;
+  const to = e.to ? `<span class="to">${esc(e.to)}</span>` : '';
+  const last = lastTag(e.label?.last, lang);
   if (p)
-    return `<span class="he"><span class="r">${pillRoute(e)}</span>${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}</span>`;
-  return `<span class="he st"><span class="r">${pillRoute(e)}</span><i>${esc(e.text ?? '')}</i>${mark}</span>`;
+    return `<span class="he"><span class="r">${pillRoute(e)}</span>${to}${p.prefix ? `<i>${esc(p.prefix)}</i>` : ''}<b>${esc(p.value)}</b>${p.unit ? `<i>${esc(p.unit)}</i>` : ''}${mark}${last}</span>`;
+  return `<span class="he st"><span class="r">${pillRoute(e)}</span>${to}<i>${esc(e.text ?? '')}</i>${mark}${last}</span>`;
 };
 const etaText = (e: HomeEta, lang: Lang) => {
-  const tier = e.label ? tierSuffix(e.label.tier, lang, e.label.pending) : '';
+  const tier = e.label ? tierSuffix(e.label.tier, lang, e.label.pending) + lastSpoken(e.label.last, lang) : '';
+  const route = e.to ? `${e.route} ${e.to}` : e.route;
   return e.minutes !== null
-    ? tr(lang, `${e.route} ${e.minutes} 分`, `${e.route} ${e.minutes} min`) + tier
-    : `${e.route} ${e.label?.kind === 'minutes' ? e.label.text : (e.text ?? '')}${tier}`;
+    ? tr(lang, `${route} ${e.minutes} 分`, `${route} ${e.minutes} min`) + tier
+    : `${route} ${e.label?.kind === 'minutes' ? e.label.text : (e.text ?? '')}${tier}`;
 };
 /** Straight-line metres from you to a side: walk times are always from you, whatever the sheet ranks from (a stop, the map centre). */
 const fromYou = (s: HomeSide, c: EtaContext) => (c.fromYou ? c.fromYou(s) : s.distanceM);
@@ -120,7 +151,7 @@ function etaStrip(etas: HomeEta[] | null, lang: Lang, failed = false): string {
   if (etas === null && failed) return `<span class="he-wait">${tr(lang, '暫時無法取得到站時間', 'Arrivals unavailable for now')}</span>`;
   if (etas === null) return `<span class="he-wait">${tr(lang, '載入到站時間…', 'Loading arrivals…')}</span>`;
   if (!etas.length) return `<span class="he-wait">${tr(lang, '無預估', 'No estimate')}</span>`;
-  return etas.map(e => etaChip(e)).join('');
+  return etas.map(e => etaChip(e, lang)).join('');
 }
 
 /** What a card or row needs to show times: the latest result, the sides it covers, and whether the poll has failed without one. */
@@ -132,6 +163,8 @@ export interface EtaContext {
   deviceClock?: DeviceClockEstimate | null;
   /** The sides `result` was fetched for; a side outside it reads as not loaded, never as "no estimate". */
   covered?: ReadonlySet<string> | null;
+  /** The cards shown together: one names its buses' ends where another card of the same stop could be taken for it (`splitNumbers`). */
+  beside?: readonly HomeSide[];
   /** The last poll failed: a side with no times says they are unavailable instead of loading, and older times say how old they are. */
   failed?: boolean;
   /** Straight-line metres from the person to a side, or null without a fix (default: the sheet's own distance, from its origin). */
@@ -146,7 +179,8 @@ const BUS_LOGO =
 /** One carousel card: name, direction and distance, then the next buses. A tap opens the stop view on that side. */
 export function homeCard(s: HomeSide, c: EtaContext): string {
   const { lang, failed = false } = c,
-    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock);
+    ends = splitNumbers(c.beside?.filter(x => x.name === s.name) ?? [], c.result),
+    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock, ends);
   return `<button type="button" class="hc${s.starred ? ' starred' : ''}" data-loc="${esc(s.locationId)}" data-focus-key="home:card:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}<span class="hc-name" aria-hidden="true"><span class="hc-pin">${BUS_LOGO}</span><span class="hc-title">${s.starred ? '<span class="star">★</span>' : ''}${esc(s.name)}</span></span><span class="hc-sub" aria-hidden="true">${subLine(s, c)}</span><span class="hc-etas" aria-hidden="true">${etaStrip(etas, lang, failed)}</span></button>`;
 }
 
@@ -159,7 +193,7 @@ export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
     etas === null
       ? `<span class="hr-eta wait" aria-hidden="true">${failed ? '–' : '…'}</span>`
       : first
-        ? `<span class="hr-eta" aria-hidden="true">${etaChip(first)}</span>`
+        ? `<span class="hr-eta" aria-hidden="true">${etaChip(first, lang)}</span>`
         : '<span class="hr-eta wait" aria-hidden="true">–</span>';
   const remove = unstar
     ? `<button type="button" class="hr-unstar" data-unstar="${esc(s.locationId)}" data-focus-key="home:unstar:${esc(s.locationId)}" aria-label="${esc(tr(lang, `移除星號：${s.name} ${s.direction}`, `Remove star: ${s.name} ${s.direction}`))}">★</button>`
@@ -348,8 +382,9 @@ const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: r
 };
 
 /** Peek and mid: the note, the carousel (with its position dots), then the nearby sides the carousel does not show. */
-export function renderHomeGlance(v: HomeView): string {
-  const { model, lang } = v;
+export function renderHomeGlance(view: HomeView): string {
+  const { model, lang } = view;
+  const v = { ...view, beside: model.carousel };
   const starHint =
     !model.starred.length && model.carousel.length
       ? `<p class="home-hint">${tr(lang, '在站牌頁點 ☆ 加星號，常用的站位就會排在最前面。', 'Tap ☆ on a stop to keep it first here.')}</p>`
@@ -387,8 +422,9 @@ export function renderHomeTabBar(tab: HomeTab, lang: Lang): string {
 }
 
 /** The selected tab's panel content. */
-export function renderHomePanel(v: HomeView): string {
-  const { model, lang } = v;
+export function renderHomePanel(view: HomeView): string {
+  const { model, lang } = view;
+  const v = view;
   if (v.tab === 'starred') {
     const missing = model.missingStarred
       .map(

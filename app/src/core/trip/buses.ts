@@ -68,6 +68,8 @@ export interface BusRow {
   boarding: number;
   alighting: number;
   time: BusTime;
+  /** The time is the day's last bus's (core/last-bus). */
+  last?: true;
 }
 
 /** A live ETA at or under this reads 進站 (the bus is pulling in). */
@@ -141,14 +143,16 @@ export function busRows(
       }
       // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
       else if (s >= -GONE_S) {
-        rows.push({ row: { ...base, time: s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) } }, sort: s });
+        const time: BusTime = s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) };
+        rows.push({ row: { ...base, time, ...(a.last ? { last: true as const } : {}) }, sort: s });
         continue;
       }
     }
     // Not on its way yet, but its live site lists when it comes; often some minutes late, and then not above a bus on its way.
     const listed = a && siteDeparture(a);
     if (listed && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
-      rows.push({ row: { ...base, time: { kind: 'listed', at: listed } }, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
+      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : {}) };
+      rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
     }
     if (live && now > clock && asked === 'waiting') {
@@ -162,10 +166,10 @@ export function busRows(
       const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);
       // One overdue may have left: not above a bus on its way.
       const inS = 'at' in next ? (next.at - now) / 1000 : next.everyS / 2;
-      rows.push({ row: { ...base, time }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
+      rows.push({ row: { ...base, time, ...('last' in next ? { last: true as const } : {}) }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
       continue;
     }
-    const w = headwayWait(pat, c.boarding, now);
+    const w = headwayWait(pat, c.boarding, now, { anyLeft: true });
     if (!w) continue; // not running now
     if (w.source === 'headway' && w.headwayS) {
       rows.push({ row: { ...base, time: every(w.headwayS) }, sort: w.waitS });

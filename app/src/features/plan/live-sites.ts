@@ -1,6 +1,7 @@
 // features/plan/live-sites: the live sites of the other cities' buses and the coaches (services/intercity), as the planner reads them.
 // The stop card asks about every direction at one stop and shows what lands; the planner has every stop within a walk, so it asks only
 // about the buses that could make a trip (core/planner/live ridesToAsk) and waits for those.
+import { intercityArrivals } from '../../core/intercity-arrivals';
 import type { LiveArrival } from '../../core/planner/live';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { IntercityService } from '../../services/intercity';
@@ -17,7 +18,7 @@ export interface LiveSites {
 export const liveSites = (service: IntercityService, index: () => StaticIndex): LiveSites => ({
   canAsk: key => service.canAsk(index(), key),
   ask: (keys, ms) => service.ask(index(), keys, ms),
-  rows: ids => service.rowsHeld(index(), ids),
+  rows: ids => service.rowsHeld(index(), ids, intercityArrivals),
 });
 
 /** How long a started trip waits for its stop's live sites at each reading. */

@@ -4,6 +4,7 @@
 import { passBysBetween } from '../../core/pass-by';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
+import { lastSpoken } from '../../ui/last-tag';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
 import type { BusRow, BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
@@ -26,6 +27,8 @@ export interface RowView {
   time: BusTime;
   /** Reached with little time to spare, or too late: the rider may miss it. */
   tight?: true;
+  /** The day's last bus (core/last-bus). */
+  last?: true;
   /** "6 分", "進站", "每 12 分", "" (nothing known). */
   timeText: string;
   /** Spoken: "信義幹線, 6 分鐘後到站". */
@@ -305,7 +308,8 @@ export function tripView(
         time: r.time,
         timeText: timeText(r.time, lang),
         ...(tight ? { tight: true as const } : {}),
-        label: spoken(name, r.time, lang) + (tight ? tr(lang, '，可能趕不上', ', you might miss it') : ''),
+        ...(r.last ? { last: true as const } : {}),
+        label: spoken(name, r.time, lang) + lastSpoken(r.last, lang) + (tight ? tr(lang, '，可能趕不上', ', you might miss it') : ''),
       };
     });
   const here = s.last;

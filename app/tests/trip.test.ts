@@ -141,6 +141,7 @@ describe('tripCandidates and busRows', () => {
       kind: 'listed',
       at,
     });
+    expect(busRows(NET, cands, [{ ...listed, siteListed: true, last: true }], T0).find(r => r.routeId === 'tpe:A')!.last).toBe(true);
     expect(busRows(NET, cands, [listed], T0).find(r => r.routeId === 'tpe:A')!.time.kind).toBe('every');
     // Some minutes late it still stands, but below a bus on its way.
     const late = busRows(

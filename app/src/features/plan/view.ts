@@ -28,6 +28,7 @@ import {
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
 import { tierMark } from '../../ui/icons';
+import { lastTag } from '../../ui/last-tag';
 import { exitRingHtml, ICON, othersText, paletteColor, rideCompactHtml, routeChipHtml, walkMarkHtml, whenHtml } from './ride-view';
 
 /** With no way to be there by a time this close, the time is what is short; later, it is what runs. */
@@ -147,7 +148,7 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   const body = `<span class="pl-node" aria-hidden="true"></span><span class="pl-rbody" aria-hidden="true"><b class="pl-stop">${esc(
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.side ? `<span class="pl-side">${esc(s.side)}</span>` : ''}${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${s.firstTrain ? `<b class="pl-mrt">${tr(lang, '捷運', 'MRT')}</b>` : ''}${routeChipHtml(s.ride, STEP_ROUTES)}${toward}${
-    s.ride.when ? whenHtml(s.ride.when, lang, 'row') : ''
+    s.ride.when ? whenHtml(s.ride.when, lang, 'row') + lastTag(s.ride.last, lang) : ''
   }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
   // opening a route there would leave the trip.

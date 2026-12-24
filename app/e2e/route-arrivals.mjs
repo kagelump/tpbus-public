@@ -14,8 +14,8 @@ const errors = [];
 page.on('pageerror', e => errors.push(String(e)));
 const routeId = 'tpe:R11411'; // 299, 59 outbound and 61 inbound rows in the checked-in fixture
 const sheet = page.locator('#route-sheet');
-const eta = sheet.locator('.rd-eta');
-const stale = sheet.locator('.rd-arrivals-stale');
+const eta = sheet.locator('.rd-eta:not(.status)'); // the rows with a time
+const noData = sheet.locator('.rd-eta.status', { hasText: 'No data' });
 
 try {
   await page.clock.install();
@@ -78,6 +78,7 @@ try {
   await page.evaluate(() => window.completePoll(1, 129_000, 600));
   await eta.first().waitFor();
   assert.deepEqual(await eta.allTextContents(), ['7 min', '7 min']);
+  assert.equal(await noData.count(), 57); // every stop the answer left out says so
   assert.equal(await eta.first().evaluate(el => getComputedStyle(el).opacity), '0.6');
   await page.evaluate(() => window.completePoll(0, 0, 60));
   assert.deepEqual(await eta.allTextContents(), ['7 min', '7 min']); // late inbound response was ignored
@@ -102,9 +103,11 @@ try {
     window.fakeHidden = false;
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await stale.waitFor();
+  // Old times never show again: every row holds a placeholder while new ones are on their way.
+  await sheet.locator('.rd-eta-skeleton').first().waitFor();
+  assert.equal(await sheet.locator('.rd-eta-skeleton').count(), 59);
   assert.equal(await eta.count(), 0);
-  assert.match(await stale.textContent(), /haven’t updated/);
+  assert.equal(await noData.count(), 0);
   assert.equal((await calls()).length, 3); // the current direction resumes once
   const after = await page.evaluate(() => ({
     top: document.querySelector('.rd-stops').scrollTop,
@@ -134,7 +137,7 @@ try {
       return {
         connected: window.__flick.list.isConnected && window.__flick.row.isConnected,
         top: live.scrollTop,
-        eta: [...live.querySelectorAll('.rd-eta')].map(el => el.textContent),
+        eta: [...live.querySelectorAll('.rd-eta:not(.status)')].map(el => el.textContent),
       };
     });
   const afterScrollIdle = async want => {
@@ -142,7 +145,7 @@ try {
     // The browser can deliver the last native scroll event after the fake clock jumps.
     // Wait for the deferred repaint from the actual end of scrolling before reading the list.
     await page.waitForFunction(
-      want => [...document.querySelectorAll('.rd-stops .rd-eta')].map(el => el.textContent).join('|') === want.join('|'),
+      want => [...document.querySelectorAll('.rd-stops .rd-eta:not(.status)')].map(el => el.textContent).join('|') === want.join('|'),
       want,
       { timeout: 5000 },
     );
@@ -209,7 +212,7 @@ try {
   assert.equal(await sheet.isVisible(), false);
   assert.deepEqual(errors, []);
   console.log(
-    '#48 direction switches discard late responses; background and close stop polling; stale repaint preserves focus, disclosure and scroll',
+    '#48 direction switches discard late responses; background and close stop polling; the repaint after an unlock preserves focus, disclosure and scroll',
   );
   console.log('#48 an active list scroll defers the age tick and poll repaints to scroll idle; DOM and scroll stay put meanwhile');
 } finally {

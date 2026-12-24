@@ -12,6 +12,7 @@ import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '..
 import { tierSuffix, type EtaLabel } from '../core/status';
 import { isScheduledId } from '../core/intercity';
 import { tierMark } from './icons';
+import { lastSpoken, lastTag } from './last-tag';
 import { buttonNameHtml } from './button-name';
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -70,9 +71,9 @@ const destLine = (a: Arrival, lang: Lang, visit?: string): string => {
 // card (ui/button-name), with the card's visible parts aria-hidden, and it contains every word the card shows (WCAG 2.5.3).
 const rowTimeText = (e: PresentRow['label'], lang: Lang): string =>
   e.kind === 'now'
-    ? `${e.nearby ? e.text : tr(lang, '進站中', 'Due now')}${tierSuffix(e.tier, lang, e.pending)}` // shown: 進站 / Due, 附近 / Near (timeHtml)
+    ? `${e.nearby ? e.text : tr(lang, '進站中', 'Due now')}${tierSuffix(e.tier, lang, e.pending)}${lastSpoken(e.last, lang)}` // shown: 進站 / Due, 附近 / Near (timeHtml)
     : e.kind === 'minutes'
-      ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}`
+      ? `${e.text}${tierSuffix(e.tier, lang, e.pending)}${lastSpoken(e.last, lang)}`
       : e.text;
 
 /** A timed label's big value and small unit, with its tier's mark (minutes, a scheduled clock time, a headway). */
@@ -112,7 +113,7 @@ const timedCard = ({ arrival: a, label: e, departed, visit }: PresentRow, lang: 
     ? `${rowTimeText(e, lang)}${tr(lang, '，', ', ')}${tr(lang, '前一班剛離站', 'previous bus just left')}`
     : rowTimeText(e, lang);
   const c = cardParts(a, lang, timeText, visit, alert);
-  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}" aria-hidden="true">${timeHtml(e, lang)}</span></button>`;
+  return `<button type="button" class="bus ${e.sortKey <= 180 ? 'soon' : ''}" data-bus-arrival${n.threeCol && !visit ? ' data-compact' : ''}${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}${departed ? `<span class="prev">${esc(prevNote)}</span>` : ''}</span><span class="time ${e.kind === 'now' ? 'dueNow' : ''}${e.parts && !e.parts.unit ? ' clock' : ''}" aria-hidden="true">${timeHtml(e, lang)}${lastTag(e.last, lang)}</span></button>`;
 };
 
 /** The next-bus line of a departed card: always the truthful label of the row, never a fabricated time. */
