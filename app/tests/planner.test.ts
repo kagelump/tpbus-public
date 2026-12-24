@@ -199,6 +199,31 @@ describe('the same bus at two stops', () => {
   });
 });
 
+describe('a bus from door to door', () => {
+  // `fast` is a short walk (300 m, inside SHORT_ACCESS_M) from both ends; `door` stops at both, and takes a longer way.
+  const net = (detour: number) =>
+    buildTransitNetwork(
+      index(
+        { A: [0, 0], M: [2500, detour], Z: [5000, 0], FA: [300, 0], FZ: [4700, 0] },
+        { door: { stops: ['A', 'M', 'Z'] }, fast: { stops: ['FA', 'FZ'] } },
+      ),
+    );
+  const wait: WaitProvider = () => ({ waitS: 600, source: 'headway' });
+  const got = (detour: number) => plan(net(detour), { from: at(0, 0), to: at(5000, 0), departAt: WED_10 }, { wait }).itineraries;
+  const by = (its: ReturnType<typeof got>, r: string) => its.find(i => buses(i.legs)[0]?.routeId === `tpe:${r}`);
+
+  it('is offered beside a sooner one with as many rides and a longer walk', () => {
+    const its = got(3000);
+    const [door, fast] = [by(its, 'door')!, by(its, 'fast')!];
+    expect(fast.arriveAt).toBeLessThan(door.arriveAt);
+    expect(door.arriveAt - fast.arriveAt).toBeLessThan((fast.walkS - door.walkS) * 1000);
+  });
+  it('is not when it comes later by more than the walking it saves', () => {
+    expect(by(got(9000), 'fast')).toBeDefined();
+    expect(by(got(9000), 'door')).toBeUndefined();
+  });
+});
+
 describe('a ride away and back', () => {
   // The bus from the airport passes the start on its way to Z. Its times are known at the airport only.
   const net = buildTransitNetwork(
