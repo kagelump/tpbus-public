@@ -27,7 +27,7 @@ import {
 } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busAt, busKey, busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
+import { busAt, busKey, busRows, noneServed, ranOut, rowsAsPlanned, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
@@ -128,6 +128,8 @@ export class TripController {
   private unservedAt = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
+  /** Since then, something said that the last bus has gone: the feed, or it was seen at the stop. */
+  private noBusSeen = false;
   private arrivals: LiveArrival[] = [];
   /** How `arrivals` stand: an answer on its way (the trip, its stop or the app just came up), the last try failed, or read. */
   private asked: Asked = 'waiting';
@@ -418,10 +420,12 @@ export class TripController {
     const on = last && street(leg!.from);
     const walkMs = on ? walkSeconds(distM(last!.lat, last!.lon, on.lat, on.lon)) * HURRY * 1000 : 0;
     const reachAt = last ? Math.max(now, last.at + walkMs - SAME_BUS_MS) : now;
-    this.rows =
+    const read = (came: ReadonlyMap<string, number>) =>
       leg && waiting && this.detector
-        ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, this.came, reachAt)
+        ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, came, reachAt)
         : [];
+    this.rows = read(this.came);
+    if (leg && waiting && this.asked === 'waiting' && !this.arrivals.length) this.rows = rowsAsPlanned(this.rows, leg, now).slice();
     for (const r of this.rows) if (r.time.kind === 'arriving') this.came.set(busKey(r), now);
     // The bus has gone on only by a newer word of it, not by the last one running out.
     const stopId = leg?.kind === 'bus' && this.d.index().sequences[patternKey(leg.routeId, leg.direction)]?.[leg.boarding]?.stopId;
@@ -429,7 +433,11 @@ export class TripController {
     const word = own && this.asked === 'read' && ranOut(own, now) ? 'failed' : this.asked;
     this.hold = leg && waiting && s.stage !== 'armed' ? holdRows(this.hold, s, leg, this.rows, now, word) : null;
     if (leg && this.hold) this.rows = heldRows(this.hold, leg, this.rows, now).slice();
-    this.noBusAt = leg?.kind === 'bus' && waiting && this.detector && !this.rows.length ? (this.noBusAt ?? now) : null;
+    if (leg?.kind === 'bus' && waiting && this.detector && !this.rows.length) {
+      if (this.noBusAt === null) this.noBusSeen = read(new Map()).length > 0;
+      this.noBusSeen ||= this.noneServed() > 0;
+      this.noBusAt ??= now;
+    } else this.noBusAt = null;
   }
 
   private publish(): void {
@@ -439,7 +447,8 @@ export class TripController {
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     // A bus that just left takes its row with it, before the rider's speed says they are on it.
-    const noBus = this.noBusAt !== null && now - this.noBusAt >= NO_BUS_MS;
+    const gone = this.noBusAt !== null && now - this.noBusAt >= NO_BUS_MS;
+    const noBus = gone && (this.noBusSeen ? 'seen' : 'unseen');
     const riding = s && (s.stage === 'ride' || s.stage === 'getOff') ? currentBus(s) : null;
     // The alert's minutes, by the pace it measures, are the trip's: the same as its notification says, and the arrival by them.
     const alertMs = (riding && this.alert?.left(s!)) ?? null;

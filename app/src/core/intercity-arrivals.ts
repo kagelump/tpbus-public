@@ -8,7 +8,7 @@
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
 import { isScheduledId, patternKey } from './intercity';
 import { clockTimeNear, departuresAt, scheduledAt } from './intercity-schedule';
-import { dayOver, lastBusOf, lastHasLeft, lastListedAt, LEFT_MS, type StopSays } from './last-bus';
+import { dayOver, lastBusOf, lastHasLeft, lastListedAt, LAST_LATE_MS, LEFT_MS, type StopSays } from './last-bus';
 import { freshness } from './status';
 
 /** Which sources a direction may use: both (`auto`), only the live feed, or only the timetable. A dev build can force one. */
@@ -131,9 +131,15 @@ export function intercityArrivals(
         listed = tt ? departuresAt(tt, 0, now) : [],
         service = idx.routes[v.routeId]?.service?.[v.direction];
       const hours = !!(service?.first || service?.last || service?.holidayFirst || service?.holidayLast);
-      const over =
-        (listed.length > 0 || hours) && (!listed.length || dayOver(listed, now - LEFT_MS, now)) && (!hours || lastHasLeft(service, now));
-      lastBuses.set(key, (last = lastBusOf(over, idx.sequences[key]?.length ?? 0, j => liveSays(rows[j], now))));
+      const over = (leftMs: number) =>
+        (listed.length > 0 || hours) &&
+        (!listed.length || dayOver(listed, now - leftMs, now)) &&
+        (!hours || lastHasLeft(service, now, leftMs));
+      const stops = idx.sequences[key]?.length ?? 0;
+      const says = Array.from({ length: stops }, (_, j) => liveSays(rows[j], now));
+      // Taichung says the same of a last bus that has still to set out as of one that is through: with no bus anywhere on the route, wait.
+      const nowhere = rows.some(rs => rs?.some(r => r?.feed === 'tc')) && !says.some(s => typeof s === 'number');
+      lastBuses.set(key, (last = lastBusOf(over(nowhere ? LAST_LATE_MS : LEFT_MS), stops, j => says[j]!)));
     }
     return last;
   };

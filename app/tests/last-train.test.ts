@@ -62,7 +62,15 @@ function start(
   from: PlanEnd,
   to: PlanEnd,
   hhmm: string,
-  o: { arm?: boolean; departAt?: number; live?: { due: string; until: string }; pick?: (it: Itinerary) => boolean; lang?: Lang } = {},
+  o: {
+    arm?: boolean;
+    departAt?: number;
+    live?: { due: string; until: string };
+    /** From then on the feed says that the last bus has gone. */
+    goneFrom?: string;
+    pick?: (it: Itinerary) => boolean;
+    lang?: Lang;
+  } = {},
 ) {
   let now = clock(hhmm);
   let fix: TripFix | null = null;
@@ -75,6 +83,10 @@ function start(
     lang: () => lang,
     now: () => now,
     arrivals: () => {
+      if (o.goneFrom && now >= clock(o.goneFrom)) {
+        const row = { routeId: 'tpe:B', stopId: 'tpe:B:0', status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: now };
+        return Promise.resolve({ arrivals: [row], fetchedAt: now } as unknown as ArrivalsResult);
+      }
       if (!o.live) return Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult);
       // A live time for the bus at P, with no newer row from `until` on.
       const sourceUpdatedAt = Math.min(now, clock(o.live.until));
@@ -391,27 +403,41 @@ describe('the last bus', () => {
     await t.until('22:58', STOPS.P);
     expect((await t.until('23:10', null)).now.kind).toBe('wait');
   });
-  it('gone while the rider stays at the stop: said two minutes on, not as it pulls out', async () => {
-    const t = start(STOPS.P, STOPS.Q, '22:50');
+  it('gone while the rider stays at the stop, by the feed: said two minutes on, not as it pulls out', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { goneFrom: '23:01' });
     expect(t.it.legs.some(l => l.kind === 'bus')).toBe(true);
     expect((await t.until('23:00', STOPS.P)).now.kind).toBe('wait');
     const v = await t.until('23:06', STOPS.P);
     expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus has left', badge: { label: 'B' } });
     expect(v.arrive).toBe('');
   });
+  it('past its time with nothing to show that it left: late, or gone; for half an hour, and then only "may have"', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50');
+    const v = await t.until('23:04', STOPS.P);
+    expect(v.now).toMatchObject({ kind: 'wait', rows: [{ timeText: '~23:00', last: true }] });
+    expect(v).toMatchObject({ late: 'The last bus is late, or already gone', arrive: '' });
+    expect((await t.until('23:29', STOPS.P)).now.kind).toBe('wait');
+    expect((await t.until('23:34', STOPS.P)).now).toMatchObject({ kind: 'missed', title: 'Last bus may have left' });
+  });
+  it('late, and then seen pulling in and out: gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { live: { due: '23:15', until: '23:15' } });
+    await t.until('23:15', STOPS.P);
+    expect((await t.until('23:23', STOPS.P)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+  });
   it('a live bus after the timetable’s last, its times no longer coming in: not gone before it is due', async () => {
     const t = start(STOPS.P, STOPS.Q, '22:50', { live: { due: '23:15', until: '23:01' } });
     for (const time of ['23:03', '23:10', '23:16']) expect((await t.until(time, STOPS.P)).now.kind, time).toBe('wait');
-    expect((await t.until('23:18', STOPS.P)).now.kind).toBe('missed');
+    expect((await t.until('23:18', STOPS.P)).late).toContain('late, or already gone');
+    expect((await t.until('23:35', STOPS.P)).now.kind).toBe('missed');
   });
   it('an hourly coach just missed is not the last one; the last one is', async () => {
     const t = start(STOPS.R, STOPS.S, '15:00');
     expect(t.it.legs.find(l => l.kind === 'bus')).toMatchObject({ routeId: 'kl:C', wait: 'timetable' });
     for (const time of ['15:09', '15:14', '15:40']) expect((await t.until(time, STOPS.R)).now.kind, time).toBe('wait');
     const end = start(STOPS.R, STOPS.S, '19:00');
-    // Ten minutes over its time it may still be coming, and is listed; gone two minutes after that.
-    expect((await end.until('19:14', STOPS.R)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: '~19:05', last: true }] });
-    expect((await end.until('19:18', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+    // Half an hour over its time it may still be coming, and is listed.
+    expect((await end.until('19:34', STOPS.R)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: '~19:05', last: true }] });
+    expect((await end.until('19:38', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus may have left' });
   });
   it('before the day’s first bus: not gone', async () => {
     const t = start(STOPS.P, STOPS.Q, '04:40');

@@ -2,11 +2,11 @@
 // bus feed, the buses a waiting rider can take, and which bus the rider got on.
 import { describe, expect, it } from 'vitest';
 import { buildTransitNetwork } from '../src/core/planner/network';
-import { plan, type BusLeg, type Itinerary } from '../src/core/planner/router';
+import { plan, type BusLeg, type Itinerary, type RideLeg } from '../src/core/planner/router';
 import type { LiveArrival } from '../src/core/planner/live';
 import type { Batch, BusFix, VehicleKey } from '../src/core/prediction/types';
 import { BoardingDetector } from '../src/core/trip/boarding';
-import { ARRIVING_S, busRows, tripCandidates } from '../src/core/trip/buses';
+import { ARRIVING_S, busRows, rowsAsPlanned, tripCandidates } from '../src/core/trip/buses';
 import {
   armedFrom,
   armedReady,
@@ -537,5 +537,18 @@ describe('armed trip (trip detail)', () => {
     // Only an armed trip activates.
     const active = tripTo(2100);
     expect(tripActivate(active, T0)).toBe(active);
+  });
+});
+
+describe('rowsAsPlanned', () => {
+  const every = { routeId: 'tpe:A', direction: 0 as const, boarding: 0, alighting: 1, time: { kind: 'every' as const, min: 35 } };
+  const leg = (o: object) => ({ kind: 'bus', routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 1, ...o }) as unknown as RideLeg;
+  it("keeps the plan's own time until the stop has answered, never a frequency for the last bus", () => {
+    const at = T0 + 14 * 60_000;
+    const planned = (wait: string) => rowsAsPlanned([every], leg({ wait, departAt: at, last: true }), T0);
+    expect(planned('timetable')).toEqual([{ ...every, time: { kind: 'listed', at }, last: true }]);
+    expect(planned('live')).toEqual([{ ...every, time: { kind: 'updating' }, last: true }]);
+    expect(planned('headway')).toEqual([every]);
+    expect(rowsAsPlanned([every], leg({ wait: 'live', departAt: T0 - 1 }), T0)).toEqual([every]);
   });
 });

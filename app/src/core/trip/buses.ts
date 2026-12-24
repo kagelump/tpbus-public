@@ -6,12 +6,14 @@
 // without a live row the time is the next listed departure (from the city's list, or the published timetable of a coach or another city's
 // bus, with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes neither reads 無資料, and late
 // at night, with no live row either, has no row (timing.ts).
+import { LAST_LATE_MS } from '../last-bus';
 import { FRESHNESS } from '../freshness';
 import { PAST_CLOCK_MS } from '../intercity-arrivals';
 import { etaUnconfirmed } from '../status';
 import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
-import { EARLY_AT_STOP_MS, headwayWait, listedAfter, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
+import type { RideLeg } from '../planner/router';
+import { EARLY_AT_STOP_MS, headwayWait, lastDue, listedAfter, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -71,6 +73,8 @@ export interface BusRow {
   time: BusTime;
   /** The time is the day's last bus's (core/last-bus). */
   last?: true;
+  /** The day's last bus is this far past its time, and nothing says whether it has gone. */
+  overdue?: true;
   /** The one listed after it (epoch ms), where departures are published: for a rider who may miss this one. `last`: the day's last. */
   next?: { at: number; last?: true };
 }
@@ -87,6 +91,8 @@ export const ARRIVING_S = 60;
 const GONE_S = 30;
 /** An overdue listed bus sorts as one this far off. */
 const OVERDUE_SORT_S = 10 * 60;
+/** The day's last bus is called overdue from this long past its time. */
+const OVERDUE_MS = 2 * 60_000;
 /** A live number is shown with its age up to this old. */
 const OLD_MAX_MS = 10 * 60_000;
 
@@ -123,6 +129,7 @@ export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[],
  * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
  * A live number that has grown old says so, while its bus can still be on its way. `asked`: whether a better answer is to come.
  * `came`: when a bus of a route (`busKey`) was last seen pulling in: the timetable does not list that one again.
+ * The day's last bus stays for LAST_LATE_MS past its time (`overdue`), unless it was seen or the feed says that none is coming.
  * `reachAt`: the soonest the rider can be at the stop: a bus listed before it is passed over, where a later one is listed.
  */
 export function busRows(
@@ -144,6 +151,10 @@ export function busRows(
       const next = listedAfter(pat, c.boarding, ms, now);
       return next ? { next } : {};
     };
+    const lateRow = (at: number, last: { last?: true }): Pick<BusRow, 'last' | 'overdue'> => ({
+      ...last,
+      ...(now - at >= OVERDUE_MS ? { overdue: true as const } : {}),
+    });
     const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
     const clock = a?.sourceUpdatedAt;
@@ -174,8 +185,9 @@ export function busRows(
     // The site's own word goes for a later bus on the timetable, not for the same one a few minutes off.
     const passed = site !== null && site < reachAt && inReach ? listedAfter(pat, c.boarding, site, now) : null;
     const listed = passed && 'at' in inReach! && inReach.at >= passed.at ? null : site;
-    if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
-      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : after(listed)) };
+    const pastMs = a?.last ? LAST_LATE_MS : PAST_CLOCK_MS;
+    if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - pastMs && listed - now <= MAX_LISTED_WAIT_S * 1000) {
+      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? lateRow(listed, { last: true }) : after(listed)) };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
     }
@@ -190,16 +202,39 @@ export function busRows(
       const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);
       // One overdue may have left: not above a bus on its way.
       const inS = 'at' in next ? (next.at - now) / 1000 : next.everyS / 2;
-      const then = 'last' in next ? { last: true as const } : 'at' in next ? after(next.at) : {};
+      const then = 'last' in next && 'at' in next ? lateRow(next.at, { last: true }) : 'at' in next ? after(next.at) : {};
       rows.push({ row: { ...base, time, ...then }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
       continue;
     }
     const w = headwayWait(pat, c.boarding, now, { anyLeft: true });
-    if (!w) continue; // not running now
+    if (!w) {
+      // Not running any more; but its last bus may be late, or the live one whose times stopped coming.
+      const due = lastDue(pat, c.boarding, now);
+      const at = due && Math.max(due.at, live && a.etaSeconds != null ? Math.min(now, clock + a.etaSeconds * 1000) : 0);
+      if (due && at! > cameAt + EARLY_AT_STOP_MS)
+        rows.push({
+          row: { ...base, time: { kind: 'listed', at: at! }, ...lateRow(at!, due.last ? { last: true } : {}) },
+          sort: OVERDUE_SORT_S,
+        });
+      continue;
+    }
     if (w.source === 'headway' && w.headwayS) {
       rows.push({ row: { ...base, time: every(w.headwayS) }, sort: w.waitS });
     } else rows.push({ row: { ...base, time: { kind: asked === 'read' ? 'none' : 'updating' } }, sort: 1e9 + w.waitS });
   }
   rows.sort((x, y) => x.sort - y.sort);
   return rows.map(r => r.row);
+}
+
+/**
+ * The rows before the stop's first answer: the trip's own bus as its plan has it, for the timetable alone may say "every 35 min" of the
+ * last one, in 14. A live time from then is a little old, and on its way again: `updating`.
+ */
+export function rowsAsPlanned(rows: readonly BusRow[], leg: RideLeg, now: number): readonly BusRow[] {
+  if (leg.kind !== 'bus' || (leg.wait !== 'live' && leg.wait !== 'timetable') || leg.departAt < now) return rows;
+  const own = rows.find(r => r.routeId === leg.routeId && r.direction === leg.direction);
+  if (own && own.time.kind !== 'every' && own.time.kind !== 'none') return rows;
+  const { routeId, direction, boarding, alighting } = leg;
+  const time: BusTime = leg.wait === 'live' ? { kind: 'updating' } : { kind: 'listed', at: leg.departAt };
+  return [{ routeId, direction, boarding, alighting, time, ...(leg.last ? { last: true as const } : {}) }, ...rows.filter(r => r !== own)];
 }

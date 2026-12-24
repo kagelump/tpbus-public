@@ -256,7 +256,12 @@ describe('the rows of a rider waiting at the stop', () => {
     expect(rows(last, '10:08')).toContainEqual(['F1', { kind: 'listed', at: taipei('10:00') }]);
     // Not above one on its way; and a frequent route is on to its next.
     expect(rows(last, '10:08')[0]).toEqual(['F2', { kind: 'listed', at: taipei('10:12') }]);
-    expect(rows(last, '10:11').map(r => r[0])).toEqual(['F2', 'F3']);
+    // The day's last one for half an hour: nothing says that it has gone, and no other comes.
+    expect(rows(last, '10:11').map(r => r[0])).toEqual(['F2', 'F1', 'F3']);
+    expect(rows(last, '10:29').map(r => r[0])).toContain('F1');
+    expect(rows(last, '10:31').map(r => r[0])).not.toContain('F1');
+    const more = { ...last, 1: leaves('08:00', '10:00', '12:30') };
+    expect(rows(more, '10:11').find(r => r[0] === 'F1')).toEqual(['F1', { kind: 'listed', at: taipei('12:30') }]);
   });
   it('leave a route that publishes its headway, or another day, to the headway', () => {
     const p = network(defs, { 1: leaves('10:40') }).patterns.find(x => x.routeId === 'ntpc:F1')!;

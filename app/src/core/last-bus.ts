@@ -18,6 +18,12 @@ const TAIPEI_OFFSET_MS = 8 * 3600_000;
 
 /** How long after its published time the last departure counts as gone: buses often leave some minutes late. */
 export const LEFT_MS = 15 * 60_000;
+/**
+ * A last bus that nothing has shown to pass may still come for this long after its time at a stop. With no other to come, a rider told that
+ * it has gone gives up on it. Of the last buses around Taipei on two nights in December 2026, four in ten passed more than ten minutes
+ * after the planner's time for them, and about three in ten more than thirty.
+ */
+export const LAST_LATE_MS = 30 * 60_000;
 /** With the next day's first bus this soon after it, a bus is no last one: the route runs all night. */
 export const NIGHT_GAP_MS = 3 * 3600_000;
 
@@ -54,11 +60,11 @@ const minuteOf = (clock: string | null | undefined): number | null => {
 };
 
 /**
- * Whether the last departure by a city route's published hours is at least LEFT_MS gone at `now`. At weekends the holiday hours apply
+ * Whether the last departure by a city route's published hours is at least `leftMs` gone at `now`. At weekends the holiday hours apply
  * where the route publishes them; which hours a weekday holiday keeps is not published, so then both must have ended. False where the
  * hours are missing or its branches disagree on them.
  */
-export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
+export function lastHasLeft(s: RouteService | undefined, now: number, leftMs = LEFT_MS): boolean {
   if (!s) return false;
   const today = taipeiDayNumber(now);
   const hours: Departure[] = [];
@@ -77,7 +83,7 @@ export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
       hours.push({ at: onDay(day, first), day }, { at: onDay(day, last < first ? last + 24 * 60 : last), day });
     }
   }
-  return dayOver(hours, now - LEFT_MS, now);
+  return dayOver(hours, now - leftMs, now);
 }
 
 /** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */

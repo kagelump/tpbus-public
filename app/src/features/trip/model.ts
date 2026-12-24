@@ -369,7 +369,11 @@ export function tripView(
       steps: [],
       now: {
         kind: 'missed',
-        title: train ? tr(lang, '末班車已過', 'Last train has left') : tr(lang, '末班公車已過', 'Last bus has left'),
+        title: train
+          ? tr(lang, '末班車已過', 'Last train has left')
+          : missed.unseen
+            ? tr(lang, '末班公車可能已過', 'Last bus may have left')
+            : tr(lang, '末班公車已過', 'Last bus has left'),
         place: endName(index, ride.from, lang),
         ...(train ? { train } : { badge: { label: rideName(index, ride, lang), main: true } }),
       },
@@ -379,7 +383,9 @@ export function tripView(
     ? lateText(missed, endName(index, missed.ride.from, lang), lang)
     : ctx.notServed
       ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
-      : null;
+      : rows.length && rows.every(r => r.overdue)
+        ? tr(lang, '末班公車誤點，或已過站', 'The last bus is late, or already gone')
+        : null;
   const { alert } = ctx;
   const pill = late
     ? {
@@ -534,9 +540,10 @@ export function tripView(
 }
 
 /** "可能趕不上末班車": the last service this pace misses; of a later ride, `from` where, and whether it has left already. */
-function lateText({ ride, gone, ahead }: Missed, from: string, lang: Lang): string {
+function lateText({ ride, gone, ahead, unseen }: Missed, from: string, lang: Lang): string {
   const [zh, en] = ride.kind === 'rail' ? ['末班車', 'last train'] : ['末班公車', 'last bus'];
   if (!ahead) return tr(lang, `可能趕不上${zh}`, `You might miss the ${en}`);
+  if (gone && unseen) return tr(lang, `${from}的${zh}可能已過`, `The ${en} from ${from} may have left`);
   return gone
     ? tr(lang, `${from}的${zh}已過`, `The ${en} from ${from} has left`)
     : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);

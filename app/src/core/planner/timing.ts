@@ -3,7 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { departuresAt, scheduledAt } from '../intercity-schedule';
-import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
+import { LAST_LATE_MS, lastListedAt, NIGHT_GAP_MS } from '../last-bus';
 import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
@@ -300,7 +300,7 @@ function leftFirstStop(d: Departures, fromStartS: number, at: number): number | 
 /**
  * What the published departures say to a rider already at the stop: when the next bus listed is due (epoch ms, estimated along the
  * route) or how often buses run now. One a little overdue may still be coming: it stays for a tenth of the gap after it, up to ten
- * minutes. A coach or another city's bus goes by its published timetable the same way. Null: none left within MAX_LISTED_WAIT_S.
+ * minutes (the day's last for LAST_LATE_MS). A coach or another city's bus goes by its published timetable the same way. Null: none left within MAX_LISTED_WAIT_S.
  * Undefined: nothing listed to go by (or the route publishes its headway). `cameAt`: when a bus was last seen to come: the one listed for
  * then is not still to come, nor any before it.
  */
@@ -319,7 +319,13 @@ export function listedNext(
   const left = leftFirstStop(d, pattern.at[pos]!, at);
   if (left === undefined) return undefined;
   const gone = left - (at - cameAt - EARLY_AT_STOP_MS) / 60_000;
-  const i = d.leave.findIndex((x, k) => x > gone && x >= left - Math.min(LATE_MAX_MIN, ((d.leave[k + 1] ?? Infinity) - x) / 10));
+  const lateMax = (x: number, k: number) =>
+    k < d.leave.length - 1
+      ? Math.min(LATE_MAX_MIN, (d.leave[k + 1]! - x) / 10)
+      : lastListed(d, k).last
+        ? LAST_LATE_MS / 60_000
+        : LATE_MAX_MIN;
+  const i = d.leave.findIndex((x, k) => x > gone && x >= left - lateMax(x, k));
   let due = i < 0 ? Infinity : d.leave[i]!;
   for (const w of d.windows) {
     if (w.end < left) continue;
@@ -368,15 +374,32 @@ function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: n
   if (next.kind === 'headway') return { everyS: ((next.min + next.max) / 2) * 60 };
   // The latest one already due.
   let late = -Infinity;
-  for (let ms = LATE_MAX_MIN * 60_000; ms > 0; ms = at - late - 1) {
+  for (let ms = LAST_LATE_MS; ms > 0; ms = at - late - 1) {
     const s = scheduledAt(t.tt, seq, at, ms);
     if (s.kind !== 'trip' || s.at >= at) break;
     late = s.at;
   }
   const nextAt = next.kind === 'trip' ? next.at : Infinity;
-  const due = late > gone && at - late <= Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10) ? late : nextAt;
+  const isLast = (ms: number) => lastListedAt(departuresAt(t.tt, seq, at), ms);
+  const lateMax = () => (isLast(late) ? LAST_LATE_MS : Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10));
+  const due = late > gone && at - late <= lateMax() ? late : nextAt;
   if (due - at > MAX_LISTED_WAIT_S * 1000) return null;
-  return { at: due, ...(lastListedAt(departuresAt(t.tt, seq, at), due) ? { last: true as const } : {}) };
+  return { at: due, ...(isLast(due) ? { last: true as const } : {}) };
+}
+
+/**
+ * When the day's last bus was due here by a route's published hours, estimated along it (epoch ms), for LAST_LATE_MS after that; null
+ * before it, later, and for a route that publishes no hours. `last`: no bus is known to run after it (core/late-routes).
+ */
+export function lastDue(pattern: Pattern, pos: number, at: number): { at: number; last?: true } | null {
+  if (pattern.rail || headwayWait(pattern, pos, at, { anyLeft: true })) return null;
+  for (let ms = 60_000; ms <= LAST_LATE_MS; ms += 60_000) {
+    const w = headwayWait(pattern, pos, at - ms, { anyLeft: true });
+    if (!w) continue;
+    const due = at - ms + (w.lastInS ?? w.maxS ?? Infinity) * 1000;
+    return due > at ? null : { at: due, ...(runsLate(`${pattern.routeId}:${pattern.direction}`) ? {} : { last: true as const }) };
+  }
+  return null;
 }
 
 /**

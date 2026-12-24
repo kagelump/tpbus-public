@@ -205,6 +205,11 @@ describe('a coach or another city’s arrivals', () => {
     const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
     expect(liveWait([row], taipei('22:20'), guess)(pattern, 0, taipei('22:20'))).toBeNull();
   });
+  it('with no bus anywhere on Taichung’s route, wait: the last one may still have to set out', () => {
+    const all = (hhmm: string) => at(hhmm, [-1, -1, -1, -1], tt(), hours('05:45', '22:00'));
+    expect(all('22:20')).toEqual(Array(4).fill('no_data'));
+    expect(all('22:31')).toEqual(Array(4).fill('last_bus_gone'));
+  });
   it('do not take a feed’s "not departed" for the end of service where it has a word of its own for that', () => {
     expect(at('22:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'), 'tb')[1]).toBe('live');
     expect(at('22:20', [-3, 60, 300, 600], tt(), hours('05:45', '22:00'), 'tb')[1]).toBe('live last');
