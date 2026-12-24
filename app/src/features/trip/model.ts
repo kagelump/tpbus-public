@@ -321,12 +321,15 @@ function laterOf(
   // `next` is a listed time; the row's own may be live, and then early or late.
   let l = r.last || next?.last ? null : (ctx.later?.(leg, next?.at ?? at, !next && r.time.kind !== 'listed') ?? null);
   const own = arrives && leg.wait === 'timetable' && leg.departAt > at + SAME_BUS_MS ? leg.departAt : null;
-  // One further on than the times listed is listed too.
-  if (l && own !== null && own - (l.times.at(-1) ?? Infinity) >= 60_000 && (l.last === null || l.last - own >= 60_000))
+  let further = false;
+  // One further on than the times listed is listed too, with "…" before it: there may be others between.
+  if (l && own !== null && own - (l.times.at(-1) ?? Infinity) >= 60_000 && (l.last === null || l.last - own >= 60_000)) {
     l = { ...l, times: [...l.times, own] };
+    further = true;
+  }
   const named = [next?.at, ...(l?.times ?? []), l?.last].some(t => t != null && own !== null && taipeiClock(t) === taipeiClock(own));
   return {
-    ...(l ? { later: laterText(l, lang) } : {}),
+    ...(l ? { later: laterText(l, lang, further) } : {}),
     ...(named ? { counted: { at: taipeiClock(own!), arrive: taipeiClock(s.itinerary.arriveAt) } } : {}),
   };
 }
@@ -369,7 +372,9 @@ export function tripView(
         ...(tight ? { tight: true as const } : {}),
         ...(next
           ? {
-              next: tr(lang, `下一班約 ${nextClock}${next.last ? '（末班）' : ''}`, `next ~${nextClock}${next.last ? ' (last)' : ''}`),
+              next: next.last
+                ? tr(lang, `末班約 ${nextClock}`, `last ~${nextClock}`)
+                : tr(lang, `下一班約 ${nextClock}`, `next ~${nextClock}`),
               nextAt: next.at,
             }
           : {}),

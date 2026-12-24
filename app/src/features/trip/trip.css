@@ -310,7 +310,11 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   height: 16px;
   fill: currentColor;
 }
+#trip-sheet .tp-whole {
+  white-space: nowrap;
+}
 #trip-sheet .tp-then {
+  text-align: right;
   color: var(--muted, #5b6670);
   font-weight: 400;
 }

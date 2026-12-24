@@ -176,6 +176,9 @@ describe('a coach the rider may just miss', () => {
     const live = (now: number) => (LEAVES - 4 * MIN - now) / 1000;
     const early = await ride({ detour: 1, live, leaves: [1, 11, 41] });
     for (const s of early.filter(s => / min$/.test(s.row))) expect(s.later ?? '').not.toContain('21:30');
+    // The one the arrival is for, further on than the two listed.
+    const far = (await ride({ detour: 3.2, mps: 1.25, leaves: [11, 16, 21, 26, 31, 41] })).filter(s => s.counted);
+    expect(distinct(far.map(s => s.later))).toContain('Then 21:35, 21:40 … 21:45 · last 22:00');
     // Close together: the arrival is said beside its own coach, or beside none.
     for (const leaves of [
       [7, 9, 11, 13, 15, 40],
@@ -213,7 +216,7 @@ describe('a coach the rider may just miss', () => {
     };
     for (const off of [-4, -1, 0, 3]) {
       expect(await next(off, [11]), `${off} min, the last one`).toEqual([undefined]);
-      expect(await next(off, [11, 26]), `${off} min`).toEqual(['next ~21:45 (last)']);
+      expect(await next(off, [11, 26]), `${off} min`).toEqual(['last ~21:45']);
     }
     // Half way between two: which one it is, nobody knows.
     expect(await next(7, [11, 26, 41])).toEqual([undefined]);
@@ -238,7 +241,7 @@ describe('a coach the rider may just miss', () => {
     expect(arrive).toEqual(['~22:20', '~22:35', '~22:20']);
   });
   it('names the next one as the last of the day, and none after the last', async () => {
-    expect((await ride({ detour: 1.45, leaves: [11, 26] }))[0]!.next).toBe('next ~21:45 (last)');
+    expect((await ride({ detour: 1.45, leaves: [11, 26] }))[0]!.next).toBe('last ~21:45');
     expect((await ride({ detour: 1.45, leaves: [11] }))[0]!.next).toBeUndefined();
   });
 });

@@ -43,9 +43,13 @@ const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hid
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
-/** Words with times in them: the one the trip counts on in bold, with the arrival time the sheet gives. */
-const withCounted = (text: string, c: RowView['counted'], lang: Lang) =>
-  c ? esc(text).replace(c.at, t => `<b>${t}</b>${esc(tr(lang, `（約 ${c.arrive} 到）`, ` (arrive ~${c.arrive})`))}`) : esc(text);
+/** Words with times in them: the one the trip counts on in bold, with the arrival time the sheet gives. That, and the last one, stay whole. */
+const withCounted = (text: string, c: RowView['counted'], lang: Lang) => {
+  const html = esc(text).replace(/(?<= · ).+$/, t => `<span class="tp-whole">${t}</span>`);
+  if (!c) return html;
+  const arrive = `<span class="tp-whole">${esc(tr(lang, `（約 ${c.arrive} 到）`, `(arrive ~${c.arrive})`))}</span>`;
+  return html.replace(c.at, t => `<b>${t}</b>${lang === 'en' ? ' ' : ''}${arrive}`);
+};
 
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
