@@ -12,6 +12,7 @@ import type { Lang } from '../../core/i18n';
 import { sideText } from '../../core/side-text';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import { patternKey } from '../../core/intercity';
+import { boardingsOf, laterDepartures } from '../../core/planner/later';
 import type { WaitProvider } from '../../core/planner/timing';
 import { walkSeconds, type TransitNetwork } from '../../core/planner/network';
 import {
@@ -494,6 +495,11 @@ export class TripController {
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now,
+            later: (l, at, live) => {
+              // Its own route's: the others have rows of their own.
+              const rides = l.kind === 'bus' ? boardingsOf(this.d.network(), { ...l, alsoRoutes: [] }) : null;
+              return rides ? laterDepartures(rides, at, live) : null;
+            },
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,
             left: ride && this.left(ride, shown, now, alertMs),
             awaited: this.awaited,

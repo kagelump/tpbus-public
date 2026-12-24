@@ -291,7 +291,7 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   margin-left: auto;
 }
 /* The bus may leave before the rider gets there: said under its time. */
-#trip-sheet .tp-row:has(.tp-tight) {
+#trip-sheet .tp-row:has(.tp-tight, .tp-later) {
   row-gap: 0;
 }
 #trip-sheet .tp-tight {
@@ -310,9 +310,24 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   height: 16px;
   fill: currentColor;
 }
+#trip-sheet .tp-whole {
+  white-space: nowrap;
+}
 #trip-sheet .tp-then {
+  text-align: right;
   color: var(--muted, #5b6670);
   font-weight: 400;
+}
+/* The departures after the row's bus; in bold, the one the trip now counts on. */
+#trip-sheet .tp-later {
+  flex-basis: 100%;
+  text-align: right;
+  color: var(--muted, #5b6670);
+  font-size: 13px;
+}
+#trip-sheet :is(.tp-then, .tp-later) b {
+  color: #2b3238;
+  font-weight: 700;
 }
 #trip-sheet .tp-then::before {
   content: '· ';

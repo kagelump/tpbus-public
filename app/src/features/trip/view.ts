@@ -43,6 +43,14 @@ const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hid
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
+/** Words with times in them: the one the trip counts on in bold, with the arrival time the sheet gives. That, and the last one, stay whole. */
+const withCounted = (text: string, c: RowView['counted'], lang: Lang) => {
+  const html = esc(text).replace(/(?<= · ).+$/, t => `<span class="tp-whole">${t}</span>`);
+  if (!c) return html;
+  const arrive = `<span class="tp-whole">${esc(tr(lang, `（約 ${c.arrive} 到）`, `(arrive ~${c.arrive})`))}</span>`;
+  return html.replace(c.at, t => `<b>${t}</b>${lang === 'en' ? ' ' : ''}${arrive}`);
+};
+
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
@@ -58,9 +66,9 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
     live ? '' : ' is-muted'
   }${was || t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
     r.tight
-      ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${esc(r.next)}</span>` : ''}</span>`
+      ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${withCounted(r.next, r.counted, lang)}</span>` : ''}</span>`
       : ''
-  }</li>`;
+  }${r.later ? `<span class="tp-later" aria-hidden="true">${withCounted(r.later, r.counted, lang)}</span>` : ''}</li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
