@@ -18,7 +18,7 @@
 // rows naming TDX's StopID, mapped like Taoyuan's.
 // TaiwanBus (`feed` 'tb', core/tb-eta) carries other counties' city buses: one GET per direction, keyed by the TDX SubRouteID, its rows
 // naming TDX's StopID, mapped the same way.
-import { intercityArrivals, type IntercityLive, type IntercityLiveRow, type IntercityMode } from '../core/intercity-arrivals';
+import type { IntercityLive, IntercityLiveRow, IntercityMode } from '../core/intercity-arrivals';
 import { isScheduledId, liveKey, patternKey, type IntercityLivePath, type LiveFeed } from '../core/intercity';
 import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
 import { parseTyDirection } from '../core/ty-eta';
@@ -27,6 +27,9 @@ import { parseTcDirection } from '../core/tc-eta';
 import { isTbAnswer, parseTbDirection } from '../core/tb-eta';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
+
+/** What builds the rows (the timetable, the live rows, the last bus): a chunk of its own, off the launch path. */
+const rowsCode = () => import('../core/intercity-arrivals');
 
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
@@ -264,6 +267,7 @@ export class IntercityService {
       ? isScheduledId(scope.routeId)
       : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isScheduledId(v.routeId)));
     if (!hasVisits) return result;
+    const { intercityArrivals } = await rowsCode();
     // Started, not awaited: each download records itself as it lands (`download` never rejects), for the next poll to use.
     if (paths.length) {
       for (const p of paths) if (IntercityService.reaches(this.d.transport, p)) this.state(liveKey(p));
