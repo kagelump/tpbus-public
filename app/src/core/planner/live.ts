@@ -6,16 +6,33 @@
 import { FRESHNESS } from '../freshness';
 import { etaUnconfirmed } from '../status';
 import type { Arrival, ArrivalsResult } from '../types';
+import { patternKey } from '../intercity';
 import { stopsNear, type TransitNetwork } from './network';
+import type { Itinerary } from './router';
 import { RAIL_PREFIX } from './rail';
 import { NIGHT_END_MIN } from './departures';
-import { headwayWait, taipeiLocal, type WaitProvider } from './timing';
+import { headwayWait, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
   Arrival,
-  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier'
+  | 'routeId'
+  | 'stopId'
+  | 'status'
+  | 'etaSeconds'
+  | 'sourceUpdatedAt'
+  | 'predictionExpiresAt'
+  | 'tier'
+  | 'scheduledAt'
+  | 'siteListed'
+  | 'fallback'
 >;
+
+/** The departure a live site itself lists for a bus not on its way yet ("22:50"): a timetable's time, though the site is live. */
+export const siteDeparture = (a: LiveArrival): number | null => (a.siteListed ? (a.scheduledAt ?? null) : null);
+
+/** Whether a row says something the planner does not already have: a live row, or a departure its site lists (not the app's timetable). */
+export const newsRow = (a: LiveArrival): boolean => (a.tier === 'scheduled' ? siteDeparture(a) !== null : a.status !== 'no_data');
 
 /** A result's rows with its result-level clock filled in where a row has none. */
 export const liveArrivals = (res: Pick<ArrivalsResult, 'arrivals' | 'sourceUpdatedAt'>): LiveArrival[] =>
@@ -35,6 +52,12 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
   for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
   return (pattern, pos, readyAt, ctx) => {
     const a = byKey.get(`${pattern.routeId}|${pattern.stopIds[pos]}`);
+    const listed = a && siteDeparture(a);
+    if (listed) {
+      if (listed < readyAt) return fallback(pattern, pos, readyAt, { ...ctx, goneAt: listed });
+      const waitS = (listed - readyAt) / 1000;
+      return waitS > MAX_LISTED_WAIT_S ? fallback(pattern, pos, readyAt, ctx) : { waitS, maxS: waitS, source: 'timetable' };
+    }
     if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt, ctx);
     const clock = a.sourceUpdatedAt;
     // A row too old (or from a skewed clock) says nothing, not even "not running": last night's 末班已過 must not empty a morning plan.
@@ -95,4 +118,52 @@ export function accessLocations(net: TransitNetwork, from: { lat: number; lon: n
     .filter(a => net.patternsAt[a.stop + 1]! > net.patternsAt[a.stop]!)
     .map(a => net.ids[a.stop]!)
     .filter(id => !id.startsWith(RAIL_PREFIX)); // no live train data: a station has no arrivals to ask for
+}
+
+/**
+ * `wait` as it could turn out once the live sites are asked: an unknown wait is none, and so is a bus of a pattern still to ask about
+ * (`asks`) that `wait` rules out though nothing published says when it runs (at night: its site may show it running). Only for choosing which buses to
+ * ask about (`ridesToAsk`), never for a plan shown.
+ */
+export const hopeful =
+  (wait: WaitProvider, asks: (key: string) => boolean): WaitProvider =>
+  (pattern, pos, readyAt, ctx) => {
+    const w = wait(pattern, pos, readyAt, ctx);
+    if (w) return w.guess ? { ...w, waitS: 0 } : w;
+    return !publishesHours(pattern) && asks(patternKey(pattern.routeId, pattern.direction))
+      ? { waitS: 0, guess: true, source: 'unknown' }
+      : null;
+  };
+
+/** A bus to ask the live sites about: its pattern (core/intercity patternKey) and the stop it is boarded at. */
+export interface RideToAsk {
+  key: string;
+  locationId: string;
+}
+
+/**
+ * The buses of these options whose times are not live yet, first options and first rides first, with the other routes that do the same
+ * ride. Outside Taipei and New Taipei each direction is a download of its own and a start has 50 to 160 of them around it, so the
+ * planner asks about the ones a trip could use, not about every bus nearby.
+ */
+export function ridesToAsk(net: TransitNetwork, options: readonly Itinerary[], asks: (key: string) => boolean): RideToAsk[] {
+  const out = new Map<string, RideToAsk>();
+  for (const it of options)
+    for (const l of it.legs) {
+      if (l.kind !== 'bus' || l.wait === 'live') continue;
+      const add = (key: string) => {
+        if (!asks(key)) return;
+        const ride = { key, locationId: l.from.locationId };
+        out.set(`${key}|${ride.locationId}`, ride);
+      };
+      add(patternKey(l.routeId, l.direction));
+      const s = net.indexOf.get(l.from.locationId);
+      const to = net.indexOf.get(l.to.locationId);
+      if (!l.alsoRoutes || s === undefined || to === undefined) continue;
+      for (let e = net.patternsAt[s]!; e < net.patternsAt[s + 1]!; e++) {
+        const p = net.patterns[net.patternOf[e]!]!;
+        if (l.alsoRoutes.includes(p.routeId) && p.stops.indexOf(to, net.positionOf[e]! + 1) >= 0) add(patternKey(p.routeId, p.direction));
+      }
+    }
+  return [...out.values()];
 }

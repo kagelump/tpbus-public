@@ -2103,6 +2103,8 @@ export function bootstrap(env: AppEnv): void {
           here: planHere,
           userFix,
           data,
+          arrivals: arrivalsService,
+          intercity,
           location: locationService,
           nearby,
           metro: metroMap.network,

@@ -11,6 +11,7 @@ import { distM } from '../../core/geo';
 import type { Lang } from '../../core/i18n';
 import { sideText } from '../../core/side-text';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
+import { patternKey } from '../../core/intercity';
 import type { WaitProvider } from '../../core/planner/timing';
 import type { TransitNetwork } from '../../core/planner/network';
 import {
@@ -26,7 +27,7 @@ import {
 } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busRows, noneServed, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
+import { busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
@@ -70,7 +71,10 @@ export interface TripControllerDeps {
   lang(): Lang;
   /** The trusted current time (epoch ms). */
   now(): number;
-  arrivals(locationIds: string[]): Promise<ArrivalsResult>;
+  /** The arrivals at these stops, `key` (core/intercity patternKey) the pattern of the bus waited for. */
+  arrivals(locationIds: string[], key: string): Promise<ArrivalsResult>;
+  /** After `arrivals`: whether that pattern's rows in it are not newly read, its live site still to answer or failing. */
+  unread?(key: string): 'waiting' | 'failed' | null;
   /** The rider's latest fix. */
   fix(): TripFix | null;
   /** Every new rider fix; returns the unsubscribe. */
@@ -89,6 +93,8 @@ export interface TripControllerDeps {
 
 /** How often the stop's arrivals are read while walking or waiting. */
 export const ARRIVALS_POLL_MS = 20_000;
+/** And while a live site has not answered yet. */
+const UNREAD_POLL_MS = 3000;
 /** A quiet re-plan starts only from a fix this fresh. */
 export const REPLAN_FIX_MAX_AGE_MS = 60_000;
 /** How long "到了" stays before the trip closes itself. */
@@ -393,7 +399,11 @@ export class TripController {
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     const now = this.d.now();
     this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked) : [];
-    this.hold = leg && waiting && s.stage !== 'armed' ? holdRows(this.hold, s, leg, this.rows, now, this.asked) : null;
+    // The bus has gone on only by a newer word of it, not by the last one running out.
+    const stopId = leg?.kind === 'bus' && this.d.index().sequences[patternKey(leg.routeId, leg.direction)]?.[leg.boarding]?.stopId;
+    const own = stopId && this.arrivals.find(a => a.routeId === leg.routeId && a.stopId === stopId);
+    const word = own && this.asked === 'read' && ranOut(own, now) ? 'failed' : this.asked;
+    this.hold = leg && waiting && s.stage !== 'armed' ? holdRows(this.hold, s, leg, this.rows, now, word) : null;
     if (leg && this.hold) this.rows = heldRows(this.hold, leg, this.rows, now).slice();
     this.noBusAt = leg?.kind === 'bus' && waiting && this.detector && !this.rows.length ? (this.noBusAt ?? now) : null;
   }
@@ -481,11 +491,13 @@ export class TripController {
     const asked = this.stopKey;
     let wait: number | undefined;
     try {
-      const res = await this.d.arrivals([leg.from.locationId]);
+      const pattern = patternKey(leg.routeId, leg.direction);
+      const res = await this.d.arrivals([leg.from.locationId], pattern);
       // A new leg started meanwhile (it polls its own stop): this answer is for the old one.
       if (run !== this.run || turn !== this.turn || this.stopKey !== asked) return;
       this.arrivals = liveArrivals(res);
-      this.asked = 'read';
+      this.asked = this.d.unread?.(pattern) ?? 'read';
+      if (this.asked === 'waiting') wait = UNREAD_POLL_MS;
       this.refreshRows(); // "a bus is pulling in" from these times, not the last poll's
       const key = this.stopKey;
       this.replan(res);

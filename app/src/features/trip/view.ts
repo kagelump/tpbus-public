@@ -218,14 +218,18 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
   const msg = tripMessage(v);
   const label = msg
     ? tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
-    : tr(
-        lang,
-        `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
-        `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
-      );
+    : !v.arrive
+      ? tr(lang, `回到行程：${v.place}`, `Back to trip: ${v.place}`)
+      : tr(
+          lang,
+          `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
+          `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
+        );
   const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
   return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
-    msg ? `<span class="tp-msg">${esc(msg)}</span>` : `<b>${esc(v.place)}</b><span class="tp-eta">${esc(v.arrive)}</span>`
+    msg
+      ? `<span class="tp-msg">${esc(msg)}</span>`
+      : `<b>${esc(v.place)}</b>${v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''}`
   }<span class="tp-go" aria-hidden="true">›</span></button>`;
 }
 

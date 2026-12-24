@@ -134,6 +134,24 @@ describe('tripCandidates and busRows', () => {
     expect(rows[0]!.time).toEqual({ kind: 'arriving' });
   });
 
+  it("shows a departure the city's site lists, not the app's own timetable row", () => {
+    const at = T0 + 20 * 60_000;
+    const listed = row('tpe:A', null, { tier: 'scheduled', scheduledAt: at });
+    expect(busRows(NET, cands, [{ ...listed, siteListed: true }], T0).find(r => r.routeId === 'tpe:A')!.time).toEqual({
+      kind: 'listed',
+      at,
+    });
+    expect(busRows(NET, cands, [listed], T0).find(r => r.routeId === 'tpe:A')!.time.kind).toBe('every');
+    // Some minutes late it still stands, but below a bus on its way.
+    const late = busRows(
+      NET,
+      cands,
+      [{ ...listed, siteListed: true }, row('tpe:B', 300, { sourceUpdatedAt: at + 5 * 60_000 })],
+      at + 5 * 60_000 - 1,
+    );
+    expect(late.at(-1)).toMatchObject({ routeId: 'tpe:A', time: { kind: 'listed', at } });
+  });
+
   it('never shows a stale live time as live', () => {
     const rows = busRows(NET, cands, [row('tpe:A', 300, { sourceUpdatedAt: T0 - 10 * 60_000 })], T0);
     expect(rows[0]!.time.kind).toBe('every');
