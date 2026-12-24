@@ -232,7 +232,7 @@ describe('a trip to be there by a time', () => {
       'tpe:Direct': { ids: ['a', 'b', 'c2'], service: often },
     });
     const wait: WaitProvider = p => {
-      const s = (p.routeId === 'tpe:Direct' ? 95 : 2) * 60;
+      const s = (p.routeId === 'tpe:Direct' ? 72 : 2) * 60;
       return { waitS: s, maxS: s, headwayS: s, source: 'headway' };
     };
     const p = await arrive(REQ, taipei('14:00'), taipei('09:00'), on(net), wait);
