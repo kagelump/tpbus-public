@@ -25,7 +25,16 @@ import {
   type RideToAsk,
 } from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
-import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import {
+  ACCESS_MAX_M,
+  plan,
+  type Itinerary,
+  type Plan,
+  type PlannerWalks,
+  type PlanRequest,
+  type RideLeg,
+} from '../../core/planner/router';
+import { boardingsOf, laterDepartures, type Later } from '../../core/planner/later';
 import { tripEnd } from '../../core/planner/poles';
 import type { WaitProvider } from '../../core/planner/timing';
 import { itineraryFare } from '../../core/planner/fares';
@@ -847,7 +856,14 @@ export class PlanController {
       originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
       destinationStop: !!to.station || !!to.transit || !!to.poles,
+      later: l => this.laterThan(l, l.departAt, l.wait === 'live'),
     });
+  }
+
+  /** The departures after a ride's bus, which comes at `shown`, by its published timetable (the started trip's too). */
+  laterThan(l: RideLeg, shown: number, live: boolean): Later | null {
+    const rides = boardingsOf(this.network(), l);
+    return rides && laterDepartures(rides, shown, live);
   }
 
   /** Set the view, with the selected option's timeline worked out. */

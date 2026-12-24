@@ -152,12 +152,13 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.side ? `<span class="pl-side">${esc(s.side)}</span>` : ''}${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${s.firstTrain ? `<b class="pl-mrt">${tr(lang, '捷運', 'MRT')}</b>` : ''}${routeChipHtml(s.ride, STEP_ROUTES)}${toward}${
     s.ride.when ? whenHtml(s.ride.when, lang, 'row') + lastTag(s.ride.last, lang) : ''
-  }</span></span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
+  }</span>${s.later ? `<span class="pl-later">${esc(s.later)}</span>` : ''}</span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
+  const later = s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '';
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
   // opening a route there would leave the trip.
   if (rail || still)
-    return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
-  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>${othersHtml(s, i, lang)}`;
+    return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria + later)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
+  return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + later + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>${othersHtml(s, i, lang)}`;
 }
 
 function walkRowHtml(min: number, aria: string, lang: Lang, maps: string, gates = false): string {

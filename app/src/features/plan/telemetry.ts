@@ -153,7 +153,7 @@ export interface PlanParts {
   controller: { view: ReadStore<PlanView> };
   trip: { view: ReadStore<unknown>; readonly trip: TripState | null };
   /** Whether the plan screen follows the trip; one can also run while the rider plans another. */
-  screen?: { readonly showsTrip: boolean };
+  screen?: { readonly showsTrip: boolean; readonly tripId?: number };
   picker: { onSearchEnded: ((p: Props<'search_ended'>) => void) | null };
 }
 
@@ -177,6 +177,8 @@ export function wirePlanTelemetry(
   };
   let visit: PlanVisit | null = null;
   let run: TripRun | null = null;
+  /** The last trip started when the visit began: back to that one is no new start. */
+  let tripBefore: number | undefined;
   // A trip that ends leaves the plan screen behind it (End trip goes Back): no new visit until the screen has been left and opened again.
   let afterTrip = false;
   const showsTrip = () => (d.screen ? d.screen.showsTrip : !!d.trip.trip);
@@ -185,9 +187,10 @@ export function wirePlanTelemetry(
     const onPlan = screen.get().mounted === 'plan' && !showsTrip() && !afterTrip;
     if (onPlan && !visit) {
       visit = new PlanVisit();
+      tripBefore = d.screen?.tripId;
       visit.see(d.controller.view.get());
     } else if (!onPlan && visit) {
-      send(visit.end(showsTrip() ? 'started' : 'left'));
+      send(visit.end(showsTrip() && (tripBefore === undefined || d.screen?.tripId !== tripBefore) ? 'started' : 'left'));
       visit = null;
     }
   };

@@ -6,7 +6,7 @@
 // 2.6b), the hint card's listeners, and every effect outside nearby, which it passes in `NearbyDeps`.
 
 import { tr, type Lang } from '../../core/i18n';
-import { areaZoom, isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
+import { areaZoom, inTaiwan, isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { DeviceFix } from '../../ports/location';
 import { locateFailure, nearbyHint, refusedPermission, type HintView, type NearbyFailure } from '../../ui/nearby';
 import { failureRepeat, nearbyWithin } from './model';
@@ -31,6 +31,8 @@ export interface NearbyDeps {
   request(purpose: 'nearby' | 'locate'): Promise<DeviceFix>;
   /** The nearby stops around `origin` within `radiusM` (core/nearby over the current catalog). */
   find(origin: LatLon, radiusM: number): NearbyResult;
+  /** Whether the stops around `at` are still being loaded. */
+  loading(at: LatLon): boolean;
   /** Before the stop data has loaded, run `retry` once it has and say true. */
   afterData(retry: () => void): boolean;
   /** Whether the route screen is mounted (◎ then only moves the map, `locateInRoute`). */
@@ -181,12 +183,21 @@ export class NearbyController {
     }
     this.radius = radiusM;
     this.deps.paintYou();
-    // ◎ recentres on you: the zero-state sheet lists the nearby stops, so the map no longer frames or dims them.
-    if (result.status === 'ok') this.deps.centre(origin, this.areaNow);
+    // ◎ recentres on you: the zero-state sheet lists the nearby stops, so the map no longer frames or dims them. With none near too: in
+    // another county they load only once you are found there. Abroad the map would show nothing, so it stays.
+    const here = result.status === 'ok' || inTaiwan(origin.lat, origin.lon);
+    if (here) this.deps.centre(origin, this.areaNow);
     // No card and no toast either way: the dot and the home sheet are the answer (the sheet says when nothing is near). Screen readers
     // hear the same short line. An approximate fix is the exception: the card says why the map shows an area, with the way to Settings.
     this.showHint(this.areaNow ? this.errorView('approximate', 0) : null);
-    if (!this.areaNow) this.deps.announce(nearbyHint({ kind: 'results', result }, this.deps.lang()).text);
+    if (this.areaNow) return;
+    const lang = this.deps.lang();
+    const found = nearbyHint({ kind: 'results', result }, lang).text;
+    if (result.status === 'ok' || !here) this.deps.announce(found);
+    // The stops here may still be on their way: then those loaded so far say nothing about how near one is.
+    else if (this.deps.loading(origin))
+      this.deps.announce(tr(lang, '地圖已移到你的位置，正在載入站牌資料', 'Map moved to your location. Loading stops…'));
+    else this.deps.announce(tr(lang, `地圖已移到你的位置。${found}`, `Map moved to your location. ${found}`));
   }
 
   /** Relocalize a successful nearby announcement without moving the map or requesting another fix. */

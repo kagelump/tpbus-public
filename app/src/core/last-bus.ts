@@ -18,6 +18,12 @@ const TAIPEI_OFFSET_MS = 8 * 3600_000;
 
 /** How long after its published time the last departure counts as gone: buses often leave some minutes late. */
 export const LEFT_MS = 15 * 60_000;
+/**
+ * A last bus that nothing has shown to pass may still come for this long after its time at a stop. With no other to come, a rider told that
+ * it has gone gives up on it. Of the last buses around Taipei on two nights in December 2026, four in ten passed more than ten minutes
+ * after the planner's time for them, and about three in ten more than thirty.
+ */
+export const LAST_LATE_MS = 30 * 60_000;
 /** With the next day's first bus this soon after it, a bus is no last one: the route runs all night. */
 export const NIGHT_GAP_MS = 3 * 3600_000;
 
@@ -54,12 +60,12 @@ const minuteOf = (clock: string | null | undefined): number | null => {
 };
 
 /**
- * Whether the last departure by a city route's published hours is at least LEFT_MS gone at `now`. At weekends the holiday hours apply
- * where the route publishes them; which hours a weekday holiday keeps is not published, so then both must have ended. False where the
- * hours are missing or its branches disagree on them.
+ * The ends of a city route's published hours around `now`, at its first stop. At weekends the holiday hours apply where the route publishes
+ * them; which hours a weekday holiday keeps is not published, so then both are given. Null where the hours are missing or its branches
+ * disagree on them.
  */
-export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
-  if (!s) return false;
+export function hoursAt(s: RouteService | undefined, now: number): Departure[] | null {
+  if (!s) return null;
   const today = taipeiDayNumber(now);
   const hours: Departure[] = [];
   for (const day of [today - 1, today, today + 1]) {
@@ -73,11 +79,29 @@ export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
       const first = minuteOf(f);
       const last = minuteOf(l);
       if (first === null && last === null) continue; // no such hours: the other window, or none
-      if (first === null || last === null) return false;
+      if (first === null || last === null) return null;
       hours.push({ at: onDay(day, first), day }, { at: onDay(day, last < first ? last + 24 * 60 : last), day });
     }
   }
-  return dayOver(hours, now - LEFT_MS, now);
+  return hours;
+}
+
+/** Whether the last departure by a city route's published hours is at least LEFT_MS gone at `now`: on a weekday holiday, by both hours. */
+export const lastHasLeft = (s: RouteService | undefined, now: number): boolean => dayOver(hoursAt(s, now) ?? [], now - LEFT_MS, now);
+
+/**
+ * How long a city bus takes from one stop to the next, for a last bus whose time is published at its first stop only: the last ones of
+ * Taichung's 33 and 5 on 2026-12-24 took 75 to 85 s.
+ */
+export const STOP_RIDE_MS = 90_000;
+/**
+ * Whether the day's last bus by `departures` is past its time and may still come: for LAST_LATE_MS, and where the times are those of
+ * another stop, for the `rideMs` from there as well. After midnight too, when the next one listed is the morning's.
+ */
+export function lastMayCome(departures: readonly Departure[], now: number, rideMs = 0): boolean {
+  if (!dayOver(departures, now)) return false;
+  const at = departures.reduce((m, d) => (d.at <= now ? Math.max(m, d.at) : m), -Infinity);
+  return now - at <= rideMs + LAST_LATE_MS;
 }
 
 /** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */

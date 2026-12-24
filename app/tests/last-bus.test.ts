@@ -3,12 +3,23 @@ import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
 import { departuresAt } from '../src/core/intercity-schedule';
 import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
-import { dayOver, lastBusOf, lastHasLeft, lastListedAt, lastOnTheWay, onDay, taipeiDayNumber, type StopSays } from '../src/core/last-bus';
+import {
+  dayOver,
+  lastBusOf,
+  lastHasLeft,
+  lastListedAt,
+  lastMayCome,
+  lastOnTheWay,
+  onDay,
+  taipeiDayNumber,
+  type StopSays,
+} from '../src/core/last-bus';
 import { runsLate } from '../src/core/late-routes';
 import late from '../src/core/late-routes.json';
 import { liveWait } from '../src/core/planner/live';
 import type { Pattern } from '../src/core/planner/network';
 import { presentLocation } from '../src/core/present';
+import { etaLabel } from '../src/core/status';
 import type { Arrival, ArrivalsResult, RouteService, RouteVisit, StaticIndex } from '../src/core/types';
 import { parseArrivals, type Feed, type RawEta } from '../src/data/taipei-parse';
 import { rideOf, rideSpoken } from '../src/features/plan/model';
@@ -189,18 +200,20 @@ describe('a coach or another city’s arrivals', () => {
   const at = (...o: Parameters<typeof rowsAt>) =>
     rowsAt(...o).map(a => (a.status === 'eta' ? `${a.tier === 'scheduled' ? 'listed' : 'live'}${a.last ? ' last' : ''}` : a.status));
   it('mark the live last bus by the published hours where there is no timetable (Taichung’s 33 at 22:20)', () => {
-    expect(at('22:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual([
+    expect(at('22:20', [-3, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual([
       'last_bus_gone',
       'live last',
       'live last',
       'live last',
     ]);
-    expect(at('22:20', [-1, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']); // nothing published: no telling
-    expect(at('21:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
+    // The site's mark is not believed while buses run, nor where nothing published says when they stop.
+    expect(at('22:20', [-3, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']);
+    expect(at('21:20', [-3, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
   });
-  it('say the last bus has gone as the live site’s own word, so that the planner and a started trip leave the route out too', () => {
-    const row = rowsAt('22:20', [-1, -1, -1, 120], tt(), hours('05:45', '22:00'))[2]!;
+  it('take Taichung’s mark for the site’s own word that the last bus has gone, so that the planner leaves the route out too', () => {
+    const row = rowsAt('22:20', [-3, -3, -3, 120], tt(), hours('05:45', '22:00'))[2]!;
     expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20') });
+    expect(row.inferred).toBeUndefined();
     const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row.stopId] } as unknown as Pattern;
     const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
     expect(liveWait([row], taipei('22:20'), guess)(pattern, 0, taipei('22:20'))).toBeNull();
@@ -219,6 +232,65 @@ describe('a coach or another city’s arrivals', () => {
     expect(departuresAt(tt({ trips: [{ ...trips[0]!, at: [20 * 60, null, null, null] }, cut[1]!] }), 2, taipei('19:00'))).toEqual([]);
     const headways = [{ days: 0b1111111, start: 22 * 60 + 30, end: 23 * 60, min: 10, max: 10, sub: '' }];
     expect(at('21:00', [null, null, null, null], tt({ trips, headways }))[0]).toBe('listed');
+  });
+  it('keep the last trip listed for half an hour past its time, as late or gone', () => {
+    const none = [null, null, null, null];
+    const words = (time: string, codes: (number | null)[], feed?: string) =>
+      rowsAt(time, codes, tt({ trips }), undefined, feed).map(a => etaLabel(a, null, taipei(time), 'en').text);
+    expect(words('22:01', none)[0]).toBe('Due soon');
+    expect(words('22:02', none)[0]).toBe('Last bus late/gone');
+    expect(words('22:30', none)).toEqual(['Last bus late/gone', 'Last bus late/gone', 'Last bus late/gone', 'Due soon']);
+    expect(words('22:31', none)[0]).toBe('Last bus gone');
+    // The site's own word that it has gone is one; Taichung's "none on its way" is not: its last bus may still have to set out.
+    expect(words('22:20', [-3, -3, 60, 120], 'tb').slice(0, 2)).toEqual(['Last bus gone', 'Last bus gone']);
+    expect(words('22:20', [null, -3, 60, 120], 'tb')[0]).toBe('Last bus gone');
+    expect(words('22:20', [-3, -1, null, null])[0]).toBe('Last bus late/gone');
+    // Between two trips the next one is what counts.
+    expect(rowsAt('20:05', none, tt({ trips }))[0]).toMatchObject({ scheduledAt: taipei('22:00') });
+  });
+  it('do not say that a last bus has gone while Taichung’s site has lost it (its 33 at 22:22 on 2026-12-24)', () => {
+    // Timed at the first stop only, as most are. The bus passed there at 22:02, and for six minutes the site had no word of it.
+    const listed = tt({ trips: [{ ...trips[1]!, at: [22 * 60, null, null, null] }] });
+    const said = (time: string, codes: (number | null)[], feed?: string) =>
+      rowsAt(time, codes, listed, hours('05:45', '22:00'), feed).map(a => etaLabel(a, taipei(time), taipei(time), 'en').text);
+    // The stops it had still to come to were marked as well; the one after them had only its time to give, and no bus.
+    const late = 'Last bus late/gone';
+    expect(said('22:22', [-3, -3, -3, -1])).toEqual([late, late, late, 'No data']);
+    expect(said('22:22', [-3, -3, -3, 60])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus gone', '1 min']);
+    expect(said('22:22', [-3, -3, -3, -3])).toEqual(Array(4).fill('Last bus gone')); // it has passed the last stop
+    expect(said('22:05', [-3, 60, 120, 300])[0]).toBe(late); // that bus may be the one before it
+    // The planner may still count on it; and before the morning's first bus the marks may be last night's.
+    const row = (time: string, codes: number[]) => rowsAt(time, codes, listed, hours('05:45', '22:00'))[1]!;
+    const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row('22:22', [-3, -3, -3, -1]).stopId] } as unknown as Pattern;
+    const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
+    const wait = (time: string, codes: number[]) => liveWait([row(time, codes)], taipei(time), guess)(pattern, 0, taipei(time));
+    expect(wait('22:22', [-3, -3, -3, -1])).not.toBeNull();
+    expect(wait('22:22', [-3, -3, -3, -3])).toBeNull();
+    expect(row('05:35', [-3, -3, -3, -3]).status).toBe('no_data');
+    expect(wait('05:35', [-3, -3, -3, -3])).not.toBeNull();
+    // For half an hour after the first stop's time, and a minute and a half more for each stop on the way.
+    expect(said('22:32', [-3, -3, -3, -1]).slice(0, 3)).toEqual(['Last bus gone', 'Last bus gone', late]);
+    expect(said('22:22', [-3, -3, -3, -3], 'tb')).toEqual(Array(4).fill('Last bus gone'));
+  });
+  it('say nothing of a last trip that is timed only at its first stops, but not that it has gone', () => {
+    const cut = [trips[0]!, { ...trips[1]!, at: [22 * 60, null, null, null] }];
+    const said = (time: string) => etaLabel(rowsAt(time, [null, null, null, null], tt({ trips: cut }))[1]!, null, taipei(time), 'en').text;
+    expect(['21:30', '22:12', '22:39', '22:41'].map(said)).toEqual([
+      'No data',
+      'Last bus late/gone',
+      'Last bus late/gone',
+      'Last bus gone',
+    ]);
+  });
+  it('keep it past midnight as well, when the next one listed is the morning’s', () => {
+    const day = taipeiDayNumber(taipei('12:00'));
+    const listed = [
+      { at: onDay(day, 23 * 60 + 50), day },
+      { at: onDay(day + 1, 6 * 60), day: day + 1 },
+    ];
+    expect(lastMayCome(listed, taipei('00:05', '2026-12-23'))).toBe(true);
+    expect(lastMayCome(listed, taipei('00:21', '2026-12-23'))).toBe(false);
+    expect(lastMayCome(listed, taipei('23:49'))).toBe(false);
   });
 });
 

@@ -13,6 +13,7 @@ import { lastSpoken } from '../../ui/last-tag';
 import type { FirstRide } from '../../core/planner/first';
 import {
   latest,
+  GUESS_GAIN_S,
   unsure,
   type BusLeg,
   type Itinerary,
@@ -24,6 +25,7 @@ import {
   type WalkLeg,
 } from '../../core/planner/router';
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
+import type { Later } from '../../core/planner/later';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import { metroSearchKey } from '../../core/metro-station';
@@ -443,7 +445,7 @@ export function presentPlan(
   // The options whose times are known, then those with an unknown wait, but for one that is sooner than every known one even at its longest
   // wait: that one leads. In each, sooner first; within SIMILAR_S, the one with fewer guessed waits first.
   const soonestKnown = Math.min(...all.filter(it => !unsure(it)).map(time));
-  const surely = (it: Itinerary) => !byThen && soonestKnown < Infinity && unsure(it) && latest(it) < soonestKnown - SIMILAR_S * 1000;
+  const surely = (it: Itinerary) => !byThen && soonestKnown < Infinity && unsure(it) && latest(it) < soonestKnown - GUESS_GAIN_S * 1000;
   const rank = (it: Itinerary) => (!unsure(it) ? 1 : surely(it) ? 0 : 2);
   kept.sort((a, b) =>
     rank(a) !== rank(b)
@@ -470,7 +472,7 @@ export function presentPlan(
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
   const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
   // A known one is not the best when one with an unknown wait (shown, or folded away) is sooner even at its longest wait.
-  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
+  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - GUESS_GAIN_S * 1000);
   const several = !beaten && (shown.length > 1 || !!leaving);
   // One that leaves on another day than the one to be there: each says its day.
   const otherDay = byThen && shown.some(it => taipeiMidnight(it.departAt) !== taipeiMidnight(plan.arriveBy!));
@@ -510,20 +512,26 @@ const mayMiss = (it: Itinerary): boolean => {
 
 /**
  * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the `soonest` (shown or
- * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. Never
- * one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's bus, the
- * choice is among those they can catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order. `time`: when
- * an option arrives, or how early it leaves.
+ * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. One with
+ * more changes than another of them must save BEST_WALK_GAIN_S for each change more, on foot and in `time` together (later counts against
+ * it). Never one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's
+ * bus, the choice is among those they can catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order.
+ * `time`: when an option arrives, or how early it leaves.
  */
 function bestFirst(sorted: Itinerary[], time: (it: Itinerary) => number, soonest: number): void {
   const top = sorted[0];
   if (!top || unsure(top)) return;
   const near = sorted.filter(it => it === top || (!unsure(it) && time(it) - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
   const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
-  const pool = sure.length ? sure : near;
+  const choice = sure.length ? sure : near;
+  const cost = (it: Itinerary) => it.walkS + time(it) / 1000;
+  const pool = choice.filter(it =>
+    choice.every(o => it.transfers <= o.transfers || cost(o) - cost(it) >= (it.transfers - o.transfers) * BEST_WALK_GAIN_S),
+  );
   const first = pool[0]!;
   const least = Math.min(...pool.map(it => it.walkS));
-  const walkS = first.walkS - least >= BEST_WALK_GAIN_S ? least : first.walkS;
+  // What it saves on foot is against the soonest, also when that one is out for its changes, or the first of the rest if that walks more.
+  const walkS = Math.max(first.walkS, choice[0]!.walkS) - least >= BEST_WALK_GAIN_S ? least : first.walkS;
   const best = pool
     .filter(it => it.walkS <= walkS + SAME_WALK_S)
     .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || time(a) - time(b))[0]!;
@@ -656,16 +664,19 @@ export type FareQuote = (
 ) & {
   /** A discount may apply that the app cannot confirm (a designated transfer, a cross-city welfare rule): the price may be lower. */
   maybeLess?: boolean;
+  /** Part of the range is a coach's or another city's bus's, whose fare depends on how far one rides. */
+  byDistance?: boolean;
 };
 
 /** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, the known part, or nothing. */
 export function fareQuote(t: TripFare): FareQuote {
   const maybeLess = t.possible.length > 0 ? { maybeLess: true } : {};
+  const byDistance = t.legs.some(l => l.fare.price && l.fare.reasons.includes('distanceBased')) ? { byDistance: true } : {};
   const { status, amount, known, unknownLegs } = t.total;
   if ((status === 'exact' || status === 'estimated') && amount)
     return amount.min === amount.max
       ? { kind: 'known', total: amount.min, ...maybeLess }
-      : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess };
+      : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess, ...byDistance };
   if (status === 'partial') return { kind: 'partial', min: known.min, max: known.max, unknownRides: unknownLegs, ...maybeLess };
   return { kind: 'unknown' };
 }
@@ -688,15 +699,19 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
 }
 
 /** The adult card fare, and that other tickets (senior, student, single) cost something else. */
-const farePaidBy = (price: string, lang: Lang) =>
-  tr(lang, `$${price} · 全票・電子票證 · 其他票種票價不同`, `NT$${price} · adult, card · other tickets differ`);
+const farePaidBy = (price: string, lang: Lang, byDistance = false) =>
+  tr(
+    lang,
+    `$${price}${byDistance ? ' · 依搭乘距離' : ''} · 全票・電子票證 · 其他票種票價不同`,
+    `NT$${price}${byDistance ? ' · depends on distance' : ''} · adult, card · other tickets differ`,
+  );
 
 /** The timeline's fare line: the fare, or the known part of it and how many rides have no known fare. */
 export function fareSummaryText(q: FareQuote, lang: Lang): string {
   if (q.kind === 'unknown') return tr(lang, '車資未知', 'Fare unknown');
   let base: string;
   if (q.kind === 'known') base = farePaidBy(`${q.total}`, lang);
-  else if (q.kind === 'range') base = farePaidBy(`${q.min}–${q.max}`, lang);
+  else if (q.kind === 'range') base = farePaidBy(`${q.min}–${q.max}`, lang, q.byDistance);
   else {
     const n = q.unknownRides;
     const rides = n === 1 ? 'ride' : 'rides';
@@ -769,6 +784,8 @@ export type PlanStep =
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
       note?: string;
+      /** The departures after this one (`laterText`); not in `aria`. */
+      later?: string;
       aria: string;
     };
 
@@ -792,6 +809,21 @@ export interface StepNames {
   destination: string;
   /** The destination is an MRT station or a bus stop itself: a trip whose last ride ends there gets off there, one row for both. */
   destinationStop?: boolean;
+  /** The departures after the bus of a ride (core/planner/later), where its timetable is published. */
+  later?: (l: BusLeg) => Later | null;
+}
+
+/**
+ * The line under a coach's row: what comes after it, and the last one. "之後 21:10、21:20 · 末班 23:00". `further`: there may be others
+ * before the last of the times ("…").
+ */
+export function laterText(l: Later, lang: Lang, further = false): string {
+  const last = l.last === null ? '' : taipeiClock(l.last);
+  if (!l.times.length) return tr(lang, `之後只剩末班 ${last}`, `Then the last, ${last}`);
+  const clocks = l.times.map(taipeiClock);
+  const end = further ? ` … ${clocks.pop()}` : '';
+  const times = clocks.join(tr(lang, '、', ', ')) + end;
+  return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
 
 export function optionSteps(
@@ -894,6 +926,10 @@ export function optionSteps(
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
     // Not at a change at one pole: the rider is standing at it.
+    // Beside a time only: a frequency, or a wait nobody can say, has no bus for these to come after.
+    // Nor under the day's last bus.
+    const after = l.kind === 'bus' && ride.when && !l.last && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
+    const later = after ? laterText(after, lang) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',
@@ -908,6 +944,7 @@ export function optionSteps(
       ...(side ? { side } : {}),
       ...(l === firstTrain ? { firstTrain: true as const } : {}),
       ...(fromExit ? { fromExit } : {}),
+      ...(later ? { later } : {}),
       ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +

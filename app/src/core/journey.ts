@@ -153,11 +153,14 @@ const alertComesLater = (left: number, { remainingDistanceM: m }: RideStatus) =>
 /** How long a fix lets the bar say the alert is on without a stop count. */
 export const ALERT_ON_MS = 15_000;
 /**
- * No stop count, but the alert works: without a road shape the straight lines between stops say nothing of the route, and the alert does not
- * need them, so a fresh fix will do. The iPhone's and Android's cards have the same rule.
+ * No stop count, but the alert works: without a road shape, or in a gap of one, the straight lines between stops say nothing of the route, and
+ * the alert does not need them, so a fresh fix will do. The iPhone's and Android's cards have the same rule.
  */
 export const countless = (s: RideStatus, now: number) =>
-  s.mode === 'stop-sequence' && s.state === 'uncertain' && s.reason === 'off-route' && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
+  (s.mode === 'stop-sequence' || s.mode === 'road-gaps') &&
+  s.state === 'uncertain' &&
+  s.reason === 'off-route' &&
+  now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
 /** A GPS alert with a position to go by. */
 export const gpsOn = (s: RideStatus, now: number): boolean =>
   s.mode === 'proximity' && (s.state === 'tracking' || s.state === 'approaching') && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
@@ -245,7 +248,7 @@ export function journeyView(
       'off-route',
       countless(status, now)
         ? tr(lang, '提醒已開啟，暫無站數', 'Alert on · No stop count')
-        : status.mode === 'stop-sequence'
+        : status.mode === 'stop-sequence' || status.mode === 'road-gaps'
           ? tr(lang, '位置尚不確定', 'Position uncertain')
           : tr(lang, '目前不在這條路線上', 'Not on this route right now'),
       destinationOnly,

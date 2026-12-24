@@ -7,7 +7,7 @@ import { WALK_BASE } from '../config';
 import * as routeMapCore from '../core/route-map';
 import type { RouteViewport } from '../core/route-map';
 import type { CameraSnapshot, Detent, PlanFrame } from '../core/navigation';
-import { search, startsWithQuery, type SearchIndex } from '../core/search';
+import { isQuery, search, startsName, startsWithQuery, type SearchIndex } from '../core/search';
 import type { Lang } from '../core/i18n';
 import type { Direction, Place, StaticIndex } from '../core/types';
 import type { UserFix } from '../core/user-fix';
@@ -45,6 +45,9 @@ import { $ } from '../ui/dom';
 import type { MetroMap } from './metro-map';
 import type { PlaceSource } from './place-source';
 
+/** Search hits the planner's picker chooses its stop rows from: enough that a town's big station is in, however long its name. */
+const PICKER_HITS = 200;
+
 /** What the planner uses of the app root: its services as they are, its screen helpers as calls. */
 export interface PlanDeps {
   readonly index: () => StaticIndex;
@@ -68,7 +71,7 @@ export interface PlanDeps {
   /** The get-off alert, which a trip sets for its bus rides; none in a browser. */
   readonly journey: () => JourneyRuntime | undefined;
   readonly mapIntent: Pick<MapIntentStore, 'writePlan'>;
-  readonly router: Pick<Router, 'mounted' | 'nav' | 'state' | 'update'>;
+  readonly router: Pick<Router, 'mounted' | 'nav' | 'state' | 'update' | 'dropTrip'>;
   readonly ctl: Pick<SceneController, 'p' | 'settle' | 'settleMotion'>;
   readonly camera: Pick<CameraDirector, 'request'>;
   readonly routeMap: Pick<typeof routeMapCore, 'ROUTE_FIT_DURATION_MS'>;
@@ -218,6 +221,12 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     updateFrame: fn => d.router.update(f => (f.kind === 'plan' ? fn(f) : f)),
     detent: () => (picker.open ? 'half' : d.detentOf(Math.max(0, d.ctl.settleMotion()?.to ?? d.ctl.p))), // half for the picker and the full sheet
     back: d.back,
+    openPlan: frame => {
+      const focused = $('trip-sheet').contains(document.activeElement);
+      d.push({ ...frame, camera: d.snapshotCamera() });
+      if (focused) $('plan-sheet').querySelector<HTMLElement>('.pl-end[data-end="from"]')?.focus({ preventScroll: true });
+    },
+    dropTrip: trip => d.router.dropTrip(trip),
     openTrip: frame => {
       d.hidePin();
       const under = d.router.nav.stack.at(-1);
@@ -228,9 +237,20 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
   const picker = new PlanPicker($('plan-picker'), {
     lang: d.lang,
     stops: q =>
-      search(d.searchIndex(), q, 40, d.lang()).flatMap(h => {
+      search(d.searchIndex(), q, PICKER_HITS, d.lang()).flatMap(h => {
         const place = h.kind === 'place' && d.placeOf(h.placeId);
-        return place ? [{ place, starts: startsWithQuery(h) }] : [];
+        const at = (id: string) => d.index().visitsByLocation[id]?.map(v => v.routeId) ?? [];
+        return place
+          ? [
+              {
+                place,
+                starts: startsWithQuery(h),
+                exact: isQuery(h),
+                named: startsName(place, q),
+                routes: new Set(place.locations.flatMap(l => at(l.id))).size,
+              },
+            ]
+          : [];
       }),
     metro: d.metro,
     here: d.userFix,
