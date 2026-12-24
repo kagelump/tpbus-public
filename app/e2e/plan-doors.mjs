@@ -1,5 +1,5 @@
 // The ways into the trip planner, on ?fixture data: the search bar's arrow asks where to; a stop card's arrow plans to the stop from far
-// away and from it when the rider is there; a search row's arrow plans to its stop, and Back returns to the results. No page errors.
+// away and from it when the rider is there; a search row's arrow does the same, and Back returns to the results. No page errors.
 //   node e2e/plan-doors.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -50,12 +50,33 @@ try {
   await page.goBack();
   await page.waitForFunction(() => window.__tpbus.screen === 'map');
 
-  // 2. A search row's arrow: to the stop, and Back to the results.
+  // 2. A search row's arrow: from the stop when there, to it from far away, and Back to the results.
   await page.locator('#q').click();
   await page.locator('#q').fill('dunhua');
   const go = page.locator('#results li.go:not(.m) .hit-go').first();
   await go.waitFor();
-  const stop = (await go.textContent()).replace('Routes to here, ', '');
+  const label = await go.textContent();
+  assert.match(label, /^Plan from here, /);
+  const stop = label.replace('Plan from here, ', '');
+  await go.click();
+  await picking();
+  assert.equal(await page.locator('#plan-picker .pk-from').textContent(), `From ${stop}`);
+  await leavePlan();
+  assert.ok((await end('from')).includes(stop), `from ${stop}`);
+  await page.goBack();
+  await go.waitFor();
+  assert.equal(await page.inputValue('#q'), 'dunhua');
+  await ctx.setGeolocation(FAR);
+  // The row takes its name when the list is drawn.
+  await page.waitForFunction(
+    () => {
+      const q = document.getElementById('q');
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return document.querySelector('#results li.go:not(.m) .hit-go')?.textContent.startsWith('Routes to here, ');
+    },
+    null,
+    { timeout: 20000, polling: 500 },
+  );
   await go.click();
   await page.locator('#plan-sheet .pl-end').first().waitFor({ timeout: 20000 });
   assert.ok((await end('to')).includes(stop), `to ${stop}`);
@@ -66,6 +87,7 @@ try {
   assert.equal(await page.locator('#q-plan').isVisible(), false, 'search in use: the box has no arrow');
 
   // 3. A stop card: from it when there, to it from far away.
+  await ctx.setGeolocation(HERE);
   await page.locator('#results li.go:not(.m) .search-hit').first().click();
   await page.locator('#stopplan').waitFor();
   await page.waitForFunction(() => document.querySelector('#stopplan .sr-only').textContent === 'Plan from here');

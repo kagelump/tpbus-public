@@ -531,6 +531,11 @@ const WALK_SAME_S = 60;
  * walk less. Without it, a rounding error in listed times sends them on to the next stop to board there.
  */
 const SAME_BUS_S = 30;
+/**
+ * The same for two live times: each is given in whole minutes, and the ride between is an estimate. So this, and the ride again (in
+ * traffic) for a bus due later at the second stop, or up to this again for one due sooner: on a longer way round it is another bus.
+ */
+const SAME_LIVE_BUS_S = 90;
 
 /** A bus the rider may just miss is worth showing beside the options they can count on when it arrives this much sooner than every ride. */
 const LEAVING_GAIN_S = 60 * 60;
@@ -697,6 +702,10 @@ function raptor(
     };
     marked[a.stop] = 1;
   }
+  // The stops at the start of the trip. No later ride goes past one: the rider would have gone away only to come back on a bus (or train)
+  // they could have waited for there. Not by `way`, whose rider is on it already.
+  const atStart = new Uint8Array(n);
+  if (!way) for (const a of access) if (a.s <= walkSeconds(SHORT_ACCESS_M)) atStart[a.stop] = 1;
   const bestArrive = new Float64Array(n).fill(INF);
   const rideFrom: (RideParent | undefined)[][] = [];
   const arriveAt: Float64Array[] = [];
@@ -730,6 +739,7 @@ function raptor(
       for (let pos = start; pos < p.stops.length; pos++) {
         const s = p.stops[pos]!;
         if (s < 0) continue;
+        if (k && atStart[s] && p.boardable[pos]) board = -1;
         if (board >= 0 && (!as || net.ids[s] === as.to.locationId)) {
           const t = boardDepart + rideS(p, board, pos, boardInfo!.tripAt);
           if (t < arr[s]! && t < bestArrive[s]! && t < bestTarget) {
@@ -746,11 +756,15 @@ function raptor(
         if (!w) continue;
         const dep = r + w.waitS;
         // The bus boarded so far, here; and how much sooner this stop's own is.
-        const sooner = board < 0 ? INF : boardDepart + rideS(p, board, pos, boardInfo!.tripAt) - dep;
+        const between = board < 0 ? 0 : rideS(p, board, pos, boardInfo!.tripAt);
+        const sooner = board < 0 ? INF : boardDepart + between - dep;
+        const live = board >= 0 && w.source === 'live' && boardInfo!.wait === 'live';
+        const same = live ? SAME_LIVE_BUS_S + Math.min(between, SAME_LIVE_BUS_S) : SAME_BUS_S;
+        const sameLater = live ? SAME_LIVE_BUS_S + between : SAME_BUS_S;
         // The walk to this stop, from the origin or the last ride.
         const by = readyFrom[k]![s]!;
         const walkS = r - (by.round < 0 ? t0 : arriveAt[by.round]![by.stop]!);
-        if (sooner > SAME_BUS_S || (sooner >= -SAME_BUS_S && walkS < boardWalkS)) {
+        if (sooner > same || (sooner >= -sameLater && walkS < boardWalkS)) {
           board = pos;
           boardWalkS = walkS;
           boardDepart = dep;

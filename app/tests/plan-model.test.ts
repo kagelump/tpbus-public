@@ -204,6 +204,32 @@ describe('optionRow', () => {
     expect(p.options.map(o => o.row.arriveText)).toEqual(['Arrive 10:28', '']);
     expect(p.options.map(o => o.row.label)).not.toContain('fastest');
   });
+  it('puts one with an unknown wait first when it is over five minutes sooner than every known one at its longest wait, and calls none the best', () => {
+    // At its longest wait (60 minutes for the 2 counted) it arrives 58 minutes later: 11:22.
+    const open = trip('unknown');
+    open.legs = open.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l));
+    const later = (min: number, transfers = 1): Itinerary => ({
+      ...trip('headway'),
+      transfers,
+      arriveAt: open.arriveAt + min * 60_000,
+    });
+    const shown = (its: Itinerary[]) => presentPlan({ itineraries: its }, INDEX, 'en').options.map(o => [o.row.arriveText, o.row.best]);
+    expect(shown([open, later(64), later(80, 0)])).toEqual([
+      ['', undefined],
+      ['Arrive 11:28', undefined],
+      ['Arrive 11:44', undefined],
+    ]);
+    // With no known one, a bus the rider may miss stays second, below what Start takes.
+    const leaving = { ...open, legs: open.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) };
+    const none = presentPlan(
+      { itineraries: [open, { ...open, transfers: 1, arriveAt: open.arriveAt + 20 * 60_000 }], leaving },
+      INDEX,
+      'en',
+    );
+    expect(none.options.map(o => o.itinerary === leaving)).toEqual([false, true, false]);
+    expect(shown([open, later(62)])[0]).toEqual(['Arrive 11:26', true]);
+    expect(shown([open, later(64), later(20)])[0]).toEqual(['Arrive 10:44', true]); // not sooner than all of them
+  });
 });
 
 /** Two buses, changing at B by walking 300 m to C (on a second route), then a short walk. */

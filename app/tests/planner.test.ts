@@ -175,6 +175,51 @@ describe('plan', () => {
   });
 });
 
+describe('the same bus at two stops', () => {
+  // The rider stands at H1; H0 is 600 m back, H2 600 m on. Live times are whole minutes, the ride between an estimate.
+  const line = buildTransitNetwork(index(STOPS, { H: { stops: ['H0', 'H1', 'H2', 'H3', 'X'] } }));
+  const boards = (mins: (number | null)[], from = at(600, 0)) => {
+    const rows = mins.flatMap((m, i) =>
+      m === null
+        ? []
+        : [{ routeId: 'tpe:H', stopId: `tpe:H:${i}`, status: 'eta', etaSeconds: m * 60, sourceUpdatedAt: WED_10 } as LiveArrival],
+    );
+    const r = plan(line, { from, to: at(2400, 0), departAt: WED_10 }, { wait: liveWait(rows, WED_10) });
+    return r.itineraries.flatMap(i => buses(i.legs).map(b => `${b.from.locationId} ${(b.departAt - WED_10) / 60_000}`));
+  };
+  it('is boarded where the rider stands, not a walk back, though it is due there a little later than the ride takes', () => {
+    expect(boards([10, 13, 15])).toEqual(['tpe:H1 13']);
+    expect(boards([10, 15, 17])).toEqual(['tpe:H1 15']);
+  });
+  it('is not walked on for either, when the next stop is given the same minute', () => {
+    expect(boards([null, 13, 13])).toEqual(['tpe:H1 13']);
+  });
+  it('is still walked for when it is a sooner bus: one that has left the nearer stop', () => {
+    expect(boards([null, 25, 12])).toEqual(['tpe:H2 12', 'tpe:H1 25']); // the shorter walk stands beside it
+  });
+});
+
+describe('a ride away and back', () => {
+  // The bus from the airport passes the start on its way to Z. Its times are known at the airport only.
+  const net = buildTransitNetwork(
+    index(
+      { S: [0, 0], S2: [20, 20], M: [0, -2000], AIR: [0, -4000], AIR2: [20, -4000], Z: [0, 3000] },
+      { out: { stops: ['S', 'M', 'AIR'] }, back: { stops: ['AIR2', 'S2', 'Z'] } },
+    ),
+  );
+  const known: WaitProvider = (p, pos, readyAt, ctx) =>
+    p.routeId === 'tpe:back' && pos === 1 ? { waitS: 2700, maxS: 3600, guess: true, source: 'unknown' } : headwayWait(p, pos, readyAt, ctx);
+  const routes = (from: { lat: number; lon: number }) =>
+    plan(net, { from, to: at(0, 3010), departAt: WED_10 }, { wait: known }).itineraries.map(i => buses(i.legs).map(b => b.routeId));
+
+  it('is not offered for a bus that comes past the start: it is waited for there', () => {
+    expect(routes(at(0, 0))).toEqual([['tpe:back']]);
+  });
+  it('is no reason to leave out a bus that passes too far from the start to walk to', () => {
+    expect(routes(at(0, -2000))).toEqual([['tpe:out', 'tpe:back']]);
+  });
+});
+
 describe('which routes and options', () => {
   it('leaves sightseeing buses out of the network', () => {
     const idx = index({ A: [0, 0], B: [600, 0] }, { T: { stops: ['A', 'B'] }, R: { stops: ['A', 'B'] } });

@@ -77,8 +77,10 @@ export interface SearchControllerDeps {
   /** Hits for a non-empty query were shown: record Search as a destination (or update the current one). */
   enterNavigation(): void;
   choose(hit: SearchHit): void;
-  /** A stop row's directions button: plan a trip to it. Null, or no answer: rows have none (while riding). */
+  /** A stop row's directions button: plan a trip to it, or from it. Null, or no answer: rows have none (while riding). */
   planTo?(): ((hit: SearchHit & { kind: 'place' }) => void) | null;
+  /** That button's name, when it is not the usual one. */
+  planLabel?(placeId: string): string;
   /** Escape in the input (focusInput false) or the list (true). The caller decides between ride search, dismissing and Back. */
   escape(focusInput: boolean): void;
   /** The results list scrolled. */
@@ -405,7 +407,7 @@ export class SearchController {
         among,
         places: placeHtml,
         credit: list?.credit,
-        directions: !!this.d.planTo?.(),
+        directions: this.d.planTo?.() ? id => this.d.planLabel?.(id) ?? '' : null,
       });
     else {
       // No bus result: show the places and stations alone (or the places' loading or failed line) rather than "no match"; under places or
