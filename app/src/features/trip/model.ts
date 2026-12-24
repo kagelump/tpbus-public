@@ -636,7 +636,7 @@ export function tripView(
               ? {
                   label: routeName(index, leg.routeId, lang),
                   main: true,
-                  open: { ...routeOf(leg), occurrence: Math.min((s.reached ?? leg.boarding) + 1, leg.alighting), aboard: true },
+                  open: { ...routeOf(leg), occurrence: nextOccurrence(index, leg, s, left), aboard: true },
                 }
               : null,
           ...(train ? { train } : {}),
@@ -706,6 +706,16 @@ function lateShortText({ ride, gone, unseen }: Missed, lang: Lang): string {
   const [zh, en] = ride.kind === 'rail' ? ['後段末班車', 'train'] : ['後段末班公車', 'bus'];
   if (!gone) return tr(lang, `可能趕不上${zh}`, `You might miss the last ${en}`);
   return unseen ? tr(lang, `${zh}可能已過`, `A last ${en} may have left`) : tr(lang, `${zh}已過`, `A last ${en} has left`);
+}
+
+/** The rider's next stop on their bus: by the stops left that the trip shows, which move on also while nobody has named the bus. */
+function nextOccurrence(index: Partial<Pick<StaticIndex, 'sequences'>>, leg: RideLeg, s: TripState, left: number | null): number {
+  if (left === null) return Math.min((s.reached ?? leg.boarding) + 1, leg.alighting);
+  const visits = index.sequences?.[`${leg.routeId}:${leg.direction}`];
+  const after = (pos: number) => leg.alighting - pos - passBysBetween(visits, pos, leg.alighting);
+  let next = leg.alighting;
+  while (next - 1 > leg.boarding && after(next - 1) < left) next--;
+  return next;
 }
 
 /** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */
