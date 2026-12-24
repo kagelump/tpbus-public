@@ -199,6 +199,31 @@ describe('the same bus at two stops', () => {
   });
 });
 
+describe('a bus from door to door', () => {
+  // `fast` is a short walk (300 m, inside SHORT_ACCESS_M) from both ends; `door` stops at both, and takes a longer way.
+  const net = (detour: number) =>
+    buildTransitNetwork(
+      index(
+        { A: [0, 0], M: [2500, detour], Z: [5000, 0], FA: [300, 0], FZ: [4700, 0] },
+        { door: { stops: ['A', 'M', 'Z'] }, fast: { stops: ['FA', 'FZ'] } },
+      ),
+    );
+  const wait: WaitProvider = () => ({ waitS: 600, source: 'headway' });
+  const got = (detour: number) => plan(net(detour), { from: at(0, 0), to: at(5000, 0), departAt: WED_10 }, { wait }).itineraries;
+  const by = (its: ReturnType<typeof got>, r: string) => its.find(i => buses(i.legs)[0]?.routeId === `tpe:${r}`);
+
+  it('is offered beside a sooner one with as many rides and a longer walk', () => {
+    const its = got(3000);
+    const [door, fast] = [by(its, 'door')!, by(its, 'fast')!];
+    expect(fast.arriveAt).toBeLessThan(door.arriveAt);
+    expect(door.arriveAt - fast.arriveAt).toBeLessThan((fast.walkS - door.walkS) * 1000);
+  });
+  it('is not when it comes later by more than the walking it saves', () => {
+    expect(by(got(9000), 'fast')).toBeDefined();
+    expect(by(got(9000), 'door')).toBeUndefined();
+  });
+});
+
 describe('a ride away and back', () => {
   // The bus from the airport passes the start on its way to Z. Its times are known at the airport only.
   const net = buildTransitNetwork(
@@ -440,6 +465,20 @@ describe('a bus nobody can say the time of', () => {
     expect(unsure(by('direct'))).toBe(true);
     expect(by('direct').arriveAt).toBeLessThan(by('slow').arriveAt); // by the guess alone
     expect(unsure(by('slow'))).toBe(false);
+  });
+  it('drops none that is only a few minutes later than its longest wait', () => {
+    const arrivals = (extraMin: number) => {
+      const wait: WaitProvider = p =>
+        p.routeId === 'tpe:direct'
+          ? { waitS: 600, maxS: 600, guess: true, source: 'unknown' }
+          : { waitS: 600 + extraMin * 60, source: 'timetable' };
+      const line = { stops: ['A', 'Z'] };
+      const same = buildTransitNetwork(index({ A: [0, 0], Z: [3000, 0] }, { direct: line, slow: line }));
+      const its = plan(same, { from: at(-50, 0), to: at(3050, 0), departAt: WED_10 }, { wait }).itineraries;
+      return its.flatMap(it => buses(it.legs).map(b => b.routeId));
+    };
+    expect(arrivals(4)).toEqual(['tpe:direct', 'tpe:slow']);
+    expect(arrivals(6)).toEqual(['tpe:direct']);
   });
   it('does drop one that is hours longer, however sure its times', () => {
     const far = buildTransitNetwork(
