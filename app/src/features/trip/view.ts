@@ -7,7 +7,7 @@ import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
-import { planStepsHtml, type PlanSheetUi } from '../plan/view';
+import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
 import {
   ageText,
   tripMessage,
@@ -275,7 +275,9 @@ export class TripSheetView {
       // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
       const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
       const alert = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="alert"], .tp-alert');
+      const reopen = openOthers(this.sheet);
       this.sheet.innerHTML = this.sheetHtml = sheet;
+      reopen();
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
       // "Turn on" worked: its line says so.
       if (alert)

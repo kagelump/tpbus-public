@@ -183,6 +183,7 @@ import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
 import { CameraDirector, EVERY_AXIS, cameraEase, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
+import type { PlanDoors } from '../features/plan/doors';
 import type { Here } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
 import type { LoadedPlan } from './plan-wiring';
@@ -677,7 +678,7 @@ export function bootstrap(env: AppEnv): void {
           () => {
             // The chunk did not load (offline web, a broken update): say so and leave the empty plan; the next try loads again.
             planLoading = null;
-            toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+            noPlanner();
             if (router.isCurrent(epoch) && router.nav.current.kind === 'plan') goBack();
           },
         );
@@ -1106,8 +1107,8 @@ export function bootstrap(env: AppEnv): void {
     if (loadTitle) loadTitle.textContent = tr(l, '搭巴啦！', 'Dabala!');
     if (loadMsg) loadMsg.textContent = tr(l, '載入地圖與站牌資料…', 'Loading map and stop data…');
     const q = $<HTMLInputElement>('q');
-    q.placeholder = tr(l, '搜尋站牌或路線（例：信義敦化、307）', 'Search stops or routes');
-    q.setAttribute('aria-label', tr(l, '搜尋站牌或路線', 'Search stops or routes'));
+    q.placeholder = tr(l, '搜尋站牌、路線或地點', 'Search stops, routes or places');
+    q.setAttribute('aria-label', q.placeholder);
     const rs = $('ride-search'),
       rsLabel = tr(l, '搜尋站牌或路線', 'Search stops or routes');
     rs.setAttribute('aria-label', rsLabel);
@@ -1133,7 +1134,9 @@ export function bootstrap(env: AppEnv): void {
       button.textContent = reportButtonLabel(l);
     });
     $('aboutbtn').textContent = tr(l, '關於', 'About');
-    $('planbtn').textContent = tr(l, '規劃路線', 'Plan a trip');
+    $('planbtn').textContent = $('q-plan').title = tr(l, '規劃路線', 'Plan a trip');
+    setButtonName($('q-plan'), $('q-plan').title);
+    planDoors?.paint();
     $('favbtn').textContent = tr(l, '已加星號的站牌', 'Starred stops');
     $('settingsbtn').textContent = tr(l, '設定', 'Settings');
     $('settingstitle').textContent = tr(l, '設定', 'Settings');
@@ -2172,10 +2175,48 @@ export function bootstrap(env: AppEnv): void {
     const to: PlanEndpoint | null = !destination ? null : 'kind' in destination ? destination : { kind: 'place', ...destination };
     pushPlan({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
   }
-  /** The planner with its destination picker open: 規劃路線 in the menu, and a dropped pin's 從這裡出發 (`origin`). */
+  /** The planner with its destination picker open (`origin`: 從這裡出發 at a pin or a stop). */
   function openPlanTo(origin?: PlanEndpoint) {
     openPlan(null, origin);
     void loadPlan().then(p => p.openPicker('to'));
+  }
+  /** A planner chunk did not load (offline web, a broken update). */
+  function noPlanner() {
+    toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+  }
+  /** The planner's doors, their chunk loaded with the stop data (features/plan/doors). */
+  let planDoors: PlanDoors | null = null;
+  function withDoors(then?: (doors: PlanDoors) => void) {
+    if (planDoors) return then?.(planDoors);
+    void import('../features/plan/doors').then(
+      m => {
+        if (!planDoors) {
+          const doors = (planDoors = new m.PlanDoors({
+            lang: uiLang,
+            here: planHere,
+            stop: () => (router.mounted === 'stop' ? stopSession.place : null),
+            station: () => {
+              const s = metroMap.openEnd();
+              return s && { kind: 'place', ...s };
+            },
+            pin: () => pinCard.at,
+            placeOf,
+            closeTransient: () => (flushPendingClose(), searchScreen.closeSearchForAction()),
+            open: openPlan,
+            openFrom: openPlanTo,
+            button: $('stopplan'),
+            stationButton: () => document.querySelector('#mapcard .ms-plan'),
+          }));
+          router.state.subscribe(() => doors.paint());
+          locationService.state.subscribe(() => doors.paint());
+        }
+        then?.(planDoors);
+      },
+      err => {
+        failed('data', 'doors')(err);
+        if (then) noPlanner(); // a tap; the load with the stop data says nothing
+      },
+    );
   }
   const pinCard = wirePinDrop({
     lang: uiLang,
@@ -2822,7 +2863,8 @@ export function bootstrap(env: AppEnv): void {
     stopScreen,
     stopView,
     places: placeSource,
-    metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i) },
+    metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i), plan: i => metroMap.searchPlan(i) },
+    planToStop: (id, leave) => withDoors(doors => (leave(), doors.toStop(id))),
     choosePlace: row => {
       if (row.inArea) return openPlan(placeEndpoint(row));
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
@@ -3824,14 +3866,10 @@ export function bootstrap(env: AppEnv): void {
     searchScreen.closeSearchForAction();
     home.openTab('starred');
   });
-  // 規劃路線: the planner with no destination, its picker open (the way in that needs no long-press: trip setup design 2.4c).
-  $('planbtn').addEventListener('click', () => {
-    if (afterData(() => $('planbtn').click())) return;
-    setMenu(false);
-    flushPendingClose();
-    searchScreen.closeSearchForAction();
-    openPlanTo();
-  });
+  // The planner's doors: 規劃路線, the search bar's directions button and the stop card's (features/plan/doors).
+  for (const id of ['planbtn', 'q-plan', 'stopplan'])
+    $(id).addEventListener('click', () => afterData(() => $(id).click()) || (setMenu(false), withDoors(doors => doors.plan())));
+  void dataReady.then(() => withDoors());
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
   let signalsLoading = false;
@@ -3885,6 +3923,10 @@ export function bootstrap(env: AppEnv): void {
         void cameraDirector.request(cameraEase('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
       announce,
       planTo: p => openPlan({ kind: 'place', ...p }),
+      planAt: {
+        go: p => withDoors(doors => doors.station({ kind: 'place', ...p })),
+        label: p => planDoors?.label([p]) ?? '',
+      },
       fix: userFix,
       opened: at => homeCtl.station(at), // the sheet ranks around the station the map shows; its stop's highlight stays off the station
       used: () => (usage?.use('metro'), bikeCtl?.clear()),

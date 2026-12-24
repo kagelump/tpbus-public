@@ -37,6 +37,8 @@ export interface PlanEnd extends LatLon {
   anyPlatform?: boolean;
   /** A place the place data files as a train station, whose StationID it does not know: `stationOf` finds it. */
   transit?: boolean;
+  /** A bus stop chosen by name: its poles (core/planner/poles), each of which is the end itself, with no walk to or from it. */
+  poles?: readonly (LatLon & { id: Id })[];
   /** A pin dropped on the map or a bus stop: at a station's building, it is that station's exits near it (`stationExits`). */
   onMap?: boolean;
 }
@@ -372,7 +374,7 @@ export function stationExits(net: TransitNetwork, p: PlanEnd): StationExit[] {
   return p.onMap ? exits.filter(x => distM(p.lat, p.lon, x.lat, x.lon) <= PIN_EXIT_M) : exits;
 }
 
-/** A trip end at the station itself: nothing to walk, no time to the platform. */
+/** A trip end at the station or stop itself: nothing to walk, no time to the platform. */
 const atStop = (stop: number): EndStop => ({ stop, s: 0, straightM: 0 });
 
 /** Stops a walk of at most `accessM` straight-line metres (or its walking time, by the graph) from `p`, or to it. */
@@ -385,6 +387,13 @@ function endStops(net: TransitNetwork, end: PlanEnd, accessM: number, walks: Pla
   const own = stationStops(net, { station, anyPlatform: anyPlatform && (toPoint || !isSecondBuilding(station!)) });
   for (const stop of own) {
     if (!served(net, stop)) continue;
+    seen.add(stop);
+    out.push(atStop(stop));
+  }
+  // A stop chosen by name: any of its poles is it.
+  for (const { id } of end.poles ?? []) {
+    const stop = net.indexOf.get(id);
+    if (stop === undefined || seen.has(stop) || !served(net, stop)) continue;
     seen.add(stop);
     out.push(atStop(stop));
   }

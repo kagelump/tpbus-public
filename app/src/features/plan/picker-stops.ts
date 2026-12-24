@@ -6,6 +6,7 @@ import { nameFor, type Lang } from '../../core/i18n';
 import { COMPASS } from '../../core/label';
 import type { PlanPoint } from '../../core/navigation';
 import { localAddress, road } from '../../core/search';
+import { stopNameKey, stopWithoutPart } from '../../core/planner/poles';
 import { cityOf } from '../../core/stop-city';
 import type { Place } from '../../core/types';
 
@@ -33,16 +34,12 @@ export function stopLines(name: string): [string, string] {
   return m ? [m[1]!, m[2]!] : [name, ''];
 }
 
-/** A bracket that says which part of a terminal (第8月台, 下客站): a trip end is the terminal. */
-const PART = /\s*[(（][^()（）]*(?:月台|[上下]客)[^()（）]*[)）]$/;
-
 /** `district`: a point's district, '' when not known (yet). */
 export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
   const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
   for (const { place: p, starts } of found) {
-    const full = nameFor(lang, p.name, p.nameEn).replace(PART, '');
-    // The feeds write one name with half and full width brackets, and with or without spaces.
-    const key = full.normalize('NFKC').replace(/\s+/g, '');
+    const full = stopWithoutPart(nameFor(lang, p.name, p.nameEn));
+    const key = stopNameKey(full);
     // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.
     if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
     const c = cityOf(p);
