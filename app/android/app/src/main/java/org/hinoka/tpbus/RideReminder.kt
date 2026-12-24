@@ -58,8 +58,6 @@ internal object RideMatcher {
     init { System.loadLibrary("tpbus_ride_matcher") }
     external fun create(coordinates: DoubleArray, vertices: IntArray, metres: DoubleArray, destination: Int, boarding: Int, stopSequence: Boolean): Long
     external fun markPassBy(handle: Long, stop: Int)
-    /** The road shape has gaps: the alert also follows the stops in order. */
-    external fun useRoadGaps(handle: Long)
     external fun createProximity(lon: Double, lat: Double, fromLon: Double, fromLat: Double): Long
     /** How far out a location-only alert may go, in metres. */
     external fun warnWithin(handle: Long, metres: Double)
@@ -157,9 +155,8 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
             val boarding = if (config.has("boardingOccurrence")) config.exactInt("boardingOccurrence") else -1
             if (destination !in 1 until stops.length() || boarding < -1 || boarding >= destination) return null
             val stopSequence = route.optString("mode") == "stop-sequence"
-            val roadGaps = route.optString("mode") == "road-gaps"
             val proximity = route.optString("mode") == "proximity"
-            if (route.has("mode") && !stopSequence && !roadGaps && !proximity) return null
+            if (route.has("mode") && !stopSequence && !proximity) return null
             val target = stops.getJSONObject(destination)
             if (target.exactInt("occurrence") != destination || target.getString("name").isBlank() || target.getString("stopId").isBlank()) return null
             val coordinates = DoubleArray(points.length() * 2)
@@ -184,7 +181,6 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
                 }
                 RideMatcher.create(coordinates, vertices, metres, destination, boarding, stopSequence).also {
                     if (it != 0L) for (i in 0 until stops.length()) if (stops.getJSONObject(i).optBoolean("passBy")) RideMatcher.markPassBy(it, i)
-                    if (it != 0L && roadGaps) RideMatcher.useRoadGaps(it)
                 }
             }
             if (handle == 0L) return null
@@ -193,7 +189,7 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
                 .put("routeName", route.getString("routeName")).put("destinationOccurrence", destination)
                 .put("destinationName", stops.getJSONObject(destination).getString("name")).put("expiresAtMs", expiry)
                 .put("state", "acquiring").put("confidence", "low").put("notificationSubmission", "none")
-            if (stopSequence || roadGaps || proximity) status.put("mode", route.getString("mode"))
+            if (stopSequence || proximity) status.put("mode", route.getString("mode"))
             return Ride(config, status, handle)
         }
     }
@@ -422,7 +418,7 @@ class RideReminderPlugin : Plugin() {
 
     @PluginMethod
     fun getCapabilities(call: PluginCall) = call.resolve(JSObject().put("version", 1).put("backgroundTracking", true)
-        .put("stopSequence", true).put("roadGaps", true).put("proximity", true))
+        .put("stopSequence", true).put("proximity", true))
 
     @PluginMethod
     fun getStatus(call: PluginCall) = ui {
@@ -787,7 +783,7 @@ class RideReminderService : Service() {
             fixMs = if (status.has("lastFixAtMs")) status.optLong("lastFixAtMs") else null, expiresMs = ride.expires, nowMs = now,
             locationOnly = ride.route.optString("mode") == "proximity", passed = last != null, busFraction = fraction,
             boarding = boarding(ride, last, destination, now), rideStops = rideStops(ride, destination, now), remainingDistance = remainingDistance,
-            countless = status.optString("mode") in setOf("stop-sequence", "road-gaps") && status.optString("reason") == "off-route",
+            countless = status.optString("mode") == "stop-sequence" && status.optString("reason") == "off-route",
         ).withoutExpiredProgress(now)
     }
 

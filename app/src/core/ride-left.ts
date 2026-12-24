@@ -66,8 +66,8 @@ export class RideLeftWatch {
       if (left + length * (1 - near.along) > 2 * LEFT_M && near.m < 2 * AT_STOP_M) this.loops = true;
       left += length;
     }
-    if (route.mode) {
-      this.reachM = Math.max(this.reachM, 1.5 * left); // straight lines, here or in a gap of the road: the road is longer
+    if (route.mode === 'stop-sequence') {
+      this.reachM = Math.max(this.reachM, 1.5 * left); // straight lines: the road is longer
     } else {
       this.leg = leg;
       if (status.alertDistanceM === undefined) this.reachM = left;

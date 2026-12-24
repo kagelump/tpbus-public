@@ -25,11 +25,8 @@ export type RideCoordinate = readonly [longitude: number, latitude: number];
 
 export interface RideRouteSnapshot {
   version: typeof RIDE_REMINDER_VERSION;
-  /**
-   * Omitted for the original road matcher. `stop-sequence`: straight lines between the stops. `road-gaps`: the road, but a straight line
-   * between some stops. Each needs its native support.
-   */
-  mode?: 'stop-sequence' | 'road-gaps' | 'proximity';
+  /** Omitted for the original road matcher. Requires native stop-sequence support. */
+  mode?: 'stop-sequence' | 'proximity';
   proximityOccurrence?: number;
   /** Location only: how far out, in metres, the alert may go (20 to 400; older apps ignore it and use at most 130). */
   alertWithinM?: number;
@@ -170,7 +167,6 @@ interface RideCapabilities {
   version: number;
   backgroundTracking: boolean;
   stopSequence?: boolean;
-  roadGaps?: boolean;
   proximity?: boolean;
   /** Every get-off alert is strong and repeats. Absent: one ordinary notification. */
   repeatedAlert?: boolean;
@@ -244,16 +240,12 @@ export function buildRideRouteSnapshot(
   return buildRideRoadSnapshot(detail, direction, patterns, language);
 }
 
-/**
- * Validate the road bundle against the displayed stop order independently of service-variant eligibility. `gaps`: also take a shape that
- * is a straight line between some stops (up to half of them), as a `road-gaps` snapshot.
- */
+/** Validate the road bundle against the displayed stop order independently of service-variant eligibility. */
 export function buildRideRoadSnapshot(
   detail: RouteDetail,
   direction: Direction,
   patterns?: Readonly<Record<string, EncodedPattern>>,
   language: Lang = DEFAULT_LANG,
-  gaps = false,
 ): RideSnapshotResult {
   const { stops, available, destination, origin } = detail.directions[direction];
   if (
@@ -265,12 +257,11 @@ export function buildRideRoadSnapshot(
   }
   const pattern = patterns?.[`${detail.routeId}:${direction}`];
   const pairs = stops.length - 1;
-  const routed = pattern?.q?.[0] ?? 0;
   if (
     !pattern ||
     !fitsStops(pattern, stops) ||
-    pattern.q?.[1] !== pairs ||
-    !(routed === pairs || (gaps && routed < pairs && routed >= pairs / 2)) ||
+    pattern.q?.[0] !== pairs ||
+    pattern.q[1] !== pairs ||
     pattern.p.length < 4 ||
     pattern.p.length % 2 !== 0 ||
     !pattern.p.every(Number.isSafeInteger) ||
@@ -304,7 +295,6 @@ export function buildRideRoadSnapshot(
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
-      ...(routed < pairs ? { mode: 'road-gaps' as const } : {}),
       routeId: detail.routeId,
       direction,
       routeName: detail.name,
@@ -355,7 +345,7 @@ export function buildAdaptiveRideSnapshot(
   direction: Direction,
   patterns?: Readonly<Record<string, EncodedPattern>>,
   language: Lang = DEFAULT_LANG,
-  options: { verdict?: RideServiceResult; stopSequence?: boolean; roadGaps?: boolean } = {},
+  options: { verdict?: RideServiceResult; stopSequence?: boolean } = {},
 ): RideSnapshotResult {
   const { stops: directionStops, duplicateSeq, destination, origin } = detail.directions[direction];
   const needsProof = needsRideServiceOrder(detail);
@@ -363,7 +353,7 @@ export function buildAdaptiveRideSnapshot(
   if (duplicateSeq || (needsProof && !(Number.isInteger(end) && end! >= 1 && end! < directionStops.length))) {
     return { reason: 'ambiguous-branch' };
   }
-  const road = buildRideRoadSnapshot(detail, direction, patterns, language, options.roadGaps);
+  const road = buildRideRoadSnapshot(detail, direction, patterns, language);
   if ('snapshot' in road) {
     if (end === directionStops.length - 1) return road;
     const { snapshot } = road;
@@ -519,7 +509,7 @@ export function rideStartsDirectly(
 }
 
 const fullRoad = (road: RideRouteSnapshot | undefined, stops: number): road is RideRouteSnapshot =>
-  !!road && (road.mode === undefined || road.mode === 'road-gaps') && !road.prefixBounded && !road.journey && road.stops.length === stops;
+  !!road && road.mode === undefined && !road.prefixBounded && !road.journey && road.stops.length === stops;
 
 /**
  * A snapshot covering only displayed occurrences `window.first..window.last` (the destination), renumbered from 0 as native requires, with
@@ -561,7 +551,6 @@ export function buildRideWindowSnapshot(
     return {
       snapshot: {
         ...base,
-        ...(road.mode ? { mode: road.mode } : {}),
         coordinates,
         stops: stops.map((stop, k) => ({
           occurrence: k,
@@ -629,8 +618,6 @@ export function rideSnapshotForDestination(
     verdict?: RideServiceResult;
     proximity?: boolean;
     displayedRoad?: RideRouteSnapshot;
-    /** The same with gaps, when it has some: a window is followed along it, but it proves nothing about where services part. */
-    gappedRoad?: RideRouteSnapshot;
     stopSequence?: boolean;
     language?: Lang;
     /** False reproduces the earlier rules (no journey windows or service choice) for the audit baseline. */
@@ -647,7 +634,7 @@ export function rideSnapshotForDestination(
     const journey = resolveRideJourney(verdict, occurrence, options.displayedRoad);
     options.onJourney?.(journey);
     const window = (window: RideWindow, pathIds: readonly string[], variantName?: string): RideSnapshotResult => {
-      const result = buildRideWindowSnapshot(detail, direction, window, options.displayedRoad ?? options.gappedRoad, {
+      const result = buildRideWindowSnapshot(detail, direction, window, options.displayedRoad, {
         stopSequence: options.stopSequence,
         pathIds,
         variantName,
