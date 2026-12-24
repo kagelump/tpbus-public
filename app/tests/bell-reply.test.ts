@@ -102,7 +102,7 @@ describe('replyMarkup', () => {
     // The way on leads, then why, and what to check first.
     expect(box.querySelector('#rr-why-2')?.textContent).toBe('This route uses a GPS alert: we’ll notify you near the stop');
     expect(box.querySelector('.rr-note')?.textContent).toBe(
-      `${bellReplyText('stop-order-unchecked', 'en')} First check that your bus stops here.`,
+      `${bellReplyText('stop-order-unchecked', 'en')} First check that your bus stops here, then tap Use a GPS alert to turn it on.`,
     );
     expect([...box.querySelectorAll('button')].map(b => [b.dataset.rideAction, b.textContent])).toEqual([
       ['confirm', 'Use a GPS alert'],
@@ -138,6 +138,9 @@ describe('replyMarkup', () => {
   });
 });
 
+/** A GPS offer as it is said: nothing is on yet, so the step that turns it on is said too. */
+const OFFER = `${gpsOfferText('en')}. ${bellReplyText('stop-order-unchecked', 'en')} First check that your bus stops here, then tap Use a GPS alert to turn it on.`;
+
 describe('the reply under the tapped stop', () => {
   it('sits in the tapped row, is scrolled into view, and the bell stays off, described by it', async () => {
     const reveal = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
@@ -158,12 +161,12 @@ describe('the reply under the tapped stop', () => {
     expect(bell.getAttribute('aria-pressed')).toBe('false');
     expect(bell.classList.contains('rr-off')).toBe(false); // a GPS alert works here: nothing is refused
     expect(row(2).querySelector('.rr-caption')).toBeNull();
-    expect(bell.getAttribute('aria-describedby')).toBe('rr-why-2');
+    expect(bell.getAttribute('aria-describedby')).toBe('rr-why-2 rr-why-2-more');
     expect(row(2).querySelector('[data-ride-action="confirm"]')?.textContent).toBe('Use a GPS alert');
     expect(reveal.mock.contexts.some(el => el === why.closest('.rr-inline'))).toBe(true);
     // The reveal is the app's own scroll (the route list's programmatic path), and the reply is said once painted.
     expect(scrollList).toHaveBeenCalled();
-    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(gpsOfferText('en')));
+    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(OFFER));
     expect(why.hasAttribute('role')).toBe(false);
     // The rows below the tapped one carry nothing.
     expect(row(3).querySelector('.rr-inline')).toBeNull();
@@ -177,7 +180,7 @@ describe('the reply under the tapped stop', () => {
     const problem = { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never };
     const { journeyState } = mount({ problem }, true, 2, { scrollList, announce });
     await settle('#rr-why-2');
-    const said = gpsOfferText('en');
+    const said = OFFER;
     await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(said));
     const spoken = () => announce.mock.calls.filter(c => c[0] === said).length;
     const once = spoken();

@@ -96,3 +96,7 @@
   flex-direction: column;
   align-items: flex-end;
 }
+/* The time on the row is named already; the opened row does not say it once more. */
+.rr-destination .rd-expand-meta {
+  display: none;
+}

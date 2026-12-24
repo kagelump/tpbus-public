@@ -542,8 +542,10 @@ export class RouteScreenController {
     if (boardingStop) d.primeRouteFeed(routeId);
     const dest = detail.directions[direction].destination;
     if (dest) {
-      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線`;
-      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}`;
+      // The direction and the stop were chosen for the rider: say which stop.
+      const stop = near && context !== null ? stops[context]?.name : undefined;
+      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線${stop ? ` · 離你最近：${stop}` : ''}`;
+      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}${stop ? ` · Nearest to you: ${stop}` : ''}`;
       d.announce(
         d.routeCamera.partial
           ? tr(d.uiLang(), `${openedZh} · ${d.partialFrameText()}`, `${openedEn} · ${d.partialFrameText()}`)

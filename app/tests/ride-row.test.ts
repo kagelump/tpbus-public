@@ -42,6 +42,14 @@ describe('rideRow', () => {
     expect(li.innerHTML).toBe(plain);
   });
 
+  it('does not name a bus twice', () => {
+    const el = document.createElement('section');
+    el.innerHTML = sheet('5 min', 'Bus at the stop');
+    const li = el.querySelector<HTMLElement>('li')!;
+    rideRow(li, 3, 'en');
+    expect(li.querySelector('.rd-nb')?.textContent).toBe('Bus at the stop');
+  });
+
   it('stays through an ETA tick, which still patches the sheet in place', () => {
     const { el, li } = scope();
     rideRow(li, 9, 'zh-Hant');
@@ -92,6 +100,46 @@ describe('when and how the alert comes', () => {
     expect(announce.mock.calls.filter(c => c[0] === how())).toHaveLength(1);
     vi.advanceTimersByTime(31_000);
     expect(how()).toBeUndefined();
+  });
+
+  it('is said again when the alert moves to another stop, but not with one stop left', async () => {
+    const announce = vi.fn();
+    const { journeyState } = await connected(null, { announce });
+    vi.useFakeTimers();
+    const move = (revision: number, extra: Partial<RideStatus> = {}) => {
+      journeyState.set({ ...journeyState.get(), reminder: { ...reminder(extra), revision } });
+      vi.advanceTimersByTime(100);
+    };
+    move(0);
+    announce.mockClear();
+    move(1);
+    expect(announce.mock.calls.map(c => c[0])).toEqual(['', how()]);
+    announce.mockClear();
+    move(2, { remainingStops: 1 });
+    expect(how()).toBeUndefined();
+    expect(announce).not.toHaveBeenCalled();
+  });
+
+  it('marks the row of the alert’s stop, follows it to another stop, and leaves nothing once it ends', async () => {
+    const { journeyState, runtime, row } = await connected();
+    let destination: number | undefined = 2;
+    Object.assign(runtime, { destination: () => destination });
+    const tracking = { state: 'tracking', confidence: 'high', remainingStops: 2, lastPassedOccurrence: 0, nextOccurrence: 1 } as const;
+    const show = (on: boolean) =>
+      journeyState.set({ ...journeyState.get(), reminder: on ? reminder({ ...tracking, lastFixAtMs: Date.now() }) : null });
+    const name = (n: number) => row(n).querySelector('.rd-stop > .sr-only')?.textContent;
+    show(true);
+    expect(row(2).querySelector('.rr-ride')?.textContent).toBe('Your ride: ~2 stops');
+    expect(name(2)).toBe('Stop 2, get-off stop, alert on, Your ride: ~2 stops');
+    destination = 3;
+    show(true);
+    expect(row(2).querySelector('.rr-ride')).toBeNull();
+    expect(name(2)).toBe('Stop 2');
+    expect(row(3).querySelector('.rr-ride')?.textContent).toBe('Your ride: ~2 stops');
+    destination = undefined;
+    show(false);
+    expect(document.querySelector('.rr-ride')).toBeNull();
+    expect(name(3)).toBe('Stop 3');
   });
 
   it('promises no stop count for a GPS alert', async () => {

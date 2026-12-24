@@ -6,6 +6,7 @@ import {
   matchContextAcrossDirections,
   nearestDirection,
   nearestOccurrence,
+  nearestShown,
   routeDirectionContext,
   selectionAcrossDirections,
 } from '../src/core/route-direction';
@@ -165,6 +166,13 @@ describe('the stop nearest to the rider', () => {
     expect(nearestDirection(route([[100], [900]], [[60], [900]]), me)).toBe(0);
     expect(nearestDirection(route([[1500]], [[900]]), me)).toBe(1);
     expect(nearestDirection(route([[1500]], [[1500]]), me)).toBeUndefined();
+  });
+  it('is no longer said once the rider is clearly away from where they opened the route', () => {
+    const detail = route([[100]], []);
+    const at = (m: number) => ({ lat: 25 + m * M, lon: 121.5 });
+    expect(nearestShown(detail, 0, me, at(250))).toBe(0);
+    expect(nearestShown(detail, 0, me, null)).toBe(0);
+    expect(nearestShown(detail, 0, me, at(350))).toBeNull();
   });
   it('at a terminal, opens the direction that leaves from it', () => {
     expect(nearestDirection(route([[5000], [10]], [[40], [5000]]), me)).toBe(1);

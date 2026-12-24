@@ -76,7 +76,9 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false, 
   const why = bellReplyText(reply, lang, platform);
   if (gps || !problem.draft) parts.push(reasonLine(occurrence, gps ? gpsOfferText(lang) : why));
   if (gps)
-    parts.push(`<p class="rr-note">${esc(why)}${tr(lang, '請先確認您搭乘的車會停靠此站。', ' First check that your bus stops here.')}</p>`);
+    parts.push(
+      `<p id="${replyId(occurrence)}-more" class="rr-note">${esc(why)}${tr(lang, '請先確認您搭乘的車會停靠此站，', ' First check that your bus stops here, ')}<b>${tr(lang, '再點「使用 GPS 提醒」開啟。', 'then tap Use a GPS alert to turn it on.')}</b></p>`,
+    );
   if (note) parts.push(note);
   if (gps) parts.push(button('confirm', '使用 GPS 提醒', 'Use a GPS alert', lang));
   else if (problem.draft) parts.push(button('confirm', '在此站通知我', 'Notify me here', lang));
@@ -101,8 +103,8 @@ export function flash(inline: HTMLElement) {
 export const howText = alertHowText;
 
 /**
- * The get-off stop's row while its alert is on, `li` (and the pinned card at peek): the rider's own ride by the alert's count (`left`, when
- * it has one), and the feed's times named as the next bus's, which is another bus. Returns the row's spoken name `base` with that name in
+ * The get-off stop's row while its alert is on, `li`: the rider's own ride by the alert's count (`left`, when it has one), and the feed's
+ * times named as the next bus's, which is mostly another bus. The pinned card at peek gets only that name: the bar above has the count. Returns the row's spoken name `base` with that name in
  * it. `left` null: the alert is not on this row, and what an earlier call added goes.
  */
 export function rideRow(li: HTMLElement, left: number | undefined | null, lang: Lang, base = ''): string {
@@ -121,18 +123,20 @@ export function rideRow(li: HTMLElement, left: number | undefined | null, lang: 
   const time = li.querySelector('.rd-eta:is(.minutes, .arriving)');
   put('rr-next', on ? next : '', time, 'beforebegin');
   if (!time) li.querySelector('.rd-trail > .rr-next, .rd-pin > .rr-next')?.remove();
-  const line = li.querySelector('.rd-nb');
-  put('rr-next', on && [...(line?.childNodes ?? [])].some(n => n.nodeType === Node.TEXT_NODE) ? next : '', line, 'afterbegin');
+  const line = li.querySelector('.rd-nb, [data-next-bus]');
+  const words = [...(line?.childNodes ?? [])].find(n => n.nodeType === Node.TEXT_NODE)?.textContent ?? '';
+  // "Bus at the stop" (ui/route-detail `nextBusLineHtml`) names its bus already.
+  put('rr-next', on && words && !words.startsWith('Bus ') ? next : '', line, 'afterbegin');
   put(
     'rr-ride',
     left ? rideText(left, lang) : '',
     li.querySelector('.rd-stop .rr-bell-mark') ?? li.querySelector('.rd-stop .rd-name'),
     'afterend',
   );
-  const words = time?.firstChild?.textContent;
-  if (!on || !words) return base;
+  const eta = time?.firstChild?.textContent;
+  if (!on || !eta) return base;
   const sep = tr(lang, '，', ', ');
-  return base.replace(`${sep}${words}`, `${sep}${next} ${words}`);
+  return base.replace(`${sep}${eta}`, `${sep}${next} ${eta}`);
 }
 
 /** The rider's own ride, in stops: the alert's count, always rough. */

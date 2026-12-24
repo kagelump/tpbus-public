@@ -130,7 +130,7 @@ import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml, patchRouteSheet } from '../ui/route-detail';
-import { nearestOccurrence, routeDirectionContext } from '../core/route-direction';
+import { nearestOccurrence, nearestShown, routeDirectionContext } from '../core/route-direction';
 import { HANDLE_PX, openStopMapCamera, type Camera, type SceneFrame } from '../core/scene';
 import type { TapDot } from '../core/maptap';
 import { drawerHeight, handleExtraPx } from '../core/drawer';
@@ -3324,7 +3324,7 @@ export function bootstrap(env: AppEnv): void {
       {
         direction: frame.direction,
         contextOccurrence: match.kind === 'same' ? match.occurrence : null,
-        nearestOccurrence: nearestOccurrence(detail, frame.direction, frame.near),
+        nearestOccurrence: nearestShown(detail, frame.direction, frame.near, userFix()),
         directionMatch: match,
         selectedOccurrence: frame.selectedOccurrence,
         selectedExpanded: frame.selectedExpanded === true,

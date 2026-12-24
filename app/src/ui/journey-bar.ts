@@ -90,11 +90,12 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang, how?: string): s
     ? ''
     : `<span class="jb-row" aria-hidden="true">${route}<span class="jb-head jb-state${view.phase === 'alerted' ? ' jb-alert' : ''}">${esc(view.headline)}</span></span>`;
   // The small row stays while the ride is in progress, empty when there is neither plate nor minutes, so the bar keeps its height when
-  // the rough minutes come and go between fixes.
-  const meta = view.big
-    ? `<span class="jb-row jb-meta" aria-hidden="true">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
-        view.eta || view.note ? `<span class="jb-eta">${esc([view.eta, view.note].filter(Boolean).join(' · '))}</span>` : ''
-      }</span>`
-    : '';
+  // the rough minutes come and go between fixes. While `how` shows, an empty one would only push it down.
+  const meta =
+    view.big && (!how || view.vehicle || view.eta || view.note)
+      ? `<span class="jb-row jb-meta" aria-hidden="true">${view.vehicle ? `<span class="jb-plate">${esc(view.vehicle)}</span>` : ''}${
+          view.eta || view.note ? `<span class="jb-eta">${esc([view.eta, view.note].filter(Boolean).join(' · '))}</span>` : ''
+        }</span>`
+      : '';
   return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(how ? `${view.label} ${how}` : view.label)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}${how ? `<span class="jb-how" aria-hidden="true">${esc(how)}</span>` : ''}</button>${control}`;
 }

@@ -93,6 +93,7 @@ describe('the line on when the alert comes', () => {
     expect(html).toContain('<span class="jb-how" aria-hidden="true">We’ll alert you &lt;soon&gt;</span></button>');
     expect(html).toContain('Next stop: Huashan. We’ll alert you &lt;soon&gt;</span>');
     expect(journeyBarMarkup(view(), 'en')).not.toContain('jb-how');
+    expect(journeyBarMarkup(view({ eta: undefined }), 'en', 'Soon')).not.toContain('jb-meta'); // no empty row above it
   });
 });
 

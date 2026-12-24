@@ -125,3 +125,15 @@ export function nearestDirection(detail: RouteDetail, at: Point): Direction | un
     !stop.dropOffOnly && (!!dir.loop || dir.stops.some(s => !s.passBy && s.occurrence > stop.occurrence));
   return !boards(detail.directions[0], a.stop) && boards(detail.directions[1], b.stop) ? 1 : 0;
 }
+
+/** How far the rider may go from where they opened the route before "nearest to you" is no longer said of the stop. */
+const NEAREST_LEFT_M = 300;
+
+/** `nearestOccurrence` as the sheet may still say it: null once the latest fix is clearly away from where the route was opened. */
+export const nearestShown = (
+  detail: RouteDetail,
+  direction: Direction,
+  near: Point | null | undefined,
+  fix: Point | null,
+): number | null =>
+  near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) > NEAREST_LEFT_M ? null : nearestOccurrence(detail, direction, near);

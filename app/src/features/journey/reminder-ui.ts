@@ -134,6 +134,13 @@ export class RideReminderUi {
     return r && reminderActive(r.status) ? `${r.sessionId}:${r.revision}` : '';
   }
 
+  /** When and how the alert comes; not with one stop left, where "one stop before" is now or, on a long leg, said otherwise by the bar. */
+  private howText() {
+    const status = this.state.reminder?.status;
+    if (!status || (status.mode !== 'proximity' && status.remainingStops === 1)) return undefined;
+    return this.reply?.howText(this.language, status.mode === 'proximity');
+  }
+
   /** The bell just went on (or moved to another stop): say when and how the alert comes, for a while. */
   private noteAlertOn() {
     const key = this.alertKey();
@@ -141,8 +148,10 @@ export class RideReminderUi {
     this.how = { key, until: key && !this.host.simulated ? Date.now() + HOW_MS : 0 };
     if (!this.how.until) return;
     setTimeout(() => this.paintBar(), HOW_MS + 50);
-    const text = this.reply?.howText(this.language, this.state.reminder!.status.mode === 'proximity');
-    if (text && !this.back) setTimeout(() => this.host.announce?.(text), 50);
+    const text = this.howText();
+    if (!text || this.back) return;
+    this.host.announce?.(''); // so the same words are said again for the next alert
+    setTimeout(() => this.host.announce?.(text), 50);
   }
 
   route(view: RouteView) {
@@ -194,10 +203,7 @@ export class RideReminderUi {
       !reminder || reminder.sessionId === dismissed
         ? null
         : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined);
-    const how =
-      view?.active && this.how && now < this.how.until && this.how.key === this.alertKey()
-        ? this.reply?.howText(lang, reminder!.status.mode === 'proximity')
-        : undefined;
+    const how = view?.active && this.how && now < this.how.until && this.how.key === this.alertKey() ? this.howText() : undefined;
     const markup = undo
       ? `<p class="jb-undo-text" role="status">${tr(lang, '已關閉到站通知', 'Alert turned off')}</p><button type="button" class="jb-undo" data-journey="undo" data-focus-key="jb:undo">${tr(lang, '復原', 'Undo')}</button>`
       : view
@@ -312,7 +318,7 @@ export class RideReminderUi {
             }</small>`
           : '';
       const bell = showBell
-        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused || offer ? ` aria-describedby="${reply!.replyId(occurrence)}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
+        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused || offer ? ` aria-describedby="${reply!.replyId(occurrence)}${offer ? ` ${reply!.replyId(occurrence)}-more` : ''}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
             tr(lang, `到站前通知我 · ${stop.name}`, `Notify me before this stop · ${stop.name}`),
           )}</span>${bellIcon(on)}</button>`
         : '';
@@ -368,7 +374,10 @@ export class RideReminderUi {
         !!was.selection &&
         mine.selection?.chosen !== undefined &&
         mine.selection.chosen !== was.selection.chosen;
-      const words = inline?.querySelector('.rr-why')?.textContent ?? '';
+      // A GPS offer is not on yet: what to check and tap is said with it.
+      const words = [...(inline?.querySelectorAll(offer ? '.rr-why, .rr-why + .rr-note' : '.rr-why') ?? [])]
+        .map(e => e.textContent)
+        .join(tr(lang, '。', '. '));
       if (inline && mine && choosing) {
         this.replied = mine;
         this.repliedWords = words;
@@ -447,7 +456,7 @@ export class RideReminderUi {
       module => {
         this.reply = module;
         this.replyFailed = this.replyLoading = false;
-        this.paintRoute();
+        this.paint();
       },
       () => {
         this.replyLoading = false;
