@@ -22,6 +22,7 @@ import {
   TripController,
   TripSheetView,
   liveSites,
+  tripArrivals,
   mapsTarget,
   wirePlanTelemetry,
 } from '../features/plan/feature';
@@ -131,7 +132,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     walks: () => planController.walks(),
     lang: d.lang,
     now: () => Date.now(),
-    arrivals: ids => d.arrivals.fetch(ids),
+    ...tripArrivals(d.intercity, d.index, ids => d.arrivals.fetch(ids)),
     fix: () => {
       const f = d.location.state.get().fix;
       return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };

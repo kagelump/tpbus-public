@@ -16,7 +16,16 @@ import { headwayWait, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitP
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
   Arrival,
-  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'siteListed'
+  | 'routeId'
+  | 'stopId'
+  | 'status'
+  | 'etaSeconds'
+  | 'sourceUpdatedAt'
+  | 'predictionExpiresAt'
+  | 'tier'
+  | 'scheduledAt'
+  | 'siteListed'
+  | 'fallback'
 >;
 
 /** The departure a live site itself lists for a bus not on its way yet ("22:50"): a timetable's time, though the site is live. */
