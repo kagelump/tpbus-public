@@ -95,7 +95,7 @@ describe('when and how the alert comes', () => {
     const { journeyState } = await connected(null, { announce });
     vi.useFakeTimers();
     journeyState.set({ ...journeyState.get(), reminder: reminder() });
-    expect(how()).toBe('We’ll alert you one stop before. Sound and vibration follow your phone’s settings.');
+    expect(how()).toBe('We’ll alert you once, one stop before. Sound and vibration follow your phone’s settings.');
     vi.advanceTimersByTime(100);
     expect(announce.mock.calls.filter(c => c[0] === how())).toHaveLength(1);
     vi.advanceTimersByTime(31_000);
@@ -145,7 +145,24 @@ describe('when and how the alert comes', () => {
   it('promises no stop count for a GPS alert', async () => {
     const { journeyState } = await connected();
     journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity' }) });
-    expect(how()).toBe('We’ll alert you just before the stop');
+    expect(how()).toBe('We’ll alert you once, about 20 seconds before the stop. Sound and vibration follow your phone’s settings.');
+  });
+
+  it('says what the installed app’s alert does', async () => {
+    const { journeyState, runtime } = await connected();
+    Object.assign(runtime.session, { alertSteps: 'ready-first' });
+    journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() }) });
+    expect(how()).toBe('We’ll alert you about a minute before, then repeatedly just before the stop.');
+    // The line says when, so the state above it does not; once the line goes, it does.
+    const state = () => document.querySelector('#bar .jb-state')?.textContent;
+    const name = () => document.querySelector('#bar .jb-main > .sr-only')?.textContent;
+    expect(state()).toBe('GPS alert on');
+    expect(name()).toBe(`Stop 2. Route 1. GPS alert on. ${how()}`);
+    vi.useFakeTimers({ now: Date.now() + 31_000 });
+    journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() }) });
+    expect(how()).toBeUndefined();
+    expect(state()).toBe('GPS alert on · about 1 minute before');
+    expect(name()).toBe('Stop 2. Route 1. GPS alert on, about 1 minute before.');
   });
 
   it('is not said for an alert already on when the app opens, nor in a simulation', async () => {

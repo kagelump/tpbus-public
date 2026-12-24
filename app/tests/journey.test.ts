@@ -181,7 +181,9 @@ describe('journeyView', () => {
     const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
     expect(location.phase).toBe('location');
     expect(location.line.ahead).toBe(0);
-    expect(location.headline).toBe('GPS alert is on');
+    expect(location).toMatchObject({ headline: 'GPS alert on', when: 'about 20 seconds before the stop' });
+    const early = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'zh-Hant', undefined, false, 'ready-first')!;
+    expect(early).toMatchObject({ headline: 'GPS 提醒已開啟', when: '約 1 分鐘前通知' });
     // On only while there is a position.
     const place = (over: Parameters<typeof tracking>[0]) => journeyView(tracking({ mode: 'proximity', ...over }), snapshot, NOW, 'en')!;
     expect(place({ state: 'acquiring' })).toMatchObject({ headline: 'Finding your position', line: { ahead: 0 } });

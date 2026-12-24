@@ -13,6 +13,12 @@ import { tr, type Lang } from './i18n';
 import type { RideRouteSnapshot, RideStatus } from './ride-reminder';
 import { estimateRider, reminderEvidence } from './rider-estimate';
 
+/**
+ * How the get-off alert comes, which depends on the installed app: one ordinary notification, a strong one that repeats, or (a GPS alert
+ * only) an early "Get ready" about a minute out and then the repeated one.
+ */
+export type AlertSteps = 'once' | 'repeated' | 'ready-first';
+
 /** How near the opened-from stop the rider must stand, and how fresh the fix must be, for it to count as the boarding stop. */
 export const BOARDING_NEAR_M = 80;
 export const BOARDING_FIX_MAX_AGE_MS = 60_000;
@@ -65,6 +71,8 @@ export interface JourneyView {
   vehicle?: string;
   /** On a long last leg: the alert comes once the stop is near (`alertComesLater`). */
   note?: string;
+  /** A GPS alert that is on: when it comes, after the headline (not in `label`: the bar may say it at more length instead). */
+  when?: string;
   /** The next stop's name, when fresh and not the get-off stop (spoken; the route list marks it on screen). */
   nextStop?: string;
   line: JourneyLine;
@@ -155,7 +163,7 @@ const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
 /**
  * The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate; `gone`:
- * after the alert, the rider is past or away from the stop.
+ * after the alert, the rider is past or away from the stop. `steps`: how the alert comes.
  */
 export function journeyView(
   status: RideStatus | null,
@@ -164,6 +172,7 @@ export function journeyView(
   lang: Lang,
   vehicle?: string,
   gone = false,
+  steps: AlertSteps = 'once',
 ): JourneyView | null {
   if (!status?.sessionId || status.state === 'cancelled') return null;
   const base = {
@@ -201,7 +210,13 @@ export function journeyView(
   // A place alone has no stops to draw, and its alert is on only while there is a position.
   const waiting = status.mode === 'proximity' ? noLine : destinationOnly;
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), waiting);
-  if (gpsOn(status, now)) return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert is on'), noLine);
+  if (gpsOn(status, now))
+    return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert on'), noLine, {
+      when:
+        steps === 'ready-first'
+          ? tr(lang, '約 1 分鐘前通知', 'about 1 minute before')
+          : tr(lang, '到站前約 20 秒通知', 'about 20 seconds before the stop'),
+    });
   if (status.state === 'uncertain' && status.reason === 'off-route')
     return view(
       'off-route',

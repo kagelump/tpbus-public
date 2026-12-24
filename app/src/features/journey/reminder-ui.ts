@@ -139,7 +139,7 @@ export class RideReminderUi {
     const status = this.state.reminder?.status;
     if (!status || (status.mode !== 'proximity' && status.remainingStops && stopsLeft(status, this.state.reminder?.snapshot) === 1))
       return undefined;
-    return this.reply?.howText(this.language, status.mode === 'proximity');
+    return this.reply?.howText(this.language, status.mode === 'proximity', this.session.alertSteps);
   }
 
   /** The bell just went on (or moved to another stop): say when and how the alert comes, for a while. */
@@ -207,7 +207,7 @@ export class RideReminderUi {
     const view =
       !reminder || trips || reminder.sessionId === dismissed
         ? null
-        : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined);
+        : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined, this.session.alertSteps);
     const how = view?.active && this.how && now < this.how.until && this.how.key === this.alertKey() ? this.howText() : undefined;
     const markup = undo
       ? `<p class="jb-undo-text" role="status">${tr(lang, '已關閉到站通知', 'Alert turned off')}</p><button type="button" class="jb-undo" data-journey="undo" data-focus-key="jb:undo">${tr(lang, '復原', 'Undo')}</button>`

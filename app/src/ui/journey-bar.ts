@@ -86,9 +86,14 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang, how?: string): s
   const head = view.big ? `<span class="jb-head big">${esc(view.headline)}</span>` : '';
   const line = view.big || view.line.alert ? journeyLineSvg(view.line, view.route) : '';
   const route = view.big || view.line.alert ? '' : `<span class="jb-route">${esc(view.route)}</span>`;
+  // Just after the bell goes on `how` says when the alert comes, and at more length.
+  const when = how ? undefined : view.when;
+  // A GPS alert's row keeps room for its two lines while the position is lost, so the bar does not change height with it.
+  const gps = view.active && !how && view.line.ahead === 0;
+  const name = how ? `${view.label} ${how}` : when ? `${view.label.replace(/\.$/, '')}, ${when}.` : view.label;
   const state = view.big
     ? ''
-    : `<span class="jb-row" aria-hidden="true">${route}<span class="jb-head jb-state${view.phase === 'alerted' ? ' jb-alert' : ''}">${esc(view.headline)}</span></span>`;
+    : `<span class="jb-row${gps ? ' jb-gps' : ''}" aria-hidden="true">${route}<span class="jb-head jb-state${view.phase === 'alerted' ? ' jb-alert' : ''}">${esc(view.headline)}${when ? ` · <span class="jb-when">${esc(when)}</span>` : ''}</span></span>`;
   // The small row stays while the ride is in progress, empty when there is neither plate nor minutes, so the bar keeps its height when
   // the rough minutes come and go between fixes. While `how` shows, an empty one would only push it down.
   const meta =
@@ -97,5 +102,5 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang, how?: string): s
           view.eta || view.note ? `<span class="jb-eta">${esc([view.eta, view.note].filter(Boolean).join(' · '))}</span>` : ''
         }</span>`
       : '';
-  return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(how ? `${view.label} ${how}` : view.label)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}${how ? `<span class="jb-how" aria-hidden="true">${esc(how)}</span>` : ''}</button>${control}`;
+  return `<button type="button" class="jb-main" data-journey="open" data-focus-key="jb:open">${buttonNameHtml(name)}<span class="jb-top" aria-hidden="true">${bell}<span class="jb-dest">${esc(view.destination)}</span>${head}</span>${line}${state}${meta}${how ? `<span class="jb-how" aria-hidden="true">${esc(how)}</span>` : ''}</button>${control}`;
 }
