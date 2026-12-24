@@ -45,18 +45,30 @@
   grid-template-columns: repeat(var(--tab-cols), minmax(0, 1fr));
 }
 /* Cards that hold their places keep three columns when one of them loses its time (features/stop/view): its words wrap in the narrow card,
-   beside the whole route name. */
+   beside the whole route name. The card's height is fixed (a taller one would move the rows below): what does not fit is cut, not drawn
+   over its neighbours; its spoken name has all of it. */
+.dense .bus:is(.status, .departed) {
+  gap: 3px;
+  padding: 0 5px;
+}
 .dense .bus:is(.status, .departed) .who {
-  flex: none;
+  flex: 0 0 auto;
+  max-width: 62%;
 }
 .dense .bus:is(.status, .departed) .time {
   flex: 0 1 auto;
   min-width: 0;
-  font-size: 12px;
-  line-height: 1.1;
+  max-height: 40px;
+  overflow: hidden;
+  font-size: 10.5px;
+  line-height: 1;
   text-align: right;
 }
 .dense .bus.departed .time .next {
+  display: -webkit-box;
+  overflow: hidden;
   font-size: 10px;
   white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
