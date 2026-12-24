@@ -229,7 +229,7 @@ export function journeyView(
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), waiting);
   if (gpsOn(status, now) && status.getReady)
     return view('location', tr(lang, '快到了，請準備下車', 'Almost there. Get ready'), noLine, {
-      when: tr(lang, '到站前會再提醒', 'we’ll alert you again before the stop'),
+      when: tr(lang, '到站前會再提醒', 'we’ll alert you again'),
     });
   if (gpsOn(status, now))
     return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert on'), noLine, {

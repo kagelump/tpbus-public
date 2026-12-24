@@ -173,7 +173,7 @@ describe('when and how the alert comes', () => {
     expect(how()).toBeDefined();
     journeyState.set({ ...journeyState.get(), reminder: reminder({ ...place, getReady: true }) });
     expect(how()).toBeUndefined();
-    expect(document.querySelector('#bar .jb-state')?.textContent).toBe('Almost there. Get ready · we’ll alert you again before the stop');
+    expect(document.querySelector('#bar .jb-state')?.textContent).toBe('Almost there. Get ready · we’ll alert you again');
   });
 
   it('is not said for an alert already on when the app opens, nor in a simulation', async () => {

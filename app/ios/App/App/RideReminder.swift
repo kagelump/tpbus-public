@@ -653,6 +653,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     private func getReady(_ session: RideSession) {
         session.status["getReady"] = true
         _ = persist(session) // a ride that resumes does not give it again
+        plugin?.publish(session.status)
         notificationSettings { settings in
             guard self.ride === session, session.active, session.submission == "none", self.notificationsAllowed(settings) else { return }
             let text = RideReminderPolicy.readyText(chinese: session.zh, destination: session.status["destinationName"] as? String ?? "")
