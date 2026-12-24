@@ -16,6 +16,7 @@ import {
   lastListedAt,
   lastMayCome,
   LEFT_MS,
+  NIGHT_GAP_MS,
   STOP_RIDE_MS,
   taipeiDayNumber,
   type Departure,
@@ -137,12 +138,17 @@ export function intercityArrivals(
   // published there is no telling.
   const lastBuses = new Map<string, ReturnType<typeof lastBusOf>>();
   /** What is published of a pattern's departures from its first stop: by its timetable, and by its hours (empty: they cannot be read). */
+  const publishedOf = new Map<string, Departure[][]>();
   const published = (key: string, v: RouteVisit): Departure[][] => {
+    const known = publishedOf.get(key);
+    if (known) return known;
     const tt = idx.intercity?.timetable[key],
       listed = tt ? departuresAt(tt, 0, now) : [],
       service = idx.routes[v.routeId]?.service?.[v.direction];
     const hours = !!(service?.first || service?.last || service?.holidayFirst || service?.holidayLast);
-    return [...(listed.length ? [listed] : []), ...(hours ? [hoursAt(service, now) ?? []] : [])];
+    const all = [...(listed.length ? [listed] : []), ...(hours ? [hoursAt(service, now) ?? []] : [])];
+    publishedOf.set(key, all);
+    return all;
   };
   /** The day's last published departure is `ago` gone. */
   const ended = (all: Departure[][], ago = 0) => all.length > 0 && all.every(d => dayOver(d, now - ago, now));
@@ -155,16 +161,24 @@ export function intercityArrivals(
       );
     return last;
   };
+  /** By pattern, for each stop: the first one after it without the mark. */
+  const unmarked = new Map<string, number[]>();
   /**
-   * Whether Taichung's site says that the last bus has passed stop `i` with that bus to show for it: the next stop without the mark has a
-   * bus coming, or there is none. A bus the site has lost leaves its next stops marked too, with only a time at the ones after them.
+   * What Taichung's mark for a stop that the last bus has passed is worth at stop `i`. `no`: buses run, or the morning's first is near
+   * (when the marks go is not known). `gone`: the last departure is well past, and the site has that bus to show for it: the next stop
+   * without the mark has a bus coming, or there is none. `late`: not so, for a bus the site has lost leaves its next stops marked too.
    */
-  const passed = (rows: (IntercityLiveRow | undefined)[][], i: number): boolean => {
-    for (let j = i + 1; j < rows.length; j++) {
-      const code = bestRow(rows[j] ?? [], now)?.code;
-      if (code !== -3) return code != null && code >= 0;
+  const markSays = (key: string, v: RouteVisit, rows: (IntercityLiveRow | undefined)[][]): 'no' | 'gone' | 'late' => {
+    const all = published(key, v);
+    if (!ended(all) || all.some(ds => ds.some(d => d.at > now && d.at - now < NIGHT_GAP_MS))) return 'no';
+    let next = unmarked.get(key);
+    if (!next) {
+      unmarked.set(key, (next = []));
+      for (let j = rows.length - 1; j > 0; j--) next[j - 1] = bestRow(rows[j] ?? [], now)?.code === -3 ? (next[j] ?? rows.length) : j;
     }
-    return true;
+    const j = next[v.seq] ?? rows.length;
+    const code = j < rows.length ? bestRow(rows[j] ?? [], now)?.code : 0;
+    return code != null && code >= 0 && ended(all, LEFT_MS) ? 'gone' : 'late';
   };
   for (const { v, lid, next } of intercityVisits(idx, locationIds, o.scope)) {
     const r = idx.routes[v.routeId];
@@ -226,9 +240,9 @@ export function intercityArrivals(
           continue;
         }
         // Taichung marks a stop that its last bus has passed: not by day, and not yet for sure while it has lost the bus.
-        const mark = row.code === -3 && row.feed === 'tc';
-        const status = (row.code !== null && !(mark && !ended(published(key, v))) && LIVE_STATUS[row.code]) || 'no_data';
-        const inferred = mark && status !== 'no_data' && !passed(state.rows, v.seq) && mayCome() ? { inferred: true as const } : {};
+        const mark = row.code === -3 && row.feed === 'tc' ? markSays(key, v, state.rows) : null;
+        const status = (row.code !== null && mark !== 'no' && LIVE_STATUS[row.code]) || 'no_data';
+        const inferred = mark === 'late' && mayCome() ? { inferred: true as const } : {};
         // "Not departed" alone says nothing about when: the timetable's next trip says more (below), unless only live is allowed.
         if (status !== 'not_departed' || mode === 'live') {
           out.push({ ...base, status, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid', ...inferred });

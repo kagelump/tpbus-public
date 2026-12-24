@@ -258,6 +258,16 @@ describe('a coach or another city’s arrivals', () => {
     expect(said('22:22', [-3, -3, -3, -1])).toEqual([late, late, late, 'No data']);
     expect(said('22:22', [-3, -3, -3, 60])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus gone', '1 min']);
     expect(said('22:22', [-3, -3, -3, -3])).toEqual(Array(4).fill('Last bus gone')); // it has passed the last stop
+    expect(said('22:05', [-3, 60, 120, 300])[0]).toBe(late); // that bus may be the one before it
+    // The planner may still count on it; and before the morning's first bus the marks may be last night's.
+    const row = (time: string, codes: number[]) => rowsAt(time, codes, listed, hours('05:45', '22:00'))[1]!;
+    const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row('22:22', [-3, -3, -3, -1]).stopId] } as unknown as Pattern;
+    const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
+    const wait = (time: string, codes: number[]) => liveWait([row(time, codes)], taipei(time), guess)(pattern, 0, taipei(time));
+    expect(wait('22:22', [-3, -3, -3, -1])).not.toBeNull();
+    expect(wait('22:22', [-3, -3, -3, -3])).toBeNull();
+    expect(row('05:35', [-3, -3, -3, -3]).status).toBe('no_data');
+    expect(wait('05:35', [-3, -3, -3, -3])).not.toBeNull();
     // For half an hour after the first stop's time, and a minute and a half more for each stop on the way.
     expect(said('22:32', [-3, -3, -3, -1]).slice(0, 3)).toEqual(['Last bus gone', 'Last bus gone', late]);
     expect(said('22:22', [-3, -3, -3, -3], 'tb')).toEqual(Array(4).fill('Last bus gone'));

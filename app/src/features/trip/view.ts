@@ -227,11 +227,13 @@ export function tripPillHtml(v: TripView, lang: Lang): string {
   }</span><button type="button" class="tp-end" aria-label="${esc(tr(lang, '結束行程', 'End trip'))}">✕</button>`;
 }
 
+/** Over a plan, the trip's warning would read as the plan's. */
+const ofTrip = (msg: string, lang: Lang): string => tr(lang, `原行程：${msg}`, `Your trip: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`);
+
 /** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
 export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string {
   const msg = tripMessage(v);
-  // Over a plan, its warning would read as the plan's.
-  const said = msg && overPlan ? tr(lang, `原行程：${msg}`, `Your trip: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`) : msg;
+  const said = msg && overPlan ? ofTrip(msg, lang) : msg;
   const label = msg
     ? overPlan
       ? tr(lang, `${said}。回到行程，${v.place}`, `${said}. Back to trip, ${v.place}`)
@@ -329,7 +331,8 @@ export class TripSheetView {
       if (had) this.pill.querySelector('button')?.focus({ preventScroll: true });
     }
     // The button's own name has what it said when it came up.
-    const msg = (v && tripMessage(v)) ?? '';
+    const news = (v && tripMessage(v)) ?? '';
+    const msg = news && overPlan ? ofTrip(news, lang) : news;
     if (first) this.said = msg;
     else if (msg !== this.said) this.status.textContent = this.said = msg;
     // Once the screen under it is up.

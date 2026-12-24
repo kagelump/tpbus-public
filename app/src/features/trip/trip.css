@@ -111,6 +111,9 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3; /* two but for the largest text on a small phone */
 }
+html[data-text='xl'] #trip-pill .tp-msg {
+  -webkit-line-clamp: 4;
+}
 #trip-pill .tp-dest.is-warn,
 #trip-pill .is-warn :is(.tp-flag, .tp-go) {
   color: #a2520f;
