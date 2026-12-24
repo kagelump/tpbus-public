@@ -130,6 +130,8 @@ export const SIMILAR_S = 5 * 60;
 const SIMILAR_WALK_M = 200;
 /** This much less walking (seconds) is worth arriving up to SIMILAR_S later. */
 const BEST_WALK_GAIN_S = 5 * 60;
+/** The easiest option keeps a place in the list when it is at most this much later than the soonest one shown. */
+const EASY_KEEP_S = 45 * 60;
 /** Walks this close (seconds) are the same walk. */
 const SAME_WALK_S = 60;
 /** At most this many options are shown. */
@@ -416,7 +418,7 @@ const pickLL = (p: { lat: number; lon: number }) => ({ lat: p.lat, lon: p.lon })
 /** The options a plan shows: near-duplicates hidden, at most MAX_OPTIONS, each with what it is best at. */
 export interface PresentedPlan {
   options: { row: OptionRow; itinerary: Itinerary }[];
-  /** How many options were left out as similar to a shown one. */
+  /** How many options were left out: like a shown one, or beyond MAX_OPTIONS. */
   hidden: number;
 }
 
@@ -492,6 +494,32 @@ export function presentPlan(
       shown.splice(i, 1);
       shown.push(train);
     }
+  }
+  // So does the easiest: no more changes than any shown, and BEST_WALK_GAIN_S less on foot than those they can count on. An unknown wait
+  // only when the first has one too.
+  if (!showAll && shown.length === MAX_OPTIONS) {
+    const changes = Math.min(...shown.map(it => it.transfers));
+    const counted = shown.filter(it => !mayMiss(it) && !closes(it));
+    const walkS = Math.min(...(counted.length ? counted : shown).map(it => it.walkS));
+    const easier = kept.filter(
+      it =>
+        !shown.includes(it) &&
+        it.transfers <= changes &&
+        walkS - it.walkS >= BEST_WALK_GAIN_S &&
+        !closes(it) &&
+        (!unsure(it) || unsure(shown[0]!)) &&
+        time(it) - Math.min(...shown.map(time)) <= EASY_KEEP_S * 1000,
+    );
+    // Of those with about the least walking, the soonest, and one they can catch before one they may miss.
+    const least = Math.min(...easier.map(it => it.walkS));
+    const easy = easier
+      .filter(it => it.walkS <= least + SAME_WALK_S)
+      .sort((a, b) => Number(mayMiss(a)) - Number(mayMiss(b)) || time(a) - time(b))[0];
+    // In place of the last one, but for the only train of the list.
+    const only = shown.filter(allRail).length === 1;
+    const i = only && allRail(shown.at(-1)!) ? shown.length - 2 : shown.length - 1;
+    if (easy) shown.splice(i, 1, easy);
+    shown.sort((a, b) => kept.indexOf(a) - kept.indexOf(b));
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
@@ -585,9 +613,13 @@ function optionLabels(its: readonly Itinerary[], soonest: number, leaving?: Itin
   // Nor when one with an unknown wait could: such an option is never called the fastest itself.
   const known = (it: Itinerary) => (unsure(it) ? Infinity : it.arriveAt - it.departAt);
   if (Math.min(...its.map(known)) - soonest < 60_000) take('fastest', known);
+  // Much less walking than every other one says more of an option than "direct", which its one bus shows.
+  const walks = (it: Itinerary) => Math.round(it.walkS / 60);
+  const [least, next] = its.map(it => it.walkS).sort((a, b) => a - b);
+  if (next! - least! >= BEST_WALK_GAIN_S) take('leastWalking', walks);
   const fewest = Math.min(...its.map(it => it.transfers));
   take(fewest === 0 && its.some(it => busesOf(it).length > 0) ? 'direct' : 'fewestChanges', it => (busesOf(it).length ? it.transfers : 99));
-  take('leastWalking', it => Math.round(walkM(it) / 50));
+  if (!out.includes('leastWalking')) take('leastWalking', walks);
   return out;
 }
 
@@ -830,6 +862,10 @@ export type PlanStep =
        */
       change: {
         alightName: string;
+        /** Spoken before the walk: "Get off at X, exit 6". */
+        alightAria?: string;
+        /** The station exit to leave by, for a walk on the street to the next ride. */
+        alightExit?: string;
         walk: { min: number; aria: string } | null;
         fromColor: number;
         fromColour?: string;
@@ -844,7 +880,7 @@ export type PlanStep =
       side?: string;
       /** The trip's first train: "捷運" / "MRT" stands before its line's disc. */
       firstTrain?: true;
-      /** The station exit to go in by (a train boarded from the street). */
+      /** The station exit to go in by (a train boarded from the street, also after a bus). */
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
       note?: string;
@@ -976,8 +1012,13 @@ export function optionSteps(
       const alightName = endStopName(index, lastRide.to, lang);
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
       const station = !!walk?.change || (lastRide.kind === 'rail' && l.kind === 'rail' && alightName === from);
+      const alightExit = lastRide.kind === 'rail' && walk && !station ? lastRide.to.exit : undefined;
       change = {
         alightName: withBuilding(alightName, lastRide.to.locationId, lang),
+        ...(alightExit ? { alightExit } : {}),
+        ...(walk && !station
+          ? { alightAria: tr(lang, `在 ${alightName} 下車`, `Get off at ${alightName}`) + exitWords(alightExit, lang) }
+          : {}),
         walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
         ...(lastColour ? { fromColour: lastColour } : {}),
@@ -987,15 +1028,11 @@ export function optionSteps(
         ? tr(lang, `在 ${from} 站內換車`, `Change trains at ${from}`) +
           (walk ? tr(lang, `，步行約 ${wmin} 分。`, `, about ${wmin} min on foot. `) : tr(lang, '。', '. '))
         : walk
-          ? tr(
-              lang,
-              `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
-              `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
-            )
+          ? '' // the get-off stop and the walk have their own lines
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
     const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
-    const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
+    const fromExit = l.kind === 'rail' && (!lastRide || (change?.walk && !change.station)) ? l.from.exit : undefined;
     const far = l.kind === 'rail' && !names.originYou ? l.notCounted : undefined;
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';

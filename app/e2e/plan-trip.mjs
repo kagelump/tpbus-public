@@ -188,7 +188,13 @@ try {
   assert.deepEqual((await mapMarks()).kinds, ['planDestination', 'planStart', 'planStop'], 'a trip from elsewhere has a ring at its start');
   assert.match((await page.locator('#trip-sheet .tp-status').textContent()) ?? '', /^Guidance starts when you reach /);
   assert.equal(await page.locator('#trip-sheet .tp-steps .pl-steps').count(), 1);
-  assert.equal(await page.locator('#trip-sheet .tp-steps button.pl-ride').count(), 0, 'the trip detail opens no route');
+  assert.ok((await page.locator('#trip-sheet .tp-steps button.pl-ride').count()) >= 1, 'a ride of the trip opens its route');
+  await page.locator('#trip-sheet .tp-steps button.pl-ride').first().click();
+  await page.waitForFunction(() => window.__tpbus.screen === 'route', null, { timeout: 30000 });
+  await page.evaluate(() => history.back());
+  await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'armed' && !document.getElementById('trip-sheet').hidden, null, {
+    timeout: 30000,
+  });
   await ctx.setGeolocation({ latitude: ends.from.lat, longitude: ends.from.lon, accuracy: 10 });
   await guided();
   await endTrip();

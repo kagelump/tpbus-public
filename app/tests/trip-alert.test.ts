@@ -378,6 +378,26 @@ describe('a trip’s get-off alert', () => {
     expect(stops()).toBe(3);
   });
 
+  it('has seen the bus short of the stop since one position beyond it: that one was wrong', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    const now = t.clock.now();
+    const says = saying(t);
+    const doubted = (ago: number) => {
+      const since = now - ago;
+      const beyond = { fix: { ...t.c.trip!.last!, at: since }, m: 400, since, from: 400 };
+      return t.alert.follow({ ...t.c.trip!, beyond }).beyond;
+    };
+    says({ lastFixAtMs: now });
+    expect(doubted(30_000)).toBeNull();
+    // Still being checked, or the alert's word is from before it.
+    expect(doubted(10_000)).toBeTruthy();
+    says({ lastFixAtMs: now - 40_000 });
+    expect(doubted(30_000)).toBeTruthy();
+  });
+
   it('ends with the trip', async () => {
     const t = await setup();
     await t.move(GAP);
@@ -539,7 +559,7 @@ describe('a trip’s get-off alert', () => {
     await t.move(GAP);
     await t.start();
     for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
-    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 3);
     expect(t.c.trip!.stage).toBe('finalWalk');
     expect(['tracking', 'uncertain', 'approaching']).toContain(t.state()!.state);
     expect(t.journey.state.get().owned).toBe('s1');
@@ -669,7 +689,7 @@ describe('a trip’s get-off alert', () => {
     await t.move(GAP);
     await t.start();
     for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
-    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 3);
     expect(t.c.trip!.stage).toBe('finalWalk');
     await t.sim.updateDestination({ sessionId: 's1', destinationRevision: 0, occurrence: 5 });
     await flushMicrotasks();

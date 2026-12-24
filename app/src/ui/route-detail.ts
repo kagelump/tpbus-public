@@ -12,6 +12,8 @@ import {
   tierOf,
   tierSuffix,
   unconfirmedEtaText,
+  lastOverdueText,
+  overdueSpoken,
 } from '../core/status';
 import { tierMark } from './icons';
 import { lastSpoken, lastTag } from './last-tag';
@@ -214,6 +216,8 @@ interface ArrivalView {
   pending?: boolean;
   /** The day's last bus (core/last-bus). */
   last?: true;
+  /** How long ago the last bus was due, on a row that says it is late or gone (core/status lastOverdueText). */
+  overdue?: string;
 }
 const arrivalClock = (arrival: RouteArrival | undefined, arrivals: RouteSheetArrivals) =>
   arrival?.sourceUpdatedAt !== undefined ? arrival.sourceUpdatedAt : (arrivals.sourceUpdatedAt ?? null);
@@ -230,6 +234,7 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
       tier,
       ...(e.pending ? { pending: true } : {}),
       ...(e.last ? { last: true as const } : {}),
+      ...(e.overdue ? { overdue: e.overdue } : {}),
     };
   }
   if (etaUnconfirmed(arrival, now)) return { text: unconfirmedEtaText(lang), kind: 'status', aging: false, tier };
@@ -246,14 +251,17 @@ const arrivalView = (arrival: RouteArrival | undefined, arrivals: RouteSheetArri
       : { text: minutesText(remaining, lang), kind: 'minutes', aging, tier, ...last };
   }
   const text = statusText(arrival, lang);
-  return text ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false, tier } : null;
+  const overdue = arrival.inferred ? lastOverdueText(arrival, now, lang) : null;
+  return text
+    ? { text, kind: arrival.status === 'skipped' ? 'skipped' : 'status', aging: false, tier, ...(overdue ? { overdue } : {}) }
+    : null;
 };
 /** A row's time text, with its tier's mark when it is a time. */
 const arrivalHtml = (a: ArrivalView) =>
   `${esc(a.text)}${a.kind === 'arriving' || a.kind === 'minutes' || a.pending ? tierMark(a.tier, a.pending) : ''}`;
 /** A row's time as its accessible name says it: a time from Keelung eBus or the timetable says so (core/status tierSuffix). */
 const arrivalSpoken = (a: ArrivalView, lang: Lang) =>
-  `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang, a.pending) + lastSpoken(a.last, lang) : ''}`;
+  `${a.text}${a.kind === 'arriving' || a.kind === 'minutes' ? tierSuffix(a.tier, lang, a.pending) + lastSpoken(a.last, lang) : ''}${overdueSpoken(a.overdue, lang)}`;
 const arrivalNotice = (arrivals: RouteSheetArrivals, now: number, lang: Lang, clock?: DeviceClockEstimate | null): string | null => {
   if (arrivals.noTimes) return tr(lang, '此方向無到站資訊', 'No arrival times for this direction');
   const all = Object.values(arrivals.byOccurrence ?? {}),
@@ -396,7 +404,7 @@ const stopRow = (
   const locAttrs = hasLocation ? ` data-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"';
   const expand = expanded
     ? `<div class="rd-expand">
-      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : ''}
+      ${eta ? `<p class="rd-expand-meta"><span class="rd-expand-eta${eta.aging ? ' aging' : ''}">${esc(tr(lang, `下一班 ${eta.text}`, `Next ${eta.text}`))}</span>${esc(equipmentWords(state.nextBus ?? '', lang).join(''))}</p>` : arrival?.overdue ? `<p class="rd-expand-meta rd-overdue">${esc(arrival.overdue)}</p>` : ''}
       <div class="rd-expand-actions">
         <button type="button" class="rd-open" data-occurrence="${s.occurrence}" data-focus-key="rd:open:${esc(s.stopId)}:${s.occurrence}"${locAttrs}${hasLocation ? '' : ` title="${esc(tr(lang, '來源沒有這個站位的 boarding location', 'Source did not provide a boarding location for this stop'))}"`}>${tr(lang, '開啟這個站牌', 'Open this stop')}</button>
         <button type="button" class="rd-home" data-occurrence="${s.occurrence}" data-focus-key="rd:home:${esc(s.stopId)}:${s.occurrence}"${hasLocation ? ` data-home-location-id="${esc(s.locationId!)}"` : ' disabled aria-disabled="true"'} aria-pressed="${home ? 'true' : 'false'}"${home && !favoriteMode ? ' disabled aria-disabled="true"' : ''}>${favoriteMode ? (home ? tr(lang, '★ 移除星號', '★ Remove star') : tr(lang, '☆ 加星號', '☆ Star')) : home ? tr(lang, '★ 常用', '★ Already home') : tr(lang, '☆ 設為常用', '☆ Set as home')}</button>

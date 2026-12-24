@@ -73,8 +73,12 @@
 body:has(#compass:not([hidden])) #trip-pill.is-away {
   right: calc(env(safe-area-inset-right) + 66px);
 }
-body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away {
+body:is(.search-full, .search-leaving, .riding) #trip-pill.is-away,
+body:has(#plan-picker.is-map:not([hidden])) #trip-pill.is-away {
   display: none;
+}
+#trip-pill.is-away.is-covered {
+  visibility: hidden;
 }
 #trip-pill.is-away .tp-dest {
   min-height: 44px;
@@ -202,6 +206,59 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-weight: 600;
   color: #2b3238;
 }
+/* When to set out for the bus, or that it may be missed or gone. */
+#trip-sheet .tp-depart {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.25;
+  color: #2b3238;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#trip-sheet .tp-brief,
+html[data-text='xl'] #trip-sheet .tp-full {
+  display: none;
+}
+html[data-text='xl'] #trip-sheet .tp-brief {
+  display: inline;
+}
+#trip-sheet .tp-depart b {
+  font-weight: 700;
+}
+#trip-sheet .tp-depart.is-warn b {
+  color: #a2520f;
+}
+#trip-sheet .tp-depart small {
+  display: block;
+  font-size: 14px;
+  color: var(--muted, #5b6670);
+}
+/* The rider knows their stop: a long name must not push what to do off a small screen. */
+#trip-sheet .tp-title.is-past {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* The largest text on a small phone: the room goes to what to do, not to the bus's name. */
+html[data-text='xl'] #trip-sheet .tp-ridehead:has(+ .tp-title.is-past) {
+  display: none;
+}
+/* Nor to the size of the words, which are large as they are: the stop's name shows, and the way back needs no scrolling. */
+html[data-text='xl'] #trip-sheet .tp-title.is-past {
+  font-size: max(18px, calc(30px / var(--text-scale)));
+  line-height: 1.1;
+  -webkit-line-clamp: 3;
+}
+html[data-text='xl'] #trip-sheet .tp-note.is-past {
+  font-size: 16px;
+  line-height: 1.15;
+}
+#trip-sheet .tp-note.is-past {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
 #trip-sheet .tp-rows {
   list-style: none;
   margin: 0;
@@ -230,6 +287,22 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-weight: 700;
   font-size: 16px;
   overflow-wrap: anywhere;
+}
+/* A route's number opens the route: at least 44 px to touch, whatever its size. */
+#trip-sheet .tp-badge.is-open {
+  position: relative;
+  border: 0;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#trip-sheet .tp-badge.is-open::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: max(100%, 44px);
+  transform: translateY(-50%);
 }
 #trip-sheet .tp-badge.is-main {
   background: var(--tp-c, #1d6b4f);
@@ -351,7 +424,8 @@ html[data-text='xl'] #trip-pill .tp-msg {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  /* Wrapped, the touch areas of the two numbers keep clear of each other. */
+  gap: 20px 8px;
   min-height: 28px;
 }
 #trip-sheet .tp-next {
@@ -580,7 +654,7 @@ html[data-text='xl'] #trip-sheet .tp-armed .tp-status {
   line-height: 1;
   vertical-align: 1px;
 }
-/* "Now" and, before the first ride, the trip's steps below it (the plan's timeline, rows open nothing). */
+/* "Now" and, before the first ride, the trip's steps below it (the plan's timeline, bus rows open their route). */
 #trip-sheet .tp-now-box {
   display: flex;
   flex-direction: column;

@@ -24,6 +24,7 @@ import {
   walkSpoken,
   type PlanStep,
 } from '../src/features/plan/model';
+import { planStepsHtml } from '../src/features/plan/view';
 import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
 import type { TripFare } from '../src/core/fares/types';
 import type { EncodedPattern } from '../src/core/geometry/roadshapes';
@@ -293,7 +294,12 @@ describe('optionSteps', () => {
       null,
     ]);
     // The change: get off at B, walk about 5 min to C, then 307 every 8 min (a frequency, never a countdown).
-    expect(second!.change).toEqual({ alightName: 'B站', walk: { min: 5, aria: '步行約 5 分（直線約 300 公尺，為估計）' }, fromColor: 0 });
+    expect(second!.change).toEqual({
+      alightName: 'B站',
+      alightAria: '在 B站 下車',
+      walk: { min: 5, aria: '步行約 5 分（直線約 300 公尺，為估計）' },
+      fromColor: 0,
+    });
     expect(second!.ride).toEqual({ routes: ['307'], colorIndex: 1, when: { kind: 'every', min: 8 } });
     expect(second!.aria).toContain('約每 8 分一班（不是即時到站時間）');
     // Only the destination carries a time, and it is approximate.
@@ -303,6 +309,27 @@ describe('optionSteps', () => {
       ['alight', null],
       ['destination', '約 10:37'],
     ]);
+  });
+  it('a walk between a train and a bus names the station exit, out and in, and the change has a heading', () => {
+    const it0 = change();
+    const exits = (out: number, exit: string) =>
+      it0.legs.map((l, i) => {
+        if (i !== out) return l;
+        const b = l as BusLeg;
+        const train = { ...b, kind: 'rail', line: 'BL', colour: '#0070c0', toward: { zh: '南港', en: 'Nangang' }, path: [] };
+        return { ...train, ...(out === 1 ? { to: { ...b.to, exit } } : { from: { ...b.from, exit } }) };
+      }) as Itinerary['legs'];
+    const steps = (legs: Itinerary['legs'], lang: 'en' | 'zh-Hant') =>
+      optionSteps({ ...it0, legs }, INDEX2, lang, { origin: 'A', originYou: true, destination: 'D' });
+    const second = (legs: Itinerary['legs'], lang: 'en' | 'zh-Hant') =>
+      steps(legs, lang).filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride')[1]!;
+    const off = exits(1, '5');
+    expect(second(off, 'zh-Hant').change).toMatchObject({ alightExit: '5' });
+    expect(second(off, 'zh-Hant').change).toMatchObject({ alightAria: '在 B站 下車，5 號出口' });
+    expect(second(off, 'en').aria).toMatch(/^Take /);
+    const html = planStepsHtml(steps(off, 'en'), 'en', { timePanel: null, maps: { target: 'google' }, now: T0 } as never);
+    expect(html).toMatch(/Change here<\/p>.*Get off at [^<]+, exit 5<.*<span class="pl-exit" aria-hidden="true">5<.*Walk about 5 min/s);
+    expect(second(exits(3, '2'), 'en').fromExit).toBe('2');
   });
   it('says which side of the road a bus is boarded on, as the stop page does, but not at a change at one pole', () => {
     const index = {
@@ -435,6 +462,27 @@ describe('optionRow', () => {
         expect([p[0]!.row.best, p[0]!.row.label]).toEqual([true, 'fastest']);
       }
     });
+    const tight = (it: Itinerary): Itinerary => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) });
+    it('leaves a place in the list to the easiest one, in the order of time, with the labels it earns', () => {
+      const soon = far(at(40, 22, change()), 1400);
+      const next = far(at(47, 10, change()), 700);
+      const direct = far(at(55, 28, trip('live')), 1900);
+      const easy = (min: number, walkMin = 2, it = trip('headway')) => far(at(min, walkMin, it), 60);
+      const p = presentPlan({ itineraries: [soon, next, direct, easy(78)] }, INDEX2, 'en');
+      expect(p.options.map(o => [Math.round((o.itinerary.arriveAt - T0) / 60_000), o.row.label])).toEqual([
+        [40, 'fastest'],
+        [47, null],
+        [78, 'leastWalking'], // that it is direct shows on the card
+      ]);
+      expect(p.hidden).toBe(1);
+      const last = (it: Itinerary) => shown(soon, next, direct, it).at(-1)!.itinerary;
+      expect(last(easy(86))).toBe(direct); // over 45 minutes later than the soonest
+      expect(last(easy(78, 6))).toBe(direct); // four minutes less on foot than the one with 10
+      expect(last(easy(78, 2, change()))).toBe(direct); // a change more than the direct one
+      // Soonest of those with about the least walking, and one they can catch before one they may miss.
+      expect(shown(soon, next, direct, easy(80, 2.5), easy(62, 3)).at(-1)!.itinerary.walkS).toBe(180);
+      expect(shown(soon, next, direct, tight(easy(60)), easy(78)).at(-1)!.itinerary).toEqual(easy(78));
+    });
     it('has more changes than another only when each saves five minutes, sooner and on foot together', () => {
       const direct = far(at(42, 22, trip('live')), 1400);
       const first = (min: number, walkMin: number, transfers: number) => {
@@ -477,10 +525,9 @@ describe('optionRow', () => {
       expect(shown(fast, bus({ tight: true }))[0]!.itinerary).toBe(fast);
       expect(shown(fast, bus({}))[0]!.itinerary).not.toBe(fast);
     });
-    const tight = (it: Itinerary): Itinerary => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) });
     it('is one the rider can catch, before a bus they may miss, unless it walks much further', () => {
-      const run = far(tight(at(42, 9, trip('live'))), 700);
-      const safe = far(at(43, 10, change()), 100);
+      const run = far(tight(at(42, 10, trip('live'))), 700);
+      const safe = far(at(43, 9, change()), 100);
       const p = shown(run, safe);
       expect(p.map(o => [o.itinerary, o.row.best, o.row.label])).toEqual([
         [safe, true, 'leastWalking'],

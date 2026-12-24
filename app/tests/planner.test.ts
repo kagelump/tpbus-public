@@ -245,6 +245,25 @@ describe('a ride away and back', () => {
   });
 });
 
+describe('a change far out of the way', () => {
+  // A to Z is 40 km. Coaches meet at a hub behind A and at one far up the island.
+  const got = (hub: number) =>
+    plan(
+      buildTransitNetwork(
+        index({ A: [0, 0], HUB: [0, hub], Z: [0, 40_000] }, { up: { stops: ['A', 'HUB'] }, down: { stops: ['HUB', 'Z'] } }),
+      ),
+      { from: at(0, 0), to: at(0, 40_000), departAt: WED_10 },
+      { wait: () => ({ waitS: 600, source: 'headway' }) },
+    ).itineraries.map(i => buses(i.legs).map(b => b.routeId));
+  it('is not offered: hours up the island and back', () => {
+    expect(got(200_000)).toEqual([]);
+  });
+  it('is fine by a hub behind the start, or some way past the destination', () => {
+    expect(got(-30_000)).toEqual([['tpe:up', 'tpe:down']]);
+    expect(got(75_000)).toEqual([['tpe:up', 'tpe:down']]);
+  });
+});
+
 describe('which routes and options', () => {
   it('leaves sightseeing buses out of the network', () => {
     const idx = index({ A: [0, 0], B: [600, 0] }, { T: { stops: ['A', 'B'] }, R: { stops: ['A', 'B'] } });
