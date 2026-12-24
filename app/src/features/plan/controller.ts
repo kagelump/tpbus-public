@@ -294,8 +294,8 @@ export class PlanController {
    * choice is kept until the final pass says it is gone.
    */
   private wanted: string | null = null;
-  /** The last plan's request and live waits, to plan again once walks are ready. */
-  private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
+  /** The last plan's request and live waits (`live`: made with live times), to plan again once walks are ready. */
+  private last: { run: number; req: PlanRequest; wait?: WaitProvider; live?: true } | null = null;
 
   /** The waits for a later start tonight, once live times have come: the first departure named and the trip planned for it skip the same buses. */
   private tonight: WaitProvider | undefined;
@@ -740,7 +740,7 @@ export class PlanController {
     const at = this.d.now();
     const liveReq = { ...req, departAt: at };
     const wait = liveWait(rows, at);
-    this.last = { run, req: liveReq, wait };
+    this.last = { run, req: liveReq, wait, live: true };
     // The walking map may have come in while the arrivals were on their way.
     let refined = this.planOn(this.planning(at), liveReq, wait);
     this.tonight = tonightWait(rows, at);
@@ -776,8 +776,9 @@ export class PlanController {
     );
     // The live pass may bring the rider's option back: until it is in, the choice is held, not given up.
     const hold = gone && liveNote === 'updating';
-    // A plan on the way to the final one never takes a chosen option off the screen.
-    if (hold && status === 'live') return;
+    // With live times still to come, a plan made with the first of them (or that one again, with the walking map) never takes a chosen
+    // option off the screen, nor every option: the final plan does, if it must.
+    if (liveNote === 'updating' && this.last?.live && (gone || (!rows.length && v.rows.length))) return;
     this.wanted = hold ? was : null;
     this.put({
       ...v,

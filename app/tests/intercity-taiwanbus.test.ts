@@ -124,6 +124,8 @@ describe('IntercityService with a TaiwanBus direction', () => {
     expect(liveKey(path)).toBe(`tb:${tbPath('030101')}:0`);
     const r = await svc.augment(empty(), idx, ['hua:L3']);
     expect(r.arrivals).toEqual([expect.objectContaining({ routeId: 'hua:R301', status: 'eta', etaSeconds: 180, tier: 'mid' })]);
+    // A departure time of the site's own is marked so, unlike the app's timetable.
+    expect((await svc.augment(empty(), idx, ['hua:L0'])).arrivals[0]).toMatchObject({ tier: 'scheduled', siteListed: true });
   });
 
   it('shows the timetable, naming the county, when the site fails', async () => {
@@ -146,6 +148,7 @@ describe('IntercityService with a TaiwanBus direction', () => {
     await settle();
     const r = await svc.augment(empty(), idx, ['hua:L3']);
     expect(r.arrivals[0]).toMatchObject({ tier: 'scheduled', fallback: 'stale' });
+    expect(r.arrivals[0]!.siteListed).toBeUndefined();
     const notices = presentLocation({ result: r, locationId: 'hua:L3', now, lang: 'zh-Hant' }).notices.map(n => n.text);
     expect(notices).toContain('花蓮縣公車即時資料暫停更新，顯示時刻表');
   });
@@ -204,6 +207,26 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
     answers.forEach(a => a());
     await settle();
     expect(asked).toBe(sent);
+  });
+
+  it('stops sending what is left of a plan once a newer one asks', async () => {
+    const asked: string[] = [];
+    const answers: (() => void)[] = [];
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: (_, route) => (asked.push(String(route)), new Promise(r => answers.push(() => r({ body: hualien301, receivedAt: T0 })))),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    const old = many.slice(0, 10),
+      newer = many.slice(10, 11);
+    void svc.ask(index(old), ['hua:R301:0'], 1000);
+    void svc.ask(index(newer), ['hua:R301:0'], 1000);
+    const sent = asked.length;
+    expect(sent).toBeLessThan(11);
+    answers.forEach(a => a());
+    await settle();
+    expect(asked).toHaveLength(sent);
+    expect(asked).toContain(String(newer[0]!.path));
   });
 
   it('shows a direction over the budget as the plain timetable, not loading', async () => {

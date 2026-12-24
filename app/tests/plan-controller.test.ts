@@ -252,10 +252,53 @@ describe('PlanController with live sites asked one direction at a time', () => {
     await vi.waitFor(() => expect(answer).toBeDefined());
     expect(c.view.get().selectedKey).toBe(mine);
     expect(c.view.get().rows.map(r => r.key)).toContain(mine);
+    // The walking map comes in meanwhile: planned again, and still held.
+    (c as unknown as { replanWithWalks(): void }).replanWithWalks();
+    expect(c.view.get().selectedKey).toBe(mine);
     answer();
     await done;
     expect(c.view.get().rows.map(r => r.key)).not.toContain(mine);
     expect(c.view.get().optionGone).toBe(true);
+  });
+
+  it('keeps the options on screen while the first live times rule out every one and a site is still to answer', async () => {
+    const T = Date.UTC(2026, 11, 9, 15, 10); // 23:10
+    const idx = otherCity(0);
+    delete idx.sequences['txg:305:0'];
+    idx.sequences['txg:79:0']!.at(-1)!.locationId = 'txg:E'; // 79 goes all the way
+    idx.routes['txg:79'] = { ...idx.routes['txg:79']!, service: { 0: { ...ALL_DAY, last: '23:50' } } };
+    // No published hours: ruled out at night until its site shows it running.
+    idx.routes['txg:coach'] = { id: 'txg:coach', name: 'coach', departure: '', destination: '', operator: '' };
+    idx.sequences['txg:coach:0'] = idx.sequences['txg:79:0']!.map(v => ({
+      ...v,
+      routeId: 'txg:coach',
+      stopId: v.stopId.replace('79', 'coach'),
+    }));
+    let answer!: () => void;
+    const s = sites({ 'txg:coach:0': { ...row('coach', 'A', 300), sourceUpdatedAt: T } });
+    const c = controller({
+      index: () => idx,
+      now: () => T,
+      arrivals: async () =>
+        ({
+          sourceUpdatedAt: T,
+          arrivals: [{ ...row('79', 'A', 0), status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: T }],
+        }) as never,
+      sites: {
+        ...s.sites,
+        canAsk: k => k.includes('coach'),
+        ask: k => new Promise(r => (answer = () => (void s.sites.ask(k), r()))),
+      },
+    });
+    const done = c.start(CITY_TRIP);
+    const mine = c.view.get().rows.find(r => r.key.includes('79'))!.key;
+    c.select(mine);
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(c.view.get()).toMatchObject({ selectedKey: mine, liveNote: 'updating', first: null });
+    answer();
+    await done;
+    expect(c.view.get().selectedKey).toContain('coach');
+    expect(c.view.get()).toMatchObject({ selectedByUser: false, optionGone: true, liveNote: 'updated' });
   });
 
   it('asks about at most MAX_ASKED directions a plan', async () => {
