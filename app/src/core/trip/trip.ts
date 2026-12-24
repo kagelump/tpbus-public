@@ -725,7 +725,8 @@ function pastStop(s: TripState, b: RideLeg, f: TripFix, was: TripState, net: Tra
   const known = named || !!n.awaited;
   const doubt = n.beyond && n.beyond.m >= PAST.beyondM ? n.beyond : null;
   // Coming nearer to the stop all the while: it is not behind, but on the way of a bus that comes from there.
-  if (at && !n.past && doubt && at.m < doubt.from - PAST.nearerM) return { ...n, beyond: null, unseen: false };
+  if (at && !n.past && doubt && at.m < doubt.from - PAST.nearerM && f.at - doubt.since >= PAST.nearerMs)
+    return { ...n, beyond: null, unseen: false };
   const first =
     at &&
     (n.beyond && at.m >= n.beyond.m - PAST.backM

@@ -364,6 +364,10 @@ describe('trip stages', () => {
       const stray = tripFix(asleep, fix(1800, t), NET);
       expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual(['checking', 'maybe']);
       expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBeNull();
+      // Too far on at first, then truly past it: told all the same.
+      const past = go(tripFix(asleep, fix(2300, t + 60_000), NET), 1800, 0, 20).at(-1)!;
+      expect(past.past).toBeTruthy();
+      expect(go(past, 1800, 8, 30).at(-1)!.past?.sure).toBe(true);
       // Nearer the stop with each position: a bus that comes to it from there.
       let back = stray;
       for (const [k, x] of [1760, 1720, 1690].entries()) back = tripFix(back, fix(x, t + (k + 1) * 10_000), NET);
