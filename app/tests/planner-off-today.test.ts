@@ -74,7 +74,16 @@ describe('markOff', () => {
 
 describe('the rides to ask about', () => {
   const ride = (routeId: string, when: string, over: Partial<BusLeg> = {}) =>
-    ({ kind: 'bus', routeId, direction: 0, departAt: at(when), wait: 'headway', from: { locationId: `at ${routeId}` }, ...over }) as BusLeg;
+    ({
+      kind: 'bus',
+      routeId,
+      direction: 0,
+      readyAt: at(when),
+      departAt: at(when),
+      wait: 'headway',
+      from: { locationId: `at ${routeId}` },
+      ...over,
+    }) as BusLeg;
   it("are today's city buses that are not on the road", () => {
     const its = [
       { legs: [ride('tpe:950', '25T09:10'), ride('thb:1813', '25T09:40')] },

@@ -199,9 +199,9 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
     (yesterday.last < yesterday.first ? terminal <= yesterday.last : terminal < 0 && terminal + 24 * 60 <= yesterday.last);
   const t = late ? yesterday : busTimetable(pattern, restDay(today));
   if (t.off) return null;
-  // No published headway, but the day's departures: the next one.
   const noHeadway = !t.peak && !t.offPeak;
-  if (noHeadway && pattern.departures) {
+  // No published headway for the day, but its departures: the next one.
+  if (t.byList && pattern.departures) {
     const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt, ctx);
     // Its listed last bus is not the last where buses are known to run on after it.
     if (w?.last && runsLate(`${pattern.routeId}:${pattern.direction}`)) delete w.last;
@@ -369,7 +369,7 @@ export function listedNext(
   const timetabled = pattern.timetable && timetabledNext(pattern.timetable, pos, at, cameAt);
   if (timetabled !== undefined) return timetabled;
   const t = busTimetable(pattern, restDay(taipeiDayNumber(at)));
-  if (!d || t.peak || t.offPeak) return undefined;
+  if (!d || !t.byList) return undefined;
   const left = leftFirstStop(d, pattern.at[pos]!, at);
   if (left === undefined) return undefined;
   const gone = left - (at - cameAt - EARLY_AT_STOP_MS) / 60_000;
@@ -454,7 +454,7 @@ export function lastDue(pattern: Pattern, pos: number, at: number): { at: number
     t: busTimetable(pattern, restDay(taipeiDayNumber(at) - ago)),
     from: midnight - ago * 86_400_000,
   }));
-  if (d && !hours[0]!.t.peak && !hours[0]!.t.offPeak && leftFirstStop(d, 0, at) !== undefined) {
+  if (d && hours[0]!.t.byList && leftFirstStop(d, 0, at) !== undefined) {
     const k = d.leave.length - 1;
     const due = k < 0 ? Infinity : d.dayAt + d.leave[k]! * 60_000 + rideMs;
     return due <= at && lastListed(d, k).last ? { at: due, ...last } : null;
@@ -538,6 +538,8 @@ interface BusTimetable {
   offPeak: [number, number] | null;
   /** The route does not run on this kind of day. */
   off: boolean;
+  /** The day's listed departures say more than the headway: none is published, or only the weekdays' for a weekend. */
+  byList: boolean;
 }
 const timetables = new WeakMap<Pattern, [weekday: BusTimetable, weekend: BusTimetable]>();
 function busTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
@@ -561,20 +563,26 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
   if (svc && weekend && read && holidayWindow) {
     // Holiday headways where published, else the weekday off-peak (weekends have no peak). A window end published only for weekdays
     // bounds the weekend too.
-    const h = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null) ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
+    // Those are often too short: 208 runs every 20 to 30 minutes by them, and every 40 by its Saturday departures.
+    const own = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null);
+    const h = own ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
     return {
       first: clockMinute(svc.holidayFirst) ?? clockMinute(svc.first),
       last: clockMinute(svc.holidayLast) ?? clockMinute(svc.last),
       peak: pick(svc.holidayPeakHeadway, svc.holidayOffPeakHeadway, null) ?? h,
       offPeak: h,
       off: notRunning(svc.note, true),
+      byList: !own,
     };
   }
+  const peak = svc ? pick(svc.peakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway);
+  const offPeak = svc ? pick(svc.offPeakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway);
   return {
     first: clockMinute(svc?.first),
     last: clockMinute(svc?.last),
-    peak: svc ? pick(svc.peakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
-    offPeak: svc ? pick(svc.offPeakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
+    peak,
+    offPeak,
+    byList: !peak && !offPeak,
     off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayWindow : holidayWindow && !weekdayWindow)),
   };
 }

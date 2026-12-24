@@ -16,7 +16,19 @@ function says(p: Pattern | undefined): boolean {
   return !!tt && [...tt.trips, ...tt.headways].some(t => p.routeId.startsWith('tnn:') || t.hol !== undefined);
 }
 
-/** Whether one of the trips rides, on a public holiday, a bus that is neither live nor known to run that day. `net`: timed for that day. */
+/** What a plan says of a public holiday: some of its buses may not run as planned, or its city buses go by the weekend timetable. */
+export type HolidayNote = 'unsure' | 'weekend' | null;
+
+/** The note for these trips. `net`: timed for that day. */
+export function holidayNote(its: readonly Pick<Itinerary, 'legs'>[], net: Pick<TransitNetwork, 'patterns'> | null): HolidayNote {
+  if (holidayUnsure(its, net)) return 'unsure';
+  const weekend = its.some(it =>
+    it.legs.some(l => l.kind === 'bus' && l.wait !== 'live' && cityBus(l.routeId) && isPublicHoliday(serviceDay(l.departAt))),
+  );
+  return weekend ? 'weekend' : null;
+}
+
+/** Whether one of the trips rides, on a public holiday, a bus that is neither live nor known to run that day. */
 export const holidayUnsure = (its: readonly Pick<Itinerary, 'legs'>[], net: Pick<TransitNetwork, 'patterns'> | null): boolean =>
   its.some(it =>
     it.legs.some(l => {

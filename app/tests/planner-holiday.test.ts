@@ -1,6 +1,6 @@
 // core/planner/holiday: which plans rest on buses whose public-holiday timetable is not known, and what the plan sheet says then.
 import { describe, expect, it } from 'vitest';
-import { holidayUnsure } from '../src/core/planner/holiday';
+import { holidayNote, holidayUnsure } from '../src/core/planner/holiday';
 import type { Pattern } from '../src/core/planner/network';
 import type { BusLeg, Leg } from '../src/core/planner/router';
 
@@ -52,5 +52,15 @@ describe('holidayUnsure', () => {
   it('is true when any ride of any option is one', () => {
     const net = { patterns: [pattern({}, 'thb:1813'), pattern({}, 'thb:2088')] };
     expect(holidayUnsure([{ legs: [bus(DAY, 'live')] }, { legs: [bus(DAY, 'live'), bus(DAY, 'headway', 'thb:2088')] }], net)).toBe(true);
+  });
+});
+
+describe('holidayNote', () => {
+  it('names the weekend times of city buses, unless some other bus may not run at all', () => {
+    const note = (...legs: Leg[]) => holidayNote([{ legs }], { patterns: [] });
+    expect(note(bus(DAY, 'headway', 'tpe:208'))).toBe('weekend');
+    expect(note(bus(DAY, 'headway', 'tpe:208'), bus(DAY))).toBe('unsure');
+    expect(note(bus(DAY, 'live', 'tpe:208'))).toBeNull();
+    expect(note(bus('2026-12-26T11:00', 'headway', 'tpe:208'))).toBeNull();
   });
 });

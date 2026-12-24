@@ -1,5 +1,7 @@
-// The city bus directions that the live feed says do not run today (今日未營運). The feed knows it for every stop, all day, also on a public
-// holiday, for which the timetables say nothing: so a plan for later today, or a change later in a trip, leaves those buses out too. Pure.
+// The city bus directions that the live feed says do not run today (今日未營運). The feed says it of nearly every resting route all day, also
+// on a public holiday, for which the timetables say nothing: so a plan for later today, or a change later in a trip, leaves those buses out
+// too. Rarely the mark is wrong: 246 bore it until its first bus left on 2026-12-25, 111 for two hours with a bus out on 2026-12-21. So it
+// is asked for again with each plan after a while (the plan controller), and a bus with a live time is planned whatever it says. Pure.
 import { FRESHNESS } from '../freshness';
 import { taipeiDayNumber } from '../last-bus';
 import type { Arrival, ArrivalsResult, Direction } from '../types';
@@ -60,7 +62,7 @@ export function boardsToday(its: readonly Pick<Itinerary, 'legs'>[], now: number
   const day = feedDay(now);
   for (const it of its)
     for (const l of it.legs)
-      if (l.kind === 'bus' && l.wait !== 'live' && cityBus(l.routeId) && serviceDay(l.departAt) === day)
+      if (l.kind === 'bus' && l.wait !== 'live' && cityBus(l.routeId) && serviceDay(l.readyAt) === day)
         out.set(patternKey(l.routeId, l.direction), l.from.locationId);
   return out;
 }
@@ -73,7 +75,7 @@ export function ridesOff(its: readonly Pick<Itinerary, 'legs'>[], off: OffToday 
       l =>
         l.kind === 'bus' &&
         l.wait !== 'live' &&
-        serviceDay(l.departAt) === off?.day &&
+        serviceDay(l.readyAt) === off?.day &&
         (out(l.routeId, [l.direction]) || !!l.alsoRoutes?.some(id => out(id, [0, 1]))),
     ),
   );

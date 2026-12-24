@@ -78,17 +78,17 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
 
 describe('a public holiday', () => {
   const HOLIDAY = Date.UTC(2026, 11, 25, 2, 0); // Friday 10:00 in Taipei
-  it('is said of a plan with a bus whose holiday service is not known, and not of the city buses', async () => {
+  it('is said of a plan: that a bus may not run, or that the city buses go by weekend times', async () => {
     const on = async (t: number, city: string) => {
       const idx = JSON.parse(JSON.stringify(index()).replaceAll('tpe:', `${city}:`)) as StaticIndex;
       const c = controller({ index: () => idx, online: () => false }, { now: t });
       await c.start(TRIP);
       expect(c.view.get().rows.length).toBeGreaterThan(0);
-      return c.view.get().holidayUnsure;
+      return c.view.get().holiday;
     };
-    expect(await on(HOLIDAY, 'thb')).toBe(true);
-    expect(await on(HOLIDAY - 24 * 3600_000, 'thb')).toBe(false);
-    expect(await on(HOLIDAY, 'tpe')).toBe(false);
+    expect(await on(HOLIDAY, 'thb')).toBe('unsure');
+    expect(await on(HOLIDAY, 'tpe')).toBe('weekend');
+    for (const city of ['thb', 'tpe']) expect(await on(HOLIDAY - 24 * 3600_000, city)).toBeNull();
   });
   it('leaves out a city bus without weekend service', async () => {
     const idx = index();
@@ -171,6 +171,96 @@ describe('a bus the live feed says does not run today', () => {
     const failed = controller({ index: () => idx, arrivals: () => Promise.reject(new Error('down')) });
     await failed.start({ from: TRIP.from, to: FAR, departAt: T0 + 3 * 3600_000 });
     expect(routes(failed)).toContain('tpe:950');
+  });
+  /** 950 and 紅9 off; the first `pending` answers lack them, as when one city's feed is still on its way. */
+  const slowly = (pending: number, asked: string[][] = []): PlanControllerDeps['arrivals'] => {
+    const full = feed(['tpe:950', 'tpe:9'], asked);
+    return async ids => {
+      const res = await full(ids);
+      return asked.length > pending ? res : { ...res, arrivals: [], sourcePending: true };
+    };
+  };
+  const LATER: PlanTrip = { from: TRIP.from, to: FAR, departAt: T0 + 3 * 3600_000 };
+  it('is asked about again while a feed is still on its way', async () => {
+    vi.useFakeTimers();
+    try {
+      const idx = two();
+      for (const trip of [LATER, { ...LATER, arrive: true as const }]) {
+        const c = controller({ index: () => idx, arrivals: slowly(3) });
+        void c.start(trip);
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(routes(c).sort()).toEqual(['tpe:10', 'tpe:208']);
+      }
+      const asked: string[][] = [];
+      const never = controller({ index: () => idx, arrivals: slowly(1000, asked) });
+      void never.start(LATER);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(routes(never)).toContain('tpe:950');
+      expect(asked.length).toBeLessThan(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('is asked about in a plan made again for data that came in meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const trip of [LATER, { ...LATER, arrive: true as const }, { ...LATER, departAt: null }]) {
+        // A route that was there at first is gone from the index that comes in: 950 takes its place.
+        let idx = two();
+        idx.routes['tpe:77'] = {
+          ...idx.routes['tpe:950']!,
+          id: 'tpe:77',
+          name: '77',
+          service: { 0: { ...ALL_DAY, peakHeadway: '0202', offPeakHeadway: '0202' } },
+        };
+        idx.sequences['tpe:77:0'] = idx.sequences['tpe:950:0']!.map(v => ({
+          ...v,
+          routeId: 'tpe:77',
+          stopId: v.stopId.replace('950', '77'),
+        }));
+        delete idx.routes['tpe:950'];
+        delete idx.sequences['tpe:950:0'];
+        const answer = feed(['tpe:950', 'tpe:9']);
+        const c = controller({
+          index: () => idx,
+          arrivals: async ids => {
+            await new Promise(r => setTimeout(r, 300));
+            idx = two();
+            return answer(ids);
+          },
+        });
+        void c.start(trip);
+        await vi.advanceTimersByTimeAsync(12_000);
+        expect(routes(c).sort()).toEqual(['tpe:10', 'tpe:208']);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('is left out by each of two plans made while the feed answers', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const trip of [LATER, { ...LATER, arrive: true as const }]) {
+        const idx = two();
+        let rideTimes = (_: RideTimes | null) => {};
+        let departures = (_: CityDays | null) => {};
+        const answer = feed(['tpe:950', 'tpe:9']);
+        const c = controller({
+          index: () => idx,
+          rideTimes: () => new Promise(r => (rideTimes = r)),
+          departures: () => new Promise(r => (departures = r)),
+          arrivals: async ids => (await new Promise(r => setTimeout(r, 4000)), answer(ids)),
+        });
+        void c.start(trip);
+        await vi.advanceTimersByTimeAsync(5500); // shown without the feed's word
+        rideTimes({ global: new Float64Array(RIDE_BUCKETS).fill(1), routes: new Map() });
+        departures({ tpe: new Map(), ntpc: new Map() });
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(routes(c).sort()).toEqual(['tpe:10', 'tpe:208']);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it('does not hold a plan back for a feed that does not answer, and takes the bus out when it does', async () => {
     vi.useFakeTimers();
@@ -1229,7 +1319,7 @@ describe('planSheetHtml', () => {
     fareSummary: null,
     withMetro: false,
     gaps: { metro: null, busOnly: false },
-    holidayUnsure: false,
+    holiday: null,
     lastStart: null,
   };
   it('says above the options that they may be the last ways there, and when to leave', () => {
@@ -1243,10 +1333,13 @@ describe('planSheetHtml', () => {
     expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
   });
   it('says above the options that buses may differ on a public holiday', () => {
-    const v = { ...base, status: 'ready' as const, rows: [ROW], holidayUnsure: true };
+    const v = { ...base, status: 'ready' as const, rows: [ROW], holiday: 'unsure' as const };
     expect(planSheetHtml(v, 'en', UI)).toMatch(/Public holiday: some buses may run less often or not at all\.<\/p><ol class="pl-options"/);
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('國定假日，部分公車可能減班或停駛。');
-    expect(planSheetHtml({ ...v, holidayUnsure: false }, 'en', UI)).not.toContain('holiday');
+    expect(planSheetHtml({ ...v, holiday: 'weekend' }, 'en', UI)).toContain(
+      '<p class="pl-gap">Public holiday: buses are planned on weekend times.</p>',
+    );
+    expect(planSheetHtml({ ...v, holiday: null }, 'en', UI)).not.toContain('holiday');
     const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
     const night = planSheetHtml({ ...v, rows: [], plan: { itineraries: [], empty: 'noRoute' }, first }, 'en', UI);
     expect(night).toContain('Public holiday');

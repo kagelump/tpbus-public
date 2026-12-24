@@ -222,6 +222,10 @@ describe('route timetable section', () => {
     await flush();
     expect(fetch).toHaveBeenCalledTimes(6);
     expect(document.body.textContent).toContain('The source has no timetable for this route today.');
+    now = Date.parse('2026-12-25T09:00:00+08:00'); // a public holiday
+    draw();
+    await flush();
+    expect(document.body.textContent).toContain('Today is a public holiday, and this route has no Saturday timetable.');
   });
   it('closes again when the chunk fails to load, so the next open retries', async () => {
     const importChunk = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(chunk);
@@ -274,10 +278,8 @@ describe('timetableHtml', () => {
   it('says on a public holiday that the weekly times are of a Saturday, but not of times listed for the date', () => {
     const weekly = [{ ...branches[0]!, days: [{ ...branches[0]!.days[0]!, source: 'weekly' as const }] }];
     const christmas = Date.parse('2026-12-25T08:00:00+08:00');
-    expect(timetableHtml(weekly, 'zh-Hant', christmas, false)).toContain('今天是國定假日，以下為週六時刻，少數路線可能不同。');
-    expect(timetableHtml(weekly, 'en', christmas, false)).toContain(
-      'Today is a public holiday: these are Saturday times. A few routes may differ.',
-    );
+    expect(timetableHtml(weekly, 'zh-Hant', christmas, false)).toContain('今天是國定假日，以下為週六時刻，實際班次可能不同。');
+    expect(timetableHtml(weekly, 'en', christmas, false)).toContain('Today is a public holiday: these are Saturday times and may differ.');
     expect(timetableHtml(branches, 'en', christmas, false)).not.toContain('holiday');
     expect(timetableHtml(weekly, 'en', NOW, false)).not.toContain('holiday');
   });
