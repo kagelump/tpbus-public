@@ -42,6 +42,7 @@ import {
   type BusRow,
   type FeedWord,
 } from '../../core/trip/buses';
+import { DepartureWatch } from '../../core/trip/departure';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
@@ -177,6 +178,8 @@ export class TripController {
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
   private walkNow = new WalkNow();
+  /** The trip's own bus: when to set out for it, or that it may be missed or gone. */
+  private readonly departure = new DepartureWatch();
   /** The get-off alert the trip sets for its rides (features/trip/alert), when wired. */
   alert?: {
     view(s: TripState, lang: Lang): TripAlertView | null;
@@ -227,6 +230,7 @@ export class TripController {
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
     this.walkNow = new WalkNow();
+    this.departure.clear();
     this.wokeAt = 0;
     this.polledAt = this.d.now();
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
@@ -492,6 +496,10 @@ export class TripController {
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
+    // One that was seen at the stop has words of its own, and so has a feed that says none is coming.
+    const seen = !!this.hold || now - this.leftAt < HOLD.ms || !!this.noneServed();
+    if (seen) this.departure.clear();
+    const departure = shown && !seen ? this.departure.of(shown, currentBus(shown), this.rows, now, !this.d.presence?.hidden()) : null;
     const ride = shown && (shown.stage === 'ride' || shown.stage === 'getOff') ? currentBus(shown) : null;
     const waitsFor = shown && (shown.stage === 'walk' || shown.stage === 'wait') ? currentBus(shown) : null;
     this.s.set(
@@ -507,6 +515,7 @@ export class TripController {
             left: ride && this.left(ride, shown, now, alertMs),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
+            departure,
             missed: this.walkNow.missed,
             wasDue: this.wasDue,
             late: this.noBusAt !== null && this.endedLate,

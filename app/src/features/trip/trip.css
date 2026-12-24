@@ -202,6 +202,33 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-weight: 600;
   color: #2b3238;
 }
+/* When to set out for the bus, or that it may be missed or gone. */
+#trip-sheet .tp-depart {
+  margin: 0 0 6px;
+  font-size: 20px;
+  line-height: 1.25;
+  color: #2b3238;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+#trip-sheet .tp-brief,
+html[data-text='xl'] #trip-sheet .tp-full {
+  display: none;
+}
+html[data-text='xl'] #trip-sheet .tp-brief {
+  display: inline;
+}
+#trip-sheet .tp-depart b {
+  font-weight: 700;
+}
+#trip-sheet .tp-depart.is-warn b {
+  color: #a2520f;
+}
+#trip-sheet .tp-depart small {
+  display: block;
+  font-size: 14px;
+  color: var(--muted, #5b6670);
+}
 /* The rider knows their stop: a long name must not push what to do off a small screen. */
 #trip-sheet .tp-title.is-past {
   overflow: hidden;

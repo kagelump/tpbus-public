@@ -79,6 +79,8 @@ export interface BusRow {
   lastAt?: number;
   /** The live bus may be that one. */
   maybeLast?: true;
+  /** Listed by the bus's own live site, which says that it has not set out yet. */
+  bySite?: true;
   /** The day's last bus by the route's published hours, not by a listed departure. */
   byHours?: true;
   /** The one listed after it (epoch ms), where departures are published: for a rider who may miss this one. `last`: the day's last. */
@@ -265,6 +267,7 @@ export function busRows(
     if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
       const row: BusRow = {
         ...base,
+        bySite: true,
         ...(a.last ? lastRow(listed, true, now) : { time: { kind: 'listed', at: listed }, ...after(listed) }),
       };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
