@@ -221,6 +221,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     updateFrame: fn => d.router.update(f => (f.kind === 'plan' ? fn(f) : f)),
     detent: () => (picker.open ? 'half' : d.detentOf(Math.max(0, d.ctl.settleMotion()?.to ?? d.ctl.p))), // half for the picker and the full sheet
     back: d.back,
+    openPlan: frame => d.push({ ...frame, camera: d.snapshotCamera() }),
     openTrip: frame => {
       d.hidePin();
       const under = d.router.nav.stack.at(-1);

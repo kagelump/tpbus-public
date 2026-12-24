@@ -188,14 +188,28 @@ try {
   await page.evaluate(to => window.__tpbus.openPlan(to), S.BL12);
   await onScreen('plan');
   await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'BL12');
-  assert.equal(await page.locator('#trip-pill').isVisible(), false, 'no pill over the planner');
+  assert.ok((await pill.textContent()).includes(S.A12.name), 'the pill over another plan is the trip’s');
   assert.equal(await tripTo(), S.A12.name);
   await browserBack();
   await onScreen('stop');
   await pill.waitFor();
 
-  // ---- The last train goes without the rider: the pill says it, once aloud.
+  // ---- The rider may miss the last train: "Plan again" shows a new plan, and the trip goes on under it.
   const far = { lat: S.A1.lat + 0.0055, lon: S.A1.lon };
+  await at(far, 29);
+  await pill.click();
+  await onScreen('plan');
+  await page.locator('#trip-sheet [data-act="again"]').click({ timeout: 45000 });
+  await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'A12');
+  assert.equal(await tripTo(), S.A12.name, 'Plan again must not end a trip that may still go');
+  await pill.waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await pill.click();
+  await page.locator('#trip-sheet .tp-panel').waitFor();
+  await browserBack();
+  await onScreen('stop');
+
+  // ---- The last train goes without the rider: the pill says it, once aloud.
   await at(far, 36);
   await page.waitForFunction(
     () => /Last train has left/.test(document.querySelector('#trip-pill.is-away .tp-msg')?.textContent ?? ''),

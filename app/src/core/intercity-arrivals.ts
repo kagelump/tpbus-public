@@ -3,12 +3,13 @@
 // - a countdown on a fresh or aging direction is the time;
 // - "not departed" with a scheduled time ("14:50") is that scheduled time; without one, the timetable's next trip (else 未發車);
 // - service over / not today are statuses from the live feed;
+// - by the timetable alone, the day's last bus stays for a while past its time: it may be late (core/last-bus LAST_LATE_MS);
 // - a stale, failed or missing direction shows the timetable, and says why (`fallback`); so does one still on its first download.
 // Pure.
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
 import { isScheduledId, patternKey } from './intercity';
 import { clockTimeNear, departuresAt, scheduledAt } from './intercity-schedule';
-import { dayOver, lastBusOf, lastHasLeft, lastListedAt, LEFT_MS, type StopSays } from './last-bus';
+import { dayOver, lastBusOf, lastHasLeft, lastListedAt, lastMayCome, LEFT_MS, type StopSays } from './last-bus';
 import { freshness } from './status';
 
 /** Which sources a direction may use: both (`auto`), only the live feed, or only the timetable. A dev build can force one. */
@@ -211,24 +212,38 @@ export function intercityArrivals(
       });
       continue;
     }
-    const s = scheduledAt(idx.intercity?.timetable[key], v.seq, now);
+    const tt = idx.intercity?.timetable[key];
+    const s = scheduledAt(tt, v.seq, now);
+    /** The live site's word that no bus is on its way here any more. Taichung's is no more than that: its last one may still have to set out. */
+    const isGone = () => state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq);
+    const inferred = state.state === 'ok' && state.rows.some(rs => rs?.some(r => r?.feed === 'tc'));
+    const late = tt && s.kind !== 'headway' && !(s.kind === 'trip' && s.at <= now) ? lastMayCome(departuresAt(tt, v.seq, now), now) : null;
+    if (late !== null && (inferred || !isGone())) {
+      out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: late, fallback, last: true });
+      continue;
+    }
     if (s.kind === 'trip')
       out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: s.at, fallback, ...lastListed(s.at) });
     else if (s.kind === 'headway')
       out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', headway: { min: s.min, max: s.max }, fallback });
     else {
-      if (s.kind === 'unknown' && state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq)) {
+      if (s.kind === 'unknown' && state.state === 'ok' && isGone()) {
         // The live site's word, so with its clock: the planner and a started trip leave the route out as well.
-        // Taichung's says no more than "none on its way": of a last bus that has still to set out as well.
-        const inferred = state.rows.some(rs => rs?.some(r => r?.feed === 'tc')) ? { inferred: true as const } : {};
         const clocks = state.rows.flatMap(rs =>
           (rs ?? []).flatMap(r => (r?.clock != null && ['fresh', 'aging'].includes(freshness(r.clock, now)) ? [r.clock] : [])),
         );
-        out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: Math.min(...clocks), tier: 'mid', ...inferred });
+        out.push({
+          ...base,
+          status: 'last_bus_gone',
+          etaSeconds: null,
+          sourceUpdatedAt: Math.min(...clocks),
+          tier: 'mid',
+          ...(inferred ? { inferred: true as const } : {}),
+        });
         continue;
       }
       const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
-      const tt = idx.intercity?.timetable[key]; // a city that publishes none has empty ones
+      // A city that publishes no timetable has empty ones.
       if (!idx.intercity?.live[key]?.length && !tt?.trips.length && !tt?.headways.length) fallback = 'nothing';
       out.push({ ...base, status, etaSeconds: null, tier: 'scheduled', fallback });
     }

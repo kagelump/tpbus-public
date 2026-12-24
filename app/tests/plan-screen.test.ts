@@ -139,6 +139,7 @@ describe('a started trip while another screen shows', () => {
       detent: () => 'half',
       back: () => void log.push('back'),
       openTrip: (f: PlanFrame) => void log.push(`open ${f.trip}`),
+      openPlan: (f: PlanFrame) => (log.push('over'), screen.apply((frame = f))),
     } as unknown as PlanScreenDeps);
     const take = () => log.splice(0);
     return { screen, view, trip, tripView, take, frame: () => frame, planned: (to: string) => view.set(planned(to) as PlanView) };
@@ -196,9 +197,30 @@ describe('a started trip while another screen shows', () => {
     t.planned('B');
     t.screen.release();
     t.screen.apply(mine);
+    t.trip.set({ now: { kind: 'missed' } });
     t.take();
     t.tripView.again();
     expect(t.take()).toEqual(['end', 'plan A']);
     expect(t.frame().trip).toBeUndefined();
+  });
+  it('goes on under the new plan while its last bus may still come, until another trip is started', () => {
+    const t = running();
+    t.screen.apply(FRAME);
+    t.planned('A');
+    t.screen.startTrip();
+    const mine = t.frame();
+    t.trip.set({ now: { kind: 'wait' } });
+    t.take();
+    t.tripView.again();
+    expect(t.take()).toEqual(['over', 'pill', 'plan A']);
+    expect([t.screen.showsTrip, t.trip.get() !== null, t.frame().trip]).toEqual([false, true, undefined]);
+    t.screen.apply(mine); // Back
+    expect(t.screen.showsTrip).toBe(true);
+    t.tripView.again();
+    t.planned('A');
+    t.take();
+    t.screen.startTrip();
+    expect(t.take()).toEqual(['start A']);
+    expect(t.frame().trip).not.toBe(mine.trip);
   });
 });

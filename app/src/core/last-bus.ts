@@ -86,6 +86,16 @@ export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
   return dayOver(hours, now - LEFT_MS, now);
 }
 
+/**
+ * The time of the day's last bus by the `departures` published at a stop, where it has passed and the bus may still come (LAST_LATE_MS);
+ * null for none. After midnight too, when the next one listed is the morning's.
+ */
+export function lastMayCome(departures: readonly Departure[], now: number): number | null {
+  if (!dayOver(departures, now)) return null;
+  const at = departures.reduce((m, d) => (d.at <= now ? Math.max(m, d.at) : m), -Infinity);
+  return now - at <= LAST_LATE_MS ? at : null;
+}
+
 /** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */
 export const lastListedAt = (departures: Iterable<Departure>, at: number): boolean => dayOver(departures, at, at + NIGHT_GAP_MS);
 

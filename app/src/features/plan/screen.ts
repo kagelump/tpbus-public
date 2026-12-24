@@ -42,6 +42,8 @@ export interface PlanScreenDeps {
   back(): void;
   /** Show the running trip again: back to it where it is just beneath, else `frame` over what is on screen (Back returns there). */
   openTrip(frame: PlanFrame): void;
+  /** The planner with a new plan, over what is on screen (Back returns there). */
+  openPlan(frame: Omit<PlanFrame, 'camera'>): void;
 }
 
 export class PlanScreen {
@@ -85,7 +87,9 @@ export class PlanScreen {
     d.tripView.hidden = true;
     d.view.hidden = false;
     d.showSheet(frame.detent);
-    this.unsub = d.controller.view.subscribe(v => this.render(v));
+    const plan = d.controller.view.subscribe(v => this.render(v));
+    const pill = this.pillAway();
+    this.unsub = () => (plan(), pill?.());
     void d.controller.start(tripOf(frame), frame.selectedKey);
     this.render(d.controller.view.get());
   }
@@ -152,6 +156,7 @@ export class PlanScreen {
     if (!sel || !v.to) return false;
     const now = v.from?.you && v.trip.departAt === null;
     const it = sel.itinerary;
+    this.unsub?.();
     const started = (this.started = { id: (this.started?.id ?? 0) + 1, plan: v, frame: null as PlanFrame | null });
     this.showing = 'trip';
     const to = v.trip.to;
@@ -165,7 +170,6 @@ export class PlanScreen {
           }),
     });
     d.updateFrame(f => (started.frame = { ...f, trip: started.id, selectedKey: sel.row.key, detent: 'half' }));
-    this.unsub?.();
     this.showTrip('half');
     return true;
   }
@@ -199,9 +203,14 @@ export class PlanScreen {
     return now.trip === plan.trip ? now : this.d.controller.renamed(plan);
   }
 
-  /** The trip's last train or bus is missed: end it, and plan to the same place from where the rider is, leaving now. */
+  /**
+   * Plan to the trip's place from where the rider is, leaving now. While its last bus or train may still come, the trip goes on under
+   * the new plan (Back or its pill returns to it) until another one is started; once that is missed, the trip is over.
+   */
   private planFromHere(): void {
     const { to } = this.tripPlan().trip;
+    if (this.d.trip.view.get()?.now.kind !== 'missed')
+      return this.d.openPlan({ kind: 'plan', origin: { kind: 'you' }, destination: to, departAt: null, selectedKey: null, detent: 'half' });
     this.leaveTrip();
     this.replanWith({ from: { kind: 'you' }, to, departAt: null });
   }
@@ -292,9 +301,16 @@ export class PlanScreen {
     d.view.hidden = true;
     const focused = d.tripView.focused;
     d.tripView.hidden = true;
-    if (!d.trip.active) return;
-    this.unsub = d.trip.view.subscribe(v => d.tripView.away(v, d.lang()));
+    this.unsub = this.pillAway(focused);
+  }
+
+  /** The running trip's pill over another screen or plan, kept up to date until the function it gives is called; null with no trip. */
+  private pillAway(focused = false): (() => void) | null {
+    const d = this.d;
+    if (!d.trip.active) return null;
+    const stop = d.trip.view.subscribe(v => d.tripView.away(v, d.lang()));
     d.tripView.away(d.trip.view.get(), d.lang(), focused);
+    return stop;
   }
 
   private render(v: PlanView): void {

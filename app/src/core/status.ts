@@ -122,6 +122,9 @@ function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
   }
   if (a.scheduledAt === undefined || !Number.isFinite(a.scheduledAt)) return null;
   const r = Math.round((a.scheduledAt - now) / 1000);
+  // No next poll moves the day's last bus on: it may be late, or gone (the started trip says the same, core/trip/buses).
+  if (r < -120 && a.last)
+    return { kind: 'status', text: tr(lang, '末班誤點或已過', 'Last bus overdue'), sortKey: 9e7, tier: 'scheduled' };
   if (r < -120) return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier: 'scheduled' }; // the next poll moves on
   if (r < 60) {
     const value = tr(lang, '即將', 'Soon');
