@@ -6,6 +6,8 @@
 import { tr, type Lang } from '../../core/i18n';
 import { esc } from '../../ui/cards';
 import type { PlanView } from './controller';
+import type { MetroGap } from '../../core/city-gaps';
+import { taipeiClock } from '../../core/intercity-schedule';
 import { unsure } from '../../core/planner/router';
 import {
   clampLeaveAt,
@@ -25,6 +27,7 @@ import {
   rideColour,
   rideNames,
   farYouEnd,
+  taipeiMidnight,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
 import { tierMark } from '../../ui/icons';
@@ -93,7 +96,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
 <span class="pl-top" aria-hidden="true">${durationHtml(r.durationText)}${label && `<span class="pl-labels">${label}</span>`}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }</span>
-<span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
+<span class="pl-seq" aria-hidden="true">${seq}</span>${r.closingText ? `<span class="pl-closing" aria-hidden="true">${esc(r.closingText)}</span>` : ''}</button></li>`;
 }
 
 /** Where "Open in Maps" goes: Apple Maps on the iOS app and Apple devices' browsers, else Google Maps; named only in the app. */
@@ -140,7 +143,7 @@ function othersHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lan
     : '';
 }
 
-function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = '', still = false): string {
+function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = ''): string {
   const rail = s.ride.rail;
   // A train: 往 terminus beside the disc (the direction is what the rider checks on the platform), and the exit ring by the station.
   const toward = rail
@@ -152,12 +155,13 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.side ? `<span class="pl-side">${esc(s.side)}</span>` : ''}${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${s.firstTrain ? `<b class="pl-mrt">${tr(lang, '捷運', 'MRT')}</b>` : ''}${routeChipHtml(s.ride, STEP_ROUTES)}${toward}${
     s.ride.when ? whenHtml(s.ride.when, lang, 'row') + lastTag(s.ride.last, lang) : ''
-  }</span>${s.later ? `<span class="pl-later">${esc(s.later)}</span>` : ''}</span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
-  const later = s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '';
-  // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
-  // opening a route there would leave the trip.
-  if (rail || still)
-    return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria + later)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
+  }</span>${s.later ? `<span class="pl-later">${esc(s.later)}</span>` : ''}${s.closing ? `<span class="pl-closing">${esc(s.closing)}</span>` : ''}</span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
+  const later =
+    (s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '') +
+    (s.closing ? tr(lang, `${s.closing}。`, ` ${s.closing}`) : '');
+  // A train's row opens nothing yet (the station sheet lives on the free map): not a button.
+  if (rail)
+    return `<div class="pl-ride is-rail"><span class="pl-sr">${esc(s.aria + later)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
   return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + later + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>${othersHtml(s, i, lang)}`;
 }
 
@@ -165,7 +169,7 @@ function walkRowHtml(min: number, aria: string, lang: Lang, maps: string, gates 
   return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row', gates ? tr(lang, '（需出站再進站）', ', exit and re-enter the gates') : '')}</span>${maps}</div>`;
 }
 
-function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean, still = false): string {
+function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean): string {
   switch (s.kind) {
     case 'place':
       return `<li class="pl-step is-place is-${s.role}${s.you ? ' is-you' : ''}"${
@@ -178,39 +182,38 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
     case 'ride': {
       const c = s.change;
       const style = `--pl-c:${esc(rideColour(s.ride, paletteColor))}`;
-      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang, '', still)}</li>`;
+      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang)}</li>`;
       // A change: the get-off stop, the walk to the next stop (another stop) or one two-colour node (the same stop), then the ride.
       // A change of MRT line inside a station is the same-stop block with the published walking minutes under the station's name.
       const from = `--pl-c0:${esc(c.fromColour || paletteColor(c.fromColor) || '')}`;
+      const head = `<p class="pl-chead">${esc(tr(lang, '在這裡轉乘', 'Change here'))}</p>`;
       if (c.station)
-        return `<li class="pl-step is-change is-same is-station" style="${style};${from}">${rideRowHtml(
+        return `<li class="pl-step is-change is-same is-station" style="${style};${from}">${head}${rideRowHtml(
           s,
           i,
           lang,
           c.walk ? `<span class="pl-cwalk">${walkMarkHtml(c.walk.min, lang, 'row')}</span>` : '',
-          still,
         )}</li>`;
-      return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${
+      return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${head}${
         c.walk
-          ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}</span></div>${walkRowHtml(
+          ? `<div class="pl-step is-place is-alight"><span class="pl-sr">${esc(c.alightAria ?? '')}</span><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}${exitRingHtml(c.alightExit)}</span></div>${walkRowHtml(
               c.walk.min,
               c.walk.aria,
               lang,
               '',
             )}`
           : ''
-      }${rideRowHtml(s, i, lang, '', still)}</li>`;
+      }${rideRowHtml(s, i, lang)}</li>`;
     }
   }
 }
 
 /**
- * A plan's step timeline (the rail of places, walks and rides). `still`: rows open nothing (a trip's detail, where opening a route
- * would leave the trip).
+ * A plan's step timeline (the rail of places, walks and rides).
  */
-export function planStepsHtml(steps: readonly PlanStep[], lang: Lang, ui: PlanSheetUi, still = false): string {
+export function planStepsHtml(steps: readonly PlanStep[], lang: Lang, ui: PlanSheetUi): string {
   const walkOnly = !steps.some(s => s.kind === 'ride');
-  return `<ol class="pl-steps">${steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly, still)).join('')}</ol>`;
+  return `<ol class="pl-steps">${steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly)).join('')}</ol>`;
 }
 
 /** The selected option's steps. */
@@ -311,7 +314,7 @@ function timePanelHtml({ departAt: draft, arrive }: TimeDraft, lang: Lang, ui: P
     : '';
   return `<div class="pl-time-panel" role="group" aria-label="${name}">
 <div class="pl-seg" role="radiogroup">${mode('now', !chosen, tr(lang, '現在出發', 'Leave now'))}${mode('at', chosen && !arrive, tr(lang, '出發時間', 'Leave at'))}${mode('by', chosen && !!arrive, tr(lang, '抵達時間', 'Arrive by'))}</div>
-${days}<button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>`;
+${days}</div>`;
 }
 
 function noticeHtml(v: PlanView, lang: Lang): string {
@@ -349,14 +352,18 @@ function stateHtml(head: string, line: string, buttons: [string, string][], masc
  * At night with no way to go: that, and the first departure that gets there. Its time is a timetable's: the clock mark, and in words for
  * screen readers.
  */
-function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
+function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang, busOnly: boolean, metro: string): string {
   const route = rideNames(f.ride, lang);
   const spoken = tr(
     lang,
     `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車${f.arrive && `，約 ${f.arrive} 到達`}`,
     `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}${f.arrive && `, arriving about ${f.arrive}`}`,
   );
-  return `<div class="pl-state" role="status"><p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')}</p>
+  return `<div class="pl-state" role="status"><p class="pl-state-head">${
+    busOnly
+      ? tr(lang, '這個時間沒有合適的公車', 'No good bus there at this hour')
+      : tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')
+  }</p>${metro && `<p class="pl-state-line">${esc(metro)}</p>`}
 <p class="sr-only">${esc(spoken)}</p>
 <p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} ${othersText(f.ride, 1, lang)} <b>${esc(
     tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
@@ -366,6 +373,50 @@ function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
     leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
   }</button></p></div>`;
 }
+
+/** The metros the app lacks, by city (core/city-gaps): what a plan there says above its options, and where there are none. */
+const METRO_GAP_TEXT: Record<MetroGap, { plan: [string, string]; none: [string, string] }> = {
+  khh: {
+    plan: ['只查公車。高雄捷運和輕軌還沒加入搭巴啦！', "Buses only. Kaohsiung's MRT and light rail aren't in Dabala! yet."],
+    none: ['高雄捷運可能還有車，搭巴啦！還查不到。', "The Kaohsiung MRT may still be running. Dabala! can't check it yet."],
+  },
+  txg: {
+    plan: ['只查公車。台中捷運還沒加入搭巴啦！', "Buses only. Taichung's MRT isn't in Dabala! yet."],
+    none: ['台中捷運可能還有車，搭巴啦！還查不到。', "The Taichung MRT may still be running. Dabala! can't check it yet."],
+  },
+};
+/** No metro runs in the small hours: from 01:00 to 05:30 nothing says that one may. */
+const METRO_DAY_MIN = [5 * 60 + 30, 25 * 60] as const;
+const metroMayRun = (at: number): boolean => {
+  const min = (at - taipeiMidnight(at)) / 60_000;
+  return min >= METRO_DAY_MIN[0] || min < METRO_DAY_MIN[1] - 24 * 60;
+};
+
+/** Above the options: they may be the night's last ways there, and when to leave. '' while not known. */
+function lastWayText(v: PlanView, lang: Lang): string {
+  if (!v.lastStart) return '';
+  const { at, now } = v.lastStart;
+  const min = (at - taipeiMidnight(at)) / 60_000;
+  const night = min >= 18 * 60 || min < 5 * 60;
+  const day = night ? tr(lang, '今晚', 'tonight') : tr(lang, '今天', 'today');
+  const clock = taipeiClock(at);
+  return now
+    ? tr(lang, `這可能是${day}最後的走法，請現在出發。`, `Maybe the last way there ${day}. Leave now.`)
+    : tr(lang, `這可能是${day}最後的走法，請在 ${clock} 前出發。`, `Maybe the last way there ${day}. Leave by ${clock}.`);
+}
+
+/** Above the options: that only buses were looked at, but where one end has a metro the app knows, only which one is missing. */
+const gapText = ({ metro, busOnly }: PlanView['gaps'], lang: Lang): string => {
+  if (!metro) return '';
+  const text = tr(lang, ...METRO_GAP_TEXT[metro].plan);
+  return busOnly ? text : text.replace(/^只查公車。|^Buses only\. /, '');
+};
+
+/** Above the options, or the first departure of the morning. */
+const holidayHtml = (v: PlanView, lang: Lang): string =>
+  v.holidayUnsure
+    ? `<p class="pl-holiday">${tr(lang, '國定假日，部分公車可能減班或停駛。', 'Public holiday: some buses may run less often or not at all.')}</p>`
+    : '';
 
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
@@ -397,7 +448,11 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.rows.length) {
     const why = v.plan?.empty;
     const leaveAt = v.trip.departAt !== null;
-    const m = v.withMetro;
+    const { busOnly, metro: lacks } = v.gaps;
+    const m = v.withMetro && !busOnly;
+    const metro = lacks && metroMayRun(v.trip.departAt ?? ui.now) ? tr(lang, ...METRO_GAP_TEXT[lacks].none) : '';
+    /** A state's line, with the metro the app lacks before it. */
+    const beside = (line: string) => (metro ? `${metro}${lang === 'en' ? ' ' : ''}${line}` : line);
     const far = farYouEnd(v.from, v.to);
     if (far && why === (far === 'from' ? 'noStopsNearOrigin' : 'noStopsNearDestination'))
       return stateHtml(
@@ -432,7 +487,11 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         tr(lang, `${by.replace('抵達', '')}到不了`, `No way to ${by.replace('Arrive', 'arrive')}`),
         soon
           ? tr(lang, '時間太趕，現在出發也可能來不及。', 'Too soon: even leaving now may not get you there in time.')
-          : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
+          : beside(
+              busOnly
+                ? tr(lang, '那之前沒有合適的公車。', 'No suitable bus runs before then.')
+                : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
+            ),
         [
           ['time', tr(lang, '改時間', 'Change time')],
           ['now', tr(lang, '現在出發', 'Leave now')],
@@ -440,13 +499,13 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         true,
       );
     }
-    if (v.first) return firstHtml(v.first, leaveAt, lang);
+    if (v.first) return holidayHtml(v, lang) + firstHtml(v.first, leaveAt, lang, busOnly, metro);
     return leaveAt
       ? stateHtml(
           m
             ? tr(lang, '這個時間找不到可搭的公車或捷運', 'No bus or train found at that time')
             : tr(lang, '這個時間找不到可搭的公車', 'No bus found at that time'),
-          tr(lang, '可能已過末班車或尚未發車。', 'Service may have ended or not started yet.'),
+          beside(tr(lang, '可能已過末班車或尚未發車。', 'Service may have ended or not started yet.')),
           [
             ['time', tr(lang, '改出發時間', 'Change time')],
             ['now', tr(lang, '改回現在', 'Back to now')],
@@ -457,8 +516,8 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           m
             ? tr(lang, '現在找不到可搭的路線', 'No route found right now')
             : tr(lang, '現在找不到可搭的公車路線', 'No bus route found right now'),
-          m
-            ? tr(lang, '可能已過末班車，或需要轉乘 3 次以上。', 'Service may have ended, or it takes 3+ changes.')
+          m || busOnly
+            ? beside(tr(lang, '可能已過末班車，或需要轉乘 3 次以上。', 'Service may have ended, or it takes 3+ changes.'))
             : tr(
                 lang,
                 '可能已過末班車，或需要轉乘 3 次以上（搭巴啦沒有捷運資料）。',
@@ -468,11 +527,12 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           true,
         );
   }
-  return `<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  const gap = gapText(v.gaps, lang);
+  return `${holidayHtml(v, lang)}${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll
-      ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個相近選項`, `${v.hidden} similar ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
+      ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個選項`, `${v.hidden} more ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
       : ''
   }${detailHtml(v, lang, ui)}`;
 }
@@ -482,7 +542,8 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   const destName = v.to?.name ?? (v.trip.to && v.trip.to.kind !== 'you' ? v.trip.to.name : '');
   const canSwap = !!v.trip.from && !!v.trip.to;
   const leaveAt = v.trip.departAt !== null;
-  // The head (從 / 到, ✕, swap) stays put; the time chip, notices and options scroll; Start is pinned below them.
+  // The head (從 / 到, ✕, swap) stays put; the time chip, notices and options scroll; Start is pinned below them, or 完成 in its
+  // place while the time is being set: Start would take the trip planned for the old time.
   return `<div class="pl-panel">
 <h2 id="pl-title" class="pl-sr">${esc(destName ? tr(lang, `到 ${destName} 的路線`, `Routes to ${destName}`) : tr(lang, '規劃路線', 'Plan a trip'))}</h2>
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
@@ -493,8 +554,9 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   }<span class="pl-live-note${v.trip.arrive ? ' is-arrive' : ''}" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel, lang, ui) : ''}
 ${noticeHtml(v, lang)}
-${bodyHtml(v, lang, ui)}
-</div>${actionHtml(v, lang, ui)}
+<p class="pl-lastway" role="status">${esc(v.rows.length && (v.status === 'ready' || v.status === 'live') ? lastWayText(v, lang) : '')}</p>
+${ui.timePanel ? `<div class="pl-stale" inert>${bodyHtml(v, lang, ui)}</div>` : bodyHtml(v, lang, ui)}
+</div>${ui.timePanel ? `<div class="pl-foot"><button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>` : actionHtml(v, lang, ui)}
 </div>`;
 }
 
@@ -519,11 +581,18 @@ export interface PlanSheetActions {
   start(step: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
+/** How long the button there ignores taps when it takes the place of 完成 (Done). */
+const START_AFTER_DONE_MS = 1000;
+/** What stands in its place: Start, or a walk's Open in Maps. */
+const FOLLOW = '.pl-foot :is(.pl-start, .pl-maps)';
+
 export class PlanSheetView {
   private steps: PlanStep[] = [];
   private v: PlanView | null = null;
   private lang: Lang = 'zh-Hant';
   private timePanel: TimeDraft | null = null;
+  /** Since 完成 (Done): when the button in its place counts again. Start comes there, and a second tap there must not start a trip. */
+  private startFrom: number | null = null;
   /** A render was skipped while the time field had focus. */
   private held = false;
   constructor(
@@ -579,7 +648,8 @@ export class PlanSheetView {
       const chosen = (this.timePanel.set ? this.timePanel.departAt : null) ?? this.v?.trip.departAt;
       const at = chosen ?? defaultLeaveAt(now) + (arrive ? 3600_000 : 0);
       this.timePanel = mode === 'now' ? { departAt: null } : { departAt: at, arrive, set: this.timePanel.set };
-      return this.rerender();
+      this.rerender();
+      return this.showClock();
     }
     const day = t.closest<HTMLElement>('.pl-day');
     if (day && this.timePanel?.departAt != null) {
@@ -591,6 +661,7 @@ export class PlanSheetView {
     if (t.closest('.pl-time-done')) {
       const draft = this.timePanel;
       this.timePanel = null;
+      this.startFrom = performance.now() + START_AFTER_DONE_MS;
       a.setDepartAt(draft?.departAt ?? null, !!draft?.arrive);
       this.focus('.pl-time-chip');
       return;
@@ -605,6 +676,14 @@ export class PlanSheetView {
       if (act === 'first') return a.setDepartAt(this.v?.first?.leaveAt ?? null);
       if (act === 'now') return a.setDepartAt(null);
       if (act === 'time') return this.toggleTime(true);
+    }
+    // The button in Done's place (Start, or a walk's Open in Maps). Each tap it ignores starts its second again.
+    if (this.startFrom !== null && t.closest(FOLLOW)) {
+      if (performance.now() < this.startFrom) {
+        this.startFrom = performance.now() + START_AFTER_DONE_MS;
+        return e.preventDefault();
+      }
+      this.startFrom = null;
     }
     const start = t.closest<HTMLElement>('.pl-start');
     if (start?.dataset.step) {
@@ -628,12 +707,29 @@ export class PlanSheetView {
     this.focus(open ? '.pl-seg-btn[aria-checked="true"]' : '.pl-time-chip');
   }
 
+  /** At large text the panel is taller than the list's room: the time itself comes into sight. */
+  private showClock() {
+    const list = this.el.querySelector<HTMLElement>('.pl-scroll');
+    const clock = this.el.querySelector<HTMLElement>('.pl-clock');
+    if (!list || !clock) return;
+    const below = clock.getBoundingClientRect().bottom + 8 - list.getBoundingClientRect().bottom;
+    if (below > 0) list.scrollTop += below;
+  }
+
   private setDraft(ms: number | null) {
     if (ms === null || !this.timePanel) return;
     this.timePanel = { ...this.timePanel, departAt: clampLeaveAt(ms, this.env.now()), set: true };
     this.rerender();
   }
 
+  /** Whether the keyboard's or a screen reader's focus is in the plan. */
+  get focused(): boolean {
+    return this.el.contains(document.activeElement);
+  }
+  /** To the row of one end (從 / 到). */
+  focusEnd(end: 'from' | 'to'): void {
+    this.el.querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
+  }
   private focus(sel: string) {
     const maps = /^@maps:(\d+)$/.exec(sel);
     (maps ? this.el.querySelectorAll<HTMLElement>('.pl-maps')[Number(maps[1])] : this.el.querySelector<HTMLElement>(sel))?.focus();
@@ -655,16 +751,19 @@ export class PlanSheetView {
     this.held = false;
     this.steps = v.steps;
     const restore = inside ? focusKeyOf(active, this.el) : null;
-    // The live note is a live region: keep its node so screen readers announce changes to it, not a new region each render.
-    const liveNote = this.el.querySelector<HTMLElement>('.pl-live-note');
+    // The live note and the "last way" line are live regions: keep their nodes so screen readers announce changes to them, not a new region
+    // each render.
+    const regions = ['.pl-live-note', '.pl-lastway'].map(q => [q, this.el.querySelector<HTMLElement>(q)] as const);
     const scroll = this.el.querySelector<HTMLElement>('.pl-scroll')?.scrollTop ?? 0;
     const reopen = openOthers(this.el);
+    const started = !!this.el.querySelector(FOLLOW);
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
-    const fresh = this.el.querySelector<HTMLElement>('.pl-live-note');
-    if (liveNote && fresh) {
-      if (liveNote.textContent !== fresh.textContent) liveNote.textContent = fresh.textContent;
-      liveNote.className = fresh.className;
-      fresh.replaceWith(liveNote);
+    for (const [q, kept] of regions) {
+      const fresh = this.el.querySelector<HTMLElement>(q);
+      if (!kept || !fresh) continue;
+      if (kept.textContent !== fresh.textContent) kept.textContent = fresh.textContent;
+      kept.className = fresh.className;
+      fresh.replaceWith(kept);
     }
     // The rider's place in the list survives the live pass and a tap on an option.
     const panel = this.el.querySelector<HTMLElement>('.pl-scroll');
@@ -672,6 +771,8 @@ export class PlanSheetView {
     reopen();
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
+    // The new time's trips came in: their Start is as new under the finger as the first.
+    if (this.startFrom !== null && !started && this.el.querySelector(FOLLOW)) this.startFrom = performance.now() + START_AFTER_DONE_MS;
   }
 
   /** Close the time panel without applying it (the sheet left). */

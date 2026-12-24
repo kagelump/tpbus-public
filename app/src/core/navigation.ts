@@ -63,8 +63,9 @@ export interface RouteFrame {
   /** Entry direction keeps the exact original occurrence in reach after switching away (including loops). */
   contextDirection?: Direction;
   /** Opened from search with the rider's position known: where they were. Each direction's nearest stop is found from it
-   *  (core/route-direction `nearestOccurrence`). Never set together with a boarding stop. */
-  near?: { lat: number; lon: number };
+   *  (core/route-direction `nearestOccurrence`). Never set together with a boarding stop.
+   *  From a trip on this bus: where its next stop is, and which one it is (`next`). */
+  near?: { lat: number; lon: number; next?: { direction: Direction; occurrence: number } };
   /** Index into the current direction's displayed sequence (no occurrence identity for old cached indexes). */
   selectedOccurrence: number | null;
   /** Source stop id at the selected occurrence, used to keep or clear the selection across an index refresh. */
@@ -230,7 +231,18 @@ export function replaceCurrent(state: NavigationState, next: NavigationFrame): N
 
 /** Take the screens of a trip that another one replaced out of the history: Back would show its old plan. */
 export function dropTrip(state: NavigationState, trip: number): NavigationState {
-  return { current: state.current, stack: state.stack.filter(f => f.kind !== 'plan' || f.trip !== trip) };
+  const stack: NavigationFrame[] = [];
+  for (const f of state.stack) {
+    if (f.kind === 'plan' && f.trip === trip) continue;
+    // Two visits of one screen with the trip between them are one now: the later look of it, and the way out of the earlier.
+    const under = stack.at(-1);
+    if (under && frameKey(under) === frameKey(f))
+      stack[stack.length - 1] = f.kind === 'route' && under.kind === 'route' ? { ...f, origin: under.origin } : f;
+    else stack.push(f);
+  }
+  const top = stack.at(-1);
+  if (top && frameKey(top) === frameKey(state.current)) stack.pop();
+  return { current: state.current, stack };
 }
 
 /** Mutate the current destination in place, e.g. a direction toggle, detent, scroll or camera. No history. */

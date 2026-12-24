@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // features/trip model and view (Ryan's v2 active-trip design, 2026-12-11): only "now", badges and times, no sentences.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { BusRow } from '../src/core/trip/buses';
 import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
@@ -9,7 +9,7 @@ import type { StaticIndex } from '../src/core/types';
 import type { RideLeft } from '../src/core/trip/ride-left';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView, type TripView } from '../src/features/trip/model';
-import { TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
+import { rideNews, TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
 import { rideSpoken, type PlanStep } from '../src/features/plan/model';
 import type { PlanSheetUi } from '../src/features/plan/view';
 
@@ -153,6 +153,24 @@ describe('tripView', () => {
     expect(tripSheetHtml(tripView(riding, [], INDEX, 'en', { left: seen }), 'en')).toContain('<li class="is-more"></li>');
   });
 
+  it('riding a bus that nobody has named, its number opens the route at the next stop by the count shown', () => {
+    const legs = base.itinerary.legs.map(l => (l.kind === 'bus' && l.routeId === 'tpe:R1' ? { ...l, boarding: 2, alighting: 8 } : l));
+    const riding: TripState = { ...base, stage: 'ride', itinerary: { ...base.itinerary, legs }, onBus: unknownBus, reached: null };
+    // Row 6 is a point the bus only drives past: nobody gets off there, and it is not counted.
+    const rows = Array.from({ length: 9 }, (_, i) => ({ name: i === 6 ? '國道3號42Km(虛擬站不停靠)' : `S${i}` }));
+    const index = { ...INDEX, sequences: { 'tpe:R1:0': rows } } as unknown as StaticIndex;
+    const opens = (stops: number, over: Partial<TripState> = {}) => {
+      const left = { stops, stopsAbout: true, minutes: 9, minutesAbout: true };
+      const { now } = tripView({ ...riding, ...over }, [], index, 'en', { left, awaited: true });
+      if (now.kind !== 'ride') throw new Error(now.kind);
+      return now.badge?.open?.occurrence;
+    };
+    expect([5, 4, 3, 2, 1, 0].map(n => opens(n))).toEqual([3, 4, 5, 7, 8, 8]);
+    expect(opens(9)).toBe(3);
+    const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+    expect(opens(3, { onBus, reached: 4 })).toBe(5);
+  });
+
   it('an old time says its age, one on its way that it is, and a bus that left without the rider is named', () => {
     const rows: BusRow[] = [
       { ...ROWS[0]!, time: { kind: 'old', min: 15, ageMin: 5 } },
@@ -160,7 +178,11 @@ describe('tripView', () => {
     ];
     const html = (lang: 'en' | 'zh-Hant') =>
       tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound · next stop B' }), lang);
-    const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const text = (h: string) =>
+      h
+        .replace(/&nbsp;|›/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ');
     expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
     expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
     expect(html('en')).not.toContain('tp-live');
@@ -177,6 +199,94 @@ describe('tripView', () => {
     if (v.now.kind !== 'getOff') throw new Error(v.now.kind);
     expect(v.now.title).toBe('下一站下車');
     expect(v.now.strip.at(-1)).toBe('getOff');
+  });
+
+  describe('past the get-off stop', () => {
+    const index = {
+      ...INDEX,
+      locations: { ...INDEX.locations, 'tpe:N': { id: 'tpe:N', name: '台泥大樓', address: '', bearing: '', lat: 25.034, lon: 121.5 } },
+      sequences: { 'tpe:R1:0': Array.from({ length: 11 }, () => ({ locationId: 'tpe:N', name: '台泥大樓' })) },
+    } as unknown as StaticIndex;
+    const show = (past: TripState['past'], lang: 'en' | 'zh-Hant', lat = 25.0318) => {
+      const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+      const last = { lat, lon: 121.5, at: T, accuracy: 8 };
+      const s: TripState = { ...base, stage: 'getOff', onBus, reached: 8, past: past!, last };
+      const v = tripView(s, [], index, lang, { alert: { on: true, text: 'We’ll alert you before your stop' } });
+      if (v.now.kind !== 'getOff') throw new Error(v.now.kind);
+      const html = tripSheetHtml(v, lang);
+      expect(html).toContain('data-act="again"');
+      expect([v.arrive, v.alert ?? null, v.now.strip]).toEqual(['', null, ['passed', 'getOff', 'here']]);
+      expect(html.indexOf('is-past">' + v.now.past!.note)).toBeLessThan(html.indexOf('data-act="again"'));
+      return [
+        v.now.title,
+        v.now.past!.note.replace(/\u00a0/g, ' '),
+        tripAwayHtml(v, lang).match(/tp-msg">([^<]*)/)![1],
+        html.match(/tp-again"[^>]*>([^<]*)/)![1],
+      ];
+    };
+    it('for sure: where to get off, and the walk back', () => {
+      const next = { pos: 9, backM: 600 };
+      expect(show({ sure: true, next }, 'zh-Hant')).toEqual([
+        '已過站：信義敦化路口',
+        '請在下一站「台泥大樓」下車，走回去約 10 分。',
+        '已過站，請在下一站下車',
+        '規劃回去的路',
+      ]);
+      expect(show({ sure: true, next }, 'en')).toEqual([
+        'You’ve passed 信義敦化路口',
+        'Get off at the next stop, 台泥大樓. About 10 min walk back.',
+        'Passed your stop, get off at the next one',
+        'Plan the way back',
+      ]);
+    });
+    it('too far to walk back, or no stop left', () => {
+      const far = { pos: 9, backM: 1800 };
+      expect(show({ sure: true, next: far }, 'zh-Hant')[1]).toBe('請在下一站「台泥大樓」下車，離「信義敦化路口」約 1.8 公里。');
+      expect(show({ sure: true, next: far }, 'en')[1]).toBe('Get off at the next stop, 台泥大樓. About 1.8 km from 信義敦化路口.');
+      expect(show({ sure: true, next: null }, 'en')[1]).toBe('Get off as soon as you can.');
+      expect(show({ sure: true }, 'en')[1]).toBe('Get off at the next stop.');
+    });
+    it('said once, not again as the distance back changes', () => {
+      const news = (lat: number) =>
+        rideNews(
+          tripView({ ...base, stage: 'getOff', past: { sure: false }, last: { lat, lon: 121.5, at: T } } as TripState, [], index, 'en', {}),
+        );
+      expect(news(25.0318)).toBe('You’re past your stop · Still on the bus? Get off at the next stop.');
+      expect(news(25.028)).toBe(news(25.0318));
+    });
+    it('one position beyond it: neither "next stop" nor "passed" until the next', () => {
+      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400, since: T, from: 400 } } as TripState;
+      const v = tripView(s, [], index, 'en', { alert: { on: true, text: 'x' } });
+      expect(v.now).toMatchObject({ title: 'Checking where you are…', strip: [] });
+      expect(v.alert ?? null).toBeNull();
+    });
+    it('and none that tells for 20 s: it may be passed, never "next stop"', () => {
+      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400, since: T, from: 400 } } as TripState;
+      const at = (state: TripState, lang: 'en' | 'zh-Hant') => tripView(state, [], index, lang, { now: T + 21_000 }).now;
+      expect(at(s, 'en')).toMatchObject({
+        title: 'You may have passed your stop',
+        past: { note: 'Get off at 信義敦化路口, or at the next stop if it has gone by.' },
+      });
+      expect(at(s, 'zh-Hant')).toMatchObject({
+        title: '可能已過站',
+        past: { note: '請在「信義敦化路口」下車；若已過站，請在下一站下車。' },
+      });
+      expect(at({ ...s, beyond: { ...s.beyond!, end: true } }, 'en')).toMatchObject({
+        past: { note: 'Get off at 信義敦化路口, or as soon as you can if it has gone by.' },
+      });
+    });
+    it('on the bus or on foot, nobody knows: words true of both', () => {
+      expect(show({ sure: false }, 'en')).toEqual([
+        'You’re past your stop',
+        'Still on the bus? Get off at the next stop. About 200 m back to 信義敦化路口.',
+        'You’re past your stop',
+        'Plan the way back',
+      ]);
+      expect(show({ sure: false }, 'zh-Hant').slice(0, 2)).toEqual([
+        '已過下車站',
+        '還在車上的話，請在下一站下車。走回「信義敦化路口」約 200 公尺。',
+      ]);
+    });
   });
 
   it('distances are approximate', () => {
@@ -260,14 +370,14 @@ describe('armed trip (trip detail)', () => {
     if (denied.now.kind !== 'armed') throw new Error(denied.now.kind);
     expect([denied.now.status, denied.now.action]).toEqual(['Allow location in Settings for guidance', 'settings']);
   });
-  it('HTML: the status, Start now, the first stop, and the plan timeline whose rows open nothing', () => {
+  it('HTML: the status, Start now, the first stop, and the plan timeline whose bus rows open the route', () => {
     const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps: STEPS }), 'en', UI);
     expect(html).toContain('<p class="tp-status">Guidance starts when you reach');
     expect(html).toContain('data-act="now"');
     expect(html).toContain('<span>Start now</span>');
     expect(html).toContain('class="pl-steps"');
-    expect(html).toContain('class="pl-ride is-still"');
-    expect(html).not.toContain('<button type="button" class="pl-ride"');
+    expect(html).toContain('<button type="button" class="pl-ride"');
+    expect(html).toContain('data-route="tpe:R1|0|2|"');
     // Only "now" is announced; the timeline is reading matter.
     expect(html.indexOf('aria-live')).toBeLessThan(html.indexOf('tp-steps'));
   });
@@ -290,16 +400,50 @@ describe('armed trip (trip detail)', () => {
     });
     const said = (rows: BusRow[]) => {
       const html = tripSheetHtml(tripView(armed, rows, INDEX, 'en', { now: T, steps }), 'en', UI);
-      return /is-still"><span class="pl-sr">([^<]*)/.exec(html)![1]!;
+      return /class="pl-ride" data-step="\d+" aria-label="([^"]*) Open the route"/.exec(html)![1]!;
     };
     // The time is in "now" above.
     expect(said(ROWS)).toMatch(/^Take [^,]*, board at A\.$/);
     expect(said([])).toMatch(/^Take [^,]*, about 13:00 by the timetable, you might miss it, board at A\.$/);
   });
+  it('a route number opens its route: at the boarding stop, or on board at the next stop', () => {
+    const v = tripView(base, ROWS, INDEX, 'en');
+    if (v.now.kind !== 'wait') throw new Error(v.now.kind);
+    expect(v.now.rows.map(r => r.badge.open)).toEqual([
+      { routeId: 'tpe:R1', direction: 0, occurrence: 2 },
+      { routeId: 'tpe:R2', direction: 0, occurrence: 0 },
+      { routeId: 'tpe:R2', direction: 1, occurrence: 0 },
+    ]);
+    const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+    const at = (reached: number | null) => {
+      const r = tripView({ ...base, stage: 'ride', onBus, reached }, [], INDEX, 'en');
+      if (r.now.kind !== 'ride') throw new Error(r.now.kind);
+      return r.now.badge?.open;
+    };
+    expect(at(null)).toEqual({ routeId: 'tpe:R1', direction: 0, occurrence: 3, aboard: true });
+    expect(at(6)?.occurrence).toBe(7);
+    expect(at(8)?.occurrence).toBe(8);
+  });
   it('tags the last bus on its waiting row, and says it', () => {
     const html = tripSheetHtml(tripView(base, [{ ...ROWS[0]!, last: true }, ...ROWS.slice(1)], INDEX, 'en'), 'en', UI);
     expect(html.match(/class="last-bus"/g)).toHaveLength(1);
     expect(html).toMatch(/aria-label="[^"]*, last bus"/);
+  });
+  it("the last bus by its hours: said under the trip's own row while that has no time, and then not again on the timeline", () => {
+    const closing = { at: T - 60_000, gone: false };
+    const itinerary: Itinerary = { ...IT, legs: IT.legs.map(l => (l.kind === 'bus' ? { ...l, closing } : l)) };
+    const steps = STEPS.map(s => (s.kind === 'ride' ? { ...s, closing: 'step says so' } : s)) as PlanStep[];
+    const html = (time: BusRow['time'], now = T) =>
+      tripSheetHtml(tripView({ ...base, itinerary }, [{ ...ROWS[0]!, time }, ROWS[2]!], INDEX, 'en', { now, steps }), 'en', UI);
+    const gone = html({ kind: 'none' });
+    expect(gone.match(/is-closing" aria-hidden="true">Last bus was due to leave at \d\d:\d\d\. It may have passed\.</g)).toHaveLength(1);
+    expect(gone).toMatch(/aria-label="[^"]*It may have passed\./);
+    expect(gone).not.toContain('step says so');
+    const before = html({ kind: 'every', min: 12 }, T - 120_000);
+    expect(before).toMatch(/Last bus leaves at \d\d:\d\d\.</);
+    expect(before).not.toContain('It may have passed');
+    // A live time: one is coming.
+    expect(html({ kind: 'live', min: 6 })).not.toMatch(/is-closing|step says so/);
   });
   it('the first ride\'s times show once: in "now", not again on the timeline', () => {
     const steps: PlanStep[] = STEPS.map(s =>
@@ -492,6 +636,52 @@ describe('the pill over another screen', () => {
     const t = setup();
     t.view.away(trip({ kind: 'missed', title: 'Last bus has left' }, { arrive: '' }), 'en');
     expect(t.said()).toBe('');
+  });
+  it('over a plan, leaves out the station of a last train, on screen and aloud', () => {
+    const t = setup();
+    const v = trip({}, { arrive: '', late: 'The last train from Ximen has left', lateShort: 'A last train has left' });
+    t.view.away(trip({}), 'en', false, true);
+    t.view.away(v, 'en', false, true);
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('Your trip: a last train has left');
+    expect(t.said()).toBe('Your trip: a last train has left');
+    t.view.away(v, 'en');
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('The last train from Ximen has left');
+    // Nor does the largest text leave room for it, over any screen.
+    document.documentElement.dataset.text = 'xl';
+    t.view.away(v, 'en');
+    delete document.documentElement.dataset.text;
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('A last train has left');
+  });
+  it('goes while a sheet leaves less of it in view than a tap target, its focus to the sheet, and comes back', () => {
+    const t = setup();
+    let resized = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(f: () => void) {
+          resized = f;
+        }
+        observe() {}
+      },
+    );
+    const [over, bar] = [document.createElement('div'), document.createElement('div')];
+    over.innerHTML = '<button></button>';
+    document.body.append(over);
+    t.view.keepClearOf(over, bar);
+    t.view.away(trip({}), 'en');
+    const box = (top: number, height: number) => () => ({ top, height, bottom: top + height, left: 0, right: 300 }) as DOMRect;
+    t.button().getBoundingClientRect = box(180, 128);
+    const covered = (top: number) => {
+      over.getBoundingClientRect = box(top, 400);
+      resized();
+      return t.pill.classList.contains('is-covered');
+    };
+    expect([284, 224].map(covered)).toEqual([false, false]);
+    t.button().focus();
+    expect(covered(223)).toBe(true);
+    expect(document.activeElement).toBe(over.firstElementChild);
+    expect(covered(284)).toBe(false);
+    vi.unstubAllGlobals();
   });
   it('gives way to the trip’s own pill, with its ✕', () => {
     const t = setup();

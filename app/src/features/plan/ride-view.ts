@@ -54,6 +54,8 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): stri
         : '';
     case 'last':
       return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${esc(tr(lang, `末班 ${w.clock}`, `last ${w.clock}`))}</span>`;
+    case 'lastBus':
+      return `<span class="pl-rwhen is-est is-last${w.soon ? ' is-soon' : ''}">${w.every && size === 'row' ? esc(tr(lang, `每 ${w.every} 分 · `, `every ${w.every} min · `)) : ''}${esc(tr(lang, `末班約 ${w.clock}`, `last ~${w.clock}`))}</span>`;
     case 'sched':
       // By the timetable, on the first ride: about how many minutes, with the clock mark every timetable time has (no live dot).
       return `<span class="pl-rwhen ${w.tight ? 'is-tight' : 'is-est'}">${w.tight ? ICON.run : ''}${esc(

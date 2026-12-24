@@ -21,7 +21,20 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
 export interface NoResults {
   q: string;
   loading?: boolean;
+  /** Places and addresses cannot be searched where the map is, though ones elsewhere may match (core/city-gaps). */
+  noPlaces?: boolean;
 }
+/** Where places can be searched, and the next thing to try (the planner's place picker). */
+export const placesOnlyIn = (lang: Lang) =>
+  tr(lang, '地點和地址目前只能搜尋台北市、新北市。', 'Places and addresses can be searched only in Taipei and New Taipei so far. ');
+/** Under some results, where places cannot be searched. */
+export const noPlacesLine = (lang: Lang) => tr(lang, '這裡還不能搜尋地點和地址', "Places and addresses can't be searched here yet");
+export const noPlacesRowHtml = (lang: Lang) => `<li class="none">${esc(noPlacesLine(lang))}</li>`;
+/** Under none: what to try instead. */
+const tryLine = ({ noPlaces }: NoResults, lang: Lang) =>
+  noPlaces
+    ? placesOnlyIn(lang) + tr(lang, '請試試站名，或在地圖上長按選位置。', 'Try a stop name, or press and hold the map to pick a spot.')
+    : tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.');
 const noResultsLine = ({ q, loading }: NoResults, lang: Lang) =>
   loading ? tr(lang, '其他縣市的路線還在載入…', 'Other cities are still loading…') : tr(lang, `找不到「${q}」`, `No results for "${q}"`);
 
@@ -32,8 +45,10 @@ export function searchResultsStatus(
   stations = 0,
   none: NoResults = { q: '' },
 ): string {
-  if (!hits.length && !places && !stations) return noResultsLine(none, lang);
-  const more = none.loading ? tr(lang, '。', '. ') + noResultsLine(none, lang) : '';
+  const also = (line: string) => tr(lang, '。', '. ') + line;
+  if (!hits.length && !places && !stations)
+    return noResultsLine(none, lang) + (none.noPlaces && !none.loading ? also(tryLine(none, lang)) : '');
+  const more = none.loading ? also(noResultsLine(none, lang)) : none.noPlaces ? also(noPlacesLine(lang)) : '';
   if (places || stations) {
     const n = (k: number, zh: string, en: string) => tr(lang, `${k} 個${zh}`, `${k} ${en}${k === 1 ? '' : 's'}`);
     const parts = [
@@ -75,7 +90,7 @@ export function renderSearchResultsHtml(
   { among = [], places = '', credit = '', directions = null }: ResultExtras = {},
 ): string {
   if (!hits.length)
-    return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.')}</small>`}</li>`;
+    return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${esc(tryLine(none, lang))}</small>`}</li>`;
   let walked = false;
   const rows = hits.map((h, i) => {
     const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
@@ -87,6 +102,7 @@ export function renderSearchResultsHtml(
   for (const g of [...among].reverse()) rows.splice(g.at, 0, g.html);
   const note = walked ? tr(lang, '。', '. ') + walkNote(lang) : '';
   // Some matched, but a city still loading may hold more (and better) ones.
-  const more = none.loading ? `<li class="none">${esc(noResultsLine(none, lang))}</li>` : '';
+  const line = none.loading ? noResultsLine(none, lang) : none.noPlaces ? noPlacesLine(lang) : '';
+  const more = line && `<li class="none">${esc(line)}</li>`;
   return rows.join('') + more + places + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>` + credit;
 }

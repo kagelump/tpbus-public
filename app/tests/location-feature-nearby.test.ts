@@ -119,7 +119,7 @@ function setup(over: Partial<NearbyDeps> = {}) {
     supported: () => true,
     request: purpose => (calls.push(`request ${purpose}`), new Promise((ok, fail) => (answer = { ok, fail }))),
     find: () => res({ items: [item] }),
-    loading: () => false,
+    loading: () => null,
     afterData: () => false,
     inRoute: () => false,
     leave: () => calls.push('leave'),
@@ -196,20 +196,25 @@ describe('NearbyController', () => {
 
   it('while the stops here load, the map goes to you and nobody says there are none; abroad it stays', async () => {
     let status: NearbyResult['status'] = 'none'; // a coach stop 4.7 km away is loaded
-    let loading = true;
+    let loading: 'loading' | 'failed' | null = 'loading';
     const { ctl, calls, answer } = setup({ find: () => res({ status, nearestIndexedM: 4_700 }), loading: () => loading });
     ctl.locate();
     answer().ok(fix({ lat: 22.6874, lon: 120.3075 })); // Zuoying, Kaohsiung
     await flush();
     expect(calls).toContain('centre 22.6874,120.3075');
     expect(calls.at(-1)).toBe('say Map moved to your location. Loading stops…');
-    loading = false; // all here, and none near
+    loading = 'failed';
+    ctl.locate();
+    answer().ok(fix({ lat: 22.6874, lon: 120.3075 }));
+    await flush();
+    expect(calls.at(-1)).toBe("say Map moved to your location. Some stops here couldn't be loaded");
+    loading = null; // all here, and none near
     ctl.locate();
     answer().ok(fix({ lat: 23.47, lon: 120.9575 })); // Yushan
     await flush();
     expect(calls.at(-1)).toMatch(/^say Map moved to your location\. No boarding sides/);
     calls.length = 0;
-    [status, loading] = ['outside', true];
+    [status, loading] = ['outside', 'loading'];
     ctl.locate();
     answer().ok(fix({ lat: 35.68, lon: 139.77 })); // Tokyo
     await flush();

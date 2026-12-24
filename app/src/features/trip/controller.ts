@@ -42,7 +42,9 @@ import {
   type BusRow,
   type FeedWord,
 } from '../../core/trip/buses';
+import { DepartureWatch } from '../../core/trip/departure';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
+import { PAST } from '../../core/trip/past';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
   ARMED_EXPIRE_MS,
@@ -51,6 +53,7 @@ import {
   armedReady,
   armTrip,
   currentBus,
+  maybePast,
   startTrip,
   street,
   tripAboard,
@@ -100,6 +103,8 @@ export interface TripControllerDeps {
   presence?: Pick<Presence, 'hidden' | 'subscribe'>;
   /** The cities whose bus feed the trip wants changed. */
   feedsChanged?(): void;
+  /** The rider has been carried past their stop, for sure, with the app on screen. */
+  carriedPast?(): void;
   /** The trip ended by itself (arrived and closed). */
   ended?(): void;
   /** Where the planner has the rider (features/plan/here): `none` says location is off or not allowed (`denied`). */
@@ -175,6 +180,8 @@ export class TripController {
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
   private walkNow = new WalkNow();
+  /** The trip's own bus: when to set out for it, or that it may be missed or gone. */
+  private readonly departure = new DepartureWatch();
   /** The get-off alert the trip sets for its rides (features/trip/alert), when wired. */
   alert?: {
     view(s: TripState, lang: Lang): TripAlertView | null;
@@ -225,6 +232,7 @@ export class TripController {
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
     this.walkNow = new WalkNow();
+    this.departure.clear();
     this.wokeAt = 0;
     this.polledAt = this.d.now();
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
@@ -385,9 +393,10 @@ export class TripController {
     const prev = this.state;
     const next = this.alert?.follow(to, prev) ?? to;
     this.state = next;
+    if (next.past?.sure && !prev?.past?.sure && !this.d.presence?.hidden()) this.d.carriedPast?.();
     // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
     if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
-      this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone;
+      this.state = { ...next, awaited: (this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone) };
     if (prev?.stage !== next.stage && next.stage === 'arrived') {
       this.cancelClose = this.d.after(ARRIVED_CLOSE_MS, () => {
         this.end();
@@ -489,6 +498,10 @@ export class TripController {
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
+    // One that was seen at the stop has words of its own, and so has a feed that says none is coming.
+    const seen = !!this.hold || now - this.leftAt < HOLD.ms || !!this.noneServed();
+    if (seen) this.departure.clear();
+    const departure = shown && !seen ? this.departure.of(shown, currentBus(shown), this.rows, now, !this.d.presence?.hidden()) : null;
     const ride = shown && (shown.stage === 'ride' || shown.stage === 'getOff') ? currentBus(shown) : null;
     const waitsFor = shown && (shown.stage === 'walk' || shown.stage === 'wait') ? currentBus(shown) : null;
     this.s.set(
@@ -504,6 +517,8 @@ export class TripController {
             left: ride && this.left(ride, shown, now, alertMs),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
+            checking: !!shown && this.unplaced(shown),
+            departure,
             missed: this.walkNow.missed,
             wasDue: this.wasDue,
             late: this.noBusAt !== null && this.endedLate,
@@ -563,7 +578,9 @@ export class TripController {
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
       if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
-      if (s && s.stage !== 'arrived') this.later(run);
+      // "Checking where you are…" ends on time, with no position to end it.
+      const doubt = s && maybePast(s, now) === 'checking' ? s.beyond!.since + PAST.waitMs - now + 1 : ARRIVALS_POLL_MS;
+      if (s && s.stage !== 'arrived') this.later(run, Math.min(ARRIVALS_POLL_MS, doubt));
       return;
     }
     const asked = this.stopKey;
@@ -599,6 +616,11 @@ export class TripController {
     this.later(run, wait);
   }
 
+  /** Before boarding, just unlocked where a bus may have taken the rider: the next positions tell. */
+  private unplaced(s: TripState): boolean {
+    return (s.stage === 'walk' || s.stage === 'wait') && s.unplaced != null && this.d.now() - this.wokeAt < WAKE_MS;
+  }
+
   /**
    * Before boarding: the trip the rider picked, from here now, with fresh times. Never another way, however much sooner: they passed that
    * one over, or would not know. Only its first route at another stop, when that is clearly sooner or the trip's own is out of reach.
@@ -609,6 +631,8 @@ export class TripController {
     const leg = s && currentBus(s);
     if (!s || !here || !leg || !(s.stage === 'walk' || s.stage === 'wait')) return;
     const now = this.d.now();
+    // Just unlocked where the bus may have taken the rider: the next positions tell. From there, the plan would be another one.
+    if (this.unplaced(s)) return;
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
     const isRide = (l: Leg): l is RideLeg => l.kind !== 'walk';

@@ -76,6 +76,67 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
   });
 }
 
+describe('a public holiday', () => {
+  it('is said of a plan by frequencies, and not the day before', async () => {
+    const on = async (t: number) => {
+      const c = controller({ online: () => false }, { now: t });
+      await c.start(TRIP);
+      expect(c.view.get().rows.length).toBeGreaterThan(0);
+      return c.view.get().holidayUnsure;
+    };
+    expect(await on(Date.UTC(2026, 11, 25, 2, 0))).toBe(true);
+    expect(await on(Date.UTC(2026, 11, 24, 2, 0))).toBe(false);
+  });
+  it("goes by the ride's own day for the first bus of a holiday morning", async () => {
+    const eve = Date.UTC(2026, 11, 24, 15, 30); // Thursday 23:30 in Taipei
+    const said = async (tonight: 'weekly' | 'operator-plan', morning: 'weekly' | 'operator-plan') => {
+      const idx = { ...index(), routeIdByPath: { 'tpe:P1': 'tpe:R' } };
+      const items = ['05:30', '22:00'].map(time => ({ kind: 'departure' as const, time, last: false }));
+      const days = (source: 'weekly' | 'operator-plan'): CityDays => ({ tpe: new Map([[1, [{ source, items }]]]) });
+      const c = controller(
+        {
+          index: () => idx,
+          online: () => false,
+          departures: async ({ at }) => days(at < Date.UTC(2026, 11, 24, 16) ? tonight : morning),
+        },
+        { now: eve },
+      );
+      await c.start(TRIP);
+      await vi.waitFor(() => expect(c.view.get().first).not.toBeNull());
+      return c.view.get().holidayUnsure;
+    };
+    expect(await said('operator-plan', 'weekly')).toBe(true);
+    expect(await said('weekly', 'operator-plan')).toBe(false);
+  });
+});
+
+describe('the last way there', () => {
+  /** Leaving at `T0` + `min`, with the route's last bus 25 minutes after `T0`. */
+  const ending = (clock: { now: number }) => {
+    const idx = index();
+    idx.routes['tpe:R']!.service = { 0: { ...ALL_DAY, last: '10:25' } };
+    return controller({ index: () => idx, online: () => false }, clock);
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('stays on screen, and turns from "leave by" to "leave now" when that time comes', async () => {
+    const clock = { now: T0 };
+    const c = ending(clock);
+    void c.start(TRIP);
+    await vi.advanceTimersByTimeAsync(2000);
+    const { lastStart } = c.view.get();
+    expect(lastStart).toMatchObject({ now: false });
+    expect(lastStart!.at).toBeGreaterThan(T0);
+    clock.now = lastStart!.at;
+    await vi.advanceTimersByTimeAsync(lastStart!.at - T0);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+    clock.now += 10 * 60_000;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+  });
+});
+
 /**
  * Another city, no headways and no timetables: route 79 A→C, then 305 C→E, the only way there; and routes nobody would ride from A
  * (`idle` of them, off the other way).
@@ -1090,7 +1151,52 @@ describe('planSheetHtml', () => {
     steps: [],
     fareSummary: null,
     withMetro: false,
+    gaps: { metro: null, busOnly: false },
+    holidayUnsure: false,
+    lastStart: null,
   };
+  it('says above the options that they may be the last ways there, and when to leave', () => {
+    const at = Date.parse('2026-12-24T23:49:30+08:00');
+    const ready = { ...base, status: 'ready' as const, rows: [ROW] };
+    const html = (now: boolean, lang: 'en' | 'zh-Hant', ms = at) => planSheetHtml({ ...ready, lastStart: { at: ms, now } }, lang, UI);
+    expect(html(true, 'en')).toContain('Maybe the last way there tonight. Leave now.</p>');
+    expect(html(true, 'zh-Hant')).toContain('這可能是今晚最後的走法，請現在出發。');
+    expect(html(false, 'en')).toContain('Maybe the last way there tonight. Leave by 23:49.');
+    expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這可能是今天最後的走法，請在 15:49 前出發。');
+    expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
+  });
+  it('says above the options that buses may differ on a public holiday', () => {
+    const v = { ...base, status: 'ready' as const, rows: [ROW], holidayUnsure: true };
+    expect(planSheetHtml(v, 'en', UI)).toMatch(/Public holiday: some buses may run less often or not at all\.<\/p><ol class="pl-options"/);
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('國定假日，部分公車可能減班或停駛。');
+    expect(planSheetHtml({ ...v, holidayUnsure: false }, 'en', UI)).not.toContain('holiday');
+    const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
+    const night = planSheetHtml({ ...v, rows: [], plan: { itineraries: [], empty: 'noRoute' }, first }, 'en', UI);
+    expect(night).toContain('Public holiday');
+  });
+  it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
+    const gaps = { metro: 'khh' as const, busOnly: true };
+    const at = (hhmm: string) => ({ ...UI, now: Date.parse(`2026-12-09T${hhmm}:00+08:00`) });
+    const ready = { ...base, status: 'ready' as const, withMetro: true, gaps };
+    const row = { ...ROW, closingText: '92 末班 22:45 發車，可能已經過站' };
+    const some = planSheetHtml({ ...ready, rows: [row] }, 'zh-Hant', UI);
+    expect(some).toMatch(/只查公車。高雄捷運和輕軌還沒加入搭巴啦！<\/p><ol class="pl-options"/);
+    expect(some).toContain('可能已經過站</span></button>');
+    // From or to a city whose metro was looked at too, only what is missing.
+    const mixed = planSheetHtml({ ...ready, gaps: { metro: 'khh', busOnly: false }, rows: [row] }, 'en', UI);
+    expect(mixed).toMatch(/<p class="pl-gap">Kaohsiung's MRT/);
+    expect(mixed).not.toContain('Buses only');
+    const empty: PlanView = { ...ready, plan: { itineraries: [], empty: 'noRoute' } };
+    expect(planSheetHtml(empty, 'en', at('23:33'))).toMatch(/No bus route found.*The Kaohsiung MRT may still be running/s);
+    // In the small hours no metro runs.
+    expect(planSheetHtml(empty, 'en', at('03:00'))).not.toContain('MRT');
+    const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
+    const night = planSheetHtml({ ...empty, first }, 'en', at('23:33'));
+    expect(night).toMatch(/No good bus there at this hour<\/p><p class="pl-state-line">The Kaohsiung MRT may still/);
+    const taipei = planSheetHtml({ ...empty, first, gaps: { metro: null, busOnly: false } }, 'en', at('23:33'));
+    expect(taipei).toContain('No good way there at this hour');
+    expect(taipei).not.toContain('Kaohsiung');
+  });
   it('shows the from / to box, swap and the time chip, and that it is planning', () => {
     const html = planSheetHtml(base, 'zh-Hant', UI);
     expect(html).toMatch(/data-end="from"[^>]*aria-label="出發地：你的位置，按兩下更改"/);
@@ -1292,6 +1398,40 @@ describe('planSheetHtml', () => {
     expect(none).toContain('Too soon: even leaving now may not get you there in time.');
     expect(none).toContain('data-act="now"');
   });
+  it('does not start a trip on a second tap on Done, whose place Start takes', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const el = document.createElement('div');
+    const start = vi.fn();
+    const view = new PlanSheetView(el, { start, setDepartAt: () => {} } as Partial<PlanSheetActions> as PlanSheetActions, {
+      maps: () => UI.maps,
+      now: () => T0,
+    });
+    const tap = (sel: string) => el.querySelector<HTMLElement>(sel)?.click();
+    const ready = c.view.get();
+    view.render(ready, 'en');
+    tap('.pl-time-chip');
+    expect(el.querySelector('.pl-stale')!.hasAttribute('inert')).toBe(true); // the old time's options
+    tap('.pl-time-done');
+    view.render(ready, 'en');
+    tap('.pl-start');
+    vi.advanceTimersByTime(1500);
+    view.render({ ...ready, status: 'loading' }, 'en');
+    view.render(ready, 'en'); // the new time's trips
+    tap('.pl-start');
+    expect(start).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(900);
+    tap('.pl-start'); // tapping on and on
+    vi.advanceTimersByTime(900);
+    tap('.pl-start');
+    expect(start).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1100);
+    tap('.pl-start');
+    expect(start).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it('sets when to leave or when to be there in the time panel, keeping a time the rider chose between the two', async () => {
     const c = controller();
     await c.start(TRIP);
@@ -1309,6 +1449,8 @@ describe('planSheetHtml', () => {
     const tap = (sel: string) => el.querySelector<HTMLElement>(sel)!.click();
     tap('.pl-time-chip');
     expect([...el.querySelectorAll('.pl-seg-btn')].map(b => b.textContent)).toEqual(['Leave now', 'Leave at', 'Arrive by']);
+    // Done takes Start's place at the sheet's bottom, in sight whatever the panel's height.
+    expect([...el.querySelectorAll('.pl-foot button')].map(b => b.className)).toEqual(['pl-time-done']);
     tap('[data-mode="by"]');
     expect(el.querySelector('.pl-time-input')!.getAttribute('aria-label')).toBe('Arrival time');
     tap('[data-shift="15"]');
@@ -1394,8 +1536,8 @@ describe('planSheetHtml', () => {
   });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
-    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個相近選項');
-    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('相近選項');
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個選項');
+    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('另有');
   });
   it('escapes the place name', () => {
     expect(planSheetHtml({ ...base, to: { ...base.to!, name: '<b>x</b>' } }, 'en', UI)).toContain('&lt;b&gt;x&lt;/b&gt;');
