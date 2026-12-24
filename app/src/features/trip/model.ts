@@ -269,7 +269,9 @@ export function tripView(
   const target = tripTarget(s);
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
-  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
+  // No arrival time while a bus still to board has an unknown wait (as its option said).
+  const ahead = s.itinerary.legs.slice(before ? s.bus : s.bus + 1).some(l => l.kind === 'bus' && l.guess);
+  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : ahead ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
   const { missed } = ctx;
   if (missed?.gone && !missed.ahead) {

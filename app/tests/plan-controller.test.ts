@@ -1,7 +1,14 @@
 // @vitest-environment happy-dom
 // features/plan/controller and view: the planner sheet's session (trip setup, headway plan first, then the live pass) and its HTML.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PlanController, type Here, type PlanControllerDeps, type PlanTrip, type PlanView } from '../src/features/plan/controller';
+import {
+  MAX_ASKED,
+  PlanController,
+  type Here,
+  type PlanControllerDeps,
+  type PlanTrip,
+  type PlanView,
+} from '../src/features/plan/controller';
 import { planSheetHtml, PlanSheetView, type PlanSheetActions, type PlanSheetUi } from '../src/features/plan/view';
 import { optionShape, pickOption, type OptionRow } from '../src/features/plan/model';
 import { fareRegistry } from '../src/core/fares/engine';
@@ -68,6 +75,145 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
     ...over,
   });
 }
+
+/**
+ * Another city, no headways and no timetables: route 79 A→C, then 305 C→E, the only way there; and routes nobody would ride from A
+ * (`idle` of them, off the other way).
+ */
+function otherCity(idle = 40): StaticIndex {
+  const locations: Record<string, StopLocation> = {};
+  const stop = (id: string, x: number) =>
+    (locations[`txg:${id}`] = { id: `txg:${id}`, name: `${id}站`, address: '', bearing: '', ...at(x) });
+  ['A', 'B', 'C', 'D', 'E'].forEach((id, i) => stop(id, i * 1500));
+  stop('W', -3000);
+  const routes: StaticIndex['routes'] = {};
+  const sequences: StaticIndex['sequences'] = {};
+  const route = (name: string, ids: string[]) => {
+    routes[`txg:${name}`] = { id: `txg:${name}`, name, departure: '', destination: '', operator: '' };
+    sequences[`txg:${name}:0`] = ids.map((id, i) => ({
+      routeId: `txg:${name}`,
+      direction: 0,
+      stopId: `txg:${name}:${id}`,
+      seq: i,
+      locationId: `txg:${id}`,
+      name: `${id}站`,
+    }));
+  };
+  route('79', ['A', 'B', 'C']);
+  route('305', ['C', 'D', 'E']);
+  for (let i = 0; i < idle; i++) route(`idle${i}`, ['A', 'W']);
+  return { ...index(), locations, routes, sequences };
+}
+const CITY_TRIP: PlanTrip = { from: { kind: 'you' }, to: { kind: 'place', name: '車站', poiId: 'n2', ...at(6050) }, departAt: null };
+const nothing = async (): Promise<ArrivalsResult> => ({ provider: 'test', simulated: true, sourceUpdatedAt: null, arrivals: [] }) as never;
+const row = (route: string, stop: string, etaSeconds: number) =>
+  ({ routeId: `txg:${route}`, stopId: `txg:${route}:${stop}`, status: 'eta', etaSeconds, sourceUpdatedAt: T0, tier: 'mid' }) as const;
+
+describe('PlanController with live sites asked one direction at a time', () => {
+  /** Sites that answer with `answers` once asked about their pattern. */
+  const sites = (answers: Record<string, ReturnType<typeof row>>, held: string[] = []) => {
+    const asked: string[][] = [];
+    const here = new Set(held);
+    return {
+      asked,
+      sites: {
+        canAsk: () => true,
+        ask: async (keys: string[]) => {
+          asked.push(keys);
+          keys.forEach(k => here.add(k));
+        },
+        rows: () => Object.entries(answers).flatMap(([k, a]) => (here.has(k) ? [a] : [])),
+      },
+    };
+  };
+  const whens = (c: PlanController) =>
+    c.view
+      .get()
+      .itineraries[0]!.legs.filter(l => l.kind === 'bus')
+      .map(l => l.wait);
+
+  it('asks only about the buses that make the trip, and plans with their times', async () => {
+    const idx = otherCity();
+    const s = sites({ 'txg:79:0': row('79', 'A', 120), 'txg:305:0': row('305', 'C', 30 * 60) });
+    const c = controller({ index: () => idx, arrivals: nothing, sites: s.sites });
+    const done = c.start(CITY_TRIP);
+    expect(c.view.get().rows[0]).toMatchObject({ durationText: expect.stringMatching(/^約 \d+ 分＋候車$/), arriveText: '' });
+    await done;
+    expect(s.asked.flat().sort()).toEqual(['txg:305:0', 'txg:79:0']);
+    const v = c.view.get();
+    expect(v.liveNote).toBe('updated');
+    expect(whens(c)).toEqual(['live', 'live']);
+    expect(v.rows[0]!.durationText).not.toContain('候車');
+    expect(v.rows[0]!.arriveText).toMatch(/ 到$/);
+  });
+
+  it('keeps "＋候車" where only one of the buses has a time', async () => {
+    const idx = otherCity();
+    const s = sites({ 'txg:79:0': row('79', 'A', 120) });
+    const c = controller({ index: () => idx, arrivals: nothing, sites: s.sites });
+    await c.start(CITY_TRIP);
+    expect(whens(c)).toEqual(['live', 'unknown']);
+    expect(c.view.get().rows[0]!.durationText).toContain('＋候車');
+  });
+
+  it("does not hold the city's own times back for the other sites", async () => {
+    const idx = otherCity(0);
+    let answer!: () => void;
+    const s = sites({ 'txg:305:0': row('305', 'C', 30 * 60) });
+    const c = controller({
+      index: () => idx,
+      arrivals: async () => ({ provider: 'test', simulated: true, sourceUpdatedAt: T0, arrivals: [row('79', 'A', 120)] }) as never,
+      sites: { ...s.sites, ask: k => new Promise(r => (answer = () => (void s.sites.ask(k), r()))) },
+    });
+    const done = c.start(CITY_TRIP);
+    await vi.waitFor(() => expect(c.view.get().status).toBe('live'));
+    expect(c.view.get().liveNote).toBe('updating');
+    expect(whens(c)).toEqual(['live', 'unknown']);
+    answer();
+    await done;
+    expect(whens(c)).toEqual(['live', 'live']);
+    expect(c.view.get().liveNote).toBe('updated');
+  });
+
+  it('says so when no site answered, also with the city feed down', async () => {
+    const idx = otherCity();
+    for (const arrivals of [nothing, () => Promise.reject(new Error('down'))]) {
+      const c = controller({ index: () => idx, arrivals, sites: sites({}).sites });
+      await c.start(CITY_TRIP);
+      expect(c.view.get().liveNote).toBe('failed');
+      expect(c.view.get().rows[0]!.durationText).toContain('＋候車');
+    }
+  });
+
+  it('late at night, asks about the buses with no published hours before ruling them out', async () => {
+    const idx = otherCity();
+    const night = Date.UTC(2026, 11, 9, 15, 10); // 23:10
+    const at23 = (r: ReturnType<typeof row>) => ({ ...r, sourceUpdatedAt: night }) as never;
+    const s = sites({ 'txg:79:0': at23(row('79', 'A', 120)), 'txg:305:0': at23(row('305', 'C', 30 * 60)) });
+    const c = controller({ index: () => idx, arrivals: nothing, sites: s.sites }, { now: night });
+    await c.start(CITY_TRIP);
+    expect(s.asked.flat().sort()).toEqual(['txg:305:0', 'txg:79:0']);
+    expect(whens(c)).toEqual(['live', 'live']);
+  });
+
+  it('asks about at most MAX_ASKED directions a plan', async () => {
+    const idx = otherCity(0);
+    for (let i = 0; i < 40; i++) {
+      const name = `twin${i}`;
+      idx.routes[`txg:${name}`] = { ...idx.routes['txg:79']!, id: `txg:${name}`, name };
+      idx.sequences[`txg:${name}:0`] = idx.sequences['txg:79:0']!.map(v => ({
+        ...v,
+        routeId: `txg:${name}`,
+        stopId: v.stopId.replace('79', name),
+      }));
+    }
+    const s = sites({});
+    const c = controller({ index: () => idx, arrivals: nothing, sites: s.sites });
+    await c.start(CITY_TRIP);
+    expect(new Set(s.asked.flat()).size).toBe(s.asked.flat().length);
+    expect(s.asked.flat().length).toBe(MAX_ASKED);
+  });
+});
 
 describe('PlanController', () => {
   it('shows the headway plan at once, then the live one, asking only for the stops near the origin', async () => {

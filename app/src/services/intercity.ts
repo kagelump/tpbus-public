@@ -214,6 +214,29 @@ export class IntercityService {
     await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
   }
 
+  /** Whether this device can ask a live site about this pattern now. */
+  canAsk(index: StaticIndex, key: string): boolean {
+    const now = this.d.clock.now();
+    return (
+      this.d.mode() !== 'schedule' &&
+      (index.intercity?.live[key] ?? []).some(p => IntercityService.reaches(this.d.transport, p) && !this.held(p, now))
+    );
+  }
+
+  /** Ask about these patterns and wait for the answers, at most `ms` (late ones are kept for the next reader). Never rejects. */
+  async ask(index: StaticIndex, keys: readonly string[], ms: number): Promise<void> {
+    const paths = new Map(keys.flatMap(k => index.intercity?.live[k] ?? []).map(p => [liveKey(p), p]));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.refresh([...paths.values()]), new Promise<void>(r => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
+  }
+
+  /** The rows at these stops from the answers already here. Asks nothing. */
+  rowsHeld(index: StaticIndex, locationIds: readonly Id[]) {
+    if (!index.intercity || this.d.mode() === 'schedule') return [];
+    return intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode: this.d.mode() });
+  }
+
   /** The rider pressed Retry, or the device is back online: ask every failed direction at the next answer, as if for the first time (so
    *  that answer is `intercityPending` and the poller fetches the rows soon after). A feed's own hold (FEED_LIMITS) stands. */
   retry(): void {

@@ -116,10 +116,49 @@ describe('optionRow', () => {
     expect(ride).toEqual({ kind: 'ride', ride: { routes: ['Xinyi Main Line'], colorIndex: 0, when: { kind: 'every', min: 10 } } });
     expect(row.aria).toContain('about every 10 min (not a live time)');
     const guessed = trip('unknown');
-    guessed.legs = guessed.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600 } : l));
+    guessed.legs = guessed.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l));
     const guess = optionRow(guessed, INDEX, 'zh-Hant');
     expect(guess.seq.find(i => i.kind === 'ride')).toMatchObject({ ride: { when: { kind: 'unknown' } } });
-    expect(guess.aria).toContain('班距未公布，候車時間為估計');
+    expect(guess.aria).toContain('搭 信義幹線，班距未公布，在 A站 上車');
+  });
+  it('leaves a guessed wait out of the time: "＋候車", and no arrival time anywhere', () => {
+    const it = trip('unknown');
+    // The guess is 45 minutes of a 69-minute total.
+    const late = (l: Itinerary['legs'][number]) => ({ ...l, departAt: l.departAt + 43 * 60_000, arriveAt: l.arriveAt + 43 * 60_000 });
+    it.legs = it.legs.map((l, i) => (i === 0 ? l : l.kind === 'bus' ? { ...late(l), maxWaitS: 3600, guess: true as const } : late(l)));
+    it.arriveAt += 43 * 60_000;
+    const zh = optionRow(it, INDEX, 'zh-Hant');
+    expect(zh).toMatchObject({ minutes: 22, durationText: '約 22 分＋候車', arriveText: '' });
+    expect(zh.aria).toMatch(/^約 22 分＋候車。/);
+    expect(zh.aria).not.toMatch(/\d:\d\d/);
+    const en = optionRow(it, INDEX, 'en');
+    expect(en.durationText).toBe('About 22 min + wait');
+    expect(en.aria).toMatch(/^about 22 min \+ wait\. /);
+    const names = { origin: 'X', originYou: false, destination: '目的地' };
+    expect(optionSteps(it, INDEX, 'zh-Hant', names).at(-1)).toMatchObject({ role: 'destination', time: null, aria: '目的地' });
+    expect(optionSteps(it, INDEX, 'en', { ...names, destination: 'Z' }).at(-1)).toMatchObject({ time: null, aria: 'Z' });
+  });
+  it('says no clock time for a later bus after an unknown wait', () => {
+    const it = change();
+    const [first, second] = it.legs.filter((l): l is BusLeg => l.kind === 'bus');
+    Object.assign(second!, { wait: 'timetable', headwayS: undefined });
+    const whenOfSecond = () => {
+      const s = optionSteps(it, INDEX, 'zh-Hant', { origin: 'X', originYou: false, destination: 'Z' });
+      return s.filter((x): x is Extract<PlanStep, { kind: 'ride' }> => x.kind === 'ride')[1]!.ride.when;
+    };
+    expect(whenOfSecond()).toMatchObject({ kind: 'at', listed: true });
+    first!.guess = true;
+    expect(whenOfSecond()).toBeNull();
+  });
+  it('puts options with an unknown wait after every known one, hides no known one behind them, and claims no "fastest" they could beat', () => {
+    const known = trip('headway');
+    const shift = (t: Itinerary, min: number): Itinerary => ({ ...t, arriveAt: t.arriveAt + min * 60_000 });
+    const open = trip('unknown');
+    open.legs = open.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l));
+    // By the guess it arrives sooner than the known one, and close enough to pass for the same option.
+    const p = presentPlan({ itineraries: [open, { ...shift(known, 4), transfers: 1 }] }, INDEX, 'en');
+    expect(p.options.map(o => o.row.arriveText)).toEqual(['Arrive 10:28', '']);
+    expect(p.options.map(o => o.row.label)).not.toContain('fastest');
   });
 });
 

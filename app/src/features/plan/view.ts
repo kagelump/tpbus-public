@@ -56,7 +56,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
         ? `<span class="pl-label">${esc(r.labelText)}</span>`
         : '';
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
-<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${label}</span><span class="pl-sub" aria-hidden="true"><span class="pl-arrive">${esc(r.arriveText)}</span>${
+<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${label}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;

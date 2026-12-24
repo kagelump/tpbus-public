@@ -2104,6 +2104,7 @@ export function bootstrap(env: AppEnv): void {
         lang: () => uiLang(),
         now: () => Date.now(),
         arrivals: ids => data.arrivals(ids),
+        sites: feature.liveSites(intercity, catIndex),
         here: planHere,
         waitForFix: ms => waitForFix(locationService.state, planHere, ms),
         online: () => navigator.onLine,
@@ -2130,7 +2131,7 @@ export function bootstrap(env: AppEnv): void {
         walks: () => planController.walks(),
         lang: () => uiLang(),
         now: () => Date.now(),
-        arrivals: ids => data.arrivals(ids),
+        arrivals: ids => arrivalsService.fetch(ids),
         fix: () => {
           const f = locationService.state.get().fix;
           return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };
