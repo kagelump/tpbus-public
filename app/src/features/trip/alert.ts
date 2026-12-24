@@ -552,8 +552,8 @@ export class TripAlert {
             on: true,
             text:
               this.d.journey()!.session.alertPlan.steps === 'once'
-                ? tr(lang, '快到站時會通知您一次', 'We’ll alert you once, before your stop')
-                : tr(lang, '快到站時會通知您', 'We’ll alert you before your stop'),
+                ? tr(lang, '下車前會通知您一次', 'We’ll alert you once, before your stop')
+                : tr(lang, '下車前會通知您', 'We’ll alert you before your stop'),
           };
         // None could be set, or it is too late to; nothing is said while the first try runs.
         return h.phase === 'none' || h.failures || s.stage === 'getOff' ? none : null;

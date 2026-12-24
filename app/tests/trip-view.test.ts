@@ -160,7 +160,11 @@ describe('tripView', () => {
     ];
     const html = (lang: 'en' | 'zh-Hant') =>
       tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound · next stop B' }), lang);
-    const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    const text = (h: string) =>
+      h
+        .replace(/&nbsp;|›/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ');
     expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
     expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
     expect(html('en')).not.toContain('tp-live');
@@ -260,14 +264,14 @@ describe('armed trip (trip detail)', () => {
     if (denied.now.kind !== 'armed') throw new Error(denied.now.kind);
     expect([denied.now.status, denied.now.action]).toEqual(['Allow location in Settings for guidance', 'settings']);
   });
-  it('HTML: the status, Start now, the first stop, and the plan timeline whose rows open nothing', () => {
+  it('HTML: the status, Start now, the first stop, and the plan timeline whose bus rows open the route', () => {
     const html = tripSheetHtml(tripView(armed, ROWS, INDEX, 'en', { now: T, steps: STEPS }), 'en', UI);
     expect(html).toContain('<p class="tp-status">Guidance starts when you reach');
     expect(html).toContain('data-act="now"');
     expect(html).toContain('<span>Start now</span>');
     expect(html).toContain('class="pl-steps"');
-    expect(html).toContain('class="pl-ride is-still"');
-    expect(html).not.toContain('<button type="button" class="pl-ride"');
+    expect(html).toContain('<button type="button" class="pl-ride"');
+    expect(html).toContain('data-route="tpe:R1|0|2|"');
     // Only "now" is announced; the timeline is reading matter.
     expect(html.indexOf('aria-live')).toBeLessThan(html.indexOf('tp-steps'));
   });
@@ -290,11 +294,29 @@ describe('armed trip (trip detail)', () => {
     });
     const said = (rows: BusRow[]) => {
       const html = tripSheetHtml(tripView(armed, rows, INDEX, 'en', { now: T, steps }), 'en', UI);
-      return /is-still"><span class="pl-sr">([^<]*)/.exec(html)![1]!;
+      return /class="pl-ride" data-step="\d+" aria-label="([^"]*) Open the route"/.exec(html)![1]!;
     };
     // The time is in "now" above.
     expect(said(ROWS)).toMatch(/^Take [^,]*, board at A\.$/);
     expect(said([])).toMatch(/^Take [^,]*, about 13:00 by the timetable, you might miss it, board at A\.$/);
+  });
+  it('a route number opens its route: at the boarding stop, or on board at the next stop', () => {
+    const v = tripView(base, ROWS, INDEX, 'en');
+    if (v.now.kind !== 'wait') throw new Error(v.now.kind);
+    expect(v.now.rows.map(r => r.badge.open)).toEqual([
+      { routeId: 'tpe:R1', direction: 0, occurrence: 2 },
+      { routeId: 'tpe:R2', direction: 0, occurrence: 0 },
+      { routeId: 'tpe:R2', direction: 1, occurrence: 0 },
+    ]);
+    const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+    const at = (reached: number | null) => {
+      const r = tripView({ ...base, stage: 'ride', onBus, reached }, [], INDEX, 'en');
+      if (r.now.kind !== 'ride') throw new Error(r.now.kind);
+      return r.now.badge?.open;
+    };
+    expect(at(null)).toEqual({ routeId: 'tpe:R1', direction: 0, occurrence: 3, aboard: true });
+    expect(at(6)?.occurrence).toBe(7);
+    expect(at(8)?.occurrence).toBe(8);
   });
   it('tags the last bus on its waiting row, and says it', () => {
     const html = tripSheetHtml(tripView(base, [{ ...ROWS[0]!, last: true }, ...ROWS.slice(1)], INDEX, 'en'), 'en', UI);

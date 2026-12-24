@@ -231,6 +231,22 @@ html[data-text='xl'] #trip-pill .tp-msg {
   font-size: 16px;
   overflow-wrap: anywhere;
 }
+/* A route's number opens the route: at least 44 px to touch, whatever its size. */
+#trip-sheet .tp-badge.is-open {
+  position: relative;
+  border: 0;
+  font-family: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#trip-sheet .tp-badge.is-open::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: max(100%, 44px);
+  transform: translateY(-50%);
+}
 #trip-sheet .tp-badge.is-main {
   background: var(--tp-c, #1d6b4f);
 }
@@ -351,7 +367,8 @@ html[data-text='xl'] #trip-pill .tp-msg {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  /* Wrapped, the touch areas of the two numbers keep clear of each other. */
+  gap: 20px 8px;
   min-height: 28px;
 }
 #trip-sheet .tp-next {
