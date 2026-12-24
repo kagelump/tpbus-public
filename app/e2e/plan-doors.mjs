@@ -71,6 +71,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#stopplan .sr-only').textContent === 'Plan from here');
   await page.locator('#stopplan').click();
   await picking();
+  assert.equal(await page.locator('#plan-picker .pk-from').textContent(), `From ${stop}`);
   await leavePlan();
   assert.ok((await end('from')).includes(stop), `from ${stop}`);
   await page.goBack();
@@ -81,6 +82,19 @@ try {
   await page.locator('#plan-sheet .pl-end').first().waitFor();
   assert.ok((await end('to')).includes(stop), `to ${stop}`);
   assert.equal(await page.locator('#plan-picker').isVisible(), false);
+
+  // 4. The doors' chunk does not load: a stop row's arrow says so and leaves the results as they are.
+  const broken = await ctx.newPage();
+  await startClockAt(broken, '10:30');
+  await broken.route(/doors[^/]*\.(ts|js)/, r => r.abort());
+  await broken.goto(url.href);
+  await broken.waitForFunction(() => window.__tpbus?.index && !document.getElementById('loading'), null, { timeout: 90000 });
+  await broken.locator('#q').click();
+  await broken.locator('#q').fill('dunhua');
+  await broken.locator('#results li.go:not(.m) .hit-go').first().click();
+  await broken.getByText("Can't open trip planning right now").first().waitFor();
+  assert.equal(await broken.locator('#results li.go:not(.m) .hit-go').first().isVisible(), true);
+  await broken.close();
   assert.deepEqual(errors, []);
   console.log('PASS: the search bar, a search row and a stop card open the planner filled in');
 } finally {

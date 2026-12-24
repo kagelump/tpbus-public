@@ -166,21 +166,45 @@ describe('SearchController', () => {
 
     it('puts the station and the place the query names first, then stops, then routes, then other places; notes last', () => {
       const chosen: PlaceRow[] = [];
-      const { d } = setup({ ...metro('first'), ...places(['大敦化', '敦化書局'], chosen) });
-      expect(once(search(d, '敦化'))).toEqual(
-        ['station', 'place 0', 'stop', 'route', 'place 1'].filter(k => k !== 'route' || d.results.querySelector('.r')),
-      );
+      const { d } = setup({ ...metro('first'), ...places(['大敦化', '敦化書局', '敦化'], chosen) });
+      expect(once(search(d, '敦化'))).toEqual(['station', 'place 0', 'stop', 'route', 'place 1', 'place 2']);
       const last = [...d.results.children].slice(-2).map(li => li.className);
       expect(last).toEqual(['scope-label', 'scope-label place-credit']);
       d.results.querySelector<HTMLElement>('[data-p="0"]')!.click();
-      expect(chosen.map(r => r.name)).toEqual(['敦化書局']); // the row drawn first opens its own place
+      expect(chosen.map(r => r.name)).toEqual(['敦化']); // the row drawn first opens its own place
+    });
+    it('does not lead with a place that only starts with the name of a station or a stop there is', () => {
+      const station = setup({ ...metro('first'), ...places(['敦化站出口4']) });
+      expect(once(search(station.d, '敦化'))).toEqual(['station', 'stop', 'route', 'place 0']);
+      const { d, ctl } = setup(places([]));
+      search(d, '信義敦化');
+      const stop = ctl.hits.find(h => h.kind === 'place')!.label;
+      expect(search(setup(places([`${stop}停車場`])).d, stop).at(-1)).toBe('place 0');
+    });
+    it('adds places that load after the list is drawn below it: no row moves, and focus stays', () => {
+      const { d, ctl } = setup(places(['敦化']));
+      const { places: p } = d;
+      let state: 'loading' | 'ready' = 'loading';
+      p!.state = () => state;
+      const before = search(d, '敦化');
+      const stop = d.results.querySelector<HTMLElement>('.search-hit:not(.r)')!;
+      const key = stop.dataset.focusKey;
+      stop.focus();
+      state = 'ready';
+      ctl.placesChanged();
+      const after = [...d.results.querySelectorAll<HTMLElement>('.search-hit')];
+      expect(after.length).toBe(before.length + 1);
+      expect(after.at(-1)!.dataset.p).toBe('0');
+      expect((document.activeElement as HTMLElement).dataset.focusKey).toBe(key);
+      search(d, '敦');
+      expect(search(d, '敦化')[0]).toBe('place 0'); // typed again: in its place
     });
     it('puts the place first when the station only holds the query', () => {
-      const { d } = setup({ ...metro('last'), ...places(['敦化書局']) });
+      const { d } = setup({ ...metro('last'), ...places(['敦化']) });
       expect(once(search(d, '敦化')).slice(0, 2)).toEqual(['place 0', 'stop']);
     });
     it('leaves the order alone on the route keypad, and when no place is named', () => {
-      const keys = setup({ ...places(['敦化書局']), options: () => ({ routesFirst: true }) });
+      const keys = setup({ ...places(['敦化']), options: () => ({ routesFirst: true }) });
       expect(search(keys.d, '敦化').at(-1)).toBe('place 0');
       expect(search(setup(places(['大敦化'])).d, '敦化').at(-1)).toBe('place 0');
     });

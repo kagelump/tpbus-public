@@ -1,6 +1,7 @@
 // The journey planner's wiring (features/plan, features/trip): its controllers, sheets and picker, built on the app root's services. The
 // app root loads this module on the first plan (import('./plan-wiring')), so the planner, the router, the network build and this wiring
 // stay out of the launch bundle (scripts/launch-budget.mjs). The sheet's mount and opening move, and navigation, stay in the app root.
+import { endpointName } from '../features/plan/model';
 import { Capacitor } from '@capacitor/core';
 import { WALK_BASE } from '../config';
 import * as routeMapCore from '../core/route-map';
@@ -241,7 +242,8 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     const trip = planController.view.get().trip;
     const other = end === 'from' ? trip.to : trip.from;
     $('plan-sheet').hidden = true;
-    picker.show(end, other?.kind !== 'you');
+    const start = end === 'to' && other && other.kind !== 'you' ? endpointName(other, d.lang()) : '';
+    picker.show(end, other?.kind !== 'you', start);
     d.ctl.settle(progressOf('full'));
   }
   function closePicker(): boolean {

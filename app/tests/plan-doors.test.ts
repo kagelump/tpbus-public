@@ -36,6 +36,7 @@ function setup(over: Partial<PlanDoorsDeps> = {}) {
     open: (to: PlanEndpoint, from: PlanEndpoint) => log.push({ to, from }),
     openFrom: (from: PlanEndpoint) => log.push({ from, pick: 'to' }),
     button,
+    stationButton: () => null,
     ...over,
   };
   return { doors: new PlanDoors(d), log, button };
@@ -66,6 +67,18 @@ describe('the ways into the planner', () => {
     const { doors, log } = setup({ stop: () => STOP, station: () => station, closeTransient: () => (station = null) });
     doors.plan();
     expect(log).toEqual([{ to: STATION, from: YOU }]);
+  });
+  it('follows the same rule on a station card, and its button says which', () => {
+    let here = at(25.05);
+    const go = document.createElement('button');
+    const { doors, log } = setup({ station: () => STATION, stationButton: () => go, here: () => here });
+    expect(go.textContent).toBe('到這裡的路線');
+    doors.station(STATION);
+    here = { kind: 'fresh', lat: 25.0335, lon: 121.5437 };
+    doors.paint();
+    expect(go.textContent).toBe('從這裡出發');
+    doors.station(STATION);
+    expect(log).toEqual(['close', { to: STATION, from: YOU }, 'close', { from: STATION, pick: 'to' }]);
   });
   it('asks where to from the rider when nothing is open', () => {
     const { doors, log } = setup();

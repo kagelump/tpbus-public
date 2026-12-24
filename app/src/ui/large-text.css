@@ -142,6 +142,17 @@ html[data-text] #trip-sheet .tp-status {
   flex-basis: 100%;
 }
 
+/* ---- search: the walk goes under the name, whose column is narrow beside it */
+html[data-text='xl'] .search-hit {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+html[data-text='xl'] .search-walk {
+  flex-basis: 100%;
+  margin-left: 0;
+  text-align: left;
+}
+
 /* ---- a stop */
 html[data-text='xl'] #sheet:not(.is-peek) #title {
   font-size: calc(21px * var(--grow-title));

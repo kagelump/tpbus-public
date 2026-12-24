@@ -1,5 +1,5 @@
-// features/plan/doors: the ways into the trip planner from a place on screen: the search bar's directions button, a stop card's, and the
-// ⋯ menu's 規劃路線. The planner never opens empty when the app knows the place: the open stop, station or dropped pin fills one end. Far
+// features/plan/doors: the ways into the trip planner from a place on screen: the search bar's directions button, a stop card's, a
+// station card's, and the ⋯ menu's 規劃路線. The planner never opens empty when the app knows the place: the open stop, station or dropped pin fills one end. Far
 // from it (or with no location) it is where the rider is going; within HERE_M it is where they start, and the search for the other end
 // opens. Its own chunk, loaded with the stop data (app/bootstrap).
 import { distM } from '../../core/geo';
@@ -42,8 +42,9 @@ export interface PlanDoorsDeps {
   open(to: PlanEndpoint, from: PlanEndpoint): void;
   /** Open the planner with a start, and the search for the destination over it. */
   openFrom(from: PlanEndpoint): void;
-  /** The stop card's button. */
+  /** The stop card's button, and the open station card's. */
   button: HTMLElement;
+  stationButton(): HTMLElement | null;
 }
 
 export class PlanDoors {
@@ -62,8 +63,16 @@ export class PlanDoors {
 
   /** The search bar's button, 規劃路線 and the stop card's button. */
   plan(): void {
+    this.go(this.known()); // read before anything closes
+  }
+
+  /** The open station card's button. */
+  station(end: PlanPoint): void {
+    this.go({ end, points: [end] });
+  }
+
+  private go(at: ReturnType<PlanDoors['known']>): void {
     const { d } = this;
-    const at = this.known(); // before anything closes
     d.closeTransient();
     if (at && !isHere(at.points, d.here())) return d.open(at.end, { kind: 'you' });
     d.openFrom(at?.end ?? { kind: 'you' });
@@ -75,14 +84,24 @@ export class PlanDoors {
     if (p) this.d.open(stopEnd(p, this.d.lang()), { kind: 'you' });
   }
 
-  /** The stop card's button says which end the stop will be. Called as the stop, the location or the language changes. */
+  /** Which end a place reached at `points` will be. */
+  label(points: readonly LatLon[]): string {
+    const { d } = this;
+    return isHere(points, d.here()) ? tr(d.lang(), '從這裡出發', 'Plan from here') : tr(d.lang(), '到這裡的路線', 'Routes to here');
+  }
+
+  /** The stop card's button and the station card's say which end the place will be. Called as the stop, the location or the language changes. */
   paint(): void {
     const { d } = this;
+    const station = d.station();
+    const go = station && d.stationButton();
+    if (go) {
+      const name = this.label([station]);
+      if (go.textContent !== name) setButtonName(go, name);
+    }
     const p = d.stop();
     if (!p) return;
-    const name = isHere(p.locations, d.here())
-      ? tr(d.lang(), '從這裡出發', 'Plan from here')
-      : tr(d.lang(), '到這裡的路線', 'Routes to here');
+    const name = this.label(p.locations);
     if (d.button.title === name) return;
     d.button.title = name;
     setButtonName(d.button, name);

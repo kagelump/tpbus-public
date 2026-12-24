@@ -57,9 +57,9 @@ export function metroHitHtml(r: Pick<MetroSearchRow, 'name' | 'lines'>, lang: La
     .join('')}</span></span>`;
 }
 
-/** The card's HTML for `sheet`. `canPlan`: the plan-a-trip-here button shows. Everything spoken is in `.sr-only` text: the visible parts
+/** The card's HTML for `sheet`. `plan`: the name of its directions button (null: none). Everything spoken is in `.sr-only` text: the visible parts
  *  are hidden from screen readers (an `aria-label` on a plain element is often not read). */
-export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, canPlan: boolean): string {
+export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, plan: string | null): string {
   const rows = lineOrder(sheet.rows);
   const seen = new Set<string>();
   const lines = rows.filter(r => !seen.has(r.line.id) && seen.add(r.line.id)).map(r => r.line);
@@ -72,9 +72,7 @@ export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, canPlan: boo
     `<div class="mc-head ms-head"><div class="ms-titles"><div class="mc-title ms-name" id="mc-title">${buttonNameHtml(
       `${title}${tr(lang, '，', ', ')}${spokenLines.join(tr(lang, '、', ', '))}`,
     )}<span aria-hidden="true">${esc(sheet.name)}</span></div>${discs}</div><span class="ms-actions">` +
-    (canPlan
-      ? `<button class="ms-plan" type="button" aria-label="${esc(tr(lang, '到這裡的路線', 'Routes to here'))}">${ICON_DIRECTIONS}</button>`
-      : '') +
+    (plan ? `<button class="ms-plan" type="button">${buttonNameHtml(plan)}${ICON_DIRECTIONS}</button>` : '') +
     `<button class="mc-close" type="button" aria-label="${esc(tr(lang, '關閉', 'Close'))}">${ICON_CLOSE}</button></span></div>`;
   h += '<ul class="ms-rows">';
   for (const r of rows) {

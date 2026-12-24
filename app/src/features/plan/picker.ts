@@ -340,16 +340,18 @@ export class PlanPicker {
     return !this.el.hidden;
   }
 
-  show(end: 'from' | 'to', offerYou: boolean): void {
+  /** `start`: where the trip starts, said above the search for its destination ('': the rider's own location, or not chosen). */
+  show(end: 'from' | 'to', offerYou: boolean, start = ''): void {
     this.endSearch(null);
     this.end = end;
     this.offerYou = offerYou;
     const lang = this.d.lang();
-    this.el.innerHTML = `<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${
+    const from = start && `<p class="pk-from" id="pk-from">${esc(tr(lang, `從 ${start} 出發`, `From ${start}`))}</p>`;
+    this.el.innerHTML = `${from}<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${
       end === 'from'
         ? tr(lang, '出發地：站牌、地點或地址', 'From: stop, place or address')
         : tr(lang, '目的地：站牌、地點或地址', 'To: stop, place or address')
-    }" aria-label="${end === 'from' ? tr(lang, '搜尋出發地', 'Search for a start') : tr(lang, '搜尋目的地', 'Search for a destination')}"></div><ul class="pk-list" aria-label="${tr(lang, '選項', 'Choices')}"></ul>`;
+    }" aria-label="${end === 'from' ? tr(lang, '搜尋出發地', 'Search for a start') : tr(lang, '搜尋目的地', 'Search for a destination')}"${from && ' aria-describedby="pk-from"'}></div><ul class="pk-list" aria-label="${tr(lang, '選項', 'Choices')}"></ul>`;
     this.input = this.el.querySelector<HTMLInputElement>('.pk-input')!;
     this.list = this.el.querySelector<HTMLElement>('.pk-list')!;
     this.input.addEventListener('input', e => {

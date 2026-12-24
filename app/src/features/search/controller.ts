@@ -101,7 +101,7 @@ export interface SearchControllerDeps {
   exit?(): void;
   /** ✕ emptied the query. */
   onCleared?(): void;
-  /** Places as their own section after the bus results; absent: buses only. */
+  /** Places: the one the query names among the first rows, the others in their own section after the bus results; absent: buses only. */
   places?: SearchPlacesDeps;
   /** MRT stations as their own section; absent: none. */
   metro?: SearchMetroDeps;
@@ -121,6 +121,8 @@ export class SearchController {
   private drawn: string | null = null;
   /** The query 再試一次 was tapped for, until its failed line is back or the rider scrolls. */
   private retriedFor = '';
+  /** How the list was first ordered for its query. Places that arrive later join below it: no row moves from under a finger or the focus. */
+  private order = { key: '', byName: false, lead: '' };
   private seen = { engaged: false, hasText: false };
   constructor(private d: SearchControllerDeps) {
     const { input, results } = d;
@@ -353,7 +355,7 @@ export class SearchController {
     const options = this.d.options?.();
     this.hits = search(this.d.index(), q, 20, lang, options);
     this.setOpen(true);
-    // Places: their own section after the bus results, loaded on the first place search; bus results never wait for them.
+    // Places: loaded on the first place search; bus results never wait for them.
     const places = this.d.places?.wants(q) ? this.d.places : undefined;
     let placeState: PlaceState | null = null;
     this.placeRows = [];
@@ -374,11 +376,18 @@ export class SearchController {
     // Typed as a name (not on the route keypad), and a station or a place has it: those first, then stops, then routes.
     // (The place data's own entry for a station is not said twice: its MRT row is there.)
     const byStation = metro?.at === 'first';
-    const named = !options?.routesFirst && places ? namedPlace(this.placeRows, q, byStation) : -1;
+    const stops = this.hits.filter(h => h.kind === 'place');
+    const typed = !options?.routesFirst && !!places;
+    const key = JSON.stringify([q, lang, typed]);
+    let named = -1;
+    if (key === this.order.key) named = this.order.lead ? this.placeRows.findIndex(r => r.key === this.order.lead) : -1;
+    else {
+      if (typed) named = namedPlace(this.placeRows, q, byStation);
+      this.order = { key, byName: named >= 0 || (typed && byStation), lead: this.placeRows[named]?.key ?? '' };
+    }
     const lead = named >= 0;
     if (lead) this.placeRows.unshift(...this.placeRows.splice(named, 1));
-    const byName = lead || (!options?.routesFirst && !!places && byStation);
-    const stops = this.hits.filter(h => h.kind === 'place');
+    const byName = this.order.byName;
     if (byName) this.hits = [...stops, ...this.hits.filter(h => h.kind === 'route')];
     const list = places?.html(this.placeRows, lead);
     const placeHtml = placeState ? placeSectionHtml(placeState, list!.rest, lang) : '';

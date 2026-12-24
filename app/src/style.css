@@ -531,7 +531,7 @@ body.riding.ride-search #q-back {
   padding: 10px 14px;
   min-height: 44px;
 }
-/* Place results (features/search/places): their own 地點 section after the bus results. */
+/* Place results (features/search/places): the 地點 section after the bus results; the place the query names leads the list. */
 :is(#results, .results-ghost) .search-section {
   padding: 10px 14px 4px;
   font-size: 12px;

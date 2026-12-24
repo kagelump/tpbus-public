@@ -1,6 +1,6 @@
 // features/metro/controller: the MRT stations once the network is in (its own chunk): taps on their discs (the page finds them from the
 // tap's coordinate, contract §21), the station card, the ring and exits on the map, and the stations in search.
-import type { Lang } from '../../core/i18n';
+import { tr, type Lang } from '../../core/i18n';
 import type { MetroNetwork } from '../../core/metro';
 import {
   metroFullName,
@@ -40,6 +40,8 @@ export interface MetroStationsDeps {
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
   planTo: ((p: StationEnd) => void) | null;
+  /** The card's directions button: to the station, or from it when the rider is there; and its name now (absent: `planTo`). */
+  planAt?: { go(p: StationEnd): void; label(p: StationEnd): string };
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
   /** A station's card opened (search or a tap): where it is, for the home sheet to rank around; null: it closed. */
@@ -123,7 +125,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       return null;
     }
     open.name = sheet.name;
-    d.card.showMetro(metroCardHtml(sheet, lang, !!d.planTo));
+    d.card.showMetro(metroCardHtml(sheet, lang, d.planTo && (d.planAt?.label(end()!) || tr(lang, '到這裡的路線', 'Routes to here'))));
     return sheet;
   };
   const select = () => open && d.select(metroSelection(net, open.mark, open.complex, d.fix(), d.lang()));
@@ -226,7 +228,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       const to = t.closest('.ms-plan') && end();
       if (!to || !d.planTo) return;
       close();
-      d.planTo(to);
+      (d.planAt?.go ?? d.planTo)(to);
     },
     relabel: () => {
       if (render()) select(); // its name on the map too

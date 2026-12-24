@@ -678,7 +678,7 @@ export function bootstrap(env: AppEnv): void {
           () => {
             // The chunk did not load (offline web, a broken update): say so and leave the empty plan; the next try loads again.
             planLoading = null;
-            toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+            noPlanner();
             if (router.isCurrent(epoch) && router.nav.current.kind === 'plan') goBack();
           },
         );
@@ -2178,10 +2178,14 @@ export function bootstrap(env: AppEnv): void {
     openPlan(null, origin);
     void loadPlan().then(p => p.openPicker('to'));
   }
+  /** A planner chunk did not load (offline web, a broken update). */
+  function noPlanner() {
+    toast(tr(uiLang(), '目前無法開啟路線規劃，請稍後再試', "Can't open trip planning right now. Try again later"));
+  }
   /** The planner's doors, their chunk loaded with the stop data (features/plan/doors). */
   let planDoors: PlanDoors | null = null;
-  function withDoors(then: (doors: PlanDoors) => void) {
-    if (planDoors) return then(planDoors);
+  function withDoors(then?: (doors: PlanDoors) => void) {
+    if (planDoors) return then?.(planDoors);
     void import('../features/plan/doors').then(
       m => {
         if (!planDoors) {
@@ -2199,13 +2203,17 @@ export function bootstrap(env: AppEnv): void {
             open: openPlan,
             openFrom: openPlanTo,
             button: $('stopplan'),
+            stationButton: () => document.querySelector('#mapcard .ms-plan'),
           }));
           router.state.subscribe(() => doors.paint());
           locationService.state.subscribe(() => doors.paint());
         }
-        then(planDoors);
+        then?.(planDoors);
       },
-      failed('data', 'doors'),
+      err => {
+        failed('data', 'doors')(err);
+        if (then) noPlanner(); // a tap; the load with the stop data says nothing
+      },
     );
   }
   const pinCard = wirePinDrop({
@@ -2854,7 +2862,7 @@ export function bootstrap(env: AppEnv): void {
     stopView,
     places: placeSource,
     metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i), plan: i => metroMap.searchPlan(i) },
-    planToStop: id => withDoors(doors => doors.toStop(id)),
+    planToStop: (id, leave) => withDoors(doors => (leave(), doors.toStop(id))),
     choosePlace: row => {
       if (row.inArea) return openPlan(placeEndpoint(row));
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
@@ -3858,7 +3866,7 @@ export function bootstrap(env: AppEnv): void {
   // The planner's doors: 規劃路線, the search bar's directions button and the stop card's (features/plan/doors).
   for (const id of ['planbtn', 'q-plan', 'stopplan'])
     $(id).addEventListener('click', () => afterData(() => $(id).click()) || (setMenu(false), withDoors(doors => doors.plan())));
-  void dataReady.then(() => withDoors(() => {}));
+  void dataReady.then(() => withDoors());
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
   let signalsLoading = false;
@@ -3912,6 +3920,10 @@ export function bootstrap(env: AppEnv): void {
         void cameraDirector.request(cameraEase('recenter', { ...snapshotCamera(), center, zoom }, routeMap.ROUTE_FIT_DURATION_MS)),
       announce,
       planTo: p => openPlan({ kind: 'place', ...p }),
+      planAt: {
+        go: p => withDoors(doors => doors.station({ kind: 'place', ...p })),
+        label: p => planDoors?.label([p]) ?? '',
+      },
       fix: userFix,
       opened: at => homeCtl.station(at), // the sheet ranks around the station the map shows; its stop's highlight stays off the station
       used: () => (usage?.use('metro'), bikeCtl?.clear()),

@@ -79,15 +79,15 @@ describe('place search in the search box', () => {
     expect(failed).toContain('aria-disabled="true"');
     expect(failed).not.toContain('Loading');
   });
-  it('knows the row the query names: the whole name first, else the first that starts with it', () => {
+  it('knows the row the query names: the one with that whole name, not one that only starts with it', () => {
     const rows = ['臺北101置物櫃', '台北 101', '信義101'].map(name => ({ name }));
     expect(namedPlace(rows, '台北101')).toBe(1);
-    expect(namedPlace(rows, '台北')).toBe(0);
+    expect(namedPlace(rows, '台北')).toBe(-1);
     expect(namedPlace(rows, '101')).toBe(-1);
     // Beside the MRT's own row, the station is not named again.
     const station = [{ name: '市政府', transit: true }, { name: '市政府轉運站' }];
     expect(namedPlace(station, '市政府')).toBe(0);
-    expect(namedPlace(station, '市政府', true)).toBe(1);
+    expect(namedPlace(station, '市政府', true)).toBe(-1);
   });
   it('draws the row the query names apart, and the credit apart from both', () => {
     const two = placeRowsHtml([ROW, { ...ROW, key: 'poi:n2', name: '台北101購物中心' }], 'zh-Hant', true);

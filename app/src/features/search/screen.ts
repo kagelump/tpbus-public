@@ -105,8 +105,8 @@ export interface SearchScreenDeps {
     choose(i: number): void;
     plan(i: number): void;
   };
-  /** Plan a trip to a stop (a stop row's directions button; search has closed). */
-  planToStop?(placeId: string): void;
+  /** Plan a trip to a stop (a stop row's directions button). `leave` closes search, once the planner can open. */
+  planToStop?(placeId: string, leave: () => void): void;
 }
 
 export class SearchScreenController {
@@ -174,13 +174,7 @@ export class SearchScreenController {
       onOpen: () => d.syncBrowserBackArmed(), // the transient results overlay is a consumable Back target
       enterNavigation: () => this.enterNavigation(),
       choose: h => this.chooseHit(h),
-      planTo: () =>
-        !d.planToStop || d.follow.riding
-          ? null
-          : h => {
-              this.leaveForPlan();
-              d.planToStop!(h.placeId);
-            },
+      planTo: () => (!d.planToStop || d.follow.riding ? null : h => d.planToStop!(h.placeId, () => this.leaveForPlan())),
       escape: focusInput => d.searchEscape(focusInput),
       onScroll: () => {
         if (d.router.nav.current.kind !== 'search') return;

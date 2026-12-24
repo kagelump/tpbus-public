@@ -1,6 +1,6 @@
 // features/search/places: place results in search, pure (no DOM, no worker). Which queries search places (the search UX review of
 // 2026-12-11: route-shaped text searches buses only), and the 地點 section (its rows are made and drawn in the place data's own chunk:
-// place-rows.ts, place-list.ts): it stands after the bus results, never mixed into them. Tapping a row opens the journey planner to it
+// place-rows.ts, place-list.ts): it stands after the bus results, but for the place the query names (`namedPlace`), which leads. Tapping a row opens the journey planner to it
 // (Ryan, 2026-12-11).
 import { tr, type Lang } from '../../core/i18n';
 import { norm } from '../../core/search';
@@ -73,13 +73,11 @@ export function placeEndpoint(r: PlaceRow): PlanPoint {
   };
 }
 
-/** Which row the query names: its name is the query, else the first whose name starts with it; -1 for none. Marks and spaces aside.
- *  `noStations`: not a train station itself. */
+/** Which row the query names: the one whose name is the query, marks and spaces aside; -1 for none. (A name that only starts with it is as
+ *  often its exit, lockers or car park.) `noStations`: not a train station itself. */
 export function namedPlace(rows: readonly Pick<PlaceRow, 'name' | 'transit'>[], q: string, noStations = false): number {
   const n = norm(q);
-  const names = rows.slice(0, MAX_PLACE_ROWS).map(r => (noStations && r.transit ? '' : norm(r.name)));
-  const whole = names.indexOf(n);
-  return whole >= 0 ? whole : names.findIndex(x => x.startsWith(n));
+  return rows.slice(0, MAX_PLACE_ROWS).findIndex(r => !(noStations && r.transit) && norm(r.name) === n);
 }
 
 /** Where place data stands for the 地點 section. */
