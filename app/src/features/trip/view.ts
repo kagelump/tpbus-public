@@ -358,7 +358,9 @@ export class TripSheetView {
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
     // On board, a new word on the alert is said once, not again at every stop.
-    const news = rideNews(v) ?? '',
+    // Before it, that it is time to go or too late: the sheet's own box is made anew each time, which screen readers often pass over.
+    const depart = departMessage(v);
+    const news = rideNews(v) ?? (depart?.warn ? depart.short! : ''),
       alert = v.alert?.text ?? '';
     const fresh = alert && alert !== this.alertSaid ? alert : '';
     if (news !== this.news || (news && fresh)) this.status.textContent = [news, news && fresh].filter(Boolean).join(' · ');

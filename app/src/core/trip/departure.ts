@@ -13,13 +13,16 @@ export const DEPARTURE = {
   shortMs: 60_000,
   /** ...by a position this good and this new. */
   goodM: 30,
+  /** ...or, for a warning already there to stay, this good. */
+  fairM: 60,
   freshMs: 60_000,
   /** To take back what was said, this much more: positions and live times jump. */
   backMs: 60_000,
   /** Where another bus of the ride comes this near to it, no rush is worth a line. */
   soonMs: 15 * 60_000,
-  /** At the stop, or about to be. */
+  /** At the stop, or about to be; and still, once told that the bus may be late. */
   hereM: 80,
+  stillHereM: 120,
   /** A listed bus is not late before this. */
   dueMs: 60_000,
   /** Away from the stop, it should have left this long after its time; at the stop, a rider sees none for longer. */
@@ -52,6 +55,8 @@ interface Tracked {
   key: string;
   at: number;
   live: boolean;
+  /** Listed by its own live site. */
+  site?: true;
   last: boolean;
   next?: Next;
   /** Since when the rider has been told that it should have left. */
@@ -60,6 +65,8 @@ interface Tracked {
 
 export class DepartureWatch {
   private bus: Tracked | null = null;
+  /** Another bus of the ride comes near it: kept while that one's time is being read. */
+  private near = false;
   /** What was last said, for it not to flicker. */
   private said: Departure | null = null;
 
@@ -76,9 +83,7 @@ export class DepartureWatch {
       this.clear();
       return null;
     }
-    // Another bus's time is on its way: as it was, until it is read.
     const own = rows.find(r => busKey(r) === busKey(leg));
-    if (this.said && now < this.said.bus && rows.some(r => r !== own && r.time.kind === 'updating')) return this.said;
     this.said = this.say(s, leg, own, rows, now, shown);
     return this.said;
   }
@@ -96,11 +101,15 @@ export class DepartureWatch {
       this.follow(key, own, now);
     }
     const b = this.bus;
-    if (!b || (b.next && b.next.at <= b.at + DEPARTURE.soonMs) || rows.some(r => r !== own && comesNear(r, now, b.at))) return null;
+    if (!b || (b.next && b.next.at <= b.at + DEPARTURE.soonMs)) return null;
+    const others = rows.filter(r => r !== own);
+    this.near = others.some(r => comesNear(r, now, b.at)) || (this.near && others.some(r => r.time.kind === 'updating'));
+    if (this.near) return null;
     // A live time wanders by some seconds as it comes nearer: the clock it says stays.
     const was = this.said?.kind !== 'gone' && this.said && Math.abs(this.said.bus - b.at) < DEPARTURE.spareMs ? this.said : null;
     const base = { bus: b.live && was ? was.bus : b.at, ...(b.last ? { last: true as const } : {}), ...(b.next ? { next: b.next } : {}) };
-    const sure = !!s.last && (s.last.accuracy ?? 0) <= DEPARTURE.goodM && now - s.last.at <= DEPARTURE.freshMs;
+    const goodM = this.said?.kind === 'mightMiss' || this.said?.kind === 'missed' ? DEPARTURE.fairM : DEPARTURE.goodM;
+    const sure = !!s.last && (s.last.accuracy ?? 0) <= goodM && now - s.last.at <= DEPARTURE.freshMs;
     if (now >= b.at) {
       const kind = this.after(s, leg, b, own, now, sure, shown);
       return kind && { ...base, kind };
@@ -131,7 +140,8 @@ export class DepartureWatch {
     if (b.live || b.last) return null;
     const past = now - b.at;
     const stop = street(leg.from);
-    const here = s.stage === 'wait' || (!!s.last && distM(s.last.lat, s.last.lon, stop.lat, stop.lon) <= DEPARTURE.hereM);
+    const hereM = this.said?.kind === 'late' ? DEPARTURE.stillHereM : DEPARTURE.hereM;
+    const here = s.stage === 'wait' || (!!s.last && distM(s.last.lat, s.last.lon, stop.lat, stop.lon) <= hereM);
     if (past < DEPARTURE.lateMs) {
       if (here) {
         delete b.goneAt;
@@ -150,6 +160,7 @@ export class DepartureWatch {
   private follow(key: string, own: BusRow | undefined, now: number): void {
     const b = this.bus;
     const over = b && (b.goneAt !== undefined ? now - b.goneAt >= DEPARTURE.staysMs : now - b.at >= DEPARTURE.oldMs);
+    if (b?.key !== key) this.near = false;
     if (b?.key !== key || over) this.clear();
     const was = this.bus;
     const t = own?.time;
@@ -166,6 +177,7 @@ export class DepartureWatch {
       key,
       at: t!.kind === 'live' ? at - MINUTE / 2 : at,
       live,
+      ...(own!.bySite ? { site: true as const } : {}),
       last: !!own!.last,
       ...(own!.next ? { next: own!.next } : {}),
     };
@@ -179,6 +191,8 @@ export class DepartureWatch {
       if (now >= was.at + DEPARTURE.awayMs) this.bus = row;
       else if (at > was.at + DEPARTURE.sameMs) was.next = { at, ...last };
     }
+    // Nor does the timetable know better than the bus's own site.
+    else if (was.site && !row.site && at <= was.at + MINUTE) return;
     // The timetable's own next one, or the same as its site has it, some minutes off.
     else if (at <= was.at + MINUTE || (at <= was.at + DEPARTURE.sameMs && (!was.next || at < was.next.at - MINUTE))) {
       this.bus = { ...row, ...(at <= was.at + MINUTE && was.goneAt !== undefined ? { goneAt: was.goneAt } : {}) };

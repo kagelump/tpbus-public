@@ -2,7 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan } from '../src/core/planner/router';
-import type { TripFix } from '../src/core/trip/trip';
+import type { RideLeg } from '../src/core/planner/router';
+import type { BusRow } from '../src/core/trip/buses';
+import { DepartureWatch } from '../src/core/trip/departure';
+import type { TripFix, TripState } from '../src/core/trip/trip';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import type { PresenceEvent } from '../src/ports';
 import { TripController } from '../src/features/trip/controller';
@@ -57,7 +60,7 @@ interface Way {
   /** The live site's seconds to the coach. */
   live?: (min: number) => number | null;
   /** The live site lists the coach at this minute, not set out yet. */
-  site?: number;
+  site?: number | ((min: number) => number | undefined);
   until: number;
   lang?: 'en' | 'zh-Hant';
   /** The phone is locked between these minutes. */
@@ -81,17 +84,18 @@ async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, li
     now: () => now,
     arrivals: () => {
       const s = live(min());
+      const listedAt = typeof site === 'function' ? site(min()) : site;
       const row = { routeId: 'thb:1819', stopId: 'thb:1819s0', tier: 'mid', status: 'eta', etaSeconds: s, sourceUpdatedAt: now };
       const listed = {
         ...row,
         etaSeconds: null,
         tier: 'scheduled',
-        scheduledAt: T0 + (site ?? 0) * MIN,
+        scheduledAt: T0 + (listedAt ?? 0) * MIN,
         siteListed: true,
         fallback: 'none',
       };
       return Promise.resolve({
-        arrivals: site !== undefined ? [listed] : s === null ? [] : [row],
+        arrivals: listedAt !== undefined ? [listed] : s === null ? [] : [row],
         sourceUpdatedAt: now,
       } as unknown as ArrivalsResult);
     },
@@ -212,6 +216,40 @@ describe('the trip’s own bus, before boarding', () => {
     expect(words.join()).not.toMatch(/21:30|should/);
     const { said } = await trip({ from: () => 150, site: 11, until: 14.5 });
     expect(said.at(-1)![1]).toBe('');
+  });
+  it('the site’s own time stops coming: the timetable’s earlier one does not come back', async () => {
+    for (const gone of [
+      [8, 99],
+      [13, 99],
+      [11, 15],
+    ] as const) {
+      const site = (m: number) => (m >= gone[0] && m < gone[1] ? undefined : 17);
+      const { words } = await trip({ from: () => 150, site, until: 19 });
+      expect(words.slice(1).join()).not.toMatch(/21:30|should/);
+    }
+  });
+  it('while another bus’s time cannot be read, its own goes on', async () => {
+    const watch = new DepartureWatch();
+    const leg = { kind: 'bus', routeId: 'A', direction: 0, from: { locationId: 'S', ...at(0) } } as unknown as RideLeg;
+    const rows = [
+      { routeId: 'A', direction: 0, boarding: 0, alighting: 1, time: { kind: 'listed', at: T0 + 11 * MIN } },
+      { routeId: 'B', direction: 0, boarding: 0, alighting: 1, time: { kind: 'updating' } },
+    ] as BusRow[];
+    const say = (min: number, first = rows) => {
+      const now = T0 + min * MIN;
+      const walk = { kind: 'walk', departAt: now, arriveAt: now + 2 * MIN };
+      const s = { stage: 'walk', bus: 1, itinerary: { legs: [walk, leg] }, last: { ...at(-150), at: now, accuracy: 8 } };
+      return watch.of(s as unknown as TripState, leg, first, now)?.kind;
+    };
+    expect([1, 6, 8, 10.5].map(m => say(m))).toEqual(['leaveBy', 'leaveBy', 'leaveNow', 'mightMiss']);
+    // One that was seen near it still is.
+    watch.clear();
+    expect(say(1, [rows[0]!, { ...rows[1]!, time: { kind: 'live', min: 12 } }])).toBeUndefined();
+    expect(say(2)).toBeUndefined();
+  });
+  it('steps about near the stop: one word, not two by turns', async () => {
+    const { words } = await trip({ from: m => (m < 12.5 ? 0 : Math.round(m * 6) % 2 ? 70 : 95), until: 20 });
+    expect(words).toEqual(['The 21:30 may be late · next 22:00']);
   });
   it('a coach every ten minutes: no line for each', async () => {
     const { words } = await trip({ from: () => 150, leaves: [11, 21, 31, 41, 51], until: 40 });
