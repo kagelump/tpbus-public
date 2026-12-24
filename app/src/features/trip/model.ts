@@ -631,9 +631,11 @@ export function tripView(
           getOff: leg ? endName(index, leg.to, lang) : '',
           ...(leg && past
             ? pastWords(past, endName(index, leg.to, lang), nextStop(index, s, lang), away ?? 0, lang)
-            : unsettled
+            : unsettled === 'checking'
               ? { title: tr(lang, '正在確認位置…', 'Checking where you are…') }
-              : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
+              : leg && unsettled
+                ? maybeWords(endName(index, leg.to, lang), !!s.beyond?.end, lang)
+                : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
           // Underground there is no fix to place the train, nor a bus by the clock: a static strip, no moving bead.
           strip: past
             ? ['passed', 'getOff', 'here']
@@ -729,6 +731,14 @@ function nextStop(index: Partial<Pick<StaticIndex, 'sequences'>> & Pick<StaticIn
 
 /** A walk back longer than this is no advice. */
 const WALK_BACK_MAX_MIN = 20;
+/** It looks passed, and nothing has told since: words that are right either way. */
+function maybeWords(stop: string, end: boolean, lang: Lang): { title: string; past: { note: string; short: string; news: string } } {
+  const title = tr(lang, '可能已過站', 'You may have passed your stop');
+  const note = end
+    ? tr(lang, `請在「${stop}」下車；若已過站，請儘快下車。`, `Get off at ${stop}, or as soon as you can if it has gone by.`)
+    : tr(lang, `請在「${stop}」下車；若已過站，請在下一站下車。`, `Get off at ${stop}, or at the next stop if it has gone by.`);
+  return { title, past: { note, short: tr(lang, '可能已過站', 'May have passed your stop'), news: note } };
+}
 /** Past the get-off stop: for sure on the bus still, or on it or on foot. */
 function pastWords(
   past: Past,
