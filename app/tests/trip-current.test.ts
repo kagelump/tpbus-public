@@ -293,6 +293,23 @@ it('driven past the stop, the trip says so and buzzes once; not again after a lo
   expect(t.buzzed()).toBe(1);
 });
 
+it('unlocked beyond the stop, with one position and no more: checks for 20 s, then says that it may be passed', async () => {
+  const t = await start(EVERY, now => ({ min: Math.max(0, Math.round(2 - (now - T0) / MIN)) }), 9);
+  await t.pass(2 * MIN, still);
+  await t.pass(150_000, s => 9.6 * s);
+  t.show(false);
+  await t.pass(6 * MIN, null);
+  t.show(true);
+  const title = () => (t.c.view.get()!.now as { title?: string }).title;
+  await t.pass(10_000, () => 4400);
+  expect(title()).toBe('Checking where you are…');
+  await t.pass(10_000, null);
+  expect(title()).toBe('Checking where you are…');
+  await t.pass(20_000, null);
+  expect(title()).toBe('You may have passed your stop');
+  expect(t.buzzed()).toBe(0);
+});
+
 describe('what is left of a ride', () => {
   const metro = parseMetroNetwork(JSON.parse(readFileSync('public/geo/metro.json').toString('utf8')))!;
   const net = buildTransitNetwork({ ...SILENT, routes: {}, sequences: {}, visitsByLocation: {}, locations: {} }, metro);

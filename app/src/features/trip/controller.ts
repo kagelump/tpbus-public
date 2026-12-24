@@ -44,6 +44,7 @@ import {
 } from '../../core/trip/buses';
 import { DepartureWatch } from '../../core/trip/departure';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
+import { PAST } from '../../core/trip/past';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
   ARMED_EXPIRE_MS,
@@ -52,6 +53,7 @@ import {
   armedReady,
   armTrip,
   currentBus,
+  maybePast,
   startTrip,
   street,
   tripAboard,
@@ -575,7 +577,9 @@ export class TripController {
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
       if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
-      if (s && s.stage !== 'arrived') this.later(run);
+      // "Checking where you are…" ends on time, with no position to end it.
+      const doubt = s && maybePast(s, now) === 'checking' ? s.beyond!.since + PAST.waitMs - now + 1 : ARRIVALS_POLL_MS;
+      if (s && s.stage !== 'arrived') this.later(run, Math.min(ARRIVALS_POLL_MS, doubt));
       return;
     }
     const asked = this.stopKey;

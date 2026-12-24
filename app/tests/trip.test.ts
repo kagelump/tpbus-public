@@ -362,8 +362,8 @@ describe('trip stages', () => {
       const asleep = go(riding(), 0, 8, 60).at(-1)!;
       const t = asleep.last!.at + 60_000;
       const stray = tripFix(asleep, fix(1800, t), NET);
-      expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual([true, false]);
-      expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBe(false);
+      expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual(['checking', 'maybe']);
+      expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBeNull();
     });
     it('a bus that came by the stop before the end of the ride, then a long light: still on it', () => {
       const drivenBy = { ...go(riding(), 0, 8, 75).at(-1)!, atPole: true, atGetOff: true };

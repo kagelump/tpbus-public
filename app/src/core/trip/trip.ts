@@ -95,8 +95,11 @@ export interface TripState {
   past?: Past | null;
   /** The bus is the one waited for, no other having been there to board, though nobody has named it. */
   awaited?: boolean;
-  /** The first position on the route's stretch after that stop, and how far along it: a second one confirms it. */
-  beyond?: { fix: TripFix; m: number } | null;
+  /**
+   * The first position on the route's stretch after that stop, and how far along it: a second one confirms it. `since`: when the stop first
+   * looked passed, which positions that jump back do not start again. `end`: no stop is left there to get off at.
+   */
+  beyond?: { fix: TripFix; m: number; since: number; end?: true } | null;
   /** On board: a silence was long enough for the bus to have come by the get-off stop and on to where it was seen next. */
   unseen?: boolean;
   /** On board, near the get-off stop (`now`), and it was the ride's end by the stops left to go (`end`): a route can drive by it before. */
@@ -719,7 +722,12 @@ function pastStop(s: TripState, b: RideLeg, f: TripFix, was: TripState, net: Tra
   const seen = !!n.by?.end;
   const at = seen || n.unseen ? beyondEnd(...ride, f, seen ? 0 : PAST.bend) : null;
   // The road may leave the straight line between two stops for one the route takes later: then a second position tells.
-  const first = at && (n.beyond && at.m >= n.beyond.m - PAST.backM ? n.beyond : { fix: f, m: at.m });
+  const doubt = n.beyond && n.beyond.m >= PAST.beyondM ? n.beyond.since : f.at;
+  const first =
+    at &&
+    (n.beyond && at.m >= n.beyond.m - PAST.backM
+      ? n.beyond
+      : { fix: f, m: at.m, since: doubt, ...(at.next === null ? { end: true as const } : {}) });
   const there = !!at && at.m >= PAST.beyondM && (seen || f.at - first!.fix.at >= PAST.confirmMs);
   const m = { ...n, beyond: first };
   if (!there && !n.past) return m;
@@ -731,9 +739,9 @@ function pastStop(s: TripState, b: RideLeg, f: TripFix, was: TripState, net: Tra
   return { ...m, past: { sure, ...(next !== undefined ? { next } : {}) }, ...(named ? { reached: on.alighting } : {}) };
 }
 
-/** One position says the stop may be behind; the next, due soon, will tell. */
-export const maybePast = (s: TripState, now: number): boolean =>
-  !s.past && !!s.beyond && s.beyond.m >= PAST.beyondM && now - s.beyond.fix.at <= PAST.waitMs;
+/** One position says the stop may be behind: the next, due soon, will tell (`checking`); or none has told since (`maybe`). */
+export const maybePast = (s: TripState, now: number): 'checking' | 'maybe' | null =>
+  s.past || !s.beyond || s.beyond.m < PAST.beyondM ? null : now - s.beyond.since <= PAST.waitMs ? 'checking' : 'maybe';
 
 function ride(s: TripState, bus: OnBus): TripState {
   return {
