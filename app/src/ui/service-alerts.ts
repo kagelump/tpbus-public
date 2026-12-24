@@ -1,6 +1,7 @@
 // Pure renderers for service alerts (core/service-alerts.ts): the stop sheet's notice strip and the route sheet's notice block. Each is
 // a disclosure: closed, one line with the newest notice; open, every notice with the routes or stops it touches and until when. The
 // source text is Chinese only (data/alert-feed.ts), so it carries `lang="zh-Hant"`; English shows the source English when there is any.
+import './service-alerts.css';
 import type { LocationAlerts, RouteAlerts, ServiceAlert } from '../core/service-alerts';
 import type { Id } from '../core/types';
 import { type Lang, routeNameText, tr } from '../core/i18n';

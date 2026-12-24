@@ -15,7 +15,8 @@ import {
 } from '../src/core/intercity';
 import { aaaBundle, bbbBundle, cityIndex as twoCities, klBundle } from './fixtures/sched-regions';
 import { clockTimeNear, scheduledAt, taipeiClock, taipeiDay } from '../src/core/intercity-schedule';
-import { KlSnapshots, parseKlDirection } from '../src/core/kl-eta';
+import { parseKlDirection } from '../src/core/kl-eta';
+import { KlSnapshots } from '../src/core/kl-snapshots';
 import { intercityArrivals, KL_ETA_LEAD_S, type IntercityLive } from '../src/core/intercity-arrivals';
 import { etaLabel, tierSuffix } from '../src/core/status';
 import { nextDelay, PENDING_RETRY_MS } from '../src/data/poller';

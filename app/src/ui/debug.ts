@@ -1,6 +1,7 @@
 import './debug.css';
 import { debugField, setDebugField } from './debugfield';
-import { PARAMS, tune, setTune, resetTune, onTune } from './tune';
+import { tune, setTune, resetTune, onTune } from './tune';
+import { PARAMS } from './tune-params';
 import { PERF_FLAGS, perfFlagSource, setPerfFlag } from '../perf';
 import {
   journeyAlert,

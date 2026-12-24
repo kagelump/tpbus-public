@@ -41,7 +41,7 @@ export const patternKey = (routeId: Id, direction: Direction): string => `${rout
 export interface IntercityLivePath {
   /** The Keelung eBus path id; with `feed`, that site's route id (Tainan: the TDX RouteID, e.g. 2105; Taoyuan: the number in the
    *  site's `LHY<n>` id, which is the TDX RouteID followed by 1 for Direction 0 or a loop and 2 for Direction 1, e.g. 1881; Hsinchu, Yunlin:
-   *  the TDX SubRouteID read as a base-36 number, core/hc-eta hcPath; Taichung: the TDX RouteID, which is the site's route `xno`; TaiwanBus: the TDX SubRouteID read as base 36, core/tb-eta). */
+   *  the TDX SubRouteID read as a base-36 number, core/live-feed-ids hcPath; Taichung: the TDX RouteID, which is the site's route `xno`; TaiwanBus: the TDX SubRouteID read as base 36, core/live-feed-ids). */
   path: number;
   /** The Highway Bureau sub-route it is, e.g. `181302`; with `feed`, the first of `subs`. */
   subRoute: string;

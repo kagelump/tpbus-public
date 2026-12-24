@@ -1,12 +1,16 @@
 // Hsinchu's bus sites (feeds `hz`, `hq`; core/hc-eta): the site route id built from a TDX SubRouteID and direction, one
 // `getRouteDetails` answer read as the direction it was asked for (the answer can list both), its rows mapped onto the pattern by stop
 // id, and a failing site falling back to the timetable with Hsinchu County named in the notice.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
-import { hcPath, hcRouteId, isHcFeed, parseHcDirection } from '../src/core/hc-eta';
-import { IntercityService, type KlTransport } from '../src/services/intercity';
+import { parseHcDirection } from '../src/core/hc-eta';
+import { hcPath, hcRouteId, isHcFeed } from '../src/core/live-feed-ids';
+import { loadLiveFeedParser, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const T0 = Date.UTC(2026, 11, 15, 12, 4, 0); // 20:04 Taipei
 

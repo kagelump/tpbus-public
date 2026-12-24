@@ -14,9 +14,6 @@
 // The site's `server_time` is Taipei local time without an offset; `vehicles` has each running bus with its GPS time and age.
 import type { KlBus, KlDirection, KlRow } from './kl-eta';
 
-/** The site's route id for a `ty` live direction's number: 1881 → `LHY1881`. */
-export const tyRouteId = (n: number): string => `LHY${n}`;
-
 /** Seconds counted for "arriving soon": the site says it a minute or two out; one minute reads as "1 min" then "arriving". */
 export const TY_SOON_S = 60;
 /** A bus whose GPS fix is older than this is left off (the site still lists it). */

@@ -1,10 +1,11 @@
 // services/intercity: the intercity rows added to an arrivals answer, one Keelung eBus download per route direction in view,
 // reused for a while, backed off after a failure, and never asked when the stop has no intercity route or the switch forces the timetable.
 // An answer never waits for a download: the first one stands in with the timetable, marked as loading.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
 import { intercityArrivals, KL_ETA_LEAD_S, type IntercityMode } from '../src/core/intercity-arrivals';
 import {
+  loadLiveFeedParser,
   FAIL_BACKOFF_MS,
   FAIL_BACKOFF_MAX_MS,
   FEED_DOWN_AFTER,
@@ -14,6 +15,9 @@ import {
   type KlTransport,
 } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const T0 = Date.UTC(2026, 11, 10, 0, 0); // 08:00 Taipei, a Thursday
 

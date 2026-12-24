@@ -2,13 +2,17 @@
 // Taipei on 2026-12-15, trimmed to the fields read), its `ptime` texts read as countdowns, clock times and statuses, its wall clock dated
 // by the receipt, rows mapped onto a pattern by stop id, and a failing site named in the notice.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
-import { parseTbDirection, tbCode, tbKey, tbPath, tbServerTime } from '../src/core/tb-eta';
-import { CARDS_RESERVE, FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
+import { parseTbDirection, tbCode, tbServerTime } from '../src/core/tb-eta';
+import { tbKey, tbPath } from '../src/core/live-feed-ids';
+import { loadLiveFeedParser, CARDS_RESERVE, FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
 import { TY_SOON_S } from '../src/core/ty-eta';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const hualien301 = JSON.parse(readFileSync(new URL('./fixtures/taiwanbus/hualien-030101.json', import.meta.url), 'utf8'));
 const T0 = Date.UTC(2026, 11, 15, 13, 52, 37); // 21:52:37 Taipei

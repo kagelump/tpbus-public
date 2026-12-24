@@ -2,14 +2,18 @@
 // fields asked for), each direction reading its own `goBack` side, countdowns from the soonest `etaTime`, the schedule time only while
 // it is still ahead, stale GPS fixes left off, rows mapped onto a pattern by stop id, and a failing site named in the notice.
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
-import { parseTcDirection, tcCode, tcQuery } from '../src/core/tc-eta';
+import { parseTcDirection, tcCode } from '../src/core/tc-eta';
+import { tcQuery } from '../src/core/live-feed-ids';
 import { intercityArrivals } from '../src/core/intercity-arrivals';
 import { newsRow } from '../src/core/planner/live';
-import { IntercityService, type KlTransport } from '../src/services/intercity';
+import { loadLiveFeedParser, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const route300 = JSON.parse(readFileSync(new URL('./fixtures/taichung/route-300.json', import.meta.url), 'utf8'));
 const T0 = 1797338410_000; // just after the newest bus fix in the answer (21:06:46 Taipei)

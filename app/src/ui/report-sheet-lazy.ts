@@ -22,8 +22,8 @@ export class LazyReportSheet {
   private loading: Promise<ReportSheet> | null = null;
   constructor(
     private readonly deps: LazyReportSheetDeps,
-    private readonly doc: Document = document,
-    private readonly load: () => Promise<{ ReportSheet: typeof ReportSheet }> = () => import('./report-sheet'),
+    private readonly doc: Document,
+    private readonly load: () => Promise<{ ReportSheet: typeof ReportSheet }>,
     warmMs: number | null = WARM_MS,
   ) {
     if (warmMs !== null) doc.defaultView?.setTimeout(() => void this.ready().catch(() => {}), warmMs);

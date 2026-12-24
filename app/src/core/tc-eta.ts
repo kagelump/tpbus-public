@@ -10,17 +10,11 @@
 // (0: at or arriving). With none coming the row reads as not departed: with `comeTime` as its time when that is still ahead (the site
 // leaves the time of a bus already gone on stops behind it: 20:40 at 21:00 on route 300), else without one, so the timetable says when.
 // A day without service reads as not today, and a suspended stop has no time. The site sends no clock: the time the answer arrived stands
-// in for one, so a site whose rows stop changing still ages out (KlSnapshots holds the clock of the last change). `buses` give each
+// in for one, so a site whose rows stop changing still ages out (core/kl-snapshots holds the clock of the last change). `buses` give each
 // bus's GPS fix and its epoch time.
 import type { KlBus, KlDirection, KlRow } from './kl-eta';
 import { clockTimeNear } from './intercity-schedule';
 
-/** The GraphQL request for one route's live rows and buses (`xno` is the TDX RouteID, a whole number). */
-export const tcQuery = (xno: number) => ({
-  query:
-    `{route(xno:${Math.trunc(xno)},lang:"zh"){estimateTimes{edges{node{sid goBack comeTime isOperationDay isSuspended ` +
-    `etas{etaTime busId}}}}buses{edges{goBack node{id lat lon dataTime}}}}}`,
-});
 /** A bus whose GPS fix is older than this when the answer arrives is left off. */
 export const TC_GPS_MAX_AGE_S = 120;
 
