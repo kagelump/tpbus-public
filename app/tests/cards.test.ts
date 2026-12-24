@@ -123,4 +123,13 @@ describe('the strip order hook (features/stop/tiles)', () => {
     expect(html).toContain('class="bus status"');
     expect(html).not.toContain('No estimate');
   });
+
+  it('keeps the status rows the hook leaves out in the summary beside one it made a card', () => {
+    const p = view();
+    const extra = { ...p.statuses[0]!, arrival: { ...p.statuses[0]!.arrival, routeId: 'r4', routeName: '4', routeNameEn: '4' } };
+    p.statusGroups = [{ ...p.statusGroups[0]!, rows: [...p.statusGroups[0]!.rows, extra] }];
+    const html = renderCardsHtml(p, 'en', undefined, rows => [...rows, ...p.statuses]);
+    expect(routes(html)).toEqual(['r2', 'r1', 'r3']);
+    expect(html).toMatch(/No estimate<\/strong><span><em>[^<]*<\/em> 4<\/span>/);
+  });
 });
