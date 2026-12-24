@@ -173,7 +173,11 @@ export const gpsOfferText = (lang: Lang): string =>
 export const alertHowText = (lang: Lang, gps: boolean): string =>
   gps
     ? tr(lang, '快到站時通知', 'We’ll alert you just before the stop')
-    : tr(lang, '到站前一站通知，會響鈴並震動', 'We’ll alert you one stop before, with sound and vibration');
+    : tr(
+        lang,
+        '到站前一站通知，依手機的聲音設定響鈴或震動',
+        'We’ll alert you one stop before. Sound and vibration follow your phone’s settings.',
+      );
 
 /** Back from Open Settings, where the app turns the alert on by itself: what it is doing, then that it is on. */
 export function backText(lang: Lang, turning: boolean, tapped: boolean): string {
