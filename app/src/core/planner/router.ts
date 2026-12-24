@@ -532,6 +532,13 @@ function atStation(net: TransitNetwork, p: PlanEnd, accessM: number, toPoint: bo
  * pass's time or less (all of it still tens of ms on the full two-city network).
  */
 export const SHORT_ACCESS_M = 350;
+/**
+ * No change is made at a stop that takes the trip far out of its way: to there and on to the destination, in straight lines, is more than
+ * DETOUR_TIMES the straight line between the ends and DETOUR_M. Kaohsiung to Tainan (41 km) through Hsinchu at night is 540 km; a way
+ * round the mountains, or by a hub behind the start, stays well under it.
+ */
+const DETOUR_TIMES = 4;
+const DETOUR_M = 30_000;
 /** Walking within this many seconds counts as equal when comparing options (straight-line walks are rough). */
 const WALK_SAME_S = 60;
 
@@ -746,6 +753,9 @@ function raptor(
   // they could have waited for there. Not by `way`, whose rider is on it already.
   const atStart = new Uint8Array(n);
   if (!way) for (const a of access) if (a.s <= walkSeconds(SHORT_ACCESS_M)) atStart[a.stop] = 1;
+  const mostM = DETOUR_TIMES * distM(req.from.lat, req.from.lon, req.to.lat, req.to.lon) + DETOUR_M;
+  const farOut = (s: number) =>
+    !way && distM(req.from.lat, req.from.lon, net.lat[s]!, net.lon[s]!) + distM(net.lat[s]!, net.lon[s]!, req.to.lat, req.to.lon) > mostM;
   const bestCost = new Float64Array(n).fill(INF);
   const rideFrom: (RideParent | undefined)[][] = [];
   const arriveAt: Float64Array[] = [];
@@ -795,7 +805,7 @@ function raptor(
           }
         }
         const r = prevReady[s]!;
-        if (r === INF || !p.boardable[pos]) continue;
+        if (r === INF || !p.boardable[pos] || (k && farOut(s))) continue;
         if (as && net.ids[s] !== as.from.locationId && !(way.elsewhere && !k && p.routeId === as.routeId)) continue;
         const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
