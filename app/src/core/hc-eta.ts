@@ -6,11 +6,11 @@
 // Taoyuan's (`idx`, `stop_id`, a `time` pair, the plate in `bus_here`), so they are read with Taoyuan's codes (tyCode). Each row's stop
 // id is TDX's StopID (checked on 2026-12-15 on routes of all three sites), so the service maps rows onto the pattern by stop
 // (services/intercity byStop), under the direction's own sub-route. The site gives no bus positions and no clock: the time the answer
-// arrived stands in for one (`receivedAt`), so a site whose rows stop changing still ages out (core/kl-eta KlSnapshots holds the clock
+// arrived stands in for one (`receivedAt`), so a site whose rows stop changing still ages out (core/kl-snapshots holds the clock
 // of the last change).
 //
 // The live direction's `path` is its SubRouteID read as a base-36 number (SubRouteIDs carry letters: `0008A1`), so it keeps the numeric
-// `path` every live direction has; `hcRouteId` turns it back into the site's id.
+// `path` every live direction has; `hcRouteId` (core/live-feed-ids) turns it back into the site's id.
 import type { KlDirection, KlRow } from './kl-eta';
 import { tyCode } from './ty-eta';
 

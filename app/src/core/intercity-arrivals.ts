@@ -19,7 +19,7 @@ export interface IntercityLiveRow {
   code: number | null;
   info: string;
   plate: string | null;
-  /** The direction's change clock (data/kl-eta KlSnapshot.clock). */
+  /** The direction's change clock (core/kl-snapshots KlSnapshot.clock). */
   clock: number | null;
   /** The live site it came from (core/intercity LiveFeed); absent for Keelung eBus. */
   feed?: string;
