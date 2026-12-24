@@ -344,6 +344,62 @@ describe('trip stages', () => {
     expect(s.stage).toBe('wait');
   });
 
+  it('does not take a walker whose positions jump about for a rider, a position a second', () => {
+    // Repeatable noise, about as far off as the accuracy says.
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const jump = (m: number) => m * 0.66 * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    // Good positions jump anew each second; worse ones drift, about 20 s in one direction.
+    for (const [accuracy, drift] of [
+      [5, 0],
+      [10, 0],
+      [10, 0.95],
+      [20, 0.95],
+    ] as const)
+      for (let walk = 0; walk < 10; walk++) {
+        let [x, y] = [jump(accuracy), jump(accuracy)];
+        const next = (was: number) => drift * was + Math.sqrt(1 - drift ** 2) * jump(accuracy);
+        let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+        for (let i = 1; i <= 240; i++) {
+          [x, y] = [next(x), next(y)];
+          const f = { ...at(i * 1.3 + x, y), at: T0 + i * 1000, accuracy };
+          s = tripFix(s, f, NET);
+          if (i % 20 === 0) s = tripReplan(s, s.itinerary); // as each reading of the stop's times does
+        }
+        expect(s.stage, `accuracy ${accuracy}, walk ${walk}`).toBe('wait');
+      }
+  });
+
+  it('still sees a bus leave as soon as it is away from the stop, at any rate of positions', () => {
+    for (const every of [1, 3, 10, 20])
+      for (const accuracy of [5, 20]) {
+        let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+        let t = 0;
+        while (s.stage === 'wait' && t < 120) {
+          t += every;
+          s = tripFix(s, fix(t * 7, T0 + t * 1000, accuracy), NET);
+          if (t % 20 === 0) s = tripReplan(s, s.itinerary);
+        }
+        expect(s.stage).toBe('ride');
+        // 150 m at 7 m/s, and the next position after that.
+        expect(t, `every ${every} s, accuracy ${accuracy}`).toBeLessThanOrEqual(150 / 7 + every + 1);
+      }
+  });
+
+  it('and a slow one, or one that stops every half minute, with poor positions', () => {
+    const rides = { steady: (t: number) => 5 * t, stopping: (t: number) => 100 * Math.floor(t / 30) + 10 * Math.min(10, t % 30) };
+    for (const [name, x] of Object.entries(rides))
+      for (const accuracy of [10, 20, 35])
+        for (const every of [1, 5]) {
+          let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+          let t = 0;
+          while (s.stage === 'wait' && t < 300) s = tripFix(s, fix(x((t += every)), T0 + t * 1000, accuracy), NET);
+          expect(x(t), `${name}, accuracy ${accuracy}, every ${every} s`).toBeLessThanOrEqual(
+            accuracy > 20 && name === 'steady' ? 1500 : 200,
+          );
+        }
+  });
+
   it('ignores inaccurate and out-of-order fixes', () => {
     let s = tripTo(2150);
     s = tripFix(s, fix(0, T0 + 60_000, TRIP.maxAccuracyM + 1), NET);

@@ -121,7 +121,8 @@ export function journeyBusFraction(status: RideStatus, snapshot: RideRouteSnapsh
   return Math.max(0, Math.min(1, (at - from) / (to - from)));
 }
 
-function minutes(status: RideStatus): number | undefined {
+/** The minutes left as the phone's own card shows them. */
+export function minutes(status: RideStatus): number | undefined {
   const s = status.estimatedSeconds;
   return s !== undefined && Number.isFinite(s) && s >= 0 && s <= 10_800 ? Math.max(1, Math.round(s / 60)) : undefined;
 }

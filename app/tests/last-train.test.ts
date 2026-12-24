@@ -409,7 +409,9 @@ describe('the last bus', () => {
     expect(t.it.legs.find(l => l.kind === 'bus')).toMatchObject({ routeId: 'kl:C', wait: 'timetable' });
     for (const time of ['15:09', '15:14', '15:40']) expect((await t.until(time, STOPS.R)).now.kind, time).toBe('wait');
     const end = start(STOPS.R, STOPS.S, '19:00');
-    expect((await end.until('19:10', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+    // Ten minutes over its time it may still be coming, and is listed; gone two minutes after that.
+    expect((await end.until('19:14', STOPS.R)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: '~19:05', last: true }] });
+    expect((await end.until('19:18', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
   });
   it('before the day’s first bus: not gone', async () => {
     const t = start(STOPS.P, STOPS.Q, '04:40');

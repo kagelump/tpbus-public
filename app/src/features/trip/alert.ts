@@ -6,13 +6,14 @@
 // Nothing is asked twice: a refused permission, or an alert the rider turned off, stays so until "Turn on".
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
+import { minutes } from '../../core/journey';
 import type { JourneyReminder, StopPlan } from '../../core/journey-controller';
 import type { RideReason, RideRouteSnapshot } from '../../core/ride-reminder';
 import { buildRouteDetail, type RouteDetail } from '../../core/route-detail';
 import type { StaticIndex } from '../../core/types';
 import type { TransitNetwork } from '../../core/planner/network';
 import type { RideLeg } from '../../core/planner/router';
-import { currentBus, noStopsIn, stopsLeft, TRIP, tripBoarded, type TripState } from '../../core/trip/trip';
+import { currentBus, noStopsIn, patternOf, stopsLeft, TRIP, tripBoarded, type TripState } from '../../core/trip/trip';
 import type { Presence } from '../../ports';
 import type { JourneyRuntime } from '../../services/journey';
 import type { TripController } from './controller';
@@ -367,7 +368,8 @@ export class TripAlert {
   private tell(): void {
     const h = this.held;
     const status = this.owns ? this.d.journey()?.state.get().reminder?.status : undefined;
-    const now = [h?.ride, h?.phase, h?.driven, this.refusal, status?.lastPassedOccurrence, status?.state, status?.confidence].join();
+    const { lastPassedOccurrence, state, confidence } = status ?? {};
+    const now = [h?.ride, h?.phase, h?.driven, this.refusal, lastPassedOccurrence, state, confidence, status && minutes(status)].join();
     if (now === this.seen) return;
     this.seen = now;
     this.d.changed();
@@ -432,8 +434,12 @@ export class TripAlert {
     return { passed, alerted: status.state === 'alerted' };
   }
 
-  /** The alert's place on the route is the trip's: one count on every screen, and on board once it moves off. */
-  follow(s: TripState): TripState {
+  /**
+   * The alert's place on the route is the trip's: one count on every screen, and on board once it moves off. `was`: the trip as last shown.
+   * Without the alert's word the trip counts a stop itself, a little sooner than the alert does: once shown, that count stands while the
+   * bus is about that stop, for the number never to go up again. The alert knows better after that.
+   */
+  follow(s: TripState, was: TripState | null = null): TripState {
     const at = this.place(s),
       leg = currentBus(s);
     if (!at || !leg || (at.passed === null && !at.alerted)) return s;
@@ -441,11 +447,29 @@ export class TripAlert {
     // No vehicle: the bus feed may still name another bus of the ride (core/trip `tripBoarded`), and the alert then moves to it.
     let n = s.onBus?.routeId == null ? tripBoarded(s, { routeId, direction, boarding, alighting, vehicle: null }) : s;
     if (at.passed !== null) {
-      n = { ...n, reached: Math.min(alighting, at.passed) };
-      const left = stopsLeft(n, noStopsIn(this.d.network()));
+      const noStops = noStopsIn(this.d.network());
+      const shown = was?.onBus?.routeId === routeId && was.bus === s.bus ? was.reached : null;
+      const by = { ...n, reached: Math.min(alighting, at.passed) };
+      const ahead = shown !== null && shown < alighting ? stopsLeft(by, noStops)! - stopsLeft({ ...n, reached: shown }, noStops)! : 0;
+      n = ahead === 1 && this.about(s, leg, shown!) ? { ...n, reached: shown } : by;
+      const left = stopsLeft(n, noStops);
       if (left !== null) n = { ...n, stage: left <= 1 ? 'getOff' : 'ride' };
     }
     return at.alerted ? { ...n, stage: 'getOff' } : n;
+  }
+
+  /** The rider's last position is about the stop at `pos` of their ride. */
+  private about(s: TripState, leg: RideLeg, pos: number): boolean {
+    const net = this.d.network();
+    const at = net.patterns[patternOf(net, leg.routeId, leg.direction) ?? -1]?.stops[pos] ?? -1;
+    return at >= 0 && !!s.last && distM(s.last.lat, s.last.lon, net.lat[at]!, net.lon[at]!) <= TRIP.passedM;
+  }
+
+  /** Milliseconds left by the pace the alert measures, as its notification says; null while it is not sure of its place, or has none yet. */
+  left(s: TripState): number | null {
+    if ((this.place(s)?.passed ?? null) === null) return null;
+    const { status } = this.d.journey()!.state.get().reminder!;
+    return minutes(status) === undefined ? null : status.estimatedSeconds! * 1000;
   }
 
   /** The stops left by the alert's own count, or null while it is not sure. */
