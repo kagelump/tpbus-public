@@ -60,20 +60,25 @@ describe('StopTiles (features/stop/tiles)', () => {
     return { cards, repaint, tiles, show, refreshed, at: (t: number) => (now = t), touch, press };
   };
 
-  it('fills times in place in route number order while a source is outstanding, then sorts by soonest once', () => {
-    const { cards, show } = setup();
-    // Taipei is in, New Taipei still downloading: its rows are cards too (not the 無預估 summary), all in route number order.
-    const partial = result({ sourcePending: true });
-    expect(show('A|a', partial, [row('308', 1), row('12', null), row('5', null)])).toEqual(['5', '12', '308']);
+  it('shows route number order until a time is in, then the soonest first, the routes of a source still outstanding last', () => {
+    const { cards, show, at } = setup();
+    const waiting = result({ sourcePending: true });
+    expect(show('A|a', waiting, [row('308', null), row('12', null), row('5', null)])).toEqual(['5', '12', '308']);
     expect(cards.hasAttribute('data-arriving')).toBe(true);
+    // Taipei is in, New Taipei still downloading: its rows are cards too (not the 無預估 summary), after the ones with a time.
+    at(15_000);
+    const partial = result({ sourcePending: true });
+    const rows = [row('307', 4), row('308', 1), row('12', null), row('5', null)];
+    expect(show('A|a', partial, rows)).toEqual(['308', '307', '5', '12']);
     // A repaint of the same answer (the display tick) keeps the order.
-    expect(show('A|a', partial, [row('308', 1), row('12', null), row('5', null)])).toEqual(['5', '12', '308']);
-    // The first full answer: soonest first, once.
+    expect(show('A|a', partial, rows)).toEqual(['308', '307', '5', '12']);
+    // The full answer before the times could be read: soonest first, and what has no time leaves the cards.
+    at(15_000 + READ_MS - 1);
     const full = result();
-    expect(show('A|a', full, [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
+    expect(show('A|a', full, [row('307', 4), row('308', 3), row('12', 1), row('5', null)])).toEqual(['12', '308', '307']);
     expect(cards.hasAttribute('data-arriving')).toBe(false);
     // Repainted with the same answer as the countdown runs: nothing moves.
-    expect(show('A|a', full, [row('308', 4), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
+    expect(show('A|a', full, [row('307', 1), row('308', 3), row('12', 2)])).toEqual(['12', '308', '307']);
   });
 
   it('sorts again only with an answer, never within HOLD_MS of a touch: the sort waits and repaints then', () => {
@@ -97,8 +102,8 @@ describe('StopTiles (features/stop/tiles)', () => {
       expect(repaint).toHaveBeenCalledTimes(1);
       at(20_000 + HOLD_MS);
       expect(show('A|a', next, [row('1', 4), row('2', 2)])).toEqual(['2', '1']);
-      // Another side starts over in route number order while its sources arrive.
-      expect(show('A|b', result({ intercityPending: true }), [row('9', 1), row('10', 0.5)])).toEqual(['9', '10']);
+      // Another side starts over.
+      expect(show('A|b', result({ intercityPending: true }), [row('9', 1), row('10', 0.5)])).toEqual(['10', '9']);
     } finally {
       vi.useRealTimers();
     }
@@ -240,14 +245,14 @@ describe('StopTiles (features/stop/tiles)', () => {
   it('leaves the cards where they are once times have been up for READ_MS: a late source fills in, in place and after the rest', () => {
     const { show, at } = setup();
     const partial = result({ sourcePending: true });
-    expect(show('A|a', partial, [row('308', 9), row('1571', 13), row('12', null)])).toEqual(['12', '308', '1571']);
+    expect(show('A|a', partial, [row('308', 9), row('1571', 13), row('12', null)])).toEqual(['308', '1571', '12']);
     // The full answer comes after the times could be read: 1813 is soonest, and goes last; 12 keeps its card without a time.
     at(10_000 + READ_MS);
     const full = result();
-    expect(show('A|a', full, [row('308', 9), row('1571', 13), row('12', null), row('1813', 1)])).toEqual(['12', '308', '1571', '1813']);
+    expect(show('A|a', full, [row('308', 9), row('1571', 13), row('12', null), row('1813', 1)])).toEqual(['308', '1571', '12', '1813']);
     // Ten minutes of polls: times change in place.
     at(610_000);
-    expect(show('A|a', result(), [row('308', 20), row('1571', 2), row('12', 5), row('1813', 30)])).toEqual(['12', '308', '1571', '1813']);
+    expect(show('A|a', result(), [row('308', 20), row('1571', 2), row('12', 5), row('1813', 30)])).toEqual(['308', '1571', '12', '1813']);
     // Another side starts over.
     expect(show('A|b', result(), [row('9', 5), row('10', 1)])).toEqual(['10', '9']);
   });
@@ -264,6 +269,28 @@ describe('StopTiles (features/stop/tiles)', () => {
     expect(show('A|a', result({ sourcePending: true }), [row('308', null), row('12', null)])).toEqual(['12', '308']);
     at(30_000);
     expect(show('A|a', result(), [row('308', 1), row('12', 3)])).toEqual(['308', '12']);
+  });
+
+  it('sorts the first times after a return on which all were too old, however late they come', () => {
+    vi.useFakeTimers();
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      const { show, at } = setup();
+      const old = result();
+      show('A|a', old, [row('1', 1), row('2', 2), row('3', 3)]);
+      for (const s of ['hidden', 'visible'] as const) {
+        state.mockReturnValue(s);
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (s === 'hidden') vi.advanceTimersByTime(600_000);
+      }
+      at(610_000);
+      show('A|a', old, [row('1', null), row('2', null), row('3', null)]);
+      at(610_000 + 5 * READ_MS);
+      expect(show('A|a', result(), [row('1', 12), row('2', 7), row('3', 1)])).toEqual(['3', '2', '1']);
+    } finally {
+      state.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("sorts with ↻'s answer, once, and reads READ_MS from there", () => {
@@ -332,12 +359,12 @@ describe('StopTiles (features/stop/tiles)', () => {
       // Opened again: no answer yet (the placeholders), then a partial answer: route number order, not soonest.
       expect(tiles.placeholders({ visitsByLocation: {}, routes: {} }, 'L', 'en', null)).not.toBeNull();
       const partial = result({ sourcePending: true });
-      expect(show('A|a', partial, [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
+      expect(show('A|a', partial, [row('308', null), row('12', null), row('5', null)])).toEqual(['5', '12', '308']);
       // The same through order() alone: a full answer, no answer, then a partial one.
       at(30_000);
       expect(refreshed('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
       show('A|a', null, []);
-      expect(show('A|a', result({ sourcePending: true }), [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
+      expect(show('A|a', result({ sourcePending: true }), [row('308', null), row('12', null), row('5', null)])).toEqual(['5', '12', '308']);
     } finally {
       vi.useRealTimers();
     }

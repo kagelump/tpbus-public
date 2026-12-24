@@ -6,7 +6,8 @@
 // keypad mode, and focus never leaves the search box when a key is tapped. `inputmode="none"` keeps the system keyboard down meanwhile;
 // a hardware keyboard still types into the box. A search session starts when the box gains focus with no search up; it resets the mode to
 // the device default and freezes the context (nearby routes), so no key moves while the session lasts. A session started before the
-// route data is in keeps the system keyboard: the keys never come up over it when the data arrives, only its switch offers them.
+// route data is in keeps the system keyboard: the keys never come up over it when the data arrives, only its switch (off until then)
+// offers them. Leaving the box empty and coming back to it is a new search.
 //
 // It slides up and down like the system keyboard. Put away (⌄, a results drag, Back) while search is still in use, it leaves a bar at the
 // bottom that brings it back. In keypad mode the caret is drawn (a thick blinking bar): the cursor is always at the end of the query there.
@@ -162,7 +163,7 @@ export class RouteKeypad {
     if (this.wantsNone()) this.d.input.setAttribute('inputmode', 'none');
     else this.d.input.removeAttribute('inputmode');
   }
-  /** The input for a new session or a press of the switch: the keys only once there are any to show. */
+  /** The input a session starts or goes on with: the keys only once there are any to show. */
   private available(mode: KeypadMode): KeypadMode {
     return this.d.ready() ? mode : 'os';
   }
@@ -192,7 +193,9 @@ export class RouteKeypad {
   }
   /** Switch between the keypad and the system keyboard, keeping focus (and the query) in the box. */
   setMode(mode: KeypadMode) {
-    this.mode = this.available(mode);
+    if (mode === 'keys' && !this.d.ready()) return; // no keys to show yet
+    this.mode = mode;
+    if (mode === 'keys' && this.ctx === EMPTY_CONTEXT) this.ctx = this.d.sessionContext(); // the search began before the data
     this.collapsed = false;
     this.applyInputMode();
     const input = this.d.input;
@@ -282,6 +285,8 @@ export class RouteKeypad {
     const up = this.visible;
     const state: KeypadState = up ? 'up' : this.docked ? 'docked' : 'off';
     this.d.toggle.setAttribute('aria-pressed', String(this.mode === 'keys'));
+    this.d.toggle.setAttribute('aria-disabled', String(!this.d.ready()));
+    this.d.toggle.style.opacity = this.d.ready() ? '' : '0.4';
     const l = this.d.lang();
     const label = this.mode === 'keys' ? tr(l, '改用一般鍵盤', 'Use the standard keyboard') : tr(l, '改用公車鍵盤', 'Use the bus keypad');
     setButtonName(this.d.toggle, label); // text, not aria-label: Android's WebView drops a pressed toggle's label (#449)

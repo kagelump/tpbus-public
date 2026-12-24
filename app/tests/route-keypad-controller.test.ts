@@ -6,6 +6,7 @@ import { RouteKeypad } from '../src/features/search/keypad';
 import { buildRouteKeyCatalog, EMPTY_CONTEXT } from '../src/core/route-keys';
 
 const catalog = buildRouteKeyCatalog([{ id: 'r', name: '307', departure: '', destination: '', operator: '' }], 'zh-Hant');
+const NEARBY = { ...EMPTY_CONTEXT };
 
 function harness() {
   document.body.innerHTML =
@@ -22,7 +23,7 @@ function harness() {
     side: () => 'right',
     ready: () => s.ready,
     catalog: () => (s.ready ? catalog : null),
-    sessionContext: () => EMPTY_CONTEXT,
+    sessionContext: () => NEARBY,
     searchActive: () => s.active,
     engaged: () => s.active,
     preferKeys: () => true,
@@ -53,12 +54,15 @@ describe('features/search/keypad: one keyboard at a time', () => {
   it('its switch brings the keys, and the system keyboard goes', () => {
     const h = harness();
     h.focus();
+    expect(h.toggle.getAttribute('aria-disabled')).toBe('true');
     h.toggle.click(); // no keys to show yet
     h.dataIn();
+    expect(h.toggle.getAttribute('aria-disabled')).toBe('false');
     expect([system(h), h.pad.visible]).toEqual([true, false]);
     h.toggle.click();
     expect([system(h), h.pad.visible]).toEqual([false, true]);
     expect(document.activeElement).toBe(h.input);
+    expect(h.pad.ctx).toBe(NEARBY); // the search began without the data: its nearby routes come with the keys
   });
   it('the next search gets the keys, as does one opened once the data is in', () => {
     const h = harness();

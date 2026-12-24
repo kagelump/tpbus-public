@@ -1,10 +1,11 @@
-// features/stop/tiles: no reorder under the finger. The order of a stop's arrival cards while its arrivals come in and after: while a
-// source is still outstanding the cards stay in route number order (the stop's known routes as placeholders before any answer, then each
-// time filled in place); the first full answer sorts them by soonest once. Once times have been readable for READ_MS the cards stay where
-// they are, whatever comes in: a rider may be reaching for one. Times change in place, a card that loses its time keeps its place, and a
-// route that was not shown goes after the rest. They are sorted again only when no finger can be on its way to a card: with the answer ↻
-// brings, and as the app comes back after AWAY_MS or more out of sight; READ_MS then starts again. A stop closed and opened again, or
-// another side, starts over. No sort happens while a finger is on the cards or they scroll, nor within HOLD_MS after (it waits). Loaded on first use (a chunk of its own, features/stop/view), so the launch bundle carries none
+// features/stop/tiles: no reorder under the finger. The order of a stop's arrival cards while its arrivals come in and after. Before any
+// time is in, they stand in route number order (the stop's known routes as placeholders, then their status). The first answer with times
+// sorts them by soonest, also while another source is outstanding: its routes stand last, and their times fill in there. Once times have
+// been readable for READ_MS the cards stay where they are, whatever comes in: a rider may be reaching for one. Times change in place, a
+// card that loses its time keeps its place, and a route that was not shown goes after the rest. They are sorted again only when no finger
+// can be on its way to a card: with the answer ↻ brings, and as the app comes back after AWAY_MS or more out of sight; READ_MS then starts
+// again. A stop closed and opened again, or another side, starts over. No sort happens while a finger is on the cards or they scroll, nor
+// within HOLD_MS after (it waits). Loaded on first use (a chunk of its own, features/stop/view), so the launch bundle carries none
 // of it: until it is in, the cards keep their old order.
 
 import type { PresentRow, Presentation } from '../../core/present';
@@ -194,8 +195,12 @@ export class StopTiles {
     }
     this.mark(!lastError && arriving(result));
     return rows => {
-      const pending = !this.sorted && !this.dueAsked && arriving(result);
+      const partial = arriving(result);
+      // Nothing to read yet while sources come in: route number order.
+      const pending = !this.sorted && !this.dueAsked && partial && !p.timed.length;
+      // With no time on screen there is nothing to read (all too old as the app comes back): the next times sort, however late.
       if (p.timed.length) this.readAt ??= this.now();
+      else this.readAt = null;
       // Read long enough to be reached for: nothing moves by itself.
       const held = !this.dueAsked && this.readAt !== null && this.now() - this.readAt >= READ_MS;
       let mode: 'arriving' | 'sort' | 'keep' = pending && !held ? 'arriving' : 'keep';
@@ -214,11 +219,13 @@ export class StopTiles {
       }
       // Never sorted yet but waiting for a touch to end: the route number order stays until the sort.
       if (mode === 'keep' && !this.sorted && !held) mode = 'arriving';
-      // Until the first sort every row is a card (a status row too: its time fills in where it stands). After it, a card that loses its time
-      // stays one: dropping into the 無預估 summary would move the cards after it. A sort takes the cards without a time out.
-      const timed = new Set(rows.map(r => cardKey(r.arrival)));
-      const stays = (key: string) => !timed.has(key) && (!this.sorted || !!this.shown?.includes(key));
-      const all = mode === 'sort' ? rows : [...rows, ...p.statuses.filter(r => stays(cardKey(r.arrival)))];
+      // While sources come in every row is a card (a status row too: its time fills in where it stands), after the ones with a time. Then a
+      // card that loses its time stays one: dropping into the 無預估 summary would move the cards after it. A sort of a full answer takes
+      // the cards without a time out.
+      const own = new Set(rows.map(r => cardKey(r.arrival)));
+      const stays = (key: string) => partial || (mode !== 'sort' && (!this.sorted || !!this.shown?.includes(key)));
+      const more = p.statuses.filter(r => !own.has(cardKey(r.arrival)) && stays(cardKey(r.arrival)));
+      const all = [...rows, ...more.sort((x, y) => byNumber(x.arrival.routeName, y.arrival.routeName))];
       const byKey = new Map(all.map(r => [cardKey(r.arrival), r]));
       const byRoute = [...all].sort((x, y) => byNumber(x.arrival.routeName, y.arrival.routeName)).map(r => cardKey(r.arrival));
       const order = tileOrder(this.shown, [...byKey.keys()], byRoute, mode);
