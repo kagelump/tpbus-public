@@ -28,7 +28,7 @@ describe('route(xno) rows', () => {
     expect(tcQuery(300.7).query).toContain('xno:300,');
   });
 
-  it('reads the soonest bus, the schedule time only while ahead, not today and a suspended stop', () => {
+  it('reads the soonest bus, the schedule time only while ahead, not today and a stop its last bus has passed', () => {
     const now = at('21:00');
     expect(
       tcCode(
@@ -52,7 +52,7 @@ describe('route(xno) rows', () => {
     // A bus already gone: no time from the site, so the timetable says when the next one is.
     expect(tcCode({ etas: [], comeTime: '20:40' }, now)).toEqual({ code: -1, info: '', plate: null });
     expect(tcCode({ etas: [], isOperationDay: false }, now).code).toBe(-4);
-    expect(tcCode({ etas: [{ etaTime: 3, busId: 'X' }], isSuspended: true }, now).code).toBeNull();
+    expect(tcCode({ etas: [{ etaTime: 3, busId: 'X' }], isSuspended: true }, now).code).toBe(-3); // its last bus has passed
   });
 
   it('reads each direction from its own side, in the order given, with fresh buses only', () => {

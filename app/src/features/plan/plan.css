@@ -81,6 +81,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: inherit;
   text-align: left;
 }
+/* Inside: the box around both ends would cut the ring. */
+:is(#plan-sheet, #trip-sheet) .pl-end:focus-visible {
+  outline-offset: -3px;
+}
 :is(#plan-sheet, #trip-sheet) .pl-end + .pl-end {
   border-top: 1px solid rgba(0, 0, 0, 0.08);
 }

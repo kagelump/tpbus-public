@@ -67,6 +67,7 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     // A row too old (or from a skewed clock) says nothing, not even "not running": last night's 末班已過 must not empty a morning plan.
     if (clock == null || now - clock > FRESHNESS.planEtaMs || clock - now > FRESHNESS.planEtaMs)
       return fallback(pattern, pos, readyAt, ctx);
+    if (a.inferred) return fallback(pattern, pos, readyAt, ctx); // the last bus may still come (core/last-bus)
     if (NOT_HERE.has(a.status)) return null;
     if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
     const busAt = clock + a.etaSeconds * 1000;
@@ -108,6 +109,7 @@ export function tonightWait(arrivals: readonly LiveArrival[], now: number, fallb
   for (const a of arrivals)
     if (
       NOT_HERE.has(a.status) &&
+      !a.inferred &&
       a.tier !== 'scheduled' &&
       a.sourceUpdatedAt != null &&
       Math.abs(now - a.sourceUpdatedAt) <= FRESHNESS.planEtaMs
