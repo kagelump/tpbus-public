@@ -54,6 +54,8 @@ interface Held {
   route: string;
   phase: Phase;
   sessionId?: string;
+  /** The journey has shown that session: a read of the phone that began before the start may still hold the one before it. */
+  shown?: boolean;
   /** The get-off stop. */
   to: { lat: number; lon: number };
   at: number;
@@ -205,6 +207,7 @@ export class TripAlert {
     }
     if (!reason) {
       h.sessionId = owned;
+      h.shown = false;
       h.failures = 0;
       h.phase = 'on';
       this.trail = undefined; // replaced
@@ -244,6 +247,8 @@ export class TripAlert {
     if (!h?.sessionId || !journey || h.phase === 'starting') return;
     const r = journey.state.get().reminder;
     const status = r?.status;
+    if (r?.sessionId === h.sessionId) h.shown = true;
+    if (!h.shown) return this.tell();
     if (r?.sessionId !== h.sessionId) {
       // Another alert took its place (the rider's own, on a route page), or the phone lost it.
       this.drop(journey, h, r ? 'off' : 'lost');

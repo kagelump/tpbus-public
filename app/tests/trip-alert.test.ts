@@ -218,6 +218,29 @@ describe('a trip’s get-off alert', () => {
     expect(text(t)?.on).toBe(true);
   });
 
+  it('is not taken for lost while the phone is still telling the page of it', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    // As on Android: a first fix's status overtakes the start's own answer, and the page is still reading that session's route.
+    const { getRouteSnapshot } = t.sim;
+    let read = () => {};
+    let calls = 0;
+    t.sim.getRouteSnapshot = async o => {
+      calls++;
+      if (calls === 2) t.sim['publish']();
+      if (calls === 3) await new Promise<void>(r => (read = r));
+      return getRouteSnapshot(o);
+    };
+    await t.start();
+    for (let i = 0; i < 5; i++) await flushMicrotasks();
+    expect(t.state()).toBeUndefined();
+    expect(text(t)?.text).not.toBe('The alert stopped. Watch the stop names.');
+    read();
+    for (let i = 0; i < 5; i++) await flushMicrotasks();
+    expect(text(t)).toEqual({ on: true, text: 'We’ll alert you before your stop' });
+    expect(t.journey.state.get().owned).toBe(t.state()!.sessionId);
+  });
+
   it('names the location when that is what is refused', async () => {
     const t = await setup({ refuse: 'permission-precise' });
     await t.move(GAP);
