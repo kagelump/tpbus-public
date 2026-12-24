@@ -10,6 +10,7 @@ import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState }
 import { withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
+import type { RideLeft } from '../../core/trip/ride-left';
 import type { StaticIndex } from '../../core/types';
 import type { Itinerary, RideLeg } from '../../core/planner/router';
 import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
@@ -31,7 +32,8 @@ export interface RowView {
   label: string;
 }
 
-export type StripDot = 'passed' | 'here' | 'ahead' | 'getOff';
+/** `more`: stops left out. */
+export type StripDot = 'passed' | 'here' | 'ahead' | 'more' | 'getOff';
 
 /**
  * A train (MRT design §4): its line's disc, where it runs to, and its frequency from the timetable ("每 5 分"), never a countdown. The
@@ -70,6 +72,8 @@ export type TripNow =
       /** The status line's action: ask for location, or open the system settings (location not allowed). */
       action: 'locate' | 'settings' | null;
       countdown: string | null;
+      /** A trip for later: that nothing reminds the rider of it. */
+      note?: string;
       /** "~2.0 km": how far the first stop is, when the rider's fix says (from elsewhere). */
       distance: string | null;
       place: string;
@@ -83,20 +87,25 @@ export type TripNow =
       /** "約 4 分" / "~4 min": the walk's time (from here when there is a fix, else the plan's); to an MRT station, to its platform. */
       minutes: string;
       place: string;
+      /** Which side of the road the stop is (「往東 · 下一站 …」). */
+      side?: string;
+      /** The bus that was at the stop has left without the rider. */
+      note?: string;
       rows: RowView[];
       train?: TrainView;
       exit?: string;
     }
-  | { kind: 'wait'; place: string; rows: RowView[]; train?: TrainView; exit?: string }
+  | { kind: 'wait'; place: string; side?: string; note?: string; rows: RowView[]; train?: TrainView; exit?: string }
   | {
       kind: 'ride' | 'getOff';
-      /** Null until the feed names the bus. */
+      /** The bus's route: the one waited for until the feed names it. */
       badge: Badge | null;
-      /** On a train: its disc and direction (and `minutes`, the timetable's ride time); the stop count is the plan's, not tracked. */
+      /** On a train: its disc and direction. */
       train?: TrainView;
+      /** What is left of the ride: "9 分"; "約 9 分" by the clock (core/trip/ride-left). */
       minutes?: string;
       exit?: string;
-      /** "2 站"; null until the route is known. */
+      /** "2 站", "約 9 站" by the clock or before the bus is named; null when not known. */
       stops: string | null;
       getOff: string;
       /** "下一站下車" on the get-off stage. */
@@ -148,6 +157,12 @@ export interface TripViewContext {
   alert?: TripAlertView | null;
   /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
   missed?: Missed | null;
+  /** On board: what is left of the ride (core/trip/ride-left). */
+  left?: RideLeft | null;
+  /** The bus that was at the stop has just left without the rider. */
+  busLeft?: boolean;
+  /** The side of the road of the stop the rider goes to or waits at. */
+  side?: string | null;
   /** The feed says that no bus of this ride is coming. */
   notServed?: boolean;
 }
@@ -212,7 +227,10 @@ export function timeText(t: BusTime, lang: Lang): string {
     case 'arriving':
       return tr(lang, '進站', 'Arriving');
     case 'live':
+    case 'old':
       return tr(lang, `${t.min} 分`, `${t.min} min`);
+    case 'updating':
+      return tr(lang, '更新中…', 'Updating…');
     case 'listed':
       return tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
     case 'every':
@@ -222,12 +240,19 @@ export function timeText(t: BusTime, lang: Lang): string {
   }
 }
 
+/** "5 分鐘前": the age of a time that has not been read again. */
+export const ageText = (t: BusTime & { kind: 'old' }, lang: Lang): string => tr(lang, `${t.ageMin} 分鐘前`, `${t.ageMin} min ago`);
+
 function spoken(name: string, t: BusTime, lang: Lang): string {
   switch (t.kind) {
     case 'arriving':
       return tr(lang, `${name}，進站中`, `${name}, arriving`);
     case 'live':
       return tr(lang, `${name}，${t.min} 分鐘後到站`, `${name}, in ${t.min} min`);
+    case 'old':
+      return tr(lang, `${name}，${ageText(t, lang)}的資料：${t.min} 分鐘後到站`, `${name}, in ${t.min} min as of ${ageText(t, lang)}`);
+    case 'updating':
+      return tr(lang, `${name}，到站時間更新中`, `${name}, updating its time`);
     case 'listed':
       return tr(lang, `${name}，時刻表約 ${taipeiClock(t.at)}`, `${name}, timetabled about ${taipeiClock(t.at)}`);
     case 'every':
@@ -284,6 +309,10 @@ export function tripView(
   const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
   const { missed } = ctx;
+  const stopNotes = {
+    ...(ctx.side ? { side: ctx.side } : {}),
+    ...(ctx.busLeft ? { note: tr(lang, '上一班已離站', 'That bus has left') } : {}),
+  };
   if (missed?.gone && !missed.ahead) {
     const { ride } = missed;
     // Its row names the last one's time.
@@ -345,6 +374,9 @@ export function tripView(
           status,
           action: reason !== 'location' ? null : loc === 'denied' ? 'settings' : 'locate',
           countdown,
+          ...(reason === 'later'
+            ? { note: tr(lang, '到時間不會提醒，請自己設鬧鐘', 'The app won’t remind you then. Set your own alarm.') }
+            : {}),
           distance: reason === 'origin' && away !== null ? distanceText(away) : null,
           place,
           ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
@@ -372,6 +404,7 @@ export function tripView(
               ? tr(lang, `到月台約 ${min} 分`, `~${min} min to the platform`)
               : tr(lang, `約 ${min} 分`, `~${min} min`),
           place: leg ? endName(index, leg.from, lang) : '',
+          ...stopNotes,
           rows: rowViews(),
           ...(train ? { train } : {}),
           ...(leg?.from.exit ? { exit: leg.from.exit } : {}),
@@ -385,6 +418,7 @@ export function tripView(
         now: {
           kind: 'wait',
           place: leg ? endName(index, leg.from, lang) : '',
+          ...stopNotes,
           rows: rowViews(),
           ...(train ? { train } : {}),
           ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
@@ -393,8 +427,14 @@ export function tripView(
     }
     case 'ride':
     case 'getOff': {
-      const known = s.onBus?.routeId != null;
-      const left = stopsLeft(s, (routeId, dir, after, before) => passBysBetween(index.sequences?.[`${routeId}:${dir}`], after, before));
+      const counted = stopsLeft(s, (routeId, dir, after, before) => passBysBetween(index.sequences?.[`${routeId}:${dir}`], after, before));
+      // Without the ride's own times: the count from the fixes, and the plan's whole ride.
+      const {
+        stops: left,
+        stopsAbout,
+        minutes,
+        minutesAbout,
+      } = ctx.left ?? { stops: counted, stopsAbout: false, minutes: null, minutesAbout: true };
       const after = leg ? nextBus(s.itinerary, s.itinerary.legs.indexOf(leg) + 1) : -1;
       const afterLeg = after >= 0 ? s.itinerary.legs[after] : undefined;
       const train = leg && trainView(leg, lang);
@@ -404,14 +444,18 @@ export function tripView(
         ...pill,
         now: {
           kind: s.stage,
-          badge: known && leg && !train ? { label: routeName(index, leg.routeId, lang), main: true } : null,
-          ...(train ? { train, minutes: tr(lang, `約 ${rideMin} 分`, `~${rideMin} min`) } : {}),
+          badge: leg && !train ? { label: routeName(index, leg.routeId, lang), main: true } : null,
+          ...(train ? { train } : {}),
           ...(train && leg?.to.exit ? { exit: leg.to.exit } : {}),
-          stops: left !== null ? tr(lang, `${left} 站`, left === 1 ? '1 stop' : `${left} stops`) : null,
+          stops:
+            left !== null
+              ? tr(lang, `${stopsAbout ? '約 ' : ''}${left} 站`, `${stopsAbout ? '~' : ''}${left} ${left === 1 ? 'stop' : 'stops'}`)
+              : null,
+          minutes: tr(lang, `${minutesAbout ? '約 ' : ''}${minutes ?? rideMin} 分`, `${minutesAbout ? '~' : ''}${minutes ?? rideMin} min`),
           getOff: leg ? endName(index, leg.to, lang) : '',
           title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null,
-          // Underground there is no fix to place the train: a static strip, no moving bead.
-          strip: train ? staticStrip(left) : strip(left),
+          // Underground there is no fix to place the train, nor a bus by the clock: a static strip, no moving bead.
+          strip: train || stopsAbout ? staticStrip(left) : strip(left),
           next:
             afterLeg && afterLeg.kind !== 'walk'
               ? {
@@ -445,12 +489,12 @@ function lateText({ ride, gone, ahead }: Missed, from: string, lang: Lang): stri
     : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);
 }
 
-/** The stop strip: up to two passed stops, where the bus is, the stops ahead and the get-off stop (5 dots at most). */
+/** The stop strip: up to two passed stops, where the bus is, the stops ahead and the get-off stop (5 dots at most, `more` for those left out). */
 function strip(left: number | null): StripDot[] {
   if (left === null) return [];
-  const ahead = Math.min(left, 3);
+  if (left > 4) return ['here', 'ahead', 'more', 'ahead', 'getOff'];
   const dots: StripDot[] = ['passed', 'passed', 'here'];
-  for (let i = 1; i < ahead; i++) dots.push('ahead');
+  for (let i = 1; i < left; i++) dots.push('ahead');
   if (left > 0) dots.push('getOff');
   else dots[dots.length - 1] = 'getOff';
   return dots.slice(-5);
@@ -468,8 +512,9 @@ function changeInStation(legs: Itinerary['legs'], from: RideLeg, to: RideLeg): b
  */
 function staticStrip(left: number | null): StripDot[] {
   if (left === null || left <= 1) return [];
+  if (left > 5) return ['ahead', 'ahead', 'more', 'ahead', 'getOff'];
   const dots: StripDot[] = [];
-  for (let i = 1; i < Math.min(left, 4); i++) dots.push('ahead');
+  for (let i = 1; i < left; i++) dots.push('ahead');
   dots.push('getOff');
   return dots;
 }

@@ -1,0 +1,282 @@
+// A started trip stays current: nothing is asked while the phone is locked and everything at once after it, the bus that pulled in keeps
+// its times until the rider's position says whether they are on it, and what is left of a ride goes down, by the clock too.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { parseMetroNetwork } from '../src/core/metro';
+import { buildTransitNetwork } from '../src/core/planner/network';
+import { railPath } from '../src/core/planner/rail';
+import { plan, type RailLeg } from '../src/core/planner/router';
+import { rideLeft } from '../src/core/trip/ride-left';
+import { startTrip, tripFix, type TripFix, type TripState } from '../src/core/trip/trip';
+import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
+import { TripController } from '../src/features/trip/controller';
+import type { PresenceEvent } from '../src/ports';
+
+const at = (x: number, y = 0) => ({ lat: 25 + y / 111_195, lon: 121.5 + x / (111_195 * Math.cos((25 * Math.PI) / 180)) });
+/** One road, a stop every 500 m; S (the rider's) is the second. */
+const N = 12;
+const stops = Array.from({ length: N }, (_, i) => `S${i}`);
+const visits = stops.map((s, i) => ({ routeId: 'tpe:A', direction: 0, stopId: `A:${i}`, seq: i + 1, locationId: `tpe:${s}`, name: s }));
+const indexOf = (service: object) =>
+  ({
+    version: 1,
+    builtAt: 0,
+    sourceUpdatedAt: '',
+    locations: Object.fromEntries(
+      stops.map((s, i) => [`tpe:${s}`, { id: `tpe:${s}`, name: s, address: '', bearing: 'E', ...at(500 * (i - 1)) }]),
+    ),
+    routes: { 'tpe:A': { id: 'tpe:A', name: 'A', departure: '', destination: '', operator: '', ...service } },
+    sequences: { 'tpe:A:0': visits },
+    visitsByLocation: Object.fromEntries(visits.map(v => [v.locationId, [v]])),
+    stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+  }) as unknown as StaticIndex;
+/** No published frequency: with no live time, nothing is known. */
+const SILENT = indexOf({});
+const EVERY = indexOf({ service: { 0: { first: '00:00', last: '23:59', peakHeadway: '1818', offPeakHeadway: '1818', note: null } } });
+const T0 = Date.UTC(2026, 11, 11, 3, 0);
+const MIN = 60_000;
+
+/** `feed`: the minutes to the next bus at S, the age of that word (ms), or null for a failure. */
+async function start(index: StaticIndex, feed: (now: number) => { min: number; age?: number } | null) {
+  const net = buildTransitNetwork(index);
+  let now = T0;
+  let fix: TripFix | null = { ...at(0), at: now, accuracy: 8 };
+  let onFix: (f: TripFix) => void = () => {};
+  let timers: { at: number; fn: () => void }[] = [];
+  let hidden = false;
+  let tell: (e: PresenceEvent) => void = () => {};
+  let asked = 0;
+  const to = at(500 * (N - 2));
+  const c = new TripController({
+    index: () => index,
+    network: () => net,
+    lang: () => 'en',
+    now: () => now,
+    arrivals: () => {
+      asked++;
+      const f = feed(now);
+      if (!f) return Promise.reject(Error('offline'));
+      const row: Partial<Arrival> = { routeId: 'tpe:A', stopId: 'A:1', status: 'eta', etaSeconds: f.min * 60 };
+      return Promise.resolve({ arrivals: [{ ...row, sourceUpdatedAt: now - (f.age ?? 0) }], fetchedAt: now } as unknown as ArrivalsResult);
+    },
+    fix: () => fix,
+    onFix: fn => ((onFix = fn), () => {}),
+    after: (ms, fn) => {
+      const t = { at: now + ms, fn };
+      timers.push(t);
+      return () => void (timers = timers.filter(x => x !== t));
+    },
+    presence: { hidden: () => hidden, subscribe: fn => ((tell = fn), () => {}) },
+  });
+  const settle = async () => {
+    for (let k = 0; k < 8; k++) await Promise.resolve();
+  };
+  c.start({ name: 'There', ...to }, plan(net, { from: at(0), to, departAt: now }).itineraries[0]!);
+  await settle();
+  /** `ms` later, the clock moving in steps of 10 s, with a fix at `x` metres along at each (null: none). */
+  const pass = async (ms: number, x: ((s: number) => number) | null) => {
+    const from = now;
+    while (now < from + ms) {
+      now += 10_000;
+      if (x) onFix((fix = { ...at(x((now - from) / 1000)), at: now, accuracy: 8 }));
+      const due = timers.filter(t => t.at <= now);
+      timers = timers.filter(t => t.at > now);
+      for (const t of due) t.fn();
+      await settle();
+    }
+  };
+  const row = () => {
+    const n = c.view.get()!.now;
+    return n.kind === 'wait' || n.kind === 'walk' ? n.rows[0]?.time : undefined;
+  };
+  return {
+    c,
+    pass,
+    settle,
+    row,
+    now: () => now,
+    asked: () => asked,
+    show: (v: boolean) => {
+      hidden = !v;
+      tell(v ? 'visible' : 'hidden');
+    },
+  };
+}
+const still = () => 0;
+
+describe('a locked phone', () => {
+  it('asks for nothing, then at once; until the answer, the last time with its age', async () => {
+    const t = await start(SILENT, now => ({ min: Math.round(15 - (now - T0) / MIN) }));
+    await t.pass(MIN, still);
+    expect(t.row()).toEqual({ kind: 'live', min: 14 });
+    t.show(false);
+    const before = t.asked();
+    await t.pass(4 * MIN, null);
+    expect(t.asked()).toBe(before);
+    t.show(true);
+    expect(t.asked()).toBe(before + 1);
+    expect(t.row()).toMatchObject({ kind: 'old', min: 14, ageMin: 4 });
+    await t.settle();
+    expect(t.row()).toEqual({ kind: 'live', min: 10 });
+    await t.pass(MIN, still); // and goes on asking, once each time
+    expect(t.asked()).toBe(before + 4);
+  });
+  it('past ten minutes, or with its bus due meanwhile, it is updating; never empty', async () => {
+    const t = await start(SILENT, now => ({ min: Math.round(25 - (now - T0) / MIN) }));
+    t.show(false);
+    await t.pass(12 * MIN, null);
+    t.show(true);
+    expect(t.row()).toEqual({ kind: 'updating' });
+    const soon = await start(EVERY, () => ({ min: 2 }));
+    soon.show(false);
+    await soon.pass(4 * MIN, null);
+    soon.show(true);
+    expect(soon.row()).toEqual({ kind: 'updating' });
+  });
+  it('without a signal it stays old, then says that it is updating, or the frequency', async () => {
+    for (const [index, end] of [
+      [SILENT, 'updating'],
+      [EVERY, 'every'],
+    ] as const) {
+      let on = true;
+      const t = await start(index, () => (on ? { min: 25 } : null));
+      on = false;
+      await t.pass(5 * MIN, still);
+      expect(t.row()).toMatchObject({ kind: 'old', min: 25, ageMin: 5 });
+      await t.pass(6 * MIN, still);
+      expect(t.row()?.kind).toBe(end);
+    }
+  });
+});
+
+describe('getting on', () => {
+  /** The awaited bus due in 2 min from T0; the next one 18 min after it. */
+  const feed = (now: number) => ({ min: Math.max(0, (now - T0) / MIN <= 2.4 ? 2 - (now - T0) / MIN : 20 - (now - T0) / MIN) });
+  const arrive = (t: Awaited<ReturnType<typeof start>>) => t.c.trip!.itinerary.arriveAt;
+
+  it('on the bus that pulled in, the trip keeps its times, and shows its route and what is left before it is named', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    expect(t.row()?.kind).toBe('arriving');
+    const due = arrive(t);
+    await t.pass(MIN, still); // the feed has gone on, the bus is at a light just past the stop
+    expect(t.row()?.kind).toBe('arriving');
+    expect(arrive(t) - due).toBeLessThan(MIN);
+    const held = arrive(t);
+    await t.pass(20_000, s => 5 * s);
+    const v = t.c.view.get()!;
+    if (v.now.kind !== 'ride') throw new Error(v.now.kind);
+    expect(v.now.badge?.label).toBe('A');
+    expect(v.now.stops).toMatch(/^~(9|10) stops$/);
+    expect(v.now.minutes).toMatch(/^~\d+ min$/);
+    expect(arrive(t)).toBe(held);
+  });
+  it('left behind at the stop, it goes on to the next bus and says that one has left', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    const due = arrive(t);
+    await t.pass(2.5 * MIN, still);
+    expect(arrive(t) - due).toBeLessThan(MIN);
+    await t.pass(1.5 * MIN, still);
+    expect(t.row()).toMatchObject({ kind: 'live' });
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'wait', note: 'That bus has left' });
+    expect(arrive(t) - due).toBeGreaterThan(15 * MIN);
+    await t.pass(4 * MIN, still);
+    expect(t.c.view.get()!.now).not.toHaveProperty('note');
+  });
+  it('walking off along the road is not riding', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    await t.pass(2 * MIN, s => 1.3 * s);
+    expect(t.c.trip!.stage).not.toBe('ride');
+  });
+  it('locked as it came: unlocked far along the road, the rider is on it; still at the stop, it has left', async () => {
+    for (const [x, stage] of [
+      [1600, 'ride'],
+      [0, 'wait'],
+    ] as const) {
+      const t = await start(EVERY, feed);
+      await t.pass(2 * MIN, still);
+      const due = arrive(t);
+      t.show(false);
+      await t.pass(5 * MIN, null);
+      t.show(true);
+      await t.pass(20_000, () => x);
+      expect(t.c.trip!.stage).toBe(stage);
+      if (x) expect(arrive(t)).toBe(due);
+      else expect(t.c.view.get()!.now).toMatchObject({ note: 'That bus has left' });
+    }
+  });
+  it('a bus held up on its last metres shows the feed’s own time', async () => {
+    const t = await start(EVERY, now => ({ min: now - T0 < 2.2 * MIN ? Math.max(0, 2 - (now - T0) / MIN) : 3 }));
+    await t.pass(2 * MIN, still);
+    expect(t.row()?.kind).toBe('arriving');
+    await t.pass(MIN, still);
+    expect(t.row()).toEqual({ kind: 'live', min: 3 });
+  });
+});
+
+describe('what is left of a ride', () => {
+  const metro = parseMetroNetwork(JSON.parse(readFileSync('public/geo/metro.json').toString('utf8')))!;
+  const net = buildTransitNetwork({ ...SILENT, routes: {}, sequences: {}, visitsByLocation: {}, locations: {} }, metro);
+  /** On board from the first station of a line to its last. */
+  const ride = (p: (typeof net.patterns)[number]) => {
+    const last = p.stops.length - 1;
+    const end = (k: number) => ({ kind: 'stop' as const, locationId: '', lat: net.lat[p.stops[k]!]!, lon: net.lon[p.stops[k]!]! });
+    const path = railPath(net.rail!, p.rail!.line, p.rail!.stations, 0, last);
+    const leg = {
+      kind: 'rail',
+      routeId: p.routeId,
+      direction: p.direction,
+      boarding: 0,
+      alighting: last,
+      from: end(0),
+      to: end(last),
+      path,
+    };
+    const times = { readyAt: T0, departAt: T0, arriveAt: T0 + p.at[last]! * 1000 };
+    const itinerary = { departAt: T0, arriveAt: times.arriveAt, transfers: 0, walkS: 0, waitS: 0, rideS: 0, legs: [{ ...leg, ...times }] };
+    const onBus = { routeId: p.routeId, direction: p.direction, boarding: 0, alighting: last, vehicle: null };
+    const s = startTrip({ name: '', ...end(last) }, itinerary as never, null);
+    return { s: { ...s, stage: 'ride', onBus, reached: 0 } as TripState, leg: itinerary.legs[0] as unknown as RailLeg, path };
+  };
+
+  it('a train is placed along its track by the first position, on every line', () => {
+    let checked = 0;
+    for (const p of net.patterns) {
+      if (!p.rail || p.stops.length < 3) continue;
+      const { s, path } = ride(p);
+      const off = (k: number, [lon, lat]: readonly [number, number]) =>
+        Math.hypot(lon - net.lon[p.stops[k]!]!, lat - net.lat[p.stops[k]!]!);
+      const on: number[] = [];
+      for (let k = 0; k < p.stops.length; k++) {
+        const m = path.map(q => off(k, q));
+        on.push(m.indexOf(Math.min(...m)));
+      }
+      for (let k = 0; k + 2 < p.stops.length; k++) {
+        if (on[k + 1]! <= on[k]! + 1) continue;
+        const [lon, lat] = path[(on[k]! + on[k + 1]!) >> 1]!;
+        expect(tripFix(s, { lat, lon, at: T0 + MIN, accuracy: 30 }, net).reached, `${p.routeId} after station ${k}`).toBe(k);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(200);
+  });
+
+  it('goes down by the clock without a position, marked so, and never says that the rider is there', () => {
+    const p = net.patterns.find(p => p.rail?.line === 'R' && p.stops.length > 10)!;
+    const { s, leg, path } = ride(p);
+    const seen = tripFix(s, { lon: path[0]![0], lat: path[0]![1], at: T0, accuracy: 20 }, net);
+    const all = p.stops.length - 1;
+    expect(rideLeft(net, leg, seen, T0)).toEqual({
+      stops: all,
+      stopsAbout: false,
+      minutes: Math.round((leg.arriveAt - T0) / MIN),
+      minutesAbout: false,
+    });
+    const third = rideLeft(net, leg, seen, T0 + (p.at[3]! + 20) * 1000)!;
+    expect(third).toMatchObject({ stops: all - 3, stopsAbout: true, minutesAbout: true });
+    expect(third.minutes).toBeLessThan((leg.arriveAt - T0) / MIN - 4);
+    expect(rideLeft(net, leg, seen, leg.arriveAt + 30 * MIN)).toMatchObject({ stops: 1, minutes: 1, stopsAbout: true });
+  });
+});

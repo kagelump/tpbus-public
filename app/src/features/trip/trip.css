@@ -185,6 +185,20 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   border-radius: 50%;
   background: #8a949c;
 }
+/* Which side of the road the stop is. */
+#trip-sheet .tp-side {
+  display: block;
+  font-size: 14px;
+  color: var(--muted, #5b6670);
+}
+/* What the trip will not do, or that a bus has just left. */
+#trip-sheet .tp-note {
+  display: block;
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: #2b3238;
+}
 #trip-sheet .tp-rows {
   list-style: none;
   margin: 0;
@@ -364,6 +378,12 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-strip li.is-ahead {
   background: #fff;
   border: 3px solid #b9c3c9;
+}
+/* Stops left out: "···" on the line. */
+#trip-sheet .tp-strip li.is-more {
+  width: 28px;
+  border-radius: 0;
+  background: radial-gradient(circle, #6b767e 2px, transparent 2.5px) center / 9px 100% repeat-x var(--bg);
 }
 #trip-sheet .tp-strip li.is-here {
   width: 22px;

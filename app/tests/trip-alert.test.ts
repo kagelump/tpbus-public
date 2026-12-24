@@ -166,6 +166,19 @@ describe('a trip’s get-off alert', () => {
     expect(t.journey.session.undo).toBeUndefined();
   });
 
+  it('counts by the alert when the phone is unlocked and the trip has no position yet', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    // Locked: only the phone's own tracking goes on.
+    for (let x = GAP; x <= 2 * GAP + 72; x += 24) {
+      t.clock.advance(3000);
+      t.sim.locate({ ...at(x), timestampMs: t.clock.now(), speedMps: 8 });
+      await flushMicrotasks();
+    }
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'ride', stops: '2 stops' });
+  });
+
   it('ends with the trip', async () => {
     const t = await setup();
     await t.move(GAP);
@@ -226,9 +239,9 @@ describe('a trip’s get-off alert', () => {
     let read = () => {};
     let calls = 0;
     t.sim.getRouteSnapshot = async o => {
-      calls++;
-      if (calls === 2) t.sim['publish']();
-      if (calls === 3) await new Promise<void>(r => (read = r));
+      const call = ++calls;
+      if (call === 2) t.sim['publish'](); // the start's answer is being taken
+      if (call >= 3) await new Promise<void>(r => (read = r));
       return getRouteSnapshot(o);
     };
     await t.start();

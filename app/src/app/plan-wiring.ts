@@ -27,6 +27,7 @@ import {
 } from '../features/plan/feature';
 import { progressOf } from '../features/route/model';
 import type { RouteScreenController } from '../features/route/screen';
+import { livePresence } from '../platform/presence';
 import { openLocationSettings } from '../platform/ride-reminder';
 import { sceneFit, type CameraDirector } from '../presentation/camera-director';
 import type { MapIntentStore } from '../presentation/map-intent';
@@ -142,11 +143,17 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       const t = setTimeout(fn, ms);
       return () => clearTimeout(t);
     },
+    presence: livePresence,
     feedsChanged: d.feedsChanged,
     here: d.here,
     ended: () => planScreen.tripEnded(),
   });
-  const alert = wireTripAlert(tripController, { journey: d.journey, network: () => planController.network(), index: d.index });
+  const alert = wireTripAlert(tripController, {
+    journey: d.journey,
+    network: () => planController.network(),
+    index: d.index,
+    presence: livePresence,
+  });
   // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
   const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
   const locate = (then: () => void) => d.nearby.locateThen(then);

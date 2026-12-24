@@ -20,6 +20,7 @@ import type { StaticIndex } from '../../core/types';
 import type { TransitNetwork } from '../../core/planner/network';
 import type { RideLeg } from '../../core/planner/router';
 import { currentBus, noStopsIn, stopsLeft, TRIP, tripBoarded, type TripState } from '../../core/trip/trip';
+import type { Presence } from '../../ports';
 import type { JourneyRuntime } from '../../services/journey';
 import type { TripController } from './controller';
 import type { TripAlertView } from './model';
@@ -303,34 +304,42 @@ export class TripAlert {
     if (owned === id) void journey.dispatch({ type: 'own' });
   }
 
-  /** The alert's place on the route, while it is sure of it, is the trip's: one count on every screen, and on board once it moves off. */
-  follow(s: TripState): TripState {
+  /** The displayed occurrence of the stop the alert has the bus past, while it is sure of it and the rider has left the boarding stop. */
+  private place(s: TripState): { passed: number | null; alerted: boolean } | null {
     const h = this.held,
       leg = currentBus(s);
     const r = h?.sessionId ? this.d.journey()?.state.get().reminder : null;
-    if (!h || h.phase === 'starting' || !r?.snapshot || r.sessionId !== h.sessionId || leg?.kind !== 'bus') return s;
-    if (h.ride !== rideOf(leg) || h.route !== routeOf(leg) || !(s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff')) return s;
+    if (!h || h.phase === 'starting' || !r?.snapshot || r.sessionId !== h.sessionId || leg?.kind !== 'bus') return null;
+    if (h.ride !== rideOf(leg) || h.route !== routeOf(leg) || !(s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff'))
+      return null;
     const { status, snapshot } = r;
     const alerted = status.state === 'alerted';
-    const { routeId, direction, boarding, alighting } = leg;
-    let n = s;
-    const aboard = () => {
-      if (n.onBus?.routeId == null) n = tripBoarded(n, { routeId, direction, boarding, alighting, vehicle: null });
-    };
+    let passed: number | null = null;
     if (freshJourneyProgress(status, this.d.now()) && status.lastPassedOccurrence !== undefined) {
-      const passed = rideDisplayedOccurrence(snapshot, status.lastPassedOccurrence);
-      if (passed > leg.boarding || (passed === leg.boarding && beyond(snapshot, status, leg.boarding) > BOARDED_M)) {
-        aboard();
-        n = { ...n, reached: Math.min(leg.alighting, passed) };
-        const left = stopsLeft(n, noStopsIn(this.d.network()));
-        if (left !== null) n = { ...n, stage: left <= 1 ? 'getOff' : 'ride' };
-      }
+      passed = rideDisplayedOccurrence(snapshot, status.lastPassedOccurrence);
+      if (passed < leg.boarding || (passed === leg.boarding && beyond(snapshot, status, leg.boarding) <= BOARDED_M)) passed = null;
     }
-    if (alerted) {
-      aboard();
-      n = { ...n, stage: 'getOff' };
+    return { passed, alerted };
+  }
+
+  /** The alert's place on the route is the trip's: one count on every screen, and on board once it moves off. */
+  follow(s: TripState): TripState {
+    const at = this.place(s),
+      leg = currentBus(s);
+    if (!at || !leg || (at.passed === null && !at.alerted)) return s;
+    const { routeId, direction, boarding, alighting } = leg;
+    let n = s.onBus?.routeId == null ? tripBoarded(s, { routeId, direction, boarding, alighting, vehicle: null }) : s;
+    if (at.passed !== null) {
+      n = { ...n, reached: Math.min(alighting, at.passed) };
+      const left = stopsLeft(n, noStopsIn(this.d.network()));
+      if (left !== null) n = { ...n, stage: left <= 1 ? 'getOff' : 'ride' };
     }
-    return n;
+    return at.alerted ? { ...n, stage: 'getOff' } : n;
+  }
+
+  /** The stops left by the alert's own count, or null while it is not sure. */
+  stops(s: TripState): number | null {
+    return (this.place(s)?.passed ?? null) === null ? null : stopsLeft(s, noStopsIn(this.d.network()));
   }
 
   /** What the trip says of its alert now, or nothing while it is being set. */
@@ -386,20 +395,20 @@ function beyond(
 /** Join the trip and its alert: each change of the trip, and each return to the app, lets the alert follow. */
 export function wireTripAlert(
   trip: TripController,
-  d: { journey(): JourneyRuntime | undefined; network(): TransitNetwork; index(): StaticIndex },
+  d: { journey(): JourneyRuntime | undefined; network(): TransitNetwork; index(): StaticIndex; presence: Presence },
 ): TripAlert {
   const alert = new TripAlert({
     ...d,
     trip: () => trip.trip,
     detail: id => buildRouteDetail(d.index(), id, trip.lang),
-    visible: () => !document.hidden,
+    visible: () => !d.presence.hidden(),
     now: () => Date.now(),
     changed: () => trip.alertChanged(),
   });
   trip.alert = alert;
   trip.view.subscribe(() => alert.sync());
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) alert.resumed();
+  d.presence.subscribe(e => {
+    if (e === 'visible') alert.resumed();
   });
   return alert;
 }
