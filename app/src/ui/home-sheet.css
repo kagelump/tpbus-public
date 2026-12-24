@@ -16,7 +16,7 @@
   line-height: 1.4;
 }
 
-/* Where a pill's bus goes, when the same number leaves from another side for somewhere else: it gives way to the time. */
+/* Where a pill's bus goes, when the same number leaves from another side for somewhere else: it gives way before the number does. */
 .he .to {
   font-size: 12px;
   color: var(--sub);
@@ -24,6 +24,9 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.he:has(.to) .r {
+  flex: none;
 }
 .he .last-bus {
   align-self: center;

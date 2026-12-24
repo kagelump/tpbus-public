@@ -14,7 +14,14 @@
   letter-spacing: 0;
   white-space: nowrap;
 }
-/* A stop's card has room for it under the time, not beside: the card keeps its height. */
+/* A stop's card has room for it under the time, not beside: the card keeps its height, and the raised time keeps clear of the corner mark. */
+.bus .time:has(.last-bus) {
+  font-size: 21px;
+  text-align: right;
+}
+.bus .time:has(.last-bus) small {
+  margin-right: 6px;
+}
 .bus .time .last-bus {
   display: block;
   width: fit-content;
