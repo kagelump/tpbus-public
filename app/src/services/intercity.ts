@@ -29,7 +29,10 @@ import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/type
 import type { Clock, Log } from '../ports';
 
 /** What builds the rows (the timetable, the live rows, the last bus): a chunk of its own, off the launch path. */
-const rowsCode = () => import('../core/intercity-arrivals');
+type RowsCode = Pick<typeof import('../core/intercity-arrivals'), 'intercityArrivals'>;
+const importRows = (): Promise<RowsCode> => import('../core/intercity-arrivals');
+/** The city rows wait this long for that code; then they show, and the poller asks again soon for the rest (`intercityPending`). */
+export const ROWS_WAIT_MS = 2000;
 
 /** One Keelung eBus direction's download: the body (JSON text or parsed) and the device time it arrived. */
 export interface KlTransport {
@@ -46,6 +49,8 @@ export interface IntercityDeps {
   /** Which sources to use (a dev build's switch; `auto` otherwise). Read at each request. */
   mode: () => IntercityMode;
   log?: Log;
+  /** Loads the code that builds the rows (default: its own chunk). */
+  rows?: () => Promise<RowsCode>;
 }
 
 /** Consecutive failures of one direction's download that count as its feed being down (about a minute with the backoff). */
@@ -101,7 +106,23 @@ export class IntercityService {
   private readonly snaps = new KlSnapshots();
   private readonly paths = new Map<string, PathState>();
   private readonly feeds = new Map<LiveFeed, FeedState>();
+  private code: Promise<RowsCode> | null = null;
   constructor(private readonly d: IntercityDeps) {}
+
+  /** The rows' code, asked for once; again after a failure. Null: still loading after ROWS_WAIT_MS. */
+  private async rowsCode(): Promise<RowsCode | null> {
+    this.code ??= (this.d.rows ?? importRows)().catch(e => {
+      this.code = null;
+      throw e;
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>(resolve => (timer = setTimeout(() => resolve(null), ROWS_WAIT_MS)));
+    try {
+      return await Promise.race([this.code, late]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   /** The live directions serving the intercity visits a request covers, once each. */
   private pathsFor(index: StaticIndex, locationIds: readonly Id[], scope?: ArrivalScope): IntercityLivePath[] {
@@ -256,8 +277,8 @@ export class IntercityService {
 
   /**
    * `result` (the city feeds' answer for these locations) with the intercity rows added. A request with no intercity visit is returned
-   * as it is. Never waits for Keelung eBus and never rejects for the intercity part: a direction still downloading or failed falls back
-   * to the timetable, with the reason on its rows.
+   * as it is. Never waits for Keelung eBus: a direction still downloading or failed falls back to the timetable, with the reason on its
+   * rows. Waits at most ROWS_WAIT_MS for the rows' own code, and rejects only when that cannot be loaded.
    */
   async augment(result: ArrivalsResult, index: StaticIndex | null | undefined, locationIds: readonly Id[], scope?: ArrivalScope) {
     if (!index?.intercity) return result;
@@ -267,13 +288,14 @@ export class IntercityService {
       ? isScheduledId(scope.routeId)
       : locationIds.some(id => (index.visitsByLocation[id] ?? []).some(v => isScheduledId(v.routeId)));
     if (!hasVisits) return result;
-    const { intercityArrivals } = await rowsCode();
+    const code = await this.rowsCode();
+    if (!code) return { ...result, intercityPending: true };
     // Started, not awaited: each download records itself as it lands (`download` never rejects), for the next poll to use.
     if (paths.length) {
       for (const p of paths) if (IntercityService.reaches(this.d.transport, p)) this.state(liveKey(p));
       void this.refresh(paths);
     }
-    const rows = intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode, scope });
+    const rows = code.intercityArrivals(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode, scope });
     if (!rows.length) return result;
     const pending = rows.some(a => a.fallback === 'loading');
     return { ...result, arrivals: [...result.arrivals, ...rows], ...(pending ? { intercityPending: true } : {}) };
