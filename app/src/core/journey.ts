@@ -13,6 +13,28 @@ import { tr, type Lang } from './i18n';
 import type { RideRouteSnapshot, RideStatus } from './ride-reminder';
 import { estimateRider, reminderEvidence } from './rider-estimate';
 
+/**
+ * How the get-off alert comes, which depends on the installed app and the ride. `steps`: one ordinary notification, a strong one that
+ * repeats, or (a GPS alert only) an early "Get ready" about a minute out and then the repeated one. `short`: a GPS alert that may come less
+ * than 20 seconds before the stop.
+ */
+export interface AlertPlan {
+  steps: 'once' | 'repeated' | 'ready-first';
+  short?: boolean;
+}
+
+/** Nearer than this, a GPS alert may come less than 20 seconds out: 20 s at 8 m/s, a bus between stops. */
+const GPS_20S_M = 160;
+
+/** The alert's plan, from what the installed app said it can do and the ride's snapshot (without one, the least is promised). */
+export const alertPlan = (
+  caps: { repeatedAlert?: boolean; getReady?: boolean } | undefined,
+  snapshot: Pick<RideRouteSnapshot, 'alertWithinM' | 'getReadyWithinM'> | undefined,
+): AlertPlan => ({
+  steps: !caps?.repeatedAlert ? 'once' : caps.getReady && snapshot?.getReadyWithinM !== undefined ? 'ready-first' : 'repeated',
+  short: !((snapshot?.alertWithinM ?? 0) >= GPS_20S_M),
+});
+
 /** How near the opened-from stop the rider must stand, and how fresh the fix must be, for it to count as the boarding stop. */
 export const BOARDING_NEAR_M = 80;
 export const BOARDING_FIX_MAX_AGE_MS = 60_000;
@@ -65,6 +87,8 @@ export interface JourneyView {
   vehicle?: string;
   /** On a long last leg: the alert comes once the stop is near (`alertComesLater`). */
   note?: string;
+  /** A GPS alert that is on: when it comes, after the headline (not in `label`: the bar may say it at more length instead). */
+  when?: string;
   /** The next stop's name, when fresh and not the get-off stop (spoken; the route list marks it on screen). */
   nextStop?: string;
   line: JourneyLine;
@@ -113,7 +137,8 @@ export function journeyBusFraction(status: RideStatus, snapshot: RideRouteSnapsh
   return Math.max(0, Math.min(1, (at - from) / (to - from)));
 }
 
-function minutes(status: RideStatus): number | undefined {
+/** The minutes left as the phone's own card shows them. */
+export function minutes(status: RideStatus): number | undefined {
   const s = status.estimatedSeconds;
   return s !== undefined && Number.isFinite(s) && s >= 0 && s <= 10_800 ? Math.max(1, Math.round(s / 60)) : undefined;
 }
@@ -155,7 +180,7 @@ const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
 /**
  * The bar for a status, or null when there is nothing to show (no session, or the rider stopped it). `vehicle`: the matched plate; `gone`:
- * after the alert, the rider is past or away from the stop.
+ * after the alert, the rider is past or away from the stop. `plan`: how the alert comes.
  */
 export function journeyView(
   status: RideStatus | null,
@@ -164,6 +189,7 @@ export function journeyView(
   lang: Lang,
   vehicle?: string,
   gone = false,
+  plan: AlertPlan = alertPlan(undefined, snapshot),
 ): JourneyView | null {
   if (!status?.sessionId || status.state === 'cancelled') return null;
   const base = {
@@ -201,7 +227,15 @@ export function journeyView(
   // A place alone has no stops to draw, and its alert is on only while there is a position.
   const waiting = status.mode === 'proximity' ? noLine : destinationOnly;
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), waiting);
-  if (gpsOn(status, now)) return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert is on'), noLine);
+  if (gpsOn(status, now))
+    return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert on'), noLine, {
+      when:
+        plan.steps === 'ready-first'
+          ? tr(lang, '到站前約 1 分鐘通知', 'about 1 minute before')
+          : plan.short
+            ? tr(lang, '到站前不到 20 秒通知', 'less than 20 seconds before the stop')
+            : tr(lang, '到站前約 20 秒通知', 'about 20 seconds before the stop'),
+    });
   if (status.state === 'uncertain' && status.reason === 'off-route')
     return view(
       'off-route',

@@ -2,6 +2,7 @@
 // rider's words for each. Pure: features/journey/bell-reply draws it under the tapped stop (and is loaded only once a bell shows, so
 // these words stay out of the launch bundle).
 import { tr, type Lang } from './i18n';
+import type { AlertPlan } from './journey';
 import { needsRideServiceOrder, type RideReason, type RideRouteSnapshot, type RideServiceResult } from './ride-reminder';
 import type { RouteDetail } from './route-detail';
 import type { Direction } from './types';
@@ -169,15 +170,33 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, platform
 export const gpsOfferText = (lang: Lang): string =>
   tr(lang, '這條路線改用 GPS 提醒：快到站時通知您', 'This route uses a GPS alert: we’ll notify you near the stop');
 
-/** Just after the alert goes on: when it comes, and how. `gps`: a GPS alert, which counts no stops. */
-export const alertHowText = (lang: Lang, gps: boolean): string =>
-  gps
-    ? tr(lang, '快到站時通知', 'We’ll alert you just before the stop')
-    : tr(
-        lang,
-        '到站前一站通知，依手機的聲音設定響鈴或震動',
-        'We’ll alert you one stop before. Sound and vibration follow your phone’s settings.',
-      );
+/**
+ * Just after the alert goes on: when it comes, and how. `gps`: a GPS alert, which counts no stops. `plan`: what the installed app's alert
+ * does on this ride. Riders sleep on these words, so an app whose alert is one notification says "once".
+ */
+export function alertHowText(lang: Lang, gps: boolean, { steps, short }: AlertPlan): string {
+  if (gps && steps === 'ready-first')
+    return tr(
+      lang,
+      '到站前約 1 分鐘先通知，快到站時再連續提醒',
+      'We’ll alert you about a minute before, then repeatedly just before the stop.',
+    );
+  const once = steps === 'once';
+  let text: string;
+  if (!gps)
+    text = once
+      ? tr(lang, '到站前一站通知一次', 'We’ll alert you once, one stop before.')
+      : tr(lang, '到站前一站連續提醒', 'We’ll alert you repeatedly, one stop before.');
+  else if (short)
+    text = once
+      ? tr(lang, '到站前不到 20 秒通知一次', 'We’ll alert you once, less than 20 seconds before the stop.')
+      : tr(lang, '到站前不到 20 秒起連續提醒', 'We’ll alert you repeatedly, starting less than 20 seconds before the stop.');
+  else
+    text = once
+      ? tr(lang, '到站前約 20 秒通知一次', 'We’ll alert you once, about 20 seconds before the stop.')
+      : tr(lang, '到站前約 20 秒起連續提醒', 'We’ll alert you repeatedly, starting about 20 seconds before the stop.');
+  return text + tr(lang, '，依手機的聲音設定響鈴或震動', ' Sound and vibration follow your phone’s settings.');
+}
 
 /** Back from Open Settings, where the app turns the alert on by itself: what it is doing, then that it is on. */
 export function backText(lang: Lang, turning: boolean, tapped: boolean): string {

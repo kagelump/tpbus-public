@@ -313,6 +313,7 @@ async function check(locale, scale) {
     for (const [name, status] of Object.entries({
       countless: { state: 'uncertain', reason: 'off-route', mode: 'stop-sequence' },
       off: { state: 'uncertain', reason: 'off-route' },
+      gps: { state: 'tracking', mode: 'proximity' },
       later: { state: 'tracking', remainingStops: 1, nextOccurrence: 1, remainingDistanceM: 12_000, estimatedSeconds: 840 },
     }))
       for (const lang of ['en', 'zh-Hant']) {

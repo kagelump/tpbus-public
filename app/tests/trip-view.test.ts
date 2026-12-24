@@ -430,8 +430,8 @@ describe('the get-off alert on the sheet', () => {
     view.render(ride('4 stops', off), 'en');
     expect(said()).toBe('4 stops · Stop');
     expect(document.activeElement).toBe(sheet.querySelector('[data-act="alert"]'));
-    view.render(ride('4 stops', { on: true, text: 'We’ll alert you before your stop' }), 'en');
-    expect(said()).toBe('4 stops · Stop · We’ll alert you before your stop');
+    view.render(ride('4 stops', { on: true, text: 'We’ll alert you once, before your stop' }), 'en');
+    expect(said()).toBe('4 stops · Stop · We’ll alert you once, before your stop');
     expect(document.activeElement).toBe(sheet.querySelector('.tp-alert'));
   });
 });

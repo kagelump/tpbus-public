@@ -4060,6 +4060,13 @@ body.jb-bottom #home {
   line-height: 1.2;
   overflow-wrap: anywhere;
 }
+/* When a GPS alert comes: in Chinese, whole on a line of its own where it does not fit beside the state (the English is too long for one). */
+#journey-bar .jb-when:lang(zh) {
+  display: inline-block;
+}
+#journey-bar .jb-gps {
+  min-height: 34px;
+}
 #journey-bar .jb-state.jb-alert {
   font-size: 18px;
   font-weight: 800;
