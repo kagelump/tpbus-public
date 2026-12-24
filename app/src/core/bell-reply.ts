@@ -182,15 +182,20 @@ export function alertHowText(lang: Lang, gps: boolean, { steps, short }: AlertPl
       'We’ll alert you about a minute before, then repeatedly just before the stop.',
     );
   const once = steps === 'once';
-  const zh = gps
-    ? `到站前${short ? '不到' : '約'} 20 秒${once ? '通知一次' : '起連續提醒'}`
-    : `到站前一站${once ? '通知一次' : '連續提醒'}`;
-  const when = gps ? `${once ? '' : 'starting '}${short ? 'less than' : 'about'} 20 seconds before the stop` : 'one stop before';
-  return tr(
-    lang,
-    `${zh}，依手機的聲音設定響鈴或震動`,
-    `We’ll alert you ${once ? 'once' : 'repeatedly'}, ${when}. Sound and vibration follow your phone’s settings.`,
-  );
+  let text: string;
+  if (!gps)
+    text = once
+      ? tr(lang, '到站前一站通知一次', 'We’ll alert you once, one stop before.')
+      : tr(lang, '到站前一站連續提醒', 'We’ll alert you repeatedly, one stop before.');
+  else if (short)
+    text = once
+      ? tr(lang, '到站前不到 20 秒通知一次', 'We’ll alert you once, less than 20 seconds before the stop.')
+      : tr(lang, '到站前不到 20 秒起連續提醒', 'We’ll alert you repeatedly, starting less than 20 seconds before the stop.');
+  else
+    text = once
+      ? tr(lang, '到站前約 20 秒通知一次', 'We’ll alert you once, about 20 seconds before the stop.')
+      : tr(lang, '到站前約 20 秒起連續提醒', 'We’ll alert you repeatedly, starting about 20 seconds before the stop.');
+  return text + tr(lang, '，依手機的聲音設定響鈴或震動', ' Sound and vibration follow your phone’s settings.');
 }
 
 /** Back from Open Settings, where the app turns the alert on by itself: what it is doing, then that it is on. */
