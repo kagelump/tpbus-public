@@ -13,12 +13,23 @@ import { closingWords, dayChip, laterText, leaveAtParts, withBuilding, type Plan
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { RideLeft } from '../../core/trip/ride-left';
-import type { StaticIndex } from '../../core/types';
+import type { Direction, StaticIndex } from '../../core/types';
 import { unsure, type Itinerary, type RideLeg } from '../../core/planner/router';
 import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 
+/** A bus route to open from the trip, at one of its stops: where the rider boards, or (`aboard`) the next stop. */
+export interface RouteAt {
+  routeId: string;
+  direction: Direction;
+  occurrence: number;
+  aboard?: true;
+}
+const routeOf = ({ routeId, direction }: RouteAt | BusRow | RideLeg) => ({ routeId, direction });
+
 export interface Badge {
   label: string;
+  /** What a tap on it opens. */
+  open?: RouteAt;
   /** The planned route draws in its colour; the other buses that work are neutral. */
   main: boolean;
 }
@@ -132,7 +143,7 @@ export type TripNow =
        * The tiny hint of what follows: the next bus or train, or a walk. `inStation`: a change of train inside one station (no walk to
        * show; the next train's direction is what the rider needs underground).
        */
-      next: { kind: 'bus'; label: string; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
+      next: { kind: 'bus'; label: string; open?: RouteAt; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
     }
   /** The day's last train or bus left without the rider: nothing to follow. The planner can look for another way. */
   | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView; note?: string }
@@ -380,7 +391,7 @@ export function tripView(
       const closing = own && untimed && ctx.now !== undefined ? closingWords(leg, index, lang, ctx.now, false) : '';
       const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
       return {
-        badge: { label: name, main: r.routeId === leg?.routeId },
+        badge: { label: name, main: r.routeId === leg?.routeId, open: { ...routeOf(r), occurrence: r.boarding } },
         time: r.time,
         timeText: timeText(r.time, lang),
         ...(tight ? { tight: true as const } : {}),
@@ -570,7 +581,13 @@ export function tripView(
         now: {
           kind: s.stage,
           badge:
-            leg && !train && (s.onBus?.routeId != null || ctx.awaited) ? { label: routeName(index, leg.routeId, lang), main: true } : null,
+            leg && !train && (s.onBus?.routeId != null || ctx.awaited)
+              ? {
+                  label: routeName(index, leg.routeId, lang),
+                  main: true,
+                  open: { ...routeOf(leg), occurrence: Math.min((s.reached ?? leg.boarding) + 1, leg.alighting), aboard: true },
+                }
+              : null,
           ...(train ? { train } : {}),
           ...(train && leg?.to.exit ? { exit: leg.to.exit } : {}),
           stops: left !== null ? stopsText(left, stopsAbout, '~') : null,
@@ -588,6 +605,7 @@ export function tripView(
               ? {
                   kind: 'bus',
                   label: rideName(index, afterLeg, lang),
+                  ...(nextTrain ? {} : { open: { ...routeOf(afterLeg), occurrence: afterLeg.boarding } }),
                   ...(nextTrain ? { train: nextTrain } : {}),
                   ...(nextTrain && train && changeInStation(s.itinerary.legs, leg!, afterLeg) ? { inStation: true } : {}),
                 }

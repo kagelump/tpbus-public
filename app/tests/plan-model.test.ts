@@ -24,6 +24,7 @@ import {
   walkSpoken,
   type PlanStep,
 } from '../src/features/plan/model';
+import { planStepsHtml } from '../src/features/plan/view';
 import type { BusLeg, Itinerary, WalkLeg } from '../src/core/planner/router';
 import type { TripFare } from '../src/core/fares/types';
 import type { EncodedPattern } from '../src/core/geometry/roadshapes';
@@ -303,6 +304,27 @@ describe('optionSteps', () => {
       ['alight', null],
       ['destination', '約 10:37'],
     ]);
+  });
+  it('a walk between a train and a bus names the station exit, out and in, and the change has a heading', () => {
+    const it0 = change();
+    const exits = (out: number, exit: string) =>
+      it0.legs.map((l, i) => {
+        if (i !== out) return l;
+        const b = l as BusLeg;
+        const train = { ...b, kind: 'rail', line: 'BL', colour: '#0070c0', toward: { zh: '南港', en: 'Nangang' }, path: [] };
+        return { ...train, ...(out === 1 ? { to: { ...b.to, exit } } : { from: { ...b.from, exit } }) };
+      }) as Itinerary['legs'];
+    const steps = (legs: Itinerary['legs'], lang: 'en' | 'zh-Hant') =>
+      optionSteps({ ...it0, legs }, INDEX2, lang, { origin: 'A', originYou: true, destination: 'D' });
+    const second = (legs: Itinerary['legs'], lang: 'en' | 'zh-Hant') =>
+      steps(legs, lang).filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride')[1]!;
+    const off = exits(1, '5');
+    expect(second(off, 'zh-Hant').change).toMatchObject({ alightExit: '5' });
+    expect(second(off, 'zh-Hant').aria).toMatch(/^在 B站 下車，5 號出口，步行約 5 分到 C站。/);
+    expect(second(off, 'en').aria).toMatch(/^Get off at [^,]+, exit 5, walk about 5 min to /);
+    const html = planStepsHtml(steps(off, 'en'), 'en', { timePanel: null, maps: { target: 'google' }, now: T0 } as never);
+    expect(html).toMatch(/Change here<\/p>.*<span class="pl-exit" aria-hidden="true">5</s);
+    expect(second(exits(3, '2'), 'en').fromExit).toBe('2');
   });
   it('says which side of the road a bus is boarded on, as the stop page does, but not at a change at one pole', () => {
     const index = {

@@ -142,7 +142,7 @@ function othersHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lan
     : '';
 }
 
-function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = '', still = false): string {
+function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: Lang, inStation: string = ''): string {
   const rail = s.ride.rail;
   // A train: 往 terminus beside the disc (the direction is what the rider checks on the platform), and the exit ring by the station.
   const toward = rail
@@ -158,10 +158,9 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
   const later =
     (s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '') +
     (s.closing ? tr(lang, `${s.closing}。`, ` ${s.closing}`) : '');
-  // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
-  // opening a route there would leave the trip.
-  if (rail || still)
-    return `<div class="pl-ride${rail ? ' is-rail' : ' is-still'}"><span class="pl-sr">${esc(s.aria + later)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
+  // A train's row opens nothing yet (the station sheet lives on the free map): not a button.
+  if (rail)
+    return `<div class="pl-ride is-rail"><span class="pl-sr">${esc(s.aria + later)}</span>${body}</span></div>${othersHtml(s, i, lang)}`;
   return `<button type="button" class="pl-ride" data-step="${i}" aria-label="${esc(s.aria + later + tr(lang, '查看路線', ' Open the route'))}">${body} ›</span></button>${othersHtml(s, i, lang)}`;
 }
 
@@ -169,7 +168,7 @@ function walkRowHtml(min: number, aria: string, lang: Lang, maps: string, gates 
   return `<div class="pl-wrow"><span class="pl-sr">${esc(aria)}</span><span aria-hidden="true">${walkMarkHtml(min, lang, 'row', gates ? tr(lang, '（需出站再進站）', ', exit and re-enter the gates') : '')}</span>${maps}</div>`;
 }
 
-function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean, still = false): string {
+function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly: boolean): string {
   switch (s.kind) {
     case 'place':
       return `<li class="pl-step is-place is-${s.role}${s.you ? ' is-you' : ''}"${
@@ -182,39 +181,38 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
     case 'ride': {
       const c = s.change;
       const style = `--pl-c:${esc(rideColour(s.ride, paletteColor))}`;
-      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang, '', still)}</li>`;
+      if (!c) return `<li class="pl-step is-ride" style="${style}">${rideRowHtml(s, i, lang)}</li>`;
       // A change: the get-off stop, the walk to the next stop (another stop) or one two-colour node (the same stop), then the ride.
       // A change of MRT line inside a station is the same-stop block with the published walking minutes under the station's name.
       const from = `--pl-c0:${esc(c.fromColour || paletteColor(c.fromColor) || '')}`;
+      const head = `<p class="pl-chead">${esc(tr(lang, '在這裡轉乘', 'Change here'))}</p>`;
       if (c.station)
-        return `<li class="pl-step is-change is-same is-station" style="${style};${from}">${rideRowHtml(
+        return `<li class="pl-step is-change is-same is-station" style="${style};${from}">${head}${rideRowHtml(
           s,
           i,
           lang,
           c.walk ? `<span class="pl-cwalk">${walkMarkHtml(c.walk.min, lang, 'row')}</span>` : '',
-          still,
         )}</li>`;
-      return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${
+      return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${head}${
         c.walk
-          ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}</span></div>${walkRowHtml(
+          ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}${exitRingHtml(c.alightExit)}</span></div>${walkRowHtml(
               c.walk.min,
               c.walk.aria,
               lang,
               '',
             )}`
           : ''
-      }${rideRowHtml(s, i, lang, '', still)}</li>`;
+      }${rideRowHtml(s, i, lang)}</li>`;
     }
   }
 }
 
 /**
- * A plan's step timeline (the rail of places, walks and rides). `still`: rows open nothing (a trip's detail, where opening a route
- * would leave the trip).
+ * A plan's step timeline (the rail of places, walks and rides).
  */
-export function planStepsHtml(steps: readonly PlanStep[], lang: Lang, ui: PlanSheetUi, still = false): string {
+export function planStepsHtml(steps: readonly PlanStep[], lang: Lang, ui: PlanSheetUi): string {
   const walkOnly = !steps.some(s => s.kind === 'ride');
-  return `<ol class="pl-steps">${steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly, still)).join('')}</ol>`;
+  return `<ol class="pl-steps">${steps.map((s, i) => stepHtml(s, i, lang, ui, walkOnly)).join('')}</ol>`;
 }
 
 /** The selected option's steps. */

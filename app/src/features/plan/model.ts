@@ -807,6 +807,8 @@ export type PlanStep =
        */
       change: {
         alightName: string;
+        /** The station exit to leave by, for a walk on the street to the next ride. */
+        alightExit?: string;
         walk: { min: number; aria: string } | null;
         fromColor: number;
         fromColour?: string;
@@ -821,7 +823,7 @@ export type PlanStep =
       side?: string;
       /** The trip's first train: "捷運" / "MRT" stands before its line's disc. */
       firstTrain?: true;
-      /** The station exit to go in by (a train boarded from the street). */
+      /** The station exit to go in by (a train boarded from the street, also after a bus). */
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
       note?: string;
@@ -945,8 +947,10 @@ export function optionSteps(
       const alightName = endStopName(index, lastRide.to, lang);
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
       const station = !!walk?.change || (lastRide.kind === 'rail' && l.kind === 'rail' && alightName === from);
+      const alightExit = lastRide.kind === 'rail' && walk && !station ? lastRide.to.exit : undefined;
       change = {
         alightName: withBuilding(alightName, lastRide.to.locationId, lang),
+        ...(alightExit ? { alightExit } : {}),
         walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
         ...(lastColour ? { fromColour: lastColour } : {}),
@@ -958,13 +962,13 @@ export function optionSteps(
         : walk
           ? tr(
               lang,
-              `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
-              `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
+              `在 ${alightName} 下車${exitWords(alightExit, lang)}，步行約 ${wmin} 分到 ${from}。`,
+              `Get off at ${alightName}${exitWords(alightExit, lang)}, walk about ${wmin} min to ${from}. `,
             )
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
     const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
-    const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
+    const fromExit = l.kind === 'rail' && (!lastRide || (change?.walk && !change.station)) ? l.from.exit : undefined;
     const far = l.kind === 'rail' && !names.originYou ? l.notCounted : undefined;
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';

@@ -45,8 +45,10 @@ export type RouteEntry = {
   contextLocationId?: string | null;
   contextStopId?: string | null;
   source?: 'card' | 'search' | 'map';
-  /** From search: where the rider is, when known. The route opens at the stop nearest to them. */
+  /** From search: where the rider is, when known; the route opens at the stop nearest to them. */
   near?: { lat: number; lon: number } | null;
+  /** From a trip, on this bus: the next stop, where the route opens. */
+  aboard?: { lat: number; lon: number };
   focusKey?: string;
   badge?: { name: string; nameEn?: string };
 };
@@ -492,8 +494,9 @@ export class RouteScreenController {
     let origin = routeEntryOrigin(current, entry.source, overlay);
     if (entry.focusKey && origin.kind === 'stop') origin = { ...origin, focusKey: entry.focusKey };
     // From search, a stop near the rider opens the route there; it is not the stop they came from, so it takes no "your stop".
-    const at = entry.source === 'search' && requested === undefined ? entry.near : null;
-    const nearDirection = at ? nearestDirection(detail, at) : undefined;
+    // Nor does the next stop of a trip's bus, which comes with its direction.
+    const at = entry.aboard ?? (entry.source === 'search' && requested === undefined ? entry.near : null);
+    const nearDirection = at ? (requested ?? nearestDirection(detail, at)) : undefined;
     const near = nearDirection === undefined ? undefined : at!;
     const direction = nearDirection ?? d.defaultDirection(detail, requested);
     const contextLocationId = near ? null : (entry.contextLocationId ?? (current.kind === 'stop' ? d.selLoc() : null));

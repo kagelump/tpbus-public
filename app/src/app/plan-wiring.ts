@@ -2,6 +2,7 @@
 // app root loads this module on the first plan (import('./plan-wiring')), so the planner, the router, the network build and this wiring
 // stay out of the launch bundle (scripts/launch-budget.mjs). The sheet's mount and opening move, and navigation, stay in the app root.
 import { endpointName } from '../features/plan/model';
+import type { RouteAt } from '../features/trip/model';
 import { Capacitor } from '@capacitor/core';
 import { WALK_BASE } from '../config';
 import * as routeMapCore from '../core/route-map';
@@ -136,6 +137,13 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
     });
   };
+  // From a trip: at the boarding stop as above; on board, at the next stop, which is not the rider's own.
+  const openTripRoute = ({ routeId, direction, occurrence, aboard }: RouteAt) => {
+    const visit = d.index().sequences[`${routeId}:${direction}`]?.[occurrence];
+    if (visit && !aboard) return openPlanRide({ routeId, direction, boarding: occurrence, fromLocationId: visit.locationId });
+    const at = visit && d.index().locations[visit.locationId];
+    void d.openRoute(routeId, direction, at ? { aboard: { lat: at.lat, lon: at.lon } } : {});
+  };
   // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
   const tripController = new TripController({
     index: d.index,
@@ -182,6 +190,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
         startNow: () => planScreen.startNow(),
         location: settings => (settings ? openLocationSettings() : locate(() => {})),
         alert: () => alert.turnOn(),
+        openRoute: r => openTripRoute(r),
       },
       sheetUi,
     ),

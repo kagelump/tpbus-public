@@ -6,13 +6,15 @@ import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
 import { lastTag } from '../../ui/last-tag';
-import { rideSpoken, type RideWhen } from '../plan/model';
+import { rideSpoken, type PlanStep, type RideWhen } from '../plan/model';
+import type { Direction } from '../../core/types';
 import { ICON } from '../plan/ride-view';
 import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
 import {
   ageText,
   tripMessage,
   type Badge,
+  type RouteAt,
   type RowView,
   type StripDot,
   type TrainView,
@@ -22,8 +24,25 @@ import {
 } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
-const badge = (b: Badge, big = false) =>
-  `<span class="tp-badge${b.main ? ' is-main' : ''}${big ? ' is-big' : ''}"${b.main ? ` style="--tp-c:${TOKENS.palette[0]}"` : ''}>${esc(b.label)}</span>`;
+const badge = (b: Badge, size: '' | 'big' | 'small' = '') => {
+  const cls = `tp-badge${b.main ? ' is-main' : ''}${size && ` is-${size}`}`;
+  const style = b.main ? ` style="--tp-c:${TOKENS.palette[0]}"` : '';
+  const o = b.open;
+  // A route's number opens the route; the trip goes on, and its pill or Back returns to it.
+  return o
+    ? `<button type="button" class="${cls} is-open" data-route="${esc([o.routeId, o.direction, o.occurrence, o.aboard ? 'aboard' : ''].join('|'))}"${style}>${esc(b.label)}&nbsp;<span class="tp-chev" aria-hidden="true">›</span></button>`
+    : `<span class="${cls}"${style}>${esc(b.label)}</span>`;
+};
+/** What a badge opens, from its element. */
+const routeAt = (el: HTMLElement): RouteAt => {
+  const [routeId, direction, occurrence, aboard] = el.dataset.route!.split('|');
+  return {
+    routeId: routeId!,
+    direction: Number(direction) as Direction,
+    occurrence: Number(occurrence),
+    ...(aboard ? { aboard: true } : {}),
+  };
+};
 
 /** A train's disc (round, the line's official colour) and its direction; `every` adds the timetable's frequency, grey. */
 const disc = (t: TrainView, size: 'small' | 'big' = 'small') =>
@@ -62,7 +81,7 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
       : t.kind === 'old'
         ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
         : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' && !was ? tierMark('scheduled') : ''}</b>`;
-  return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
+  return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first ? 'big' : '')}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
   }${was || t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
     r.tight
@@ -144,9 +163,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
               nt.toward,
             )}</b></span></span>`
           : n.next?.kind === 'bus'
-            ? `<span class="tp-next" aria-label="${esc(tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}">→ ${WALKER}<span class="tp-badge is-small">${esc(
-                n.next.label,
-              )}</span></span>`
+            ? `<span class="tp-next" aria-label="${esc(tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}">→ ${WALKER}${badge({ label: n.next.label, main: false, open: n.next.open }, 'small')}</span>`
             : n.next?.kind === 'walk'
               ? `<span class="tp-next" aria-label="${esc(tr(lang, '接著步行', 'Then walk'))}">→ ${WALKER}</span>`
               : '';
@@ -176,7 +193,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
   }
 }
 
-/** The plan's timeline under "now" until the first ride (rows open nothing: a route page would leave the trip). */
+/** The plan's timeline under "now" until the first ride. */
 function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string {
   if (!v.steps.length || !ui) return '';
   // The first ride's times are already in "now" above (its rows or its train): not twice.
@@ -203,7 +220,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   });
   return `<section class="tp-steps" aria-label="${esc(tr(lang, '行程', 'Your trip'))}"><h2 class="tp-steps-head">${esc(
     tr(lang, '行程', 'Your trip'),
-  )}</h2>${planStepsHtml(steps, lang, ui, true)}</section>`;
+  )}</h2>${planStepsHtml(steps, lang, ui)}</section>`;
 }
 
 /** On board, what a screen reader is told as it changes: the stops left or "get off", where, and a warning; null in the other stages. */
@@ -269,7 +286,7 @@ export class TripSheetView {
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
     /** `location(denied)`: ask for location, or (not allowed) open the system settings. */
-    a: { end(): void; startNow?(): void; location?(denied: boolean): void; alert?(): void },
+    a: { end(): void; startNow?(): void; location?(denied: boolean): void; alert?(): void; openRoute?(r: RouteAt): void },
     private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     this.status = pill.ownerDocument.createElement('div');
@@ -281,6 +298,11 @@ export class TripSheetView {
       else if (this.isAway && (e.target as HTMLElement).closest('.tp-dest')) this.open();
     });
     sheet.addEventListener('click', e => {
+      const at = (e.target as HTMLElement).closest<HTMLElement>('[data-route]');
+      if (at) return a.openRoute?.(routeAt(at));
+      const step = (e.target as HTMLElement).closest<HTMLElement>('.pl-ride[data-step]');
+      const ride = step && this.steps[Number(step.dataset.step)];
+      if (ride?.kind === 'ride') return a.openRoute?.({ routeId: ride.routeId, direction: ride.direction, occurrence: ride.boarding });
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.again();
       else if (act === 'now') a.startNow?.();
@@ -302,9 +324,16 @@ export class TripSheetView {
       // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
       const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
       const alert = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="alert"], .tp-alert');
+      // A route's number or row, for a keyboard: the times beside it change under it.
+      const on = this.sheet.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset : {};
       const reopen = openOthers(this.sheet);
+      this.steps = v.steps;
       this.sheet.innerHTML = this.sheetHtml = sheet;
       reopen();
+      if (on.route || on.step)
+        [...this.sheet.querySelectorAll<HTMLElement>('[data-route], .pl-ride[data-step]')]
+          .find(el => (on.route ? el.dataset.route === on.route : el.dataset.step === on.step))
+          ?.focus({ preventScroll: true });
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
       // "Turn on" worked: its line says so.
       if (alert)
@@ -342,6 +371,8 @@ export class TripSheetView {
     if (focus) setTimeout(() => this.isAway && this.pill.querySelector('button')?.focus({ preventScroll: true }));
   }
   private isAway = false;
+  /** The steps the sheet shows, for a tap on a ride. */
+  private steps: readonly PlanStep[] = [];
   /** What a screen reader was last told on board, and the alert's last words. */
   private news = '';
   private alertSaid = '';

@@ -324,6 +324,12 @@ describe('features/route/screen: a route from search opens near the rider', () =
     expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 0, contextLocationId: null });
   });
 
+  it('from a trip on this bus, opens at the next stop in its own direction, which is not "your stop"', () => {
+    const { screen, router } = harness({ selLoc: () => 'A' });
+    screen.open('tpe:R1', 1, { aboard: at(480) });
+    expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 1, contextLocationId: null });
+  });
+
   it('opens as before with no position, no stop within 1 km, a named direction, or not from search', () => {
     for (const [requested, entry] of [
       [undefined, { source: 'search', near: null }],
