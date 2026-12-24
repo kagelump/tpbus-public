@@ -933,10 +933,19 @@ describe.skipIf(!hasCc)('the C get-off matcher and the TypeScript reference agre
         expect(said.some(r => r.alert || r.state === 'missed')).toBe(false);
       }
     });
-    it('gives none to a rider on another bus who was never near the boarding stop', () => {
-      const fixes = follow([[600, 25], [2_000, 25]], 8); // prettier-ignore
-      expect(alertAt(ride({ boarding: 0, fixes }))).toBeUndefined();
-      expect(alertAt(ride({ fixes }))).toBeDefined(); // no boarding stop named
+    it.each([150, 600, 1_300])('alerts though the first position comes %d m past the boarding stop', x => {
+      const line = stopsAt(...Array.from({ length: 9 }, (_, k): [number, number] => [k * 400, 0]));
+      const alert = alertAt(ride({ line, destination: 7, boarding: 0, fixes: follow([[x, 20], [3_200, 20]], 8) }))!; // prettier-ignore
+      expect(alert.x).toBeGreaterThan(2_400);
+      expect(alert.x).toBeLessThan(2_760);
+    });
+    it.each([-25, -15, 0, 25])('on a last leg that doubles back 20 m beside itself, alerts on the way back (%d m beside the road)', off => {
+      const line: Line = { vertices: [[0, 0], [400, 0], [800, 0], [5_000, 0], [5_000, 20], [2_000, 20], [1_000, 20]], stops: [0, 1, 2, 5, 6] }; // prettier-ignore
+      const fixes = follow([[30, off], [5_000, off], [5_000, 20 + off], [1_900, 20 + off]], 12); // prettier-ignore
+      const alert = alertAt(ride({ line, destination: 3, fixes }))!;
+      expect(alert.y).toBe(20 + off);
+      expect(alert.x).toBeGreaterThan(3_000);
+      expect(alert.x).toBeLessThan(4_300);
     });
     it('does not take a street driven earlier for the last leg while the road places the bus there', () => {
       // The first leg runs along a street and then turns off; the last one runs along its other side, and fits a straight line better.

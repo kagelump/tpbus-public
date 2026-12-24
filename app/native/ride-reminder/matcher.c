@@ -105,7 +105,6 @@ struct RideMatcher {
     /* With `legs` only. leg_cost[k]: the leg from stop k to stop k + 1. `leg_*` is where movement was last counted, `from_*` where it was before that, `ride_*` where the
        present measure of riding began. */
     double *leg_cost, leg_x, leg_y, from_x, from_y, ride_x, ride_y, ride_at, last_x, last_y, last_at, ground_speed;
-    bool boarded; /* seen near the boarding stop, if there is one */
     int board, alerted; /* alerted: the destination the alert was given for, or -1 */
     bool riding, spiked;
     /* While the alert waits on a long last leg: when it goes out if no good fix comes (0: not waiting), and what it would say. */
@@ -594,16 +593,16 @@ static bool on_last_leg(const RideMatcher *m, double x, double y, double accurac
     return from_stop(m, before, x, y) >= fmin(LEG_LEFT, fmax(20, hypot(to.x - from.x, to.y - from.y) * .3));
 }
 
-/* Whether a leg before this stop fits the ride clearly better than any from it on. */
-/* How far along the road between the last stop before the destination and the destination the nearest place to (x, y) is; `lateral` gets
-   how far off it. */
+/* How far along the road between the last stop before the destination and the destination the nearest place to (x, y) is, of those where the
+   road goes the way the bus moves: a road that doubles back runs beside itself. `lateral` gets how far off it. */
 static double on_road(const RideMatcher *m, double x, double y, double *lateral) {
     double from = m->stops[stop_before(m)], to = m->stops[m->destination], best = from;
+    double mx = m->riding ? x - m->from_x : 0, my = m->riding ? y - m->from_y : 0;
     *lateral = INFINITY;
     for (int i = 0; i + 1 < m->vertex_count && m->vertices[i].s < to; ++i) {
         const Vertex *a = &m->vertices[i], *b = a + 1;
         double dx = b->x - a->x, dy = b->y - a->y, length = b->s - a->s;
-        if (b->s <= from || length <= 0) continue;
+        if (b->s <= from || length <= 0 || ((mx != 0 || my != 0) && mx * dx + my * dy <= 0)) continue;
         double s = a->s + fmin(length, fmax(0, ((x - a->x) * dx + (y - a->y) * dy) / length));
         s = fmin(to, fmax(from, s));
         double off = hypot(x - a->x - dx * (s - a->s) / length, y - a->y - dy * (s - a->s) / length);
@@ -612,6 +611,7 @@ static double on_road(const RideMatcher *m, double x, double y, double *lateral)
     return best;
 }
 
+/* Whether a leg before this stop fits the ride clearly better than any from it on. */
 static bool still_before(const RideMatcher *m, int stop) {
     double before = INFINITY, after = INFINITY;
     for (int k = 0; k < m->stop_count; ++k) {
@@ -637,13 +637,10 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
     double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320;
     if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
     if (m->legs) track_legs(m, x, y, accuracy, timestamp);
-    /* The bus has left the boarding stop behind before two fixes in a row were on the road there: look for it on the whole route. Only
-       once seen near that stop: until then the rider may be on another vehicle. */
-    if (m->legs && !m->stop_sequence && m->boarding >= 0) {
-        bool near = from_stop(m, m->boarding, x, y) <= BOARDING_AFTER + accuracy;
-        m->boarded = m->boarded || near;
-        if (m->boarded && !near && m->riding) m->boarding = -1;
-    }
+    /* The bus has left the boarding stop behind before two fixes in a row were on the road there: look for it on the whole route. The first
+       good fix may already be far past it; the page names the stop only for a rider who was there within the last minute. */
+    if (m->legs && !m->stop_sequence && m->boarding >= 0 && m->riding && from_stop(m, m->boarding, x, y) > BOARDING_AFTER + accuracy)
+        m->boarding = -1;
     RideMatchResult out = match(m, x, y, accuracy, timestamp, speed, bearing);
     if (!m->legs) return out;
     /* A sure place on the road before the last leg outweighs the legs. */
@@ -653,11 +650,9 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
     double left = from_stop(m, m->destination, x, y);
     if (!m->stop_sequence && !m->gaps) {
         /* The road is known all the way: the bus is on it or beside it and going its way, and the way left is the road's. */
-        if (m->boarding >= 0 && !m->boarded) return out;
-        double lateral, before;
-        double along = on_road(m, x, y, &lateral), earlier = on_road(m, m->from_x, m->from_y, &before);
-        if (m->alerted != m->destination && (lateral > ROAD_BESIDE + accuracy || along <= earlier)) return out;
-        left = fmax(left, m->stops[m->destination] - along);
+        double lateral, along = on_road(m, x, y, &lateral);
+        if (lateral <= ROAD_BESIDE + accuracy) left = fmax(left, m->stops[m->destination] - along);
+        else if (m->alerted != m->destination) return out;
     }
     if (left > lead(m->ground_speed)) {
         RideMatchResult waiting = result(RIDE_APPROACHING, RIDE_VALID);
@@ -691,11 +686,12 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
         arm(m, out, timestamp + SILENT_MIN_MS);
         return out;
     }
-    if (!m->stop_sequence && out.reason == RIDE_OFF_ROUTE && accuracy <= 24) {
-        /* Off the route, but well placed: the road to the destination is at least the straight line, or, beside a road known all the way, as
-           long as that is. */
+    const bool whole = m->legs && !m->stop_sequence && !m->gaps; /* the road is known all the way */
+    if (!m->stop_sequence && accuracy <= 24 && (out.reason == RIDE_OFF_ROUTE || (whole && out.reason != RIDE_STALE && !out.high_confidence))) {
+        /* Not placed on the route, but well placed: the road to the destination is at least the straight line, or, beside a road known all the
+           way, as long as that is. */
         double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320, left = from_stop(m, m->destination, x, y), lateral;
-        if (m->legs && !m->gaps) {
+        if (whole) {
             double along = on_road(m, x, y, &lateral);
             if (lateral <= ROAD_BESIDE + accuracy) left = fmax(left, m->stops[m->destination] - along);
         }
