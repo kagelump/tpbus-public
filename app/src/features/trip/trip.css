@@ -297,9 +297,10 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-tight {
   display: inline-flex;
   flex-basis: 100%;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 4px;
+  gap: 0 4px;
   color: #8a4b00;
   font-size: 14px;
   font-weight: 600;
@@ -308,6 +309,13 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   width: 16px;
   height: 16px;
   fill: currentColor;
+}
+#trip-sheet .tp-then {
+  color: var(--muted, #5b6670);
+  font-weight: 400;
+}
+#trip-sheet .tp-then::before {
+  content: '· ';
 }
 #trip-sheet .tp-live {
   width: 12px;

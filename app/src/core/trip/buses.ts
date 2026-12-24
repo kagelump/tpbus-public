@@ -71,9 +71,15 @@ export interface BusRow {
   time: BusTime;
   /** The time is the day's last bus's (core/last-bus). */
   last?: true;
+  /** The one listed after it (epoch ms), where departures are published: for a rider who may miss this one. `last`: the day's last. */
+  next?: { at: number; last?: true };
 }
 
 export const busKey = (r: { routeId: Id; direction: Direction }): string => `${r.routeId}:${r.direction}`;
+
+/** When a row's bus is at the stop, by its live or listed time; null without one. */
+export const busAt = (t: BusTime, now: number): number | null =>
+  t.kind === 'arriving' ? now : t.kind === 'live' ? now + t.min * 60_000 : t.kind === 'listed' ? t.at : null;
 
 /** A live ETA at or under this reads 進站 (the bus is pulling in). */
 export const ARRIVING_S = 60;
@@ -117,6 +123,7 @@ export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[],
  * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
  * A live number that has grown old says so, while its bus can still be on its way. `asked`: whether a better answer is to come.
  * `came`: when a bus of a route (`busKey`) was last seen pulling in: the timetable does not list that one again.
+ * `reachAt`: the soonest the rider can be at the stop: a bus listed before it is passed over, where a later one is listed.
  */
 export function busRows(
   net: TransitNetwork,
@@ -125,12 +132,20 @@ export function busRows(
   now: number,
   asked: Asked = 'read',
   came?: ReadonlyMap<string, number>,
+  reachAt = now,
 ): BusRow[] {
   const byKey = new Map<string, LiveArrival>();
   for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
   const rows: { row: BusRow; sort: number }[] = [];
   for (const c of cands) {
     const pat = net.patterns[c.pattern]!;
+    /** The bus listed after the one that comes at `ms`. */
+    const after = (ms: number): Pick<BusRow, 'next'> => {
+      const n = listedNext(pat, c.boarding, now, ms);
+      return n && 'at' in n ? { next: n } : {};
+    };
+    // One listed for `ms` itself: nothing else is early for it (half a minute allows for rounding).
+    const afterListed = (ms: number) => after(ms - EARLY_AT_STOP_MS + 30_000);
     const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
     const clock = a?.sourceUpdatedAt;
@@ -149,15 +164,17 @@ export function busRows(
       // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
       else if (s >= -GONE_S) {
         const time: BusTime = s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) };
-        rows.push({ row: { ...base, time, ...(a.last ? { last: true as const } : {}) }, sort: s });
+        rows.push({ row: { ...base, time, ...(a.last ? { last: true as const } : after(now + s * 1000)) }, sort: s });
         continue;
       }
     }
     // Not on its way yet, but its live site lists when it comes; often some minutes late, and then not above a bus on its way.
-    const listed = a && siteDeparture(a);
     const cameAt = came?.get(busKey(c)) ?? -Infinity;
-    if (listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
-      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : {}) };
+    const inReach = reachAt > now ? listedNext(pat, c.boarding, now, Math.max(cameAt, reachAt - EARLY_AT_STOP_MS)) : null;
+    const site = a ? siteDeparture(a) : null;
+    const listed = site !== null && site < reachAt && inReach ? null : site;
+    if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
+      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : afterListed(listed)) };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
     }
@@ -166,13 +183,14 @@ export function busRows(
       continue;
     }
     const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });
-    const next = listedNext(pat, c.boarding, now, cameAt);
+    const next = inReach ?? listedNext(pat, c.boarding, now, cameAt);
     if (next === null) continue; // none left today
     if (next) {
       const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);
       // One overdue may have left: not above a bus on its way.
       const inS = 'at' in next ? (next.at - now) / 1000 : next.everyS / 2;
-      rows.push({ row: { ...base, time, ...('last' in next ? { last: true as const } : {}) }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
+      const then = 'last' in next ? { last: true as const } : 'at' in next ? afterListed(next.at) : {};
+      rows.push({ row: { ...base, time, ...then }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
       continue;
     }
     const w = headwayWait(pat, c.boarding, now, { anyLeft: true });
