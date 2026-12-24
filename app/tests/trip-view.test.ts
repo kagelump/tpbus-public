@@ -9,7 +9,7 @@ import type { StaticIndex } from '../src/core/types';
 import type { RideLeft } from '../src/core/trip/ride-left';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView, type TripView } from '../src/features/trip/model';
-import { TripSheetView, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
+import { TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
 import { rideSpoken, type PlanStep } from '../src/features/plan/model';
 import type { PlanSheetUi } from '../src/features/plan/view';
 
@@ -81,6 +81,16 @@ const ROWS: BusRow[] = [
 const unknownBus = { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null };
 
 describe('tripView', () => {
+  it('names no arrival time while a bus still to board has an unknown wait', () => {
+    const itinerary: Itinerary = { ...IT, legs: IT.legs.map(l => (l.kind === 'bus' ? { ...l, guess: true as const } : l)) };
+    const v = tripView({ ...base, itinerary }, ROWS, INDEX, 'zh-Hant');
+    expect(v.arrive).toBe('');
+    expect(tripAwayHtml(v, 'zh-Hant')).toContain('aria-label="回到行程：士林夜市"');
+    expect(tripAwayHtml(v, 'en')).not.toContain('tp-eta');
+    // On board too: the planned arrival still counts the guess.
+    for (const stage of ['ride', 'getOff', 'finalWalk'] as const)
+      expect(tripView({ ...base, itinerary, stage }, [], INDEX, 'zh-Hant').arrive).toBe('');
+  });
   it('waiting: the stop and up to three buses, the planned one in its colour', () => {
     const v = tripView(base, ROWS, INDEX, 'zh-Hant');
     expect(v.place).toBe('士林夜市');

@@ -13,7 +13,17 @@ import { tr, type Lang } from '../../core/i18n';
 import { taipeiClock } from '../../core/intercity-schedule';
 import { LAST_FIX_MAX_MS } from '../../core/user-fix';
 import { endpointKey, type PlanEndpoint } from '../../core/navigation';
-import { accessLocations, liveArrivals, liveWait, tonightWait } from '../../core/planner/live';
+import {
+  accessLocations,
+  hopeful,
+  liveArrivals,
+  liveWait,
+  newsRow,
+  ridesToAsk,
+  tonightWait,
+  type LiveArrival,
+  type RideToAsk,
+} from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
 import { tripEnd } from '../../core/planner/poles';
@@ -24,9 +34,11 @@ import type { FareRegistry } from '../../core/fares/engine';
 import type { WalkProvider } from '../../core/walking/provider';
 import { buildTransfersInSlices } from '../../core/walking/transfers';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
+import { patternKey } from '../../core/intercity';
 import type { MetroNetwork } from '../../core/metro';
 import { beats, firstMorningRide, mayWait, type FirstRide } from '../../core/planner/first';
 import { withDepartures, type CityDays } from '../../core/planner/departures';
+import type { LiveSites } from './live-sites';
 import { rideBucket, timedNetwork, type RideTimes } from '../../core/planner/ride-times';
 import { taipeiServiceDay } from '../../core/timetable';
 import {
@@ -136,8 +148,10 @@ export interface PlanControllerDeps {
   lang(): Lang;
   /** The trusted current time (epoch ms). */
   now(): number;
-  /** Live arrivals at these boarding sides (the data worker's `arrivals`). */
+  /** Taipei's and New Taipei's live arrivals at these boarding sides (the data worker's `arrivals`). */
   arrivals(locationIds: string[]): Promise<ArrivalsResult>;
+  /** The other cities' and the coaches' live sites (services/intercity), asked one route direction at a time. Absent: not asked. */
+  sites?: LiveSites;
   /** Where the rider is now. */
   here(): Here;
   /** Resolves with a fix once one arrives, or with `here()` after `ms`. */
@@ -175,6 +189,15 @@ export interface PlanControllerDeps {
    */
   departures?: (q: { at: number; have: CityDays }) => Promise<CityDays | null>;
 }
+
+/**
+ * The planner asks these sites about at most this many route directions a plan, in this many rounds (a bus found far off makes the next
+ * best option worth asking about), and waits this long in all. One of the sites blocks a phone that asks about 45 times a minute
+ * (services/intercity FEED_LIMITS), and the stop cards ask too.
+ */
+export const MAX_ASKED = 16;
+const ASK_ROUNDS = 3;
+export const ASK_WAIT_MS = 8000;
 
 /** The first plan waits this long for the MRT network (a 90 KB file the app ships); a later arrival plans the trip shown again. */
 const METRO_WAIT_MS = 1500;
@@ -272,8 +295,8 @@ export class PlanController {
    * choice is kept until the final pass says it is gone.
    */
   private wanted: string | null = null;
-  /** The last plan's request and live waits, to plan again once walks are ready. */
-  private last: { run: number; req: PlanRequest; wait?: WaitProvider } | null = null;
+  /** The last plan's request and live waits (`live`: made with live times), to plan again once walks are ready. */
+  private last: { run: number; req: PlanRequest; wait?: WaitProvider; live?: true } | null = null;
 
   /** The waits for a later start tonight, once live times have come: the first departure named and the trip planned for it skip the same buses. */
   private tonight: WaitProvider | undefined;
@@ -657,34 +680,79 @@ export class PlanController {
     }
     this.apply(p, 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
     if (leaveAt || !online) return;
-    let live: ArrivalsResult;
+    const near = accessLocations(net, req.from, ACCESS_MAX_M);
+    let city: LiveArrival[] | null = null;
     try {
-      live = await d.arrivals(accessLocations(net, req.from, ACCESS_MAX_M));
+      city = liveArrivals(await d.arrivals(near));
     } catch {
-      if (run === this.run) {
-        // The timetable plan is the final one: an option held for the live pass is gone.
-        const v = this.s.get();
-        const gone = this.wanted !== null;
-        this.wanted = null;
-        this.s.set({ ...v, liveNote: 'failed', ...(gone ? { selectedByUser: false, optionGone: true } : {}) });
-      }
-      return; // the headway plan stands, each wait labelled as such
+      // Below: the other sites may still answer.
     }
     if (run !== this.run) return;
-    const at = d.now();
+    // The other cities' buses: the times already here, then, for the buses that could make a trip, their sites' own.
+    const boards = new Set(near);
+    const siteRows = () => d.sites?.rows([...boards]).filter(newsRow) ?? [];
+    let rows = [...(city ?? []), ...siteRows()];
+    const asked = new Set<string>();
+    let ask = this.toAsk(req, rows, asked);
+    // The city's times do not wait for the other sites'.
+    if (rows.length && ask.length && !(await this.refine(run, req, rows, 'updating'))) return;
+    const until = d.now() + ASK_WAIT_MS;
+    for (let round = 0; ask.length && round < ASK_ROUNDS; round++) {
+      for (const r of ask) {
+        asked.add(r.key);
+        boards.add(r.locationId);
+      }
+      await d.sites!.ask([...new Set(ask.map(r => r.key))], Math.max(0, until - d.now()));
+      if (run !== this.run) return;
+      rows = [...(city ?? []), ...siteRows()];
+      await (d.pause?.() ?? new Promise<void>(r => setTimeout(r, 0))); // each plan is a slice of its own
+      if (run !== this.run) return;
+      ask = d.now() < until ? this.toAsk(req, rows, asked) : [];
+    }
+    if (!rows.length && !city) {
+      // The timetable plan is the final one: an option held for the live pass is gone.
+      const v = this.s.get();
+      const gone = this.wanted !== null;
+      this.wanted = null;
+      this.s.set({ ...v, liveNote: 'failed', ...(gone ? { selectedByUser: false, optionGone: true } : {}) });
+      return; // the headway plan stands, each wait labelled as such
+    }
+    // Every site asked, none with a word on any bus: said as when the city's feed fails.
+    await this.refine(run, req, rows, asked.size && !rows.length ? 'failed' : 'updated');
+  }
+
+  /** The buses of the trips that could be made, for their sites to be asked about: those not `asked` yet, MAX_ASKED in all. */
+  private toAsk(req: PlanRequest, rows: readonly LiveArrival[], asked: ReadonlySet<string>): RideToAsk[] {
+    const sites = this.d.sites;
+    const left = MAX_ASKED - asked.size;
+    if (!sites || left <= 0) return [];
+    const at = this.d.now();
+    const { net, walks } = this.planning(at);
+    const can = (key: string) => !asked.has(key) && sites.canAsk(key);
+    if (!net.patterns.some(p => !p.rail && can(patternKey(p.routeId, p.direction)))) return [];
+    const best = plan(net, { ...req, departAt: at }, { wait: hopeful(liveWait(rows, at), can), walks }).itineraries;
+    const rides = ridesToAsk(net, [...this.s.get().itineraries, ...best], can);
+    const keys = new Set([...new Set(rides.map(r => r.key))].slice(0, left));
+    return rides.filter(r => keys.has(r.key));
+  }
+
+  /** Plan again, leaving now, with these live rows. False when another trip took over. */
+  private async refine(run: number, req: PlanRequest, rows: readonly LiveArrival[], note: LiveNote): Promise<boolean> {
+    const at = this.d.now();
     const liveReq = { ...req, departAt: at };
-    const wait = liveWait(liveArrivals(live), at);
-    this.last = { run, req: liveReq, wait };
+    const wait = liveWait(rows, at);
+    this.last = { run, req: liveReq, wait, live: true };
     // The walking map may have come in while the arrivals were on their way.
     let refined = this.planOn(this.planning(at), liveReq, wait);
-    this.tonight = tonightWait(liveArrivals(live), at);
+    this.tonight = tonightWait(rows, at);
     // The first departure found before the live times may be one they rule out, and there may be none only for a way they took away.
     for (let found = false; !found && mayWait(refined, at) && !this.firstHolds(run);) {
       found = await this.findFirst(refined, liveReq, run);
-      if (run !== this.run) return;
+      if (run !== this.run) return false;
       refined = this.planOn(this.planning(at), liveReq, wait);
     }
-    this.apply(refined, 'live', 'updated');
+    this.apply(refined, 'live', note);
+    return true;
   }
 
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
@@ -704,6 +772,9 @@ export class PlanController {
     );
     // The live pass may bring the rider's option back: until it is in, the choice is held, not given up.
     const hold = gone && liveNote === 'updating';
+    // With live times still to come, a plan made with the first of them (or that one again, with the walking map) never takes a chosen
+    // option off the screen, nor every option: the final plan does, if it must.
+    if (liveNote === 'updating' && this.last?.live && (gone || (!rows.length && v.rows.length))) return;
     this.wanted = hold ? was : null;
     this.put({
       ...v,

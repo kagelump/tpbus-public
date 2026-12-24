@@ -142,7 +142,7 @@ export function intercityArrivals(
         }
         const at = liveClockAt(row, now);
         if (at !== null) {
-          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none' });
+          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, siteListed: true, fallback: 'none' });
           continue;
         }
         const status = (row.code !== null && LIVE_STATUS[row.code]) || 'no_data';
