@@ -123,7 +123,7 @@ export function rideRow(li: HTMLElement, left: number | undefined | null, lang: 
   const time = li.querySelector('.rd-eta:is(.minutes, .arriving)');
   put('rr-next', on ? next : '', time, 'beforebegin');
   if (!time) li.querySelector('.rd-trail > .rr-next, .rd-pin > .rr-next')?.remove();
-  const line = li.querySelector('.rd-nb, [data-next-bus]');
+  const line = li.querySelector('.rd-nb');
   const words = [...(line?.childNodes ?? [])].find(n => n.nodeType === Node.TEXT_NODE)?.textContent ?? '';
   // "Bus at the stop" (ui/route-detail `nextBusLineHtml`) names its bus already.
   put('rr-next', on && words && !words.startsWith('Bus ') ? next : '', line, 'afterbegin');

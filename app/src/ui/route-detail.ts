@@ -438,7 +438,7 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
     ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
     : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : tr(lang, '暫無到站資訊', 'No times now'))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
-    <div class="rd-pin-main"><b>${esc(s.name)}</b><span${nextBus ? ' data-next-bus' : ''}>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
+    <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
     ${eta}
   </div>`;
 };

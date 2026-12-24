@@ -1,5 +1,5 @@
 import { tr, type Lang } from '../../core/i18n';
-import { freshJourneyProgress, journeyView, reminderActive, rideStopsLeft } from '../../core/journey';
+import { freshJourneyProgress, journeyView, reminderActive, rideStopsLeft, stopsLeft } from '../../core/journey';
 import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
 import { stopKey } from '../../core/journey-controller';
 import { rideDisplayedOccurrence, validRideStopLocation } from '../../core/ride-reminder';
@@ -137,7 +137,8 @@ export class RideReminderUi {
   /** When and how the alert comes; not with one stop left, where "one stop before" is now or, on a long leg, said otherwise by the bar. */
   private howText() {
     const status = this.state.reminder?.status;
-    if (!status || (status.mode !== 'proximity' && status.remainingStops === 1)) return undefined;
+    if (!status || (status.mode !== 'proximity' && status.remainingStops && stopsLeft(status, this.state.reminder?.snapshot) === 1))
+      return undefined;
     return this.reply?.howText(this.language, status.mode === 'proximity');
   }
 

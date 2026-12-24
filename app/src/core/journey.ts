@@ -138,7 +138,7 @@ export const gpsOn = (s: RideStatus, now: number): boolean =>
   s.mode === 'proximity' && (s.state === 'tracking' || s.state === 'approaching') && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
 
 /** The stops left. The tracker counts the snapshot's rows, points the bus only drives past among them; the app counts stops only. */
-function stopsLeft(status: RideStatus, snapshot: RideRouteSnapshot | undefined): number {
+export function stopsLeft(status: RideStatus, snapshot: RideRouteSnapshot | undefined): number {
   const to = status.destinationOccurrence,
     counted = status.remainingStops ?? 1;
   return Math.max(1, counted - (to === undefined ? 0 : passBysBetween(snapshot?.stops, to - counted, to)));
