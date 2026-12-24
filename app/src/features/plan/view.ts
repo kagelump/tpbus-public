@@ -74,7 +74,10 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
     .map(i =>
       i.kind === 'walk'
         ? walkMarkHtml(i.min, lang, 'compact')
-        : rideCompactHtml(i.ride, lang) + (i.ride === first && others ? `<span class="pl-others">${esc(others)}</span>` : ''),
+        : // The day's last bus, also for a later ride: known before pressing Start.
+          (i.ride.last
+            ? `<span class="pl-with-last">${rideCompactHtml(i.ride, lang)}${lastTag(true, lang)}</span>`
+            : rideCompactHtml(i.ride, lang)) + (i.ride === first && others ? `<span class="pl-others">${esc(others)}</span>` : ''),
     )
     .join('<span class="pl-then" aria-hidden="true">›</span>');
   // A listed bus the rider may miss: said in words before the tap (its row names it too), for the next one can be hours later.
@@ -273,6 +276,8 @@ function liveNoteText(v: PlanView, lang: Lang): string {
   if (v.trip.arrive && v.rows.length) {
     const known = v.itineraries.filter(it => !unsure(it));
     if (!known.length) return tr(lang, '候車時間不明，不一定能準時到', 'The wait is unknown, so you might not get there in time');
+    if (known.length < v.itineraries.length)
+      return tr(lang, '候車時間不明的，不一定能準時到', 'Where the wait is unknown, you might not get there in time');
     const early = v.trip.departAt! - Math.max(...known.map(it => it.arriveAt));
     return early > LONG_BEFORE_MS
       ? tr(lang, '之後的班次不一定趕得上', 'Later trips might not get there in time')

@@ -1265,8 +1265,23 @@ describe('planSheetHtml', () => {
     expect(planSheetHtml(v, 'en', UI)).toContain('Arrive by 11:30 ▾');
     // Too long for a line in large text: it breaks between the two times only.
     expect(planSheetHtml(v, 'en', UI)).toMatch(/is-open"><span>\d\d:\d\d 出發 ·<\/span> <span>\d\d:\d\d 到<\/span>/);
+    // The day's last bus is marked on the card, for a later ride without a time of its own too.
+    const lastRide = (when: null | undefined) =>
+      v.rows.map(r => ({
+        ...r,
+        seq: r.seq.map(i =>
+          i.kind === 'ride' ? { ...i, ride: { ...i.ride, last: true as const, ...(when === null ? { when } : {}) } } : i,
+        ),
+      }));
+    for (const when of [undefined, null])
+      expect(planSheetHtml({ ...v, rows: lastRide(when) }, 'en', UI)).toMatch(
+        /class="pl-seq"[^\n]*<span class="last-bus" aria-hidden="true">Last bus</,
+      );
     const open = v.itineraries.map(it => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, guess: true as const } : l)) }));
     expect(planSheetHtml({ ...v, itineraries: open }, 'en', UI)).toContain('The wait is unknown, so you might not get there in time');
+    expect(planSheetHtml({ ...v, itineraries: [...v.itineraries, ...open] }, 'en', UI)).toContain(
+      'Where the wait is unknown, you might not',
+    );
     expect(planSheetHtml(v, 'en', UI)).toContain('Allows for the longest waits, so you may arrive early');
     // Both ways round, the time is kept.
     expect(c.swapped()).toMatchObject({ departAt: by, arrive: true });
