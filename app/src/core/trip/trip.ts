@@ -617,8 +617,10 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       if (b && (near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM))) n = { ...n, nearBoard: true };
       // Never placed at the stop (its point off the pole, poor fixes), but left its area at bus speed: on a bus.
       if (n.nearBoard && left()) return boarded();
-      // Nor seen near it: the phone was put away on the walk there, and now goes at bus speed along the route.
-      if (n.unplaced != null && left()) {
+      // Nor seen near it: the phone was put away on the walk there, and now goes at bus speed along the route. Not a rider who cycles or is
+      // driven back to the stop from about there.
+      const to = (p: TripFix) => distM(p.lat, p.lon, b!.from.lat, b!.from.lon);
+      if (n.unplaced != null && left() && (to(f) > TRIP.boardWalkM || to(f) > to(s.leaving![0]!))) {
         const p = net ? patternOf(net, b!.routeId, b!.direction) : null;
         if (p !== null && alongRoute(net!, p, b!.boarding, b!.alighting, f)) return boarded();
       }

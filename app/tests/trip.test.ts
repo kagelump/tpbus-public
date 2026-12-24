@@ -400,6 +400,11 @@ describe('trip stages', () => {
         for (let k = 0; k <= 20; k++) s = tripFix(s, { ...at(1650 + 8 * k, 600), at: T0 + 8 * 60_000 + k * 1000, accuracy: 8 }, NET);
         expect(s.stage).toBe('walk');
       });
+      it('cycling back to the boarding stop from farther down the route: no ride', () => {
+        const back = go(waiting(200), 600, -5, 119, { after: 200_000 });
+        expect(back.map(n => n.stage)).not.toContain('ride');
+        expect(back.at(-1)!.stage).toBe('wait');
+      });
       it('back at the boarding stop after a silence: nothing was hidden', () => {
         const back = go(go(waiting(0), 400, 1.2, 5, { after: 8 * 60_000 }).at(-1)!, 20, 0, 5, { after: 60_000 }).at(-1)!;
         expect(back.unseen).toBe(false);
