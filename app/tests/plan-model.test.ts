@@ -195,6 +195,20 @@ describe('optionSteps', () => {
       ['destination', '約 10:37'],
     ]);
   });
+  it('says which side of the road a bus is boarded on, as the stop page does, but not at a change at one pole', () => {
+    const index = {
+      ...INDEX2,
+      locations: { ...LOCS, A: { ...LOCS.A, bearing: 'E' }, C: { ...LOCS.C } },
+      visitsByLocation: { A: [visit('A', 0)] },
+      sequences: { 'tpe:R1:0': ['A', 'B', 'C'].map((id, i) => ({ ...visit(id, i), name: `${id}站`, nameEn: `${id} Stop` })) },
+    };
+    const names = { origin: '起點', originYou: true, destination: '目的地' };
+    const rides = (lang: 'zh-Hant' | 'en') =>
+      optionSteps(change(), index, lang, names).filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride');
+    expect(rides('zh-Hant').map(s => s.side)).toEqual(['往東 · 下一站 B站', undefined]);
+    expect(rides('zh-Hant')[0]!.aria).toContain('在 A站 上車，往東，下一站 B站');
+    expect(rides('en')[0]!.side).toBe('Eastbound to B Stop');
+  });
   it("names the day's first bus by its time, with the clock mark, not as a frequency", () => {
     const it0 = change();
     for (const wait of ['headway', 'unknown'] as const) {
@@ -275,6 +289,52 @@ describe('presentPlan', () => {
 });
 
 describe('optionRow', () => {
+  describe('the first option', () => {
+    const at = (min: number, walkMin: number, it: Itinerary) => ({ ...it, arriveAt: T0 + min * 60_000, walkS: walkMin * 60 });
+    /** Far enough apart on the ground that none is folded away. */
+    const far = (it: Itinerary, straightM: number) => ({
+      ...it,
+      legs: it.legs.map((l, i) => (i === 0 ? { ...l, straightM } : l)) as Itinerary['legs'],
+    });
+    const shown = (...itineraries: Itinerary[]) => presentPlan({ itineraries }, INDEX2, 'en').options;
+    it('is the one with much less walking when it arrives a few minutes later; the fastest keeps its label', () => {
+      const walked = far(at(42, 17, trip('live')), 1200);
+      const bus = far(at(46, 2, trip('live')), 100);
+      const p = shown(walked, bus);
+      expect(p.map(o => o.itinerary)).toEqual([bus, walked]);
+      expect(p.map(o => [o.row.best, o.row.label])).toEqual([
+        [true, 'leastWalking'],
+        [undefined, 'fastest'],
+      ]);
+      expect(p[0]!.row.aria).toMatch(/^Best, Least walking, about 46 min/);
+    });
+    it('stays the fastest when the walk saved is short, or the time lost is long', () => {
+      const fast = far(at(42, 7, trip('live')), 900);
+      const nearly = far(at(44, 3, change()), 100);
+      const late = far(at(48, 1, change()), 50);
+      for (const other of [nearly, late]) {
+        const p = shown(other, fast);
+        expect(p.map(o => o.itinerary)).toEqual([fast, other]);
+        expect([p[0]!.row.best, p[0]!.row.label]).toEqual([true, 'fastest']);
+      }
+    });
+    it('is never one on a guessed wait, or one the rider may miss, for its shorter walk', () => {
+      const fast = far(at(42, 17, trip('headway')), 1200);
+      const bus = (over: Partial<BusLeg>) => {
+        const it0 = far(at(44, 2, trip('live')), 100);
+        return { ...it0, legs: it0.legs.map(l => (l.kind === 'bus' ? { ...l, ...over } : l)) };
+      };
+      expect(shown(fast, bus({ wait: 'unknown' }))[0]!.itinerary).toBe(fast);
+      expect(shown(fast, bus({ tight: true }))[0]!.itinerary).toBe(fast);
+      expect(shown(fast, bus({}))[0]!.itinerary).not.toBe(fast);
+    });
+    it('is always among those shown, and an only option is not called the best', () => {
+      const walked = [40, 41, 42].map((min, i) => far(at(min, 20, i ? change() : trip('live')), 1500 - i * 400));
+      const door = far({ ...at(45, 2, change()), transfers: 2 }, 20);
+      expect(shown(...walked, door)[0]!.itinerary).toBe(door);
+      expect(shown(trip('live'))[0]!.row).not.toHaveProperty('best');
+    });
+  });
   it('gives no label, shown or spoken, to a listed bus the rider may miss', () => {
     const it = trip('timetable');
     const tight = { ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) };
@@ -320,9 +380,9 @@ describe('trip setup helpers', () => {
     expect(fareRowText({ kind: 'unknown' }, 'zh-Hant')).toBeNull();
     expect(fareSummaryText({ kind: 'unknown' }, 'zh-Hant')).toBe('車資未知');
     expect(fareSummaryText({ kind: 'unknown' }, 'en')).toBe('Fare unknown');
-    expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30 · 全票・電子票證');
+    expect(fareSummaryText({ kind: 'known', total: 30 }, 'zh-Hant')).toBe('$30 · 全票・電子票證 · 其他票種票價不同');
     expect(fareSummaryText({ kind: 'range', min: 15, max: 30, maybeLess: true }, 'zh-Hant')).toBe(
-      '$15–30 · 全票・電子票證 · 可能有轉乘優惠',
+      '$15–30 · 全票・電子票證 · 其他票種票價不同 · 可能有轉乘優惠',
     );
     expect(fareSummaryText({ kind: 'partial', min: 15, max: 15, unknownRides: 1 }, 'en')).toBe(
       'Known fares NT$15 · fare unknown for 1 ride',

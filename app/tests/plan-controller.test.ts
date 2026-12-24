@@ -206,21 +206,21 @@ describe('PlanController', () => {
     c.view.subscribe(v => seen.push(`${v.status} ${v.plan?.empty ?? ''} ${v.first?.clock ?? ''}`.trim()));
     await c.start(TRIP);
     const v = c.view.get();
-    expect(v.first).toMatchObject({ clock: '05:32', day: '', stop: 'B站', ride: { routes: ['綠1'] } });
-    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:32'))).toBe(true); // never the bare "nothing" first
+    expect(v.first).toMatchObject({ clock: '05:30', day: '', stop: 'A站', ride: { routes: ['綠1'] } });
+    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:30'))).toBe(true); // never the bare "nothing" first
     expect(new Set(asked)).toEqual(new Set(['2026-12-10']));
     const html = planSheetHtml(v, 'zh-Hant', UI);
-    expect(html).toContain('約 05:32');
+    expect(html).toContain('約 05:30');
     expect(html).toContain('data-act="first"');
     // The evening before, that is tomorrow.
     const evening = controller({}, { now: night - 2.6 * 3600_000 });
     await evening.start(TRIP);
     expect(planSheetHtml(evening.view.get(), 'zh-Hant', UI)).toContain('明天約 05:');
-    expect(html).toContain('依時刻表約 05:32');
+    expect(html).toContain('依時刻表約 05:30');
     await c.start({ ...TRIP, departAt: v.first!.leaveAt });
     expect(c.view.get().first).toBeNull();
     const opened = c.selected()!.itinerary.legs.find(l => l.kind === 'bus')!;
-    expect([opened.routeId, opened.from.locationId]).toEqual(['tpe:R', 'tpe:B']); // the button opens the ride it named
+    expect([opened.routeId, opened.from.locationId]).toEqual(['tpe:R', 'tpe:A']); // the button opens the ride it named
     expect(c.view.get().rows.length).toBeGreaterThan(0);
   });
 
@@ -298,7 +298,7 @@ describe('PlanController', () => {
       const leaveAt = c.view.get().first!.leaveAt;
       arrive(await stopped());
       await run;
-      expect(c.view.get().first).toMatchObject({ clock: '05:32' });
+      expect(c.view.get().first).toMatchObject({ clock: '05:30' });
       expect(c.view.get().first!.ride.routes).not.toContain('綠2');
       await c.start({ ...TRIP, departAt: leaveAt });
       expect(
@@ -321,14 +321,14 @@ describe('PlanController', () => {
       expect(without.shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
       const { c, shown } = setup('20:00', { departures: days, arrivals: stopped });
       await c.start(TRIP);
-      expect(shown().first).toMatchObject({ clock: '05:32' });
+      expect(shown().first).toMatchObject({ clock: '05:30' });
     });
 
     it("shows tonight's bus after another plan of the same trip", async () => {
       let timed!: (rt: null | RideTimes) => void;
       const { c, gate, shown } = setup('20:00', { online: () => false, rideTimes: () => new Promise(res => (timed = res)) });
       await c.start(TRIP);
-      expect(shown().first).toMatchObject({ clock: '05:32' });
+      expect(shown().first).toMatchObject({ clock: '05:30' });
       gate.giveIn = 3;
       const none = new Array(RIDE_BUCKETS).fill(RATIO_SCALE);
       timed(parseRideTimes({ v: 1, bands: RIDE_BANDS.map(([a, b]) => [a, b]), global: none, p: {} })!);
@@ -727,7 +727,7 @@ describe('PlanController', () => {
     lang = 'en';
     c.relabel();
     expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
-    expect(c.view.get().fareSummary).toBe('NT$15 · adult, card');
+    expect(c.view.get().fareSummary).toBe('NT$15 · adult, card · other tickets differ');
     // Planned again on the fresh index: the fares already in price it.
     await c.start(TRIP);
     expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
@@ -933,7 +933,7 @@ describe('planSheetHtml', () => {
     // The final walk hands both ends to Apple Maps; the first, short one does not.
     expect(html.match(/class="pl-maps"/g)).toHaveLength(1);
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
-    expect(html).toContain('class="pl-ic is-turn"');
+    expect(html).toContain('>在 Apple 地圖開啟 ↗</a>');
     expect(html).toContain('在 Apple 地圖開啟從');
     // The head and ✕ stay out of the scrolling list; Start is pinned below it. The option header is two lines: duration and label,
     // then arrival and fare.

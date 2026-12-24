@@ -150,6 +150,7 @@ export class TripController {
       lat: destination.lat,
       lon: destination.lon,
       ...stationOf(net, destination),
+      ...(destination.poles?.length ? { poles: destination.poles } : {}),
       ...(exits.length ? { exits } : {}),
     };
     this.steps = opts.steps ?? null;
