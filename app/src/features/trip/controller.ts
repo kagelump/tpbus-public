@@ -412,9 +412,12 @@ export class TripController {
     const leg = s && currentBus(s);
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     const now = this.d.now();
-    // Walking, the coach that leaves long before the rider can be there is not theirs, however fast they go.
-    const on = leg && s?.stage === 'walk' && s.last ? street(leg.from) : null;
-    const reachAt = on ? now + walkSeconds(distM(s!.last!.lat, s!.last!.lon, on.lat, on.lon)) * HURRY * 1000 - SAME_BUS_MS : now;
+    // Walking, the coach that leaves long before the rider can be there is not theirs, however fast they go. From when they were last seen:
+    // a phone in a pocket walks on.
+    const last = leg && s?.stage === 'walk' ? s.last : null;
+    const on = last && street(leg!.from);
+    const walkMs = on ? walkSeconds(distM(last!.lat, last!.lon, on.lat, on.lon)) * HURRY * 1000 : 0;
+    const reachAt = last ? Math.max(now, last.at + walkMs - SAME_BUS_MS) : now;
     this.rows =
       leg && waiting && this.detector
         ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, this.came, reachAt)

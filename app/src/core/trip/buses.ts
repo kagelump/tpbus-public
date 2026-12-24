@@ -11,7 +11,7 @@ import { PAST_CLOCK_MS } from '../intercity-arrivals';
 import { etaUnconfirmed } from '../status';
 import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
-import { EARLY_AT_STOP_MS, headwayWait, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
+import { EARLY_AT_STOP_MS, headwayWait, listedAfter, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -141,11 +141,9 @@ export function busRows(
     const pat = net.patterns[c.pattern]!;
     /** The bus listed after the one that comes at `ms`. */
     const after = (ms: number): Pick<BusRow, 'next'> => {
-      const n = listedNext(pat, c.boarding, now, ms);
-      return n && 'at' in n ? { next: n } : {};
+      const next = listedAfter(pat, c.boarding, ms, now);
+      return next ? { next } : {};
     };
-    // One listed for `ms` itself: nothing else is early for it (half a minute allows for rounding).
-    const afterListed = (ms: number) => after(ms - EARLY_AT_STOP_MS + 30_000);
     const base = { routeId: c.routeId, direction: c.direction, boarding: c.boarding, alighting: c.alighting };
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
     const clock = a?.sourceUpdatedAt;
@@ -170,11 +168,12 @@ export function busRows(
     }
     // Not on its way yet, but its live site lists when it comes; often some minutes late, and then not above a bus on its way.
     const cameAt = came?.get(busKey(c)) ?? -Infinity;
-    const inReach = reachAt > now ? listedNext(pat, c.boarding, now, Math.max(cameAt, reachAt - EARLY_AT_STOP_MS)) : null;
+    const later = reachAt > now ? listedNext(pat, c.boarding, now, Math.max(cameAt, reachAt - EARLY_AT_STOP_MS)) : null;
+    const inReach = later && 'at' in later && later.at >= reachAt ? later : null;
     const site = a ? siteDeparture(a) : null;
     const listed = site !== null && site < reachAt && inReach ? null : site;
     if (a && listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
-      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : afterListed(listed)) };
+      const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : after(listed)) };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
     }
@@ -189,7 +188,7 @@ export function busRows(
       const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);
       // One overdue may have left: not above a bus on its way.
       const inS = 'at' in next ? (next.at - now) / 1000 : next.everyS / 2;
-      const then = 'last' in next ? { last: true as const } : 'at' in next ? afterListed(next.at) : {};
+      const then = 'last' in next ? { last: true as const } : 'at' in next ? after(next.at) : {};
       rows.push({ row: { ...base, time, ...then }, sort: inS >= 0 ? inS : OVERDUE_SORT_S });
       continue;
     }

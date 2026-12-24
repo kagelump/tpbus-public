@@ -289,11 +289,10 @@ function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | und
   return s.stage === 'walk' && walk?.kind === 'walk' && at < now + (walk.arriveAt - walk.departAt) + CATCH_MARGIN_S * 1000;
 }
 
-/** The bus after a row's: the one the trip counts on once it has given up the row's, so that its arrival time is that one's. */
-function nextOf(leg: RideLeg | null, r: BusRow, now: number): BusRow['next'] | null {
-  const mine = leg?.kind === 'bus' && leg.wait === 'timetable' && r.routeId === leg.routeId && r.direction === leg.direction;
-  if (!mine || leg.departAt <= (busAt(r.time, now) ?? Infinity) + SAME_BUS_MS) return r.next;
-  return r.next && Math.abs(r.next.at - leg.departAt) < 60_000 ? r.next : { at: leg.departAt };
+/** The bus after a row's, but not where the trip counts on one later still: its arrival time is that one's, not of the one named. */
+function nextOf(leg: RideLeg | null, r: BusRow): BusRow['next'] | null {
+  const own = leg?.kind === 'bus' && leg.wait === 'timetable' && r.routeId === leg.routeId && r.direction === leg.direction;
+  return own && r.next && leg.departAt > r.next.at + SAME_BUS_MS ? null : r.next;
 }
 
 /** At most this many bus rows: the soonest. */
@@ -324,7 +323,7 @@ export function tripView(
     shownRows(rows, leg).map(r => {
       const name = routeName(index, r.routeId, lang);
       const tight = mayMiss(s, leg, r, ctx.now);
-      const next = tight ? nextOf(leg, r, ctx.now!) : null;
+      const next = tight ? nextOf(leg, r) : null;
       const nextClock = next && taipeiClock(next.at);
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },

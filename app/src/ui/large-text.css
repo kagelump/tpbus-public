@@ -395,6 +395,10 @@ html[data-text='xl'] #plan-sheet .pl-rwhen b {
 html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
   font-size: calc(30px * var(--grow-title));
 }
+/* On a line of its own. */
+html[data-text='xl'] #trip-sheet .tp-then::before {
+  content: none;
+}
 html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time b {
   font-size: calc(38px * var(--grow-title));
 }

@@ -68,9 +68,11 @@ interface Ride {
   /** Where the phone says the rider is at the stop, in metres before it. */
   drift?: (now: number) => number;
   leaves?: number[];
+  /** From when the phone gives no position (a locked phone). */
+  silent?: number;
 }
 /** What the trip shows from 21:19:17, 10 minutes' walk away in a straight line; the walking map comes in 20 s later. */
-async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, leaves = [11, 26, 41] }: Ride) {
+async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, leaves = [11, 26, 41], silent = Infinity }: Ride) {
   const index = coach(...leaves);
   const net = buildTransitNetwork(index);
   let now = T0 + 17_000,
@@ -78,6 +80,7 @@ async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, le
     walks: PlannerWalks | undefined,
     onFix: (f: TripFix) => void = () => {},
     timers: { at: number; fn: () => void }[] = [];
+  let seenAt: TripFix | null = null;
   const fix = (): TripFix => ({ ...at(x - (x ? 0 : drift(now))), at: now, accuracy: 20 });
   const c = new TripController({
     index: () => index,
@@ -90,7 +93,7 @@ async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, le
       const row = { routeId: 'thb:1571', stopId: 's0', tier: 'mid', status: 'eta', etaSeconds, sourceUpdatedAt: now };
       return { arrivals: etaSeconds === null ? [] : [row], sourceUpdatedAt: now } as unknown as ArrivalsResult;
     },
-    fix,
+    fix: () => seenAt ?? fix(),
     onFix: fn => ((onFix = fn), () => {}),
     after: (ms, fn) => {
       const t = { at: now + ms, fn };
@@ -105,7 +108,7 @@ async function ride({ detour, mps = 1.45, live = () => null, drift = () => 0, le
     now += 10_000;
     if (now >= T0 + 37_000) walks = mapped(detour);
     x = Math.min(0, x + (mps * 10) / detour);
-    onFix(fix());
+    if (now < silent) onFix((seenAt = fix()));
     const due = timers.filter(t => t.at <= now);
     timers = timers.filter(t => t.at > now);
     for (const t of due) t.fn();
@@ -145,6 +148,32 @@ describe('a coach the rider may just miss', () => {
     expect(distinct(early.map(s => s.row))).toEqual(['~21:30']);
     const last = await ride({ detour: 2.5, leaves: [11] });
     expect(distinct(last.map(s => s.row))).toEqual(['~21:30']);
+  });
+  it('stays while the phone in a pocket gives no position', async () => {
+    for (const min of [2, 4]) {
+      const seen = await ride({ detour: 1.3, silent: T0 + min * MIN });
+      expect(distinct(seen.map(s => s.row + s.arrive))).toEqual(['~21:30~22:20']);
+    }
+  });
+  it('names no bus as its own next, however early or late it runs', async () => {
+    const next = async (offMin: number, leaves: number[]) => {
+      const live = (now: number) => (now > T0 + 2 * MIN ? (LEAVES + offMin * MIN - now) / 1000 : null);
+      const seen = await ride({ detour: 2.4, mps: 0.8, live, leaves });
+      return distinct(seen.filter(s => / min$/.test(s.row) && s.label!.includes('might')).map(s => s.next));
+    };
+    for (const off of [-4, -1, 0, 3]) {
+      expect(await next(off, [11]), `${off} min, the last one`).toEqual([undefined]);
+      expect(await next(off, [11, 26]), `${off} min`).toEqual(['next ~21:45 (last)']);
+    }
+    // Half way between two: which one it is, nobody knows.
+    expect(await next(7, [11, 26, 41])).toEqual([undefined]);
+  });
+  it('does not name the next where the trip counts on one later still', async () => {
+    const seen = await ride({ detour: 2.6, mps: 1, leaves: [11, 16, 21, 26, 31] });
+    const there = (s: string) => (Number(s.slice(-2)) + 50) % 60;
+    const named = seen.filter(s => s.next);
+    expect(named.length).toBeGreaterThan(0);
+    for (const s of named) expect([there(s.row), there(s.next!)]).toContain(Number(s.arrive.slice(-2)));
   });
   it('comes back once the rider has caught up', async () => {
     const seen = await ride({ detour: 1.75, mps: 2.1 });
