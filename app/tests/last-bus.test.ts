@@ -6,6 +6,8 @@ import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arr
 import { dayOver, lastBusOf, lastHasLeft, lastListedAt, lastOnTheWay, onDay, taipeiDayNumber, type StopSays } from '../src/core/last-bus';
 import { runsLate } from '../src/core/late-routes';
 import late from '../src/core/late-routes.json';
+import { liveWait } from '../src/core/planner/live';
+import type { Pattern } from '../src/core/planner/network';
 import { presentLocation } from '../src/core/present';
 import type { Arrival, ArrivalsResult, RouteService, RouteVisit, StaticIndex } from '../src/core/types';
 import { parseArrivals, type Feed, type RawEta } from '../src/data/taipei-parse';
@@ -169,7 +171,7 @@ describe('a city feed’s arrivals', () => {
 describe('a coach or another city’s arrivals', () => {
   const tt = (o: Partial<IntercityTimetable> = {}): IntercityTimetable => ({ trips: [], headways: [], noService: [], ...o });
   const trips = [20 * 60, 22 * 60].map(m => ({ days: 0b1111111, at: [m, m + 10, m + 20, m + 30], sub: '' }));
-  const at = (hhmm: string, codes: (number | null)[], timetable: IntercityTimetable, service?: RouteService, feed = 'tc') => {
+  const rowsAt = (hhmm: string, codes: (number | null)[], timetable: IntercityTimetable, service?: RouteService, feed = 'tc') => {
     const now = taipei(hhmm);
     const base = cityIndex('txg:R33');
     if (service) base.routes['txg:R33']!.service = { 0: service };
@@ -182,10 +184,10 @@ describe('a coach or another city’s arrivals', () => {
       state: 'ok',
       rows: codes.map(code => (code === null ? [] : [{ code, info: '', plate: null, clock: now, feed }])),
     };
-    return intercityArrivals(idx, Object.keys(idx.locations), () => live, now).map(a =>
-      a.status === 'eta' ? `${a.tier === 'scheduled' ? 'listed' : 'live'}${a.last ? ' last' : ''}` : a.status,
-    );
+    return intercityArrivals(idx, Object.keys(idx.locations), () => live, now);
   };
+  const at = (...o: Parameters<typeof rowsAt>) =>
+    rowsAt(...o).map(a => (a.status === 'eta' ? `${a.tier === 'scheduled' ? 'listed' : 'live'}${a.last ? ' last' : ''}` : a.status));
   it('mark the live last bus by the published hours where there is no timetable (Taichung’s 33 at 22:20)', () => {
     expect(at('22:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual([
       'last_bus_gone',
@@ -195,6 +197,13 @@ describe('a coach or another city’s arrivals', () => {
     ]);
     expect(at('22:20', [-1, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']); // nothing published: no telling
     expect(at('21:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
+  });
+  it('say the last bus has gone as the live site’s own word, so that the planner and a started trip leave the route out too', () => {
+    const row = rowsAt('22:20', [-1, -1, -1, 120], tt(), hours('05:45', '22:00'))[2]!;
+    expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20') });
+    const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row.stopId] } as unknown as Pattern;
+    const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
+    expect(liveWait([row], taipei('22:20'), guess)(pattern, 0, taipei('22:20'))).toBeNull();
   });
   it('do not take a feed’s "not departed" for the end of service where it has a word of its own for that', () => {
     expect(at('22:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'), 'tb')[1]).toBe('live');

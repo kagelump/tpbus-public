@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
 import { beats, firstMorningRide, mayWait } from '../src/core/planner/first';
-import { liveWait, tonightWait, type LiveArrival } from '../src/core/planner/live';
+import { hopeful, liveWait, tonightWait, type LiveArrival } from '../src/core/planner/live';
 import type { Pattern, TransitNetwork } from '../src/core/planner/network';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan, type PlanRequest } from '../src/core/planner/router';
@@ -55,6 +55,14 @@ const timetable = (...trips: (number | null)[][]): IntercityTimetable => ({
 
 describe('a route near its published last departure', () => {
   const far = (p: Pattern, min: number): Pattern => ({ ...p, at: p.at.map((_, i) => i * min * 60) as unknown as Pattern['at'] });
+  it('still has its live site asked while its last bus, too close to plan on, may be running late', () => {
+    const p = far(pattern(hours('05:45', '22:00')), 20); // the last bus passes the third stop at 22:40
+    const ask = (hhmm: string) => hopeful(headwayWait, () => true)(p, 2, taipei(hhmm));
+    expect(headwayWait(p, 2, taipei('22:32'))).toBeNull();
+    expect(ask('22:32')).toMatchObject({ waitS: 0, guess: true });
+    expect(ask('22:39')).toMatchObject({ waitS: 0, guess: true });
+    expect(ask('22:45')).toBeNull();
+  });
   it('has no bus after it, and none that would leave after it', () => {
     const p = pattern(hours('05:00', '00:20', '2030')); // the 212 night bus
     expect(headwayWait(p, 0, taipei('00:25'))).toBeNull();

@@ -217,8 +217,15 @@ export function intercityArrivals(
     else if (s.kind === 'headway')
       out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', headway: { min: s.min, max: s.max }, fallback });
     else {
-      const gone = s.kind === 'unknown' && state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq);
-      const status: ArrivalStatus = s.kind === 'done' || gone ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
+      if (s.kind === 'unknown' && state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq)) {
+        // The live site's word, so with its clock: the planner and a started trip leave the route out as well.
+        const clocks = state.rows.flatMap(rs =>
+          (rs ?? []).flatMap(r => (r?.clock != null && ['fresh', 'aging'].includes(freshness(r.clock, now)) ? [r.clock] : [])),
+        );
+        out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: Math.min(...clocks), tier: 'mid' });
+        continue;
+      }
+      const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
       const tt = idx.intercity?.timetable[key]; // a city that publishes none has empty ones
       if (!idx.intercity?.live[key]?.length && !tt?.trips.length && !tt?.headways.length) fallback = 'nothing';
       out.push({ ...base, status, etaSeconds: null, tier: 'scheduled', fallback });
