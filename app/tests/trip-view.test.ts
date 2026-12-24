@@ -604,17 +604,17 @@ describe('the pill over another screen', () => {
     t.view.away(trip({ kind: 'missed', title: 'Last bus has left' }, { arrive: '' }), 'en');
     expect(t.said()).toBe('');
   });
-  it('over a plan, leaves out the station of a later last train, on screen and aloud', () => {
+  it('over a plan, leaves out the station of a last train, on screen and aloud', () => {
     const t = setup();
-    const v = trip({}, { arrive: '', late: 'The last train from Ximen has left', lateShort: 'A later last train has left' });
+    const v = trip({}, { arrive: '', late: 'The last train from Ximen has left', lateShort: 'A last train has left' });
     t.view.away(trip({}), 'en', false, true);
     t.view.away(v, 'en', false, true);
-    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('Your trip: a later last train has left');
-    expect(t.said()).toBe('Your trip: a later last train has left');
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('Your trip: a last train has left');
+    expect(t.said()).toBe('Your trip: a last train has left');
     t.view.away(v, 'en');
     expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('The last train from Ximen has left');
   });
-  it('goes while a sheet leaves less than half of it in view, and comes back', () => {
+  it('goes while a sheet leaves less of it in view than a tap target, its focus to the sheet, and comes back', () => {
     const t = setup();
     let resized = () => {};
     vi.stubGlobal(
@@ -627,7 +627,9 @@ describe('the pill over another screen', () => {
       },
     );
     const [over, bar] = [document.createElement('div'), document.createElement('div')];
-    t.view.keepClearOf([over], bar);
+    over.innerHTML = '<button></button>';
+    document.body.append(over);
+    t.view.keepClearOf(over, bar);
     t.view.away(trip({}), 'en');
     const box = (top: number, height: number) => () => ({ top, height, bottom: top + height, left: 0, right: 300 }) as DOMRect;
     t.button().getBoundingClientRect = box(180, 128);
@@ -636,7 +638,11 @@ describe('the pill over another screen', () => {
       resized();
       return t.pill.classList.contains('is-covered');
     };
-    expect([284, 190, 243, 245].map(covered)).toEqual([false, true, true, false]);
+    expect([284, 224].map(covered)).toEqual([false, false]);
+    t.button().focus();
+    expect(covered(223)).toBe(true);
+    expect(document.activeElement).toBe(over.firstElementChild);
+    expect(covered(284)).toBe(false);
     vi.unstubAllGlobals();
   });
   it('gives way to the trip’s own pill, with its ✕', () => {

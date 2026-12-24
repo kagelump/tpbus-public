@@ -374,7 +374,7 @@ describe('the last train', () => {
     // Left already: said as it is, with the way there still shown.
     const late = await t.until('23:42', north(st('R16'), 600));
     expect([late.now.kind, late.arrive, late.late]).toEqual(['walk', '', 'The last train from Taipei Main (Airport MRT) has left']);
-    expect(tripMessage(late, true)).toBe('A later last train has left');
+    expect(tripMessage(late, true)).toBe('A last train has left');
   });
 });
 

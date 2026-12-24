@@ -192,7 +192,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     },
     sheetUi,
   );
-  tripView.keepClearOf([$('sheet'), $('home')], $('journey-bar'));
+  tripView.keepClearOf($('sheet'), document.getElementById('journey-bar'));
   const planView = new PlanSheetView(
     $('plan-sheet'),
     {

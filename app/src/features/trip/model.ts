@@ -185,7 +185,7 @@ export interface TripView {
   arrive: string;
   /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left; or the bus is not coming. */
   late?: string;
-  /** `late` of a later ride without the stop's name, for the pill over a plan. */
+  /** `late` of a later ride without the stop's name, for the pill where it has less room. */
   lateShort?: string;
   /** `late` is of a bus past its time: no running figure, for there is nothing to hurry for. */
   overdue?: true;
@@ -195,8 +195,8 @@ export interface TripView {
 }
 
 /** What the trip has to say away from its own screen, in place of where to and when: get off, the last train missed, arrived. */
-export const tripMessage = (v: TripView, overPlan = false): string | null =>
-  ('past' in v.now && v.now.past?.short) || ('title' in v.now && v.now.title) || (overPlan && v.lateShort) || v.late || null;
+export const tripMessage = (v: TripView, short = false): string | null =>
+  ('past' in v.now && v.now.past?.short) || ('title' in v.now && v.now.title) || (short && v.lateShort) || v.late || null;
 
 /** Before boarding, what the pill over other screens says of when to set out for the bus. */
 export const departMessage = (v: TripView): DepartView | null => ('depart' in v.now && v.now.depart?.short && v.now.depart) || null;
@@ -683,11 +683,11 @@ function lateText({ ride, gone, ahead, unseen }: Missed, from: string, lang: Lan
     : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);
 }
 
-/** The same of a later ride without its stop: "Your trip:" and a long name would not fit the pill over a plan. */
+/** The same of a later ride without its stop: "Your trip:" and a long name would not fit the pill over a plan, nor the largest text anywhere. */
 function lateShortText({ ride, gone, unseen }: Missed, lang: Lang): string {
-  const [zh, en] = ride.kind === 'rail' ? ['後段末班車', 'last train'] : ['後段末班公車', 'last bus'];
-  if (!gone) return tr(lang, `可能趕不上${zh}`, `You might miss the ${en}`);
-  return unseen ? tr(lang, `${zh}可能已過`, `A later ${en} may have left`) : tr(lang, `${zh}已過`, `A later ${en} has left`);
+  const [zh, en] = ride.kind === 'rail' ? ['後段末班車', 'train'] : ['後段末班公車', 'bus'];
+  if (!gone) return tr(lang, `可能趕不上${zh}`, `You might miss the last ${en}`);
+  return unseen ? tr(lang, `${zh}可能已過`, `A last ${en} may have left`) : tr(lang, `${zh}已過`, `A last ${en} has left`);
 }
 
 /** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */

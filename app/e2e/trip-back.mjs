@@ -115,6 +115,20 @@ try {
     await pill.waitFor();
     assert.equal(await depth(), 0);
   }
+  // The nearby sheet over it, resized meanwhile, and down again: the pill is still there.
+  const homeTo = async detent => {
+    await page.locator('#home-handle').click();
+    await page.waitForFunction(d => window.__tpbus.homeState.detent === d, detent);
+    await page.waitForTimeout(700);
+  };
+  await homeTo(0);
+  await homeTo(-1);
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.waitForTimeout(300);
+  await homeTo(1);
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.waitForTimeout(600);
+  assert.equal(await pill.isVisible(), true, 'the pill is back once the nearby sheet is down');
   // Full-screen search has the whole screen.
   await page.locator('#q').click();
   await page.waitForFunction(() => document.body.classList.contains('search-full'));
