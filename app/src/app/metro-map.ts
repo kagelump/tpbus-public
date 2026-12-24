@@ -43,6 +43,10 @@ export interface MetroMap {
   searchSection(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
   /** A station chosen in search: its card opens and the map goes there. */
   searchChoose(i: number): void;
+  /** Plan a trip to a station found in search. */
+  searchPlan(i: number): void;
+  /** The open station card's station as a trip end (null: no card). */
+  openEnd(): ReturnType<MetroStationWiring['end']>;
   /** The network for the trip planner, whatever the layer switch says; null where the MRT may not show yet (an older native build). */
   network(): Promise<MetroNetwork | null>;
 }
@@ -122,6 +126,8 @@ export function wireMetroMap(d: MetroMapDeps): MetroMap {
     },
     sync,
     searchSection: q => stations?.section(q) ?? null,
+    searchPlan: i => stations?.plan(i),
+    openEnd: () => stations?.end() ?? null,
     network: () => allowed().then(ok => (ok ? import('../features/metro').then(m => m.loadMetroNetwork(d.fetch)) : null)),
     // Search can close back onto an open stop or route (focus not the free map): the card would sit there with no ring, so it does not open.
     searchChoose: i => {

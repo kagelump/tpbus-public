@@ -64,6 +64,11 @@ export class PinCard {
   /** What had focus before the card took it. */
   private opener: HTMLElement | null = null;
 
+  /** The open card's point (null: no card). */
+  get at(): PlanPoint | null {
+    return this.open ? this.point : null;
+  }
+
   get open(): boolean {
     return !this.card.hidden && !isLeaving(this.card);
   }

@@ -5,6 +5,7 @@ import type { Lang } from '../core/i18n';
 import type { AddressLayer } from '../core/places/address-book';
 import type { WirePlaces } from '../core/places/transfer';
 import type { PlaceRow, PlaceState } from '../features/search/places';
+import type { PlaceListHtml } from '../features/search/place-list';
 import type { PlaceData } from './place-data';
 
 /** The counties whose place files v1 loads (where the bus data is). */
@@ -96,8 +97,8 @@ export class PlaceSource {
   }
 
   /** `rows` as the search list draws them. */
-  html(rows: readonly PlaceRow[], lang: Lang): string {
-    return this.data?.html(rows, lang) ?? '';
+  html(rows: readonly PlaceRow[], lang: Lang, lead: boolean): PlaceListHtml {
+    return this.data?.html(rows, lang, lead) ?? { lead: '', rest: '', credit: '' };
   }
 
   /** The district a point is in (大安區, "Da'an District"); '' until the data is in, or outside Taiwan. */

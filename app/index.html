@@ -57,13 +57,13 @@
         <input
           id="q"
           type="search"
-          placeholder="搜尋站牌或路線（例：信義敦化、307）"
+          placeholder="搜尋站牌、路線或地點"
           autocomplete="off"
           autocorrect="off"
           autocapitalize="off"
           spellcheck="false"
           enterkeyhint="search"
-          aria-label="搜尋站牌或路線"
+          aria-label="搜尋站牌、路線或地點"
           aria-controls="results"
         />
         <span id="q-caret" aria-hidden="true" hidden></span>
@@ -79,6 +79,15 @@
             <rect x="3" y="16" width="5" height="4" rx="1" />
             <rect x="9.5" y="16" width="5" height="4" rx="1" />
             <rect x="16" y="16" width="5" height="4" rx="1" />
+          </svg>
+        </button>
+        <button id="q-plan" type="button" title="規劃路線">
+          <span class="sr-only">規劃路線</span>
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path
+              fill="currentColor"
+              d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"
+            />
           </svg>
         </button>
         <button id="q-clear" type="button" aria-label="清除搜尋" title="清除搜尋">
@@ -233,6 +242,14 @@
         ><button id="stoprefresh" type="button" aria-busy="false" title="重新整理到站時間">
           <span class="sr-only">重新整理到站時間</span><span class="refresh-icon" aria-hidden="true">↻</span
           ><small id="refreshage" aria-hidden="true"></small></button
+        ><button id="stopplan" type="button" title="到這裡的路線">
+          <span class="sr-only">到這裡的路線</span>
+          <svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false">
+            <path
+              fill="currentColor"
+              d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"
+            />
+          </svg></button
         ><button id="savestop" type="button" aria-pressed="false" title="加星號">
           <span class="sr-only">加星號</span><span class="star" aria-hidden="true">☆</span></button
         ><button id="peek-switch" type="button" hidden>

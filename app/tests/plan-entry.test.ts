@@ -4,7 +4,15 @@ import type { PickStop } from '../src/features/plan/picker-stops';
 import { describe, expect, it } from 'vitest';
 import type { Lang } from '../src/core/i18n';
 import { placeRowsHtml } from '../src/features/search/place-list';
-import { isRouteShaped, placeEndpoint, placeSectionHtml, wantsPlaces, type PlaceRow, type PlaceState } from '../src/features/search/places';
+import {
+  isRouteShaped,
+  namedPlace,
+  placeEndpoint,
+  placeSectionHtml,
+  wantsPlaces,
+  type PlaceRow,
+  type PlaceState,
+} from '../src/features/search/places';
 import {
   MAX_RECENTS,
   pickerPlaces,
@@ -34,7 +42,8 @@ const ROW: PlaceRow = {
   credit: '© OpenStreetMap contributors',
 };
 
-const section = (rows: PlaceRow[], state: PlaceState, lang: Lang) => placeSectionHtml(state, placeRowsHtml(rows, lang), lang);
+const section = (rows: PlaceRow[], state: PlaceState, lang: Lang) =>
+  placeSectionHtml(state, placeRowsHtml(rows, lang).rest, lang) + placeRowsHtml(rows, lang).credit;
 
 describe('place search in the search box', () => {
   it('keeps route-shaped text to buses, whichever keyboard typed it', () => {
@@ -53,7 +62,7 @@ describe('place search in the search box', () => {
     const html = section([ROW], 'ready', 'zh-Hant');
     expect(html).toContain('>地點</li>');
     expect(html).toContain('data-p="0"');
-    expect(html).toContain('路線 ›');
+    expect(html).toContain('<span class="place-trail" aria-hidden="true"><svg');
     expect(html).toContain('2.3 公里');
     expect(html).toContain('© OpenStreetMap contributors');
     expect(html).toContain('aria-label="地點，台北101，信義區 · 臺北市，2.3 公里，按兩下查看到這裡的路線"');
@@ -69,6 +78,23 @@ describe('place search in the search box', () => {
     expect(failed).toContain('class="place-retry"');
     expect(failed).toContain('aria-disabled="true"');
     expect(failed).not.toContain('Loading');
+  });
+  it('knows the row the query names: the one with that whole name, not one that only starts with it', () => {
+    const rows = ['臺北101置物櫃', '台北 101', '信義101'].map(name => ({ name }));
+    expect(namedPlace(rows, '台北101')).toBe(1);
+    expect(namedPlace(rows, '台北')).toBe(-1);
+    expect(namedPlace(rows, '101')).toBe(-1);
+    // Beside the MRT's own row, the station is not named again.
+    const station = [{ name: '市政府', transit: true }, { name: '市政府轉運站' }];
+    expect(namedPlace(station, '市政府')).toBe(0);
+    expect(namedPlace(station, '市政府', true)).toBe(-1);
+  });
+  it('draws the row the query names apart, and the credit apart from both', () => {
+    const two = placeRowsHtml([ROW, { ...ROW, key: 'poi:n2', name: '台北101購物中心' }], 'zh-Hant', true);
+    expect(two.lead).toContain('data-p="0"');
+    expect(two.rest).toContain('data-p="1"');
+    expect(two.lead + two.rest).not.toContain('OpenStreetMap');
+    expect(placeSectionHtml('ready', placeRowsHtml([ROW], 'zh-Hant', true).rest, 'zh-Hant')).toBe(''); // no heading over nothing
   });
   it('makes a row a trip end, keeping an estimated point marked', () => {
     expect(placeEndpoint(ROW)).toEqual({ kind: 'place', name: '台北101', lat: 25.034, lon: 121.5645, poiId: 'n1' });

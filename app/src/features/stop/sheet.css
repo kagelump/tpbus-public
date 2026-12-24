@@ -44,6 +44,23 @@
   grid-auto-flow: row;
   grid-template-columns: repeat(var(--tab-cols), minmax(0, 1fr));
 }
+
+/* English stop names are long: on a phone their row is their own, over the header's buttons (as style.css does for every name at 360 px). */
+@media (min-width: 361px) and (max-width: 430px) {
+  html:lang(en) #sheet:not(.is-peek, .is-route) #title {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(5, auto);
+  }
+  html:lang(en) #sheet:not(.is-peek) #title .titletext {
+    display: contents;
+  }
+  html:lang(en) #sheet:not(.is-peek) #pname {
+    grid-column: 1 / -1;
+  }
+  html:lang(en) #sheet:not(.is-peek) #title button {
+    transform: none;
+  }
+}
 /* Cards that hold their places keep three columns when one of them loses its time (features/stop/view): its words wrap in the narrow card,
    beside the whole route name. The card's height is fixed (a taller one would move the rows below): what does not fit is cut, not drawn
    over its neighbours; its spoken name has all of it. */

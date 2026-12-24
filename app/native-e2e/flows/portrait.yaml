@@ -18,7 +18,7 @@ onFlowComplete:
 - setOrientation: LANDSCAPE_LEFT
 - waitForAnimationToEnd
 # On iOS, Maestro measures the turned device (852x393) and not the upright app (393x852), so it finds only what is near the top.
-- assertVisible: 'Search stops or routes'
+- assertVisible: 'Search stops, routes or places'
 - runFlow: common/map-drawn.yaml
 - takeScreenshot: map-turned
 - setOrientation: PORTRAIT

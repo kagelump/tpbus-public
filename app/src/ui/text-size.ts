@@ -5,6 +5,7 @@
 function mark(): void {
   const root = document.documentElement,
     scale = document.getElementById('text-probe')!.offsetHeight / 100;
+  root.classList.toggle('text-tight', scale >= 1.29); // Android's 1.3 and up: the stop's header drops a word
   if (scale < 1.1) return void delete root.dataset.text;
   root.style.setProperty('--text-scale', `${scale}`);
   const first = !root.dataset.text;

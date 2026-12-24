@@ -20,6 +20,10 @@ export const ICON_LOCATE = svg(LOCATE);
 export const ICON_LOCATE_OFF = svg(
   `${LOCATE}<path d="M4.5 4.5 19.5 19.5" fill="none" stroke="var(--fab-bg, #fff)" stroke-width="5" stroke-linecap="round"/><path d="M4.5 4.5 19.5 19.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>`,
 );
+/** Directions: the trip planner's button (index.html draws the same one in the search bar and the stop's header). */
+export const ICON_DIRECTIONS = svg(
+  '<path fill="currentColor" d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/>',
+);
 /** ✕ (close). */
 export const ICON_CLOSE = svg(CLOSE);
 /** ◎ inside running text, read by its name (`label`, already in the text's language and HTML-safe). */

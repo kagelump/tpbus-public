@@ -818,6 +818,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   align-items: center;
   gap: 6px;
 }
+/* Where the trip starts, above the search for where it goes: in line with the box under it. */
+#plan-picker .pk-from {
+  margin: 0;
+  padding: 4px 0 4px 50px;
+  font-size: 13px;
+  color: var(--sub);
+}
 #plan-picker .pk-back {
   min-width: 44px;
   min-height: 44px;
