@@ -18,6 +18,12 @@ const TAIPEI_OFFSET_MS = 8 * 3600_000;
 
 /** How long after its published time the last departure counts as gone: buses often leave some minutes late. */
 export const LEFT_MS = 15 * 60_000;
+/**
+ * A last bus that nothing has shown to pass may still come for this long after its time at a stop. With no other to come, a rider told that
+ * it has gone gives up on it. Of the last buses around Taipei on two nights in December 2026, four in ten passed more than ten minutes
+ * after the planner's time for them, and about three in ten more than thirty.
+ */
+export const LAST_LATE_MS = 30 * 60_000;
 /** With the next day's first bus this soon after it, a bus is no last one: the route runs all night. */
 export const NIGHT_GAP_MS = 3 * 3600_000;
 

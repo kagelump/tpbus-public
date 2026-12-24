@@ -219,10 +219,12 @@ export function intercityArrivals(
     else {
       if (s.kind === 'unknown' && state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq)) {
         // The live site's word, so with its clock: the planner and a started trip leave the route out as well.
+        // Taichung's says no more than "none on its way": of a last bus that has still to set out as well.
+        const inferred = state.rows.some(rs => rs?.some(r => r?.feed === 'tc')) ? { inferred: true as const } : {};
         const clocks = state.rows.flatMap(rs =>
           (rs ?? []).flatMap(r => (r?.clock != null && ['fresh', 'aging'].includes(freshness(r.clock, now)) ? [r.clock] : [])),
         );
-        out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: Math.min(...clocks), tier: 'mid' });
+        out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, sourceUpdatedAt: Math.min(...clocks), tier: 'mid', ...inferred });
         continue;
       }
       const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';

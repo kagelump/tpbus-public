@@ -165,8 +165,12 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   let terminal = minute - fromStartMin;
   // After midnight, a bus still on yesterday's late service runs by yesterday's timetable (Saturday 00:15: Friday's weekday window).
   const yesterday = busTimetable(pattern, isWeekend((weekday + 6) % 7));
+  // So does one that left its first stop before midnight and gets here after it.
   const late =
-    !yesterday.off && yesterday.first !== null && yesterday.last !== null && yesterday.last < yesterday.first && terminal <= yesterday.last;
+    !yesterday.off &&
+    yesterday.first !== null &&
+    yesterday.last !== null &&
+    (yesterday.last < yesterday.first ? terminal <= yesterday.last : terminal < 0 && terminal + 24 * 60 <= yesterday.last);
   const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
   if (t.off) return null;
   // No published headway, but the day's departures: the next one.
@@ -377,6 +381,40 @@ function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: n
   const due = late > gone && at - late <= Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10) ? late : nextAt;
   if (due - at > MAX_LISTED_WAIT_S * 1000) return null;
   return { at: due, ...(lastListedAt(departuresAt(t.tt, seq, at), due) ? { last: true as const } : {}) };
+}
+
+/**
+ * When the latest day's last bus before `at` was due here (epoch ms): by the published timetable or departures, else by the published hours
+ * and the ride to this stop. For a route with none left to come at `at`; null where nothing says when its last one was. `last`: no bus is
+ * known to run after it (core/late-routes).
+ */
+export function lastDue(pattern: Pattern, pos: number, at: number): { at: number; last?: true } | null {
+  const { rail, timetable, departures: d } = pattern;
+  if (rail) return null;
+  const listed = timetable ? departuresAt(timetable.tt, timetable.seq[pos]!, at) : [];
+  if (listed.length) {
+    const due = Math.max(...listed.filter(x => x.at <= at).map(x => x.at));
+    return Number.isFinite(due) && lastListedAt(listed, due) ? { at: due, last: true } : null;
+  }
+  const rideMs = pattern.at[pos]! * 1000;
+  const last = runsLate(`${pattern.routeId}:${pattern.direction}`) ? {} : { last: true as const };
+  const { minute, weekday } = taipeiLocal(at);
+  const midnight = Math.floor(at / 60_000) * 60_000 - minute * 60_000;
+  const hours = [0, 1].map(ago => ({
+    t: busTimetable(pattern, [0, 6].includes((weekday + 7 - ago) % 7)),
+    from: midnight - ago * 86_400_000,
+  }));
+  if (d && !hours[0]!.t.peak && !hours[0]!.t.offPeak && leftFirstStop(d, 0, at) !== undefined) {
+    const k = d.leave.length - 1;
+    const due = k < 0 ? Infinity : d.dayAt + d.leave[k]! * 60_000 + rideMs;
+    return due <= at && lastListed(d, k).last ? { at: due, ...last } : null;
+  }
+  for (const { t, from } of hours) {
+    if (t.off || t.first === null || t.last === null) continue;
+    const due = from + (t.last < t.first ? t.last + 24 * 60 : t.last) * 60_000 + rideMs;
+    if (due <= at) return { at: due, ...last };
+  }
+  return null;
 }
 
 /**
