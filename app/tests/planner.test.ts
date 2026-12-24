@@ -215,9 +215,9 @@ describe('the same bus at the rider’s stop and the next one', () => {
   });
 
   it('is boarded at theirs while it is still to come there, however much sooner it is due after a way round', () => {
-    // By estimate the way round by R takes over 8 minutes.
+    // By estimate the way round by R takes 15 minutes, the walk 10.
     const round = buildTransitNetwork(
-      index({ H1: [0, 0], R: [300, 2500], H2: [600, 0], X: [4000, 0] }, { H: { stops: ['H1', 'R', 'H2', 'X'] } }),
+      index({ H1: [0, 0], R: [300, 2000], H2: [600, 0], X: [4000, 0] }, { H: { stops: ['H1', 'R', 'H2', 'X'] } }),
     );
     const from = (h1: number, h2: number) => {
       const rows = [h1, h2].map(
@@ -236,7 +236,7 @@ describe('the same bus at the rider’s stop and the next one', () => {
     expect(from(24, 26)).toBe('tpe:H1');
     // Due there before a bus could come round from here: another one, that has passed.
     expect(from(24, 12)).toBe('tpe:H2');
-    expect(from(9, 10)).toBe('tpe:H2');
+    expect(from(9, 14)).toBe('tpe:H2');
   });
 });
 
