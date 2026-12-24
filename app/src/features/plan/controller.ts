@@ -834,14 +834,11 @@ export class PlanController {
       return shown() ? plan(net, { ...last.req, departAt }, { wait: last.wait, walks }) : null;
     });
     if (!shown()) return;
-    const say = () => {
-      const now = at !== null && at <= this.d.now();
-      this.s.set({ ...this.s.get(), lastStart: at === null ? null : { at, now } });
-    };
-    say();
+    const left = at === null ? 0 : at - this.d.now();
+    this.s.set({ ...this.s.get(), lastStart: at === null ? null : { at, now: left <= 0 } });
     // Once that time has come: "Leave now", until another plan takes its place.
-    const left = (at ?? 0) - this.d.now();
-    if (left > 0) this.lastTimer = setTimeout(() => shown() && say(), left);
+    if (at !== null && left > 0)
+      this.lastTimer = setTimeout(() => shown() && this.s.set({ ...this.s.get(), lastStart: { at, now: true } }), left);
   }
 
   private cityOf(end: ResolvedEnd | null): string | null {
