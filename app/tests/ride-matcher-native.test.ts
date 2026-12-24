@@ -895,14 +895,40 @@ describe.skipIf(!hasCc)('the C get-off matcher and the TypeScript reference agre
       expect(at(600)).toMatchObject({ state: 'uncertain', reason: 'off-route' });
       expect(at(1_000)).toMatchObject({ lastPassed: 2, remaining: 2 });
     });
-    it('does not end the ride when, after the gap, the road places the bus on a later pass of the street', () => {
-      // East along a street, round a block, and east along its other side, 40 m away: the destination is the first stop there.
-      const line = stopsAt([0, 0], [400, 0], [800, 0], [1_200, 0], [1_200, 400], [-200, 400], [-200, 40], [200, 40], [600, 40], [1_000, 40]); // prettier-ignore
-      // On the first pass, off the shape as far as 400 m, then with GPS that far to the side.
-      const fixes = follow([[30, 0], [90, 0], [100, 180], [390, 180], [400, 36], [780, 36]], 8); // prettier-ignore
-      const said = runC({ name: 'later pass', line, destination: 7, boarding: 0, gaps: true, fixes });
-      expect(said.some(s => s.state === 'missed')).toBe(false);
-      expect(said.some(s => s.alert)).toBe(false);
+    it.each([7, 8, 9])(
+      'neither ends the ride nor alerts when, after the gap, the road places the bus on a later pass (to stop %d)',
+      destination => {
+        // East along a street, round a block, and east along its other side, 40 m away: the destination is the first stop there.
+        const line = stopsAt([0, 0], [400, 0], [800, 0], [1_200, 0], [1_200, 400], [-200, 400], [-200, 40], [200, 40], [600, 40], [1_000, 40]); // prettier-ignore
+        // On the first pass, off the shape as far as 400 m, then with GPS that far to the side.
+        const fixes = follow([[30, 0], [90, 0], [100, 180], [390, 180], [400, 36], [780, 36]], 8); // prettier-ignore
+        const said = runC({ name: 'later pass', line, destination, boarding: 0, gaps: true, fixes });
+        expect(said.some(s => s.state === 'missed')).toBe(false);
+        expect(said.some(s => s.alert)).toBe(false);
+      },
+    );
+    it('still alerts when GPS is lost on a long last leg that is a gap', () => {
+      const line = stopsAt([0, 0], [400, 0], [800, 0], [10_800, 0]);
+      const fixes = follow([[30, 4], [805, 4], [900, 400], [3_000, 400]], 20); // prettier-ignore
+      const last = fixes.at(-1)![0];
+      const ask = Array.from({ length: 60 }, (_, i) => `silent ${EPOCH + (last + 10 * (i + 1)) * 1000}`);
+      const said = runC({ name: 'lost', line, destination: 3, gaps: true, fixes }, ask);
+      expect(said.slice(0, fixes.length).some(s => s.alert)).toBe(false);
+      const at = said.slice(fixes.length).findIndex(s => s.alert === 'qualified');
+      // Before a bus at 20 m/s has driven the 7.8 km left, and not at once.
+      expect(at).toBeGreaterThan(5);
+      expect(10 * (at + 1)).toBeLessThan(390);
+    });
+    it('moves to another stop during the ride, across the gap', () => {
+      const r = ride(2, { destination: 2 });
+      const upTo = r.fixes.filter(([, x]) => x < 500);
+      const rest = r.fixes.slice(upTo.length);
+      const now = EPOCH + upTo.at(-1)![0] * 1000;
+      const line = ([t, x, y]: Row) => `fix ${frame.lon(x)} ${frame.lat(y)} 7 ${EPOCH + t * 1000} ${EPOCH + t * 1000} nan nan`;
+      const said = runC({ ...r, fixes: upTo }, [`change 4 ${now}`, ...rest.map(line)]).slice(upTo.length + 1);
+      const alert = said.findIndex(s => s.alert);
+      expect(rest[alert]![1]).toBeGreaterThan(1_200);
+      expect(rest[alert]![1]).toBeLessThan(1_560);
     });
     it('does not alert before the stop before the destination on a short last leg', () => {
       const line = stopsAt([0, 0], [400, 0], [800, 0], [900, 0], [1_300, 0]);

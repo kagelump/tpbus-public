@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { Frame } from '../src/core/geometry/frame';
 import { encodePattern } from '../src/core/geometry/roadshapes';
 import { planReminder, reminderNeeds, reminderOutcome, reminderSessionConfig, REMINDER_SESSION_MS } from '../src/core/plan-reminder';
+import { buildRideRoadSnapshot, buildRideWindowSnapshot } from '../src/core/ride-reminder';
 import { buildRouteDetail } from '../src/core/route-detail';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -71,6 +72,16 @@ describe('planReminder and reminderOutcome', () => {
     expect(start(patterns, true)!.mode).toBeUndefined();
     // Mostly straight lines: no road to speak of.
     expect(start({ [`${routeId}:0`]: encodePattern(coordinates, [0, 1, 2, 3], stops, [1, 3]) }, true)!.mode).toBe('stop-sequence');
+  });
+
+  it('cuts a window out of a road with a gap, measured afresh', () => {
+    const gapped = { [`${routeId}:0`]: encodePattern(coordinates, [0, 1, 2, 3], stops, [2, 3]) };
+    const road = buildRideRoadSnapshot(detail, 0, gapped, 'en', true);
+    if (!('snapshot' in road)) throw new Error(road.reason);
+    const cut = buildRideWindowSnapshot(detail, 0, { first: 1, last: 3 } as never, road.snapshot, { stopSequence: true, pathIds: ['p'] });
+    if (!('snapshot' in cut)) throw new Error(cut.reason);
+    expect(cut.snapshot).toMatchObject({ mode: 'road-gaps', journey: { firstOccurrence: 1 } });
+    expect(cut.snapshot.stops.map(stop => [stop.vertex, Math.round(stop.distanceM! / 10)])).toEqual([[0, 0], [1, 15], [2, 30]]); // prettier-ignore
   });
 
   it('without a road or stop-sequence tracking, offers the location alert as a draft to confirm', () => {

@@ -588,11 +588,11 @@ static bool on_last_leg(const RideMatcher *m, double x, double y, double accurac
     return from_stop(m, before, x, y) >= fmin(LEG_LEFT, fmax(20, hypot(to.x - from.x, to.y - from.y) * .3));
 }
 
-/* Whether a leg before the destination fits the ride clearly better than any from it on. */
-static bool still_before(const RideMatcher *m) {
+/* Whether a leg before this stop fits the ride clearly better than any from it on. */
+static bool still_before(const RideMatcher *m, int stop) {
     double before = INFINITY, after = INFINITY;
     for (int k = 0; k < m->stop_count; ++k) {
-        if (k < m->destination) before = fmin(before, m->leg_cost[k]);
+        if (k < stop) before = fmin(before, m->leg_cost[k]);
         else after = fmin(after, m->leg_cost[k]);
     }
     return m->riding && before + 2 * LEG_LEAD < after;
@@ -613,14 +613,9 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
     }
     double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320;
     if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
+    if (m->legs) track_legs(m, x, y, accuracy, timestamp);
     RideMatchResult out = match(m, x, y, accuracy, timestamp, speed, bearing);
     if (!m->legs) return out;
-    track_legs(m, x, y, accuracy, timestamp);
-    /* After a gap the road can place the bus on a later pass of the same street. It has not gone by while the legs say it is still before. */
-    if (out.state == RIDE_MISSED && !m->stop_sequence && still_before(m)) {
-        m->hypothesis_count = m->misses = 0;
-        return result(RIDE_UNCERTAIN, RIDE_AMBIGUOUS);
-    }
     int leg;
     if (out.state == RIDE_MISSED || out.alert || !on_last_leg(m, x, y, accuracy, &leg)) return out;
     double left = from_stop(m, m->destination, x, y);
@@ -757,6 +752,15 @@ static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy
     double remaining = fmax(0, m->stops[dest] - h->progress);
     bool moving = h->steps >= 2 && h->advanced_at == timestamp && h->progress - h->from >= fmax(14, accuracy);
     if (m->stop_sequence) return stop_sequence_result(m, h, timestamp, remaining, moving);
+    int before = stop_before(m);
+    bool last_leg = h->progress >= m->stops[before] + margin(m, before);
+    double arrival = dest == m->stop_count - 1 ? m->stops[dest] - 3 : m->stops[dest] + margin(m, dest);
+    /* After a gap the road can place the bus on a later pass of the same street. It is not there while the legs clearly say otherwise: no
+       alert if they are two or more legs back, and not gone by if they are still before the destination. */
+    if (m->legs && last_leg && still_before(m, h->progress >= arrival ? dest : before - 1)) {
+        m->hypothesis_count = 0;
+        return result(RIDE_UNCERTAIN, RIDE_AMBIGUOUS);
+    }
     RideMatchResult out = result(remaining <= 210 ? RIDE_APPROACHING : RIDE_TRACKING, RIDE_VALID);
     out.last_passed = h->passed;
     out.next = upcoming < m->stop_count ? upcoming : -1;
@@ -770,14 +774,12 @@ static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy
         out.estimated_seconds = fmax(0, m->eta - (timestamp - m->eta_at) / 1000);
     }
     if (h->reliable) keep_pace(m, h->progress, timestamp, remaining, moving);
-    int before = stop_before(m);
-    bool last_leg = h->progress >= m->stops[before] + margin(m, before), near = remaining <= lead(h->speed);
+    bool near = remaining <= lead(h->speed);
     /* An imprecise fix can move the time on while the destination is far, but near it cannot give the alert, so the time then stands. */
     bool riding = m->alert_by > 0 || (moving && h->progress >= m->stops[before] + SILENT_FROM);
     if (h->reliable && !last_leg) m->alert_by = 0;
     else if (last_leg && riding && remaining >= MIN_ALERT_DISTANCE && (h->reliable || (m->alert_by > 0 && !near)))
         wait_on(m, out, timestamp, remaining, h->speed);
-    double arrival = dest == m->stop_count - 1 ? m->stops[dest] - 3 : m->stops[dest] + margin(m, dest);
     if (h->reliable && moving && h->progress >= arrival) {
         out.state = RIDE_MISSED;
         out.remaining = 0;
