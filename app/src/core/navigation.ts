@@ -62,6 +62,9 @@ export interface RouteFrame {
   contextStopId?: string | null;
   /** Entry direction keeps the exact original occurrence in reach after switching away (including loops). */
   contextDirection?: Direction;
+  /** Opened from search with the rider's position known: where they were. Each direction's nearest stop is found from it
+   *  (core/route-direction `nearestOccurrence`). Never set together with a boarding stop. */
+  near?: { lat: number; lon: number };
   /** Index into the current direction's displayed sequence (no occurrence identity for old cached indexes). */
   selectedOccurrence: number | null;
   /** Source stop id at the selected occurrence, used to keep or clear the selection across an index refresh. */

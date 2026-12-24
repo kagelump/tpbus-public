@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshJourneyProgress, inferredBoarding, journeyBusFraction, journeyView } from '../src/core/journey';
+import { freshJourneyProgress, inferredBoarding, journeyBusFraction, journeyView, rideStopsLeft } from '../src/core/journey';
 import { journeyBarMarkup } from '../src/ui/journey-bar';
 import { labelNotInName } from './label-in-name';
 import type { RideRouteSnapshot, RideStatus } from '../src/core/ride-reminder';
@@ -38,6 +38,22 @@ const tracking = (extra: Partial<RideStatus> = {}): RideStatus => ({
   estimatedSeconds: 110,
   notificationSubmission: 'none',
   ...extra,
+});
+
+describe('rideStopsLeft', () => {
+  it('is the count the bar shows, and nothing whenever the bar shows none', () => {
+    expect(rideStopsLeft(tracking(), snapshot, NOW)).toBe(2);
+    for (const none of [
+      tracking({ lastFixAtMs: NOW - 60_000 }),
+      tracking({ state: 'acquiring' }),
+      tracking({ state: 'alerted' }),
+      tracking({ state: 'uncertain', confidence: 'low' }),
+      tracking({ mode: 'proximity' }),
+    ]) {
+      expect(rideStopsLeft(none, snapshot, NOW)).toBeUndefined();
+      expect(journeyView(none, snapshot, NOW, 'en')!.big).toBe(false);
+    }
+  });
 });
 
 describe('journeyView', () => {
