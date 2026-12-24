@@ -830,6 +830,8 @@ export type PlanStep =
        */
       change: {
         alightName: string;
+        /** Spoken before the walk: "Get off at X, exit 6". */
+        alightAria?: string;
         /** The station exit to leave by, for a walk on the street to the next ride. */
         alightExit?: string;
         walk: { min: number; aria: string } | null;
@@ -982,6 +984,9 @@ export function optionSteps(
       change = {
         alightName: withBuilding(alightName, lastRide.to.locationId, lang),
         ...(alightExit ? { alightExit } : {}),
+        ...(walk && !station
+          ? { alightAria: tr(lang, `在 ${alightName} 下車`, `Get off at ${alightName}`) + exitWords(alightExit, lang) }
+          : {}),
         walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
         ...(lastColour ? { fromColour: lastColour } : {}),
@@ -991,11 +996,7 @@ export function optionSteps(
         ? tr(lang, `在 ${from} 站內換車`, `Change trains at ${from}`) +
           (walk ? tr(lang, `，步行約 ${wmin} 分。`, `, about ${wmin} min on foot. `) : tr(lang, '。', '. '))
         : walk
-          ? tr(
-              lang,
-              `在 ${alightName} 下車${exitWords(alightExit, lang)}，步行約 ${wmin} 分到 ${from}。`,
-              `Get off at ${alightName}${exitWords(alightExit, lang)}, walk about ${wmin} min to ${from}. `,
-            )
+          ? '' // the get-off stop and the walk have their own lines
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
     const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);

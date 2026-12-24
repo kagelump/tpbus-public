@@ -294,7 +294,12 @@ describe('optionSteps', () => {
       null,
     ]);
     // The change: get off at B, walk about 5 min to C, then 307 every 8 min (a frequency, never a countdown).
-    expect(second!.change).toEqual({ alightName: 'B站', walk: { min: 5, aria: '步行約 5 分（直線約 300 公尺，為估計）' }, fromColor: 0 });
+    expect(second!.change).toEqual({
+      alightName: 'B站',
+      alightAria: '在 B站 下車',
+      walk: { min: 5, aria: '步行約 5 分（直線約 300 公尺，為估計）' },
+      fromColor: 0,
+    });
     expect(second!.ride).toEqual({ routes: ['307'], colorIndex: 1, when: { kind: 'every', min: 8 } });
     expect(second!.aria).toContain('約每 8 分一班（不是即時到站時間）');
     // Only the destination carries a time, and it is approximate.
@@ -320,10 +325,10 @@ describe('optionSteps', () => {
       steps(legs, lang).filter((s): s is Extract<PlanStep, { kind: 'ride' }> => s.kind === 'ride')[1]!;
     const off = exits(1, '5');
     expect(second(off, 'zh-Hant').change).toMatchObject({ alightExit: '5' });
-    expect(second(off, 'zh-Hant').aria).toMatch(/^在 B站 下車，5 號出口，步行約 5 分到 C站。/);
-    expect(second(off, 'en').aria).toMatch(/^Get off at [^,]+, exit 5, walk about 5 min to /);
+    expect(second(off, 'zh-Hant').change).toMatchObject({ alightAria: '在 B站 下車，5 號出口' });
+    expect(second(off, 'en').aria).toMatch(/^Take /);
     const html = planStepsHtml(steps(off, 'en'), 'en', { timePanel: null, maps: { target: 'google' }, now: T0 } as never);
-    expect(html).toMatch(/Change here<\/p>.*<span class="pl-exit" aria-hidden="true">5</s);
+    expect(html).toMatch(/Change here<\/p>.*Get off at [^<]+, exit 5<.*<span class="pl-exit" aria-hidden="true">5<.*Walk about 5 min/s);
     expect(second(exits(3, '2'), 'en').fromExit).toBe('2');
   });
   it('says which side of the road a bus is boarded on, as the stop page does, but not at a change at one pole', () => {

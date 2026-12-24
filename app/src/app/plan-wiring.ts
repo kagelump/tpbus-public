@@ -141,8 +141,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
   const openTripRoute = ({ routeId, direction, occurrence, aboard }: RouteAt) => {
     const visit = d.index().sequences[`${routeId}:${direction}`]?.[occurrence];
     if (visit && !aboard) return openPlanRide({ routeId, direction, boarding: occurrence, fromLocationId: visit.locationId });
-    const at = visit && d.index().locations[visit.locationId];
-    void d.openRoute(routeId, direction, at ? { aboard: { lat: at.lat, lon: at.lon } } : {});
+    void d.openRoute(routeId, direction, aboard ? { aboard: occurrence } : {});
   };
   // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
   const tripController = new TripController({

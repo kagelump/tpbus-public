@@ -97,6 +97,8 @@ export const NEAREST_MAX_M = 1000;
 const NEAREST_TIE_M = 50;
 
 type Point = { lat: number; lon: number };
+/** Where a route was opened: near the rider, or (`next`) at the next stop of the bus they ride, named by its place in the sequence. */
+type Near = Point & { next?: { direction: Direction; occurrence: number } };
 
 /** The listed stop of a direction nearest to `at`, within NEAREST_MAX_M; the first visit of a stop the bus passes twice. */
 function nearestStop(dir: RouteDirectionDetail, at: Point): { stop: RouteStopVisit; distanceM: number } | null {
@@ -109,9 +111,11 @@ function nearestStop(dir: RouteDirectionDetail, at: Point): { stop: RouteStopVis
   return best;
 }
 
-/** The rider's nearest stop on one direction of a route opened from search, as its occurrence; null when none is near or known. */
-export const nearestOccurrence = (detail: RouteDetail, direction: Direction, near: Point | null | undefined): number | null =>
-  (near && nearestStop(detail.directions[direction], near)?.stop.occurrence) ?? null;
+/** The rider's nearest stop on one direction of a route opened from search (or their bus's next), as its occurrence; null when none is near or known. */
+export const nearestOccurrence = (detail: RouteDetail, direction: Direction, near: Near | null | undefined): number | null =>
+  near?.next?.direction === direction
+    ? near.next.occurrence
+    : ((near && nearestStop(detail.directions[direction], near)?.stop.occurrence) ?? null);
 
 /**
  * The direction a route opens in for a rider at `at`: the one whose nearest stop is nearer. When both are about as near, the first, unless
@@ -130,13 +134,13 @@ export function nearestDirection(detail: RouteDetail, at: Point): Direction | un
 const NEAREST_LEFT_M = 300;
 
 /** `nearestOccurrence` as the sheet may still say it: null once the latest fix is clearly away (its accuracy allowed for) from where the
- * route was opened. */
+ * route was opened; never of a bus's next stop. */
 export const nearestShown = (
   detail: RouteDetail,
   direction: Direction,
-  near: Point | null | undefined,
+  near: Near | null | undefined,
   fix: (Point & { accuracy?: number | null }) | null,
 ): number | null =>
-  near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) - (fix.accuracy ?? 0) > NEAREST_LEFT_M
+  near?.next || (near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) - (fix.accuracy ?? 0) > NEAREST_LEFT_M)
     ? null
     : nearestOccurrence(detail, direction, near);

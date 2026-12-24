@@ -196,7 +196,7 @@ function stepHtml(s: PlanStep, i: number, lang: Lang, ui: PlanSheetUi, walkOnly:
         )}</li>`;
       return `<li class="pl-step is-change${c.walk ? '' : ' is-same'}" style="${style};${from}">${head}${
         c.walk
-          ? `<div class="pl-step is-place is-alight"><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}${exitRingHtml(c.alightExit)}</span></div>${walkRowHtml(
+          ? `<div class="pl-step is-place is-alight"><span class="pl-sr">${esc(c.alightAria ?? '')}</span><span class="pl-node" aria-hidden="true"></span><span class="pl-name" aria-hidden="true">${esc(c.alightName)}${exitRingHtml(c.alightExit)}</span></div>${walkRowHtml(
               c.walk.min,
               c.walk.aria,
               lang,

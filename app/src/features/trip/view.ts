@@ -24,15 +24,19 @@ import {
 } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
-const badge = (b: Badge, size: '' | 'big' | 'small' = '') => {
+const badge = (b: Badge, size: '' | 'big' | 'small' = '', label = '') => {
   const cls = `tp-badge${b.main ? ' is-main' : ''}${size && ` is-${size}`}`;
   const style = b.main ? ` style="--tp-c:${TOKENS.palette[0]}"` : '';
   const o = b.open;
   // A route's number opens the route; the trip goes on, and its pill or Back returns to it.
   return o
-    ? `<button type="button" class="${cls} is-open" data-route="${esc([o.routeId, o.direction, o.occurrence, o.aboard ? 'aboard' : ''].join('|'))}"${style}>${esc(b.label)}&nbsp;<span class="tp-chev" aria-hidden="true">›</span></button>`
+    ? `<button type="button" class="${cls} is-open" data-route="${esc([o.routeId, o.direction, o.occurrence, o.aboard ? 'aboard' : ''].join('|'))}"${style} aria-describedby="${OPENS}"${label && ` aria-label="${esc(label)}"`}>${esc(b.label)}&nbsp;<span class="tp-chev" aria-hidden="true">›</span></button>`
     : `<span class="${cls}"${style}>${esc(b.label)}</span>`;
 };
+/** Says what a route's number does, from outside "now": that is read out whole whenever a time in it changes. */
+const OPENS = 'tp-opens';
+/** The same number after a redraw: on board its next stop moves on. */
+const sameRoute = (a: string, b = '') => a === b || (a.endsWith('|aboard') && b.endsWith('|aboard'));
 /** What a badge opens, from its element. */
 const routeAt = (el: HTMLElement): RouteAt => {
   const [routeId, direction, occurrence, aboard] = el.dataset.route!.split('|');
@@ -163,7 +167,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
               nt.toward,
             )}</b></span></span>`
           : n.next?.kind === 'bus'
-            ? `<span class="tp-next" aria-label="${esc(tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}">→ ${WALKER}${badge({ label: n.next.label, main: false, open: n.next.open }, 'small')}</span>`
+            ? `<span class="tp-next">→ ${WALKER}${badge({ label: n.next.label, main: false, open: n.next.open }, 'small', tr(lang, `接著轉乘 ${n.next.label}`, `Then change to ${n.next.label}`))}</span>`
             : n.next?.kind === 'walk'
               ? `<span class="tp-next" aria-label="${esc(tr(lang, '接著步行', 'Then walk'))}">→ ${WALKER}</span>`
               : '';
@@ -237,7 +241,7 @@ export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string
   const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
   return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang, v.alert)}${
     v.late ? `<div class="tp-late"><span>${v.overdue ? '' : ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
-  }</div>${stepsHtml(v, lang, ui)}</div>`;
+  }</div>${stepsHtml(v, lang, ui)}<span id="${OPENS}" hidden>${esc(tr(lang, '查看路線', 'Open the route'))}</span></div>`;
 }
 
 /** The destination pill: where to and about when, and ✕ to end. */
@@ -299,9 +303,10 @@ export class TripSheetView {
     });
     sheet.addEventListener('click', e => {
       const at = (e.target as HTMLElement).closest<HTMLElement>('[data-route]');
+      const row = (e.target as HTMLElement).closest<HTMLElement>('.pl-ride[data-step]');
+      this.opened = { route: at?.dataset.route, step: row?.dataset.step };
       if (at) return a.openRoute?.(routeAt(at));
-      const step = (e.target as HTMLElement).closest<HTMLElement>('.pl-ride[data-step]');
-      const ride = step && this.steps[Number(step.dataset.step)];
+      const ride = row && this.steps[Number(row.dataset.step)];
       if (ride?.kind === 'ride') return a.openRoute?.({ routeId: ride.routeId, direction: ride.direction, occurrence: ride.boarding });
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.again();
@@ -330,10 +335,7 @@ export class TripSheetView {
       this.steps = v.steps;
       this.sheet.innerHTML = this.sheetHtml = sheet;
       reopen();
-      if (on.route || on.step)
-        [...this.sheet.querySelectorAll<HTMLElement>('[data-route], .pl-ride[data-step]')]
-          .find(el => (on.route ? el.dataset.route === on.route : el.dataset.step === on.step))
-          ?.focus({ preventScroll: true });
+      this.numberOf({ route: on.route, step: on.step })?.focus({ preventScroll: true });
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
       // "Turn on" worked: its line says so.
       if (alert)
@@ -371,6 +373,14 @@ export class TripSheetView {
     if (focus) setTimeout(() => this.isAway && this.pill.querySelector('button')?.focus({ preventScroll: true }));
   }
   private isAway = false;
+  /** The route's number or row last opened: where Back's focus goes. */
+  private opened: { route?: string; step?: string } = {};
+  private numberOf({ route, step }: { route?: string; step?: string }): HTMLElement | undefined {
+    if (!route && !step) return undefined;
+    return [...this.sheet.querySelectorAll<HTMLElement>('[data-route], .pl-ride[data-step]')].find(el =>
+      route ? sameRoute(route, el.dataset.route) : el.dataset.step === step,
+    );
+  }
   /** The steps the sheet shows, for a tap on a ride. */
   private steps: readonly PlanStep[] = [];
   /** What a screen reader was last told on board, and the alert's last words. */
@@ -387,7 +397,9 @@ export class TripSheetView {
     this.isAway = false;
     this.pill.classList.remove('is-away');
     this.status.textContent = this.news = '';
-    if (back) setTimeout(() => this.pill.querySelector<HTMLElement>('.tp-end')?.focus({ preventScroll: true }));
+    const { opened } = this;
+    if (!h) this.opened = {};
+    if (back) setTimeout(() => (this.numberOf(opened) ?? this.pill.querySelector<HTMLElement>('.tp-end'))?.focus({ preventScroll: true }));
     this.sheet.hidden = h;
     this.pill.hidden = h;
     // The pill takes the search bar's place while the trip shows.

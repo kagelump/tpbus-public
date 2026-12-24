@@ -367,7 +367,8 @@ html[data-text='xl'] #trip-pill .tp-msg {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  /* Wrapped, the touch areas of the two numbers keep clear of each other. */
+  gap: 20px 8px;
   min-height: 28px;
 }
 #trip-sheet .tp-next {

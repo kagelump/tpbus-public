@@ -47,8 +47,8 @@ export type RouteEntry = {
   source?: 'card' | 'search' | 'map';
   /** From search: where the rider is, when known; the route opens at the stop nearest to them. */
   near?: { lat: number; lon: number } | null;
-  /** From a trip, on this bus: the next stop, where the route opens. */
-  aboard?: { lat: number; lon: number };
+  /** From a trip, on this bus: the next stop (its place in the sequence), where the route opens. */
+  aboard?: number;
   focusKey?: string;
   badge?: { name: string; nameEn?: string };
 };
@@ -495,7 +495,15 @@ export class RouteScreenController {
     if (entry.focusKey && origin.kind === 'stop') origin = { ...origin, focusKey: entry.focusKey };
     // From search, a stop near the rider opens the route there; it is not the stop they came from, so it takes no "your stop".
     // Nor does the next stop of a trip's bus, which comes with its direction.
-    const at = entry.aboard ?? (entry.source === 'search' && requested === undefined ? entry.near : null);
+    const ahead =
+      requested !== undefined && entry.aboard !== undefined
+        ? detail.directions[requested].stops.find(s => s.occurrence >= entry.aboard! && !s.passBy && s.location)
+        : undefined;
+    const at = ahead?.location
+      ? { lat: ahead.location.lat, lon: ahead.location.lon, next: { direction: requested!, occurrence: ahead.occurrence } }
+      : entry.source === 'search' && requested === undefined
+        ? entry.near
+        : null;
     const nearDirection = at ? (requested ?? nearestDirection(detail, at)) : undefined;
     const near = nearDirection === undefined ? undefined : at!;
     const direction = nearDirection ?? d.defaultDirection(detail, requested);
@@ -547,8 +555,8 @@ export class RouteScreenController {
     if (dest) {
       // The direction and the stop were chosen for the rider: say which stop.
       const stop = near && context !== null ? stops[context]?.name : undefined;
-      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線${stop ? ` · 離你最近：${stop}` : ''}`;
-      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}${stop ? ` · Nearest to you: ${stop}` : ''}`;
+      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線${stop ? ` · ${ahead ? '下一站' : '離你最近'}：${stop}` : ''}`;
+      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}${stop ? ` · ${ahead ? 'Next stop' : 'Nearest to you'}: ${stop}` : ''}`;
       d.announce(
         d.routeCamera.partial
           ? tr(d.uiLang(), `${openedZh} · ${d.partialFrameText()}`, `${openedEn} · ${d.partialFrameText()}`)
