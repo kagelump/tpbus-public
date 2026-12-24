@@ -13,6 +13,7 @@ import { lastSpoken } from '../../ui/last-tag';
 import type { FirstRide } from '../../core/planner/first';
 import {
   latest,
+  GUESS_GAIN_S,
   unsure,
   type BusLeg,
   type Itinerary,
@@ -443,7 +444,7 @@ export function presentPlan(
   // The options whose times are known, then those with an unknown wait, but for one that is sooner than every known one even at its longest
   // wait: that one leads. In each, sooner first; within SIMILAR_S, the one with fewer guessed waits first.
   const soonestKnown = Math.min(...all.filter(it => !unsure(it)).map(time));
-  const surely = (it: Itinerary) => !byThen && soonestKnown < Infinity && unsure(it) && latest(it) < soonestKnown - SIMILAR_S * 1000;
+  const surely = (it: Itinerary) => !byThen && soonestKnown < Infinity && unsure(it) && latest(it) < soonestKnown - GUESS_GAIN_S * 1000;
   const rank = (it: Itinerary) => (!unsure(it) ? 1 : surely(it) ? 0 : 2);
   kept.sort((a, b) =>
     rank(a) !== rank(b)
@@ -470,7 +471,7 @@ export function presentPlan(
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
   const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
   // A known one is not the best when one with an unknown wait (shown, or folded away) is sooner even at its longest wait.
-  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
+  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - GUESS_GAIN_S * 1000);
   const several = !beaten && (shown.length > 1 || !!leaving);
   // One that leaves on another day than the one to be there: each says its day.
   const otherDay = byThen && shown.some(it => taipeiMidnight(it.departAt) !== taipeiMidnight(plan.arriveBy!));
@@ -510,20 +511,26 @@ const mayMiss = (it: Itinerary): boolean => {
 
 /**
  * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the `soonest` (shown or
- * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. Never
- * one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's bus, the
- * choice is among those they can catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order. `time`: when
- * an option arrives, or how early it leaves.
+ * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. One with
+ * more changes than another of them must save BEST_WALK_GAIN_S for each change more, on foot and in `time` together (later counts against
+ * it). Never one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's
+ * bus, the choice is among those they can catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order.
+ * `time`: when an option arrives, or how early it leaves.
  */
 function bestFirst(sorted: Itinerary[], time: (it: Itinerary) => number, soonest: number): void {
   const top = sorted[0];
   if (!top || unsure(top)) return;
   const near = sorted.filter(it => it === top || (!unsure(it) && time(it) - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
   const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
-  const pool = sure.length ? sure : near;
+  const choice = sure.length ? sure : near;
+  const cost = (it: Itinerary) => it.walkS + time(it) / 1000;
+  const pool = choice.filter(it =>
+    choice.every(o => it.transfers <= o.transfers || cost(o) - cost(it) >= (it.transfers - o.transfers) * BEST_WALK_GAIN_S),
+  );
   const first = pool[0]!;
   const least = Math.min(...pool.map(it => it.walkS));
-  const walkS = first.walkS - least >= BEST_WALK_GAIN_S ? least : first.walkS;
+  // What it saves on foot is against the soonest, also when that one is out for its changes, or the first of the rest if that walks more.
+  const walkS = Math.max(first.walkS, choice[0]!.walkS) - least >= BEST_WALK_GAIN_S ? least : first.walkS;
   const best = pool
     .filter(it => it.walkS <= walkS + SAME_WALK_S)
     .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || time(a) - time(b))[0]!;
