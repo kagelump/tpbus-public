@@ -805,7 +805,7 @@ export class PlanController {
     const first = ride && this.last && mayWait(p, this.last.req.departAt) && beats(ride, p) ? ride : null;
     if (first && p.itineraries.length) p = { itineraries: [], empty: 'noRoute' };
     const onFoot = v.close ? p.itineraries.find(it => it.legs.every(l => l.kind === 'walk')) : undefined;
-    const shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
+    const shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot, this.d.now());
     const rows = shown.options.map(o => o.row);
     const was = this.wanted ?? v.selectedKey;
     const { key: selectedKey, gone } = pickOption(

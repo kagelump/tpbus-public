@@ -181,6 +181,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   text-align: right;
 }
+:is(#plan-sheet, #trip-sheet) .pl-live-note.is-arrive {
+  flex-basis: 100%;
+  text-align: start;
+}
 :is(#plan-sheet, #trip-sheet) .pl-time-panel {
   display: flex;
   flex-direction: column;

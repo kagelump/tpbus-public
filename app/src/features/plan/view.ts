@@ -31,6 +31,8 @@ import { exitRingHtml, ICON, othersText, paletteColor, rideCompactHtml, routeChi
 
 /** With no way to be there by a time this close, the time is what is short; later, it is what runs. */
 const TOO_SOON_MS = 2 * 3600_000;
+/** Every way there arrives longer than this before the time: it is not the waits allowed for that make it early. */
+const LONG_BEFORE_MS = 3600_000;
 
 /** The time panel's draft: null = 現在出發; `arrive`: the time is when to be there by. */
 interface TimeDraft {
@@ -266,8 +268,12 @@ function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
 }
 
 function liveNoteText(v: PlanView, lang: Lang): string {
-  if (v.trip.arrive && v.rows.length)
-    return tr(lang, '已預留等車最久的時間，所以可能提早到', 'Allows for the longest waits, so you may arrive early');
+  if (v.trip.arrive && v.rows.length) {
+    const early = v.trip.departAt! - Math.max(...v.itineraries.map(it => it.arriveAt));
+    return early > LONG_BEFORE_MS
+      ? tr(lang, '之後沒有趕得上的班次，最晚要搭這些', 'Nothing later gets there in time. These are the last ones')
+      : tr(lang, '已預留等車最久的時間，所以可能提早到', 'Allows for the longest waits, so you may arrive early');
+  }
   switch (v.liveNote) {
     case 'offline':
       return tr(lang, '離線中', 'Offline');
@@ -415,7 +421,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
       return stateHtml(
         tr(lang, `${by.replace('抵達', '')}到不了`, `No way to ${by.replace('Arrive', 'arrive')}`),
         soon
-          ? tr(lang, '時間太趕，現在出發也來不及。', 'Too soon to get there in time, even leaving now.')
+          ? tr(lang, '時間太趕，現在出發也可能來不及。', 'Too soon: even leaving now may not get you there in time.')
           : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
         [
           ['time', tr(lang, '改時間', 'Change time')],
@@ -474,7 +480,7 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
 <div class="pl-scroll">
 <div class="pl-when"><button type="button" class="pl-time-chip${leaveAt ? ' is-set' : ''}" aria-expanded="${!!ui.timePanel}">${esc(leaveAtText(v.trip.departAt, ui.now, lang, !!v.trip.arrive))} ▾</button>${
     otherTimeZone(ui.now) ? `<span class="pl-tz">${tr(lang, '台北時間', 'Taipei time')}</span>` : ''
-  }<span class="pl-live-note" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
+  }<span class="pl-live-note${v.trip.arrive ? ' is-arrive' : ''}" aria-live="polite">${esc(liveNoteText(v, lang))}</span></div>
 ${ui.timePanel ? timePanelHtml(ui.timePanel, lang, ui) : ''}
 ${noticeHtml(v, lang)}
 ${bodyHtml(v, lang, ui)}

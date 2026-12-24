@@ -160,6 +160,22 @@ describe('a trip to be there by a time', () => {
     }
   });
 
+  it('follows a trip as the planner made it, the time to cross at a change included', () => {
+    const net = network({ 'tpe:First': { ids: ['a', 'b'], service: often }, 'tpe:Second': { ids: ['b', 'c'], service: often } });
+    const x = plan(net, { ...REQ, departAt: taipei('12:46') }).itineraries.find(i => rides(i).length === 2)!;
+    expect(x.legs.filter(l => l.kind === 'bus').map(l => l.bufferS)).toEqual([undefined, 60]);
+    expect(leaveAt(x, x.departAt, net, headwayWait)).toEqual(x);
+  });
+
+  it('finds a rare bus hours before', async () => {
+    const service = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+    const net = network({ 'tpe:Rare': { ids: ['a', 'b', 'c'], service } });
+    const leave = [9 * 60, 11 * 60, 18 * 60];
+    net.patterns[0]!.departures = { dayAt: taipei('00:00'), leave, outMin: leave.map(() => 0), windows: [] } as never;
+    const p = await arrive(REQ, taipei('16:30'), taipei('08:00'), on(net));
+    expect(p.itineraries[0]!.legs.find(l => l.kind === 'bus')!.departAt).toBe(taipei('11:00'));
+  });
+
   it.each(['07:05', '09:10', '14:00', '17:10', '19:45', '23:30'])('leaves as late as trying every minute finds, for %s', async hhmm => {
     const by = taipei(hhmm);
     const from = by - 150 * MIN;

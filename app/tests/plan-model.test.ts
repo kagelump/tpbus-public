@@ -299,6 +299,14 @@ describe('presentPlan', () => {
     const direct = trip('live'); // arrives 10:24, no change
     const slower = { ...change() }; // 10:37, one change
     const twin = { ...trip('headway'), arriveAt: direct.arriveAt + 60_000 }; // a minute later, same shape: hidden
+    // To be there by a time the next day: the day it leaves, when that is another.
+    const DAY = 86_400_000;
+    const day = (by: number, lang: 'zh-Hant' | 'en') =>
+      presentPlan({ itineraries: [direct], arriveBy: by }, INDEX2, lang, false, undefined, undefined, direct.departAt).options[0]!.row;
+    expect(day(direct.departAt + DAY, 'zh-Hant').durationText).toMatch(/^今天 \d\d:\d\d 出發 · /);
+    expect(day(direct.departAt + DAY, 'en').durationText).toMatch(/^Leave today \d\d:\d\d · arrive /);
+    expect(day(direct.departAt + DAY, 'en').aria).toContain('leave today ');
+    expect(day(direct.departAt + 3600_000, 'zh-Hant').durationText).toMatch(/^\d\d:\d\d 出發/);
     const p = presentPlan({ itineraries: [slower, twin, direct] }, INDEX2, 'zh-Hant');
     expect(p.options.map(o => [o.row.minutes, o.row.label])).toEqual([
       [24, 'fastest'],

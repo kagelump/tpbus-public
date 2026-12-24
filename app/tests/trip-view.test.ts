@@ -247,7 +247,9 @@ describe('armed trip (trip detail)', () => {
     const off = tripView(later, [], INDEX, 'zh-Hant', { now: T, location: 'off' });
     if (off.now.kind !== 'armed') throw new Error(off.now.kind);
     expect([off.now.leave, off.now.status]).toEqual(['19:40 出發', '開啟定位即可導引']);
-    expect(tripSheetHtml(off, 'zh-Hant')).toContain('<p class="tp-leave">19:40 出發</p>');
+    expect(tripSheetHtml(off, 'zh-Hant')).toContain(
+      '<p class="tp-leave">19:40 出發<span class="tp-note">到時間不會提醒，請自己設鬧鐘</span></p>',
+    );
     expect(tripSheetHtml(off, 'zh-Hant')).toContain('class="tp-status is-action" data-act="locate"');
     const denied = tripView(later, [], INDEX, 'en', { now: T, location: 'denied' });
     if (denied.now.kind !== 'armed') throw new Error(denied.now.kind);

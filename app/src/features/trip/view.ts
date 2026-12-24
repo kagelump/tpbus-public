@@ -85,7 +85,7 @@ function nowHtml(n: TripNow, lang: Lang): string {
           }</p>`;
       // The first stop's own line only where the status does not name it already (or for its station exit).
       const stop = n.reason !== 'origin' || n.exit ? `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>` : '';
-      return `${n.leave ? `<p class="tp-leave">${esc(n.leave)}</p>` : ''}<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
+      return `${n.leave ? `<p class="tp-leave">${esc(n.leave)}${n.note ? `<span class="tp-note">${esc(n.note)}</span>` : ''}</p>` : ''}<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
         tr(lang, '現在開始', 'Start now'),
       )}</span></button></div>${stop}${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)}`;
     }

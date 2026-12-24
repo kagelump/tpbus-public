@@ -156,6 +156,8 @@ export interface BusLeg {
   to: LegEnd & { kind: 'stop' };
   /** When the rider reaches the stop, when the bus is expected to leave it, and when it reaches the get-off stop. Epoch ms. */
   readyAt: number;
+  /** Seconds after `readyAt` allowed for the change (TRANSFER_BUFFER_S), before the wait starts; absent on the first ride. */
+  bufferS?: number;
   departAt: number;
   arriveAt: number;
   wait: WaitSource;
@@ -186,6 +188,8 @@ export interface RailLeg {
   from: LegEnd & { kind: 'stop' };
   to: LegEnd & { kind: 'stop' };
   readyAt: number;
+  /** Seconds after `readyAt` allowed for the change (TRANSFER_BUFFER_S), before the wait starts; absent on the first ride. */
+  bufferS?: number;
   departAt: number;
   arriveAt: number;
   wait: WaitSource;
@@ -1010,6 +1014,7 @@ function rebuild(
       from: boardEnd,
       to: alightEnd,
       readyAt: reached * 1000,
+      ...(ride.ready > reached ? { bufferS: ride.ready - reached } : {}),
       departAt: ride.depart * 1000,
       arriveAt: rideArrival(net, ride) * 1000,
       wait: ride.wait,
@@ -1110,7 +1115,7 @@ const MAX_TRIP_RIDE_MIN = 12 * 60;
  * Seconds on board from position `from` to `to`: by the trip ridden as far as it times the stops, then by the pattern's own times (a stop
  * it leaves untimed comes after the ones before it, however slow the trip).
  */
-function rideS(p: Pattern, from: number, to: number, tripAt?: readonly (number | null)[]): number {
+export function rideS(p: Pattern, from: number, to: number, tripAt?: readonly (number | null)[]): number {
   const seq = tripAt && p.timetable?.seq;
   const a = seq ? tripAt[seq[from]!] : null;
   if (seq && typeof a === 'number')

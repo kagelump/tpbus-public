@@ -409,6 +409,7 @@ export function presentPlan(
   fareOf: FareOf = () => null,
   /** The walk of a very short trip: shown whatever is like it, with only what arrives before it. */
   always?: Itinerary,
+  now = plan.arriveBy ?? 0,
 ): PresentedPlan {
   // What "sooner" is: arriving, or with a time to be there by, how late it leaves.
   const byThen = plan.arriveBy !== undefined;
@@ -462,7 +463,15 @@ export function presentPlan(
   const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
   const several = shown.length > 1 || !!leaving;
   const options = shown.map((it, i) => ({
-    row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0, byThen),
+    row: optionRow(
+      it,
+      index,
+      lang,
+      labels[i] ?? null,
+      fareOf(it),
+      several && i === 0,
+      byThen ? leaveDay(it, plan.arriveBy!, now, lang) : null,
+    ),
     itinerary: it,
   }));
   // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
@@ -474,6 +483,12 @@ export function presentPlan(
     options,
     hidden: all.length - shown.length,
   };
+}
+
+/** The day it leaves (今天, 明天 週五), when that is not the day to be there by: "" on the same one. */
+function leaveDay(it: Itinerary, by: number, now: number, lang: Lang): string {
+  if (taipeiMidnight(it.departAt) === taipeiMidnight(by)) return '';
+  return dayChip(leaveAtParts(it.departAt, now).dayOffset, now, lang).text;
 }
 
 /** The rider may miss its first bus. */
@@ -544,8 +559,8 @@ export function optionRow(
   label: OptionLabel | null = null,
   fare: FareQuote | null = null,
   best = false,
-  /** Planned to be there by a time: the card leads with when to leave, then says how long it takes. */
-  byThen = false,
+  /** Planned to be there by a time: the card leads with when to leave (on this day, "" when it needs no saying), then says how long it takes. */
+  day: string | null = null,
 ): OptionRow {
   const minutes = minutesOf(shortest(it) / 1000);
   // A guessed wait is no part of what the card says: "＋候車" for it, and no arrival time.
@@ -555,7 +570,8 @@ export function optionRow(
     ? tr(lang, `約 ${minutes} 分＋候車`, `About ${minutes} min + wait`)
     : tr(lang, `約 ${minutes} 分`, `About ${minutes} min`);
   const arrives = open ? '' : tr(lang, `${at} 到`, `Arrive ${at}`);
-  const leave = taipeiClock(it.departAt);
+  const byThen = day !== null;
+  const leave = `${day ? `${tr(lang, day, day.replace(/^To/, 'to'))} ` : ''}${taipeiClock(it.departAt)}`;
   const leaves = tr(lang, `${leave} 出發`, `Leave ${leave}`) + (open ? '' : ` · ${arrives.replace('Arrive', 'arrive')}`);
   const [durationText, arriveText] = byThen ? [leaves, takes] : [takes, arrives];
   const buses = busesOf(it);

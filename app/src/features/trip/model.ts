@@ -384,9 +384,7 @@ export function tripView(
           action: reason !== 'location' ? null : loc === 'denied' ? 'settings' : 'locate',
           countdown,
           ...(later && reason === 'location' ? { leave: leaves } : {}),
-          ...(reason === 'later'
-            ? { note: tr(lang, '到時間不會提醒，請自己設鬧鐘', 'The app won’t remind you then. Set your own alarm.') }
-            : {}),
+          ...(later ? { note: tr(lang, '到時間不會提醒，請自己設鬧鐘', 'The app won’t remind you then. Set your own alarm.') } : {}),
           distance: reason === 'origin' && away !== null ? distanceText(away) : null,
           place,
           ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),

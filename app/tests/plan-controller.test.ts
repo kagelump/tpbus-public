@@ -1270,7 +1270,7 @@ describe('planSheetHtml', () => {
     await c.start({ ...TRIP, departAt: T0 + 60_000, arrive: true });
     const none = planSheetHtml(c.view.get(), 'en', UI);
     expect(none).toContain('No way to arrive by 10:01');
-    expect(none).toContain('Too soon to get there in time');
+    expect(none).toContain('Too soon: even leaving now may not get you there in time.');
     expect(none).toContain('data-act="now"');
   });
   it('sets when to leave or when to be there in the time panel, keeping a time the rider chose between the two', async () => {
