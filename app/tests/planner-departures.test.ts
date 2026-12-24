@@ -253,7 +253,7 @@ describe('the rows of a rider waiting at the stop', () => {
   });
   it('keep a rare bus while it may just be late, then drop it', () => {
     const last = { 1: leaves('08:00', '10:00'), 2: leaves('10:05', '10:12'), 3: window30 };
-    expect(rows(last, '10:08')).toContainEqual(['F1', { kind: 'listed', at: taipei('10:00') }]);
+    expect(rows(last, '10:08')).toContainEqual(['F1', { kind: 'listed', at: taipei('10:00'), was: true }]);
     // Not above one on its way; and a frequent route is on to its next.
     expect(rows(last, '10:08')[0]).toEqual(['F2', { kind: 'listed', at: taipei('10:12') }]);
     // The day's last one for half an hour: nothing says that it has gone, and no other comes.

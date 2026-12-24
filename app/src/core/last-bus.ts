@@ -60,11 +60,11 @@ const minuteOf = (clock: string | null | undefined): number | null => {
 };
 
 /**
- * Whether the last departure by a city route's published hours is at least `leftMs` gone at `now`. At weekends the holiday hours apply
+ * Whether the last departure by a city route's published hours is at least LEFT_MS gone at `now`. At weekends the holiday hours apply
  * where the route publishes them; which hours a weekday holiday keeps is not published, so then both must have ended. False where the
  * hours are missing or its branches disagree on them.
  */
-export function lastHasLeft(s: RouteService | undefined, now: number, leftMs = LEFT_MS): boolean {
+export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
   if (!s) return false;
   const today = taipeiDayNumber(now);
   const hours: Departure[] = [];
@@ -83,7 +83,7 @@ export function lastHasLeft(s: RouteService | undefined, now: number, leftMs = L
       hours.push({ at: onDay(day, first), day }, { at: onDay(day, last < first ? last + 24 * 60 : last), day });
     }
   }
-  return dayOver(hours, now - leftMs, now);
+  return dayOver(hours, now - LEFT_MS, now);
 }
 
 /** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */

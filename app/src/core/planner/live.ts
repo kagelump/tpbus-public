@@ -27,6 +27,7 @@ export type LiveArrival = Pick<
   | 'siteListed'
   | 'fallback'
   | 'last'
+  | 'inferred'
 >;
 
 /** The departure a live site itself lists for a bus not on its way yet ("22:50"): a timetable's time, though the site is live. */

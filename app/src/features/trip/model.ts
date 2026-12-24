@@ -128,7 +128,7 @@ export type TripNow =
       next: { kind: 'bus'; label: string; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
     }
   /** The day's last train or bus left without the rider: nothing to follow. The planner can look for another way. */
-  | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView }
+  | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView; note?: string }
   | { kind: 'finalWalk'; distance: string; place: string }
   | { kind: 'arrived'; place: string; title: string; time: string };
 
@@ -177,6 +177,8 @@ export interface TripViewContext {
   busLeft?: boolean;
   /** The side of the road of the stop the rider goes to or waits at. */
   side?: string | null;
+  /** When the last bus was due, where only its time says that it has gone (epoch ms). */
+  wasDue?: number | null;
   /** The feed says that no bus of this ride is coming. */
   notServed?: boolean;
 }
@@ -246,7 +248,9 @@ export function timeText(t: BusTime, lang: Lang): string {
     case 'updating':
       return tr(lang, '更新中…', 'Updating…');
     case 'listed':
-      return tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
+      return t.was
+        ? tr(lang, `原定約 ${taipeiClock(t.at)}`, `Due ~${taipeiClock(t.at)}`)
+        : tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `每 ${t.min} 分`, `every ${t.min} min`);
     case 'none':
@@ -268,6 +272,7 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
     case 'updating':
       return tr(lang, `${name}，到站時間更新中`, `${name}, updating its time`);
     case 'listed':
+      if (t.was) return tr(lang, `${name}，原定約 ${taipeiClock(t.at)}`, `${name}, was due about ${taipeiClock(t.at)}`);
       return tr(lang, `${name}，時刻表約 ${taipeiClock(t.at)}`, `${name}, timetabled about ${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `${name}，約每 ${t.min} 分一班`, `${name}, about every ${t.min} min`);
@@ -283,7 +288,7 @@ export const SAME_BUS_MS = 2 * 60_000;
  * comes before the walk shown above it is done with CATCH_MARGIN_S to spare. Judged for every row, so an unmarked one can be caught.
  */
 function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | undefined): boolean {
-  if (leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
+  if (r.overdue || leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
   const at = busAt(r.time, now);
   if (at === null) return false;
   if (leg.tight && r.routeId === leg.routeId && r.direction === leg.direction && Math.abs(at - leg.departAt) <= SAME_BUS_MS) return true;
@@ -378,6 +383,9 @@ export function tripView(
             : tr(lang, '末班公車已過', 'Last bus has left'),
         place: endName(index, ride.from, lang),
         ...(train ? { train } : { badge: { label: rideName(index, ride, lang), main: true } }),
+        ...(missed.unseen && ctx.wasDue
+          ? { note: tr(lang, `原定約 ${taipeiClock(ctx.wasDue)}`, `It was due about ${taipeiClock(ctx.wasDue)}`) }
+          : {}),
       },
     };
   }
@@ -386,7 +394,7 @@ export function tripView(
     : ctx.notServed
       ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
       : rows.length && rows.every(r => r.overdue)
-        ? tr(lang, '末班公車誤點，或已過站', 'The last bus is late, or already gone')
+        ? tr(lang, '末班公車可能誤點或已過站', 'Last bus may be late or gone')
         : null;
   const { alert } = ctx;
   const overdue = !missed && !ctx.notServed;

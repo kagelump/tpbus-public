@@ -3,7 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { departuresAt, scheduledAt } from '../intercity-schedule';
-import { LAST_LATE_MS, lastListedAt, NIGHT_GAP_MS } from '../last-bus';
+import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
 import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
@@ -165,8 +165,12 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   let terminal = minute - fromStartMin;
   // After midnight, a bus still on yesterday's late service runs by yesterday's timetable (Saturday 00:15: Friday's weekday window).
   const yesterday = busTimetable(pattern, isWeekend((weekday + 6) % 7));
+  // So does one that left its first stop before midnight and gets here after it.
   const late =
-    !yesterday.off && yesterday.first !== null && yesterday.last !== null && yesterday.last < yesterday.first && terminal <= yesterday.last;
+    !yesterday.off &&
+    yesterday.first !== null &&
+    yesterday.last !== null &&
+    (yesterday.last < yesterday.first ? terminal <= yesterday.last : terminal < 0 && terminal + 24 * 60 <= yesterday.last);
   const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
   if (t.off) return null;
   // No published headway, but the day's departures: the next one.
@@ -300,7 +304,7 @@ function leftFirstStop(d: Departures, fromStartS: number, at: number): number | 
 /**
  * What the published departures say to a rider already at the stop: when the next bus listed is due (epoch ms, estimated along the
  * route) or how often buses run now. One a little overdue may still be coming: it stays for a tenth of the gap after it, up to ten
- * minutes (the day's last for LAST_LATE_MS). A coach or another city's bus goes by its published timetable the same way. Null: none left within MAX_LISTED_WAIT_S.
+ * minutes. A coach or another city's bus goes by its published timetable the same way. Null: none left within MAX_LISTED_WAIT_S.
  * Undefined: nothing listed to go by (or the route publishes its headway). `cameAt`: when a bus was last seen to come: the one listed for
  * then is not still to come, nor any before it.
  */
@@ -319,13 +323,7 @@ export function listedNext(
   const left = leftFirstStop(d, pattern.at[pos]!, at);
   if (left === undefined) return undefined;
   const gone = left - (at - cameAt - EARLY_AT_STOP_MS) / 60_000;
-  const lateMax = (x: number, k: number) =>
-    k < d.leave.length - 1
-      ? Math.min(LATE_MAX_MIN, (d.leave[k + 1]! - x) / 10)
-      : lastListed(d, k).last
-        ? LAST_LATE_MS / 60_000
-        : LATE_MAX_MIN;
-  const i = d.leave.findIndex((x, k) => x > gone && x >= left - lateMax(x, k));
+  const i = d.leave.findIndex((x, k) => x > gone && x >= left - Math.min(LATE_MAX_MIN, ((d.leave[k + 1] ?? Infinity) - x) / 10));
   let due = i < 0 ? Infinity : d.leave[i]!;
   for (const w of d.windows) {
     if (w.end < left) continue;
@@ -374,30 +372,47 @@ function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: n
   if (next.kind === 'headway') return { everyS: ((next.min + next.max) / 2) * 60 };
   // The latest one already due.
   let late = -Infinity;
-  for (let ms = LAST_LATE_MS; ms > 0; ms = at - late - 1) {
+  for (let ms = LATE_MAX_MIN * 60_000; ms > 0; ms = at - late - 1) {
     const s = scheduledAt(t.tt, seq, at, ms);
     if (s.kind !== 'trip' || s.at >= at) break;
     late = s.at;
   }
   const nextAt = next.kind === 'trip' ? next.at : Infinity;
-  const isLast = (ms: number) => lastListedAt(departuresAt(t.tt, seq, at), ms);
-  const lateMax = () => (isLast(late) ? LAST_LATE_MS : Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10));
-  const due = late > gone && at - late <= lateMax() ? late : nextAt;
+  const due = late > gone && at - late <= Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10) ? late : nextAt;
   if (due - at > MAX_LISTED_WAIT_S * 1000) return null;
-  return { at: due, ...(isLast(due) ? { last: true as const } : {}) };
+  return { at: due, ...(lastListedAt(departuresAt(t.tt, seq, at), due) ? { last: true as const } : {}) };
 }
 
 /**
- * When the day's last bus was due here by a route's published hours, estimated along it (epoch ms), for LAST_LATE_MS after that; null
- * before it, later, and for a route that publishes no hours. `last`: no bus is known to run after it (core/late-routes).
+ * When the latest day's last bus before `at` was due here (epoch ms): by the published timetable or departures, else by the published hours
+ * and the ride to this stop. For a route with none left to come at `at`; null where nothing says when its last one was. `last`: no bus is
+ * known to run after it (core/late-routes).
  */
 export function lastDue(pattern: Pattern, pos: number, at: number): { at: number; last?: true } | null {
-  if (pattern.rail || headwayWait(pattern, pos, at, { anyLeft: true })) return null;
-  for (let ms = 60_000; ms <= LAST_LATE_MS; ms += 60_000) {
-    const w = headwayWait(pattern, pos, at - ms, { anyLeft: true });
-    if (!w) continue;
-    const due = at - ms + (w.lastInS ?? w.maxS ?? Infinity) * 1000;
-    return due > at ? null : { at: due, ...(runsLate(`${pattern.routeId}:${pattern.direction}`) ? {} : { last: true as const }) };
+  const { rail, timetable, departures: d } = pattern;
+  if (rail) return null;
+  const listed = timetable ? departuresAt(timetable.tt, timetable.seq[pos]!, at) : [];
+  if (listed.length) {
+    const due = Math.max(...listed.filter(x => x.at <= at).map(x => x.at));
+    return Number.isFinite(due) && lastListedAt(listed, due) ? { at: due, last: true } : null;
+  }
+  const rideMs = pattern.at[pos]! * 1000;
+  const last = runsLate(`${pattern.routeId}:${pattern.direction}`) ? {} : { last: true as const };
+  const { minute, weekday } = taipeiLocal(at);
+  const midnight = Math.floor(at / 60_000) * 60_000 - minute * 60_000;
+  const hours = [0, 1].map(ago => ({
+    t: busTimetable(pattern, [0, 6].includes((weekday + 7 - ago) % 7)),
+    from: midnight - ago * 86_400_000,
+  }));
+  if (d && !hours[0]!.t.peak && !hours[0]!.t.offPeak && leftFirstStop(d, 0, at) !== undefined) {
+    const k = d.leave.length - 1;
+    const due = k < 0 ? Infinity : d.dayAt + d.leave[k]! * 60_000 + rideMs;
+    return due <= at && lastListed(d, k).last ? { at: due, ...last } : null;
+  }
+  for (const { t, from } of hours) {
+    if (t.off || t.first === null || t.last === null) continue;
+    const due = from + (t.last < t.first ? t.last + 24 * 60 : t.last) * 60_000 + rideMs;
+    if (due <= at) return { at: due, ...last };
   }
   return null;
 }
