@@ -43,21 +43,32 @@ const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hid
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
+/** Words with times in them: the one the trip counts on in bold, with the arrival time the sheet gives. That, and the last one, stay whole. */
+const withCounted = (text: string, c: RowView['counted'], lang: Lang) => {
+  const html = esc(text).replace(/(?<= · ).+$/, t => `<span class="tp-whole">${t}</span>`);
+  if (!c) return html;
+  const arrive = `<span class="tp-whole">${esc(tr(lang, `（約 ${c.arrive} 到）`, `(arrive ~${c.arrive})`))}</span>`;
+  return html.replace(c.at, t => `<b>${t}</b>${lang === 'en' ? ' ' : ''}${arrive}`);
+};
+
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
+  const was = t.kind === 'listed' && !!t.was;
   const unit = () => esc(r.timeText.replace(String('min' in t ? t.min : ''), '').trim());
   const num =
     t.kind === 'live'
       ? `<b>${t.min}</b><small>${unit()}</small>`
       : t.kind === 'old'
         ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
-        : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
+        : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' && !was ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
-    r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
-  }</li>`;
+  }${was || t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
+    r.tight
+      ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${withCounted(r.next, r.counted, lang)}</span>` : ''}</span>`
+      : ''
+  }${r.later ? `<span class="tp-later" aria-hidden="true">${withCounted(r.later, r.counted, lang)}</span>` : ''}</li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
@@ -116,7 +127,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
         n.minutes,
       )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span>${sideHtml(n.side)}</div></div>${noteHtml(n.note)}${
         n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
-      }`;
+      }${alertHtml(alert, lang)}`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
       return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
@@ -157,7 +168,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
     case 'missed':
       return `<div class="tp-missed"><b class="tp-title">${esc(n.title)}</b><p class="tp-stop">${PIN}${esc(n.place)}</p>${
         n.train ? trainHtml(n.train, 'small', lang, !!n.train.last) : n.badge ? badge(n.badge) : ''
-      }</div>${againHtml(lang)}`;
+      }${noteHtml(n.note)}</div>${againHtml(lang)}`;
     case 'finalWalk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-place">${esc(n.place)}</span></div></div>`;
     case 'arrived':
@@ -172,8 +183,10 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   const n = v.now;
   const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.some(r => r.time.kind !== 'none') || !!n.train);
   const first = v.steps.findIndex(s => s.kind === 'ride');
-  const steps = v.steps.map((s, i) => {
-    if (i !== first || s.kind !== 'ride') return s;
+  const steps = v.steps.map((step, i) => {
+    if (i !== first || step.kind !== 'ride') return step;
+    // Nor what comes after a bus that may have come and gone since the trip started.
+    const { later: _later, ...s } = step;
     const w = s.ride.when;
     let when: RideWhen | null;
     // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.
@@ -203,7 +216,7 @@ export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string
   // On board its minutes move all the time: TripSheetView says what counts there.
   const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
   return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang, v.alert)}${
-    v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
+    v.late ? `<div class="tp-late"><span>${v.overdue ? '' : ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
 
@@ -214,11 +227,17 @@ export function tripPillHtml(v: TripView, lang: Lang): string {
   }</span><button type="button" class="tp-end" aria-label="${esc(tr(lang, '結束行程', 'End trip'))}">✕</button>`;
 }
 
+/** Over a plan, the trip's warning would read as the plan's. */
+const ofTrip = (msg: string, lang: Lang): string => tr(lang, `原行程：${msg}`, `Your trip: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`);
+
 /** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
-export function tripAwayHtml(v: TripView, lang: Lang): string {
+export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string {
   const msg = tripMessage(v);
+  const said = msg && overPlan ? ofTrip(msg, lang) : msg;
   const label = msg
-    ? tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
+    ? overPlan
+      ? tr(lang, `${said}。回到行程，${v.place}`, `${said}. Back to trip, ${v.place}`)
+      : tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
     : !v.arrive
       ? tr(lang, `回到行程：${v.place}`, `Back to trip: ${v.place}`)
       : tr(
@@ -228,8 +247,8 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
         );
   const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
   return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
-    msg
-      ? `<span class="tp-msg">${esc(msg)}</span>`
+    said
+      ? `<span class="tp-msg">${esc(said)}</span>`
       : `<b>${esc(v.place)}</b>${v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''}`
   }<span class="tp-go" aria-hidden="true">›</span></button>`;
 }
@@ -299,20 +318,21 @@ export class TripSheetView {
     this.news = news;
     this.alertSaid = alert;
   }
-  /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. */
-  away(v: TripView | null, lang: Lang, focus = false): void {
+  /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. `overPlan`: that screen is a plan. */
+  away(v: TripView | null, lang: Lang, focus = false, overPlan = false): void {
     const first = !this.isAway;
     this.isAway = !!v;
     this.pill.classList.toggle('is-away', !!v);
     this.pill.hidden = !v;
-    const html = v ? tripAwayHtml(v, lang) : '';
+    const html = v ? tripAwayHtml(v, lang, overPlan) : '';
     if (html !== this.pillHtml) {
       const had = this.pill.contains(document.activeElement);
       this.pill.innerHTML = this.pillHtml = html;
       if (had) this.pill.querySelector('button')?.focus({ preventScroll: true });
     }
     // The button's own name has what it said when it came up.
-    const msg = (v && tripMessage(v)) ?? '';
+    const news = (v && tripMessage(v)) ?? '';
+    const msg = news && overPlan ? ofTrip(news, lang) : news;
     if (first) this.said = msg;
     else if (msg !== this.said) this.status.textContent = this.said = msg;
     // Once the screen under it is up.

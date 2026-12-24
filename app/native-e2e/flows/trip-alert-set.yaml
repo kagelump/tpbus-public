@@ -2,7 +2,7 @@
 appId: org.hinoka.tpbus
 name: trip-alert-set
 ---
-# iPhone asks here, the first time the trip needs it.
+# The phone asks here, the first time an alert is set (after the tap in part 1).
 - tapOn:
     text: 'Allow'
     optional: true

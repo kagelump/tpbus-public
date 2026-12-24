@@ -22,11 +22,13 @@ import {
   type RideSessionConfig,
 } from './ride-reminder';
 import type { RouteDetail } from './route-detail';
-import type { City, Direction } from './types';
+import type { Direction } from './types';
 
 /** What the native runtime said it can do (`getCapabilities`). */
 export interface ReminderCaps {
   stopSequence: boolean;
+  /** It can follow a road shape that is a straight line between some stops. Absent: an older app. */
+  roadGaps?: boolean;
   proximity: boolean;
 }
 
@@ -41,18 +43,18 @@ export const reminderPatternKey = (detail: RouteDetail, direction: Direction) =>
 
 /**
  * The evidence a preflight must fetch: the official service orders (a route with several services, unless the direction repeats a
- * sequence number), and the city's road shapes when the route view did not hand in this direction's pattern. A simulated bridge needs none.
+ * sequence number), and its source's road shapes (a city's, or the coaches') when nobody handed in this direction's pattern: a started trip
+ * never does, and a route view opens before its road is in. A simulated bridge needs none.
  */
 export function reminderNeeds(
   detail: RouteDetail,
   direction: Direction,
   patterns: Record<string, EncodedPattern> | undefined,
   simulated: boolean,
-): { orders: boolean; road?: City } {
-  const source = detail.routeId.split(':')[0];
+): { orders: boolean; road?: string } {
   const orders = !simulated && needsRideServiceOrder(detail) && !detail.directions[direction].duplicateSeq;
-  const road = !simulated && !patterns?.[reminderPatternKey(detail, direction)] && (source === 'tpe' || source === 'ntpc');
-  return { orders, ...(road ? { road: source } : {}) };
+  const road = !simulated && !patterns?.[reminderPatternKey(detail, direction)];
+  return { orders, ...(road ? { road: detail.routeId.split(':')[0]! } : {}) };
 }
 
 export interface ReminderPlan {
@@ -76,6 +78,7 @@ export function planReminder(
   const { verdict, patterns } = evidence;
   const tracking = buildAdaptiveRideSnapshot(detail, direction, patterns, language, {
     stopSequence: caps.stopSequence,
+    roadGaps: caps.roadGaps,
     verdict,
   });
   // The full displayed road: journey windows slice it and the location alert checks earlier passes against it.
@@ -83,11 +86,13 @@ export function planReminder(
     'reason' in tracking || !validRideDestination(tracking.snapshot, occurrence)
       ? buildRideRoadSnapshot(detail, direction, patterns, language)
       : undefined;
+  const gapped = road && 'reason' in road && caps.roadGaps ? buildRideRoadSnapshot(detail, direction, patterns, language, true) : undefined;
   let journey: string | undefined;
   const result = rideSnapshotForDestination(detail, direction, occurrence, tracking, {
     verdict,
     proximity: caps.proximity,
     displayedRoad: road && 'snapshot' in road ? road.snapshot : undefined,
+    gappedRoad: gapped && 'snapshot' in gapped ? gapped.snapshot : undefined,
     stopSequence: caps.stopSequence,
     language,
     onJourney: resolved => (journey = resolved.kind === 'blocked' ? `blocked:${resolved.detail}` : resolved.kind),

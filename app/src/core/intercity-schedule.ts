@@ -23,7 +23,8 @@ export function taipeiDay(ms: number): { midnight: number; weekday: number; date
 
 /** `HH:MM`, Taipei time. */
 export function taipeiClock(ms: number): string {
-  const d = new Date(ms + TAIPEI_OFFSET_MS);
+  // A planned time can be a fraction of a millisecond short of its minute: 21:45, not 21:44.
+  const d = new Date(Math.round(ms) + TAIPEI_OFFSET_MS);
   return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 

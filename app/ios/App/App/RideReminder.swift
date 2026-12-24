@@ -82,8 +82,9 @@ private final class RideSession {
         let boarding = config["boardingOccurrence"] as? Int ?? -1
         guard boarding >= -1, boarding < destination else { return nil }
         let stopSequence = route["mode"] as? String == "stop-sequence"
+        let roadGaps = route["mode"] as? String == "road-gaps"
         let proximity = route["mode"] as? String == "proximity"
-        guard route["mode"] == nil || stopSequence || proximity else { return nil }
+        guard route["mode"] == nil || stopSequence || roadGaps || proximity else { return nil }
         guard let name = stops[destination]["name"] as? String, !name.isEmpty,
               let stopId = stops[destination]["stopId"] as? String, !stopId.isEmpty else { return nil }
         if proximity {
@@ -97,7 +98,7 @@ private final class RideSession {
             "destinationName": name,
             "state": "acquiring", "confidence": "low", "notificationSubmission": "none"
         ]
-        if stopSequence || proximity { status["mode"] = route["mode"] }
+        if stopSequence || roadGaps || proximity { status["mode"] = route["mode"] }
         return RideSession(config: config, status: status, matcher: matcher)
     }
 
@@ -114,6 +115,7 @@ private final class RideSession {
             matcher = makeRouteMatcher(coords, stops, destination, boarding ?? config["boardingOccurrence"] as? Int ?? -1)
         }
         if let matcher, route["mode"] as? String == "stop-sequence" { ride_matcher_use_stop_sequence(matcher) }
+        if let matcher, route["mode"] as? String == "road-gaps" { ride_matcher_use_road_gaps(matcher) }
         return matcher
     }
 
@@ -331,7 +333,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             locationOnly: session.status["mode"] as? String == "proximity" ? true : nil,
             passed: served.lastPassed != nil, busFraction: (fraction * 10).rounded() / 10,
             remainingDistance: session.status["remainingDistanceM"] as? Double,
-            countless: session.status["mode"] as? String == "stop-sequence" && session.status["reason"] as? String == "off-route"
+            countless: ["stop-sequence", "road-gaps"].contains(session.status["mode"] as? String ?? "") && session.status["reason"] as? String == "off-route"
         )
         if starting { liveActivity.start(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
         else { liveActivity.update(attributes: attributes, state: progress.state, staleDate: progress.staleDate) }
@@ -1004,7 +1006,8 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getCapabilities(_ call: CAPPluginCall) {
-        call.resolve(["version": 1, "backgroundTracking": true, "stopSequence": true, "proximity": true, "repeatedAlert": true])
+        call.resolve(["version": 1, "backgroundTracking": true, "stopSequence": true, "roadGaps": true, "proximity": true,
+                      "repeatedAlert": true])
     }
     @objc func getStatus(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.status() ?? [:]) } }
     @objc func getRouteSnapshot(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.route(for: call.getString("sessionId")) ?? [:]) } }

@@ -1,7 +1,8 @@
 // The waiting rows of buses with only a published timetable (coaches, other cities' buses): core/planner/timing `listedNext`.
 import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
-import { buildTransitNetwork } from '../src/core/planner/network';
+import { buildTransitNetwork, type Pattern } from '../src/core/planner/network';
+import { listedAfter } from '../src/core/planner/timing';
 import { busRows, tripCandidates } from '../src/core/trip/buses';
 import type { StaticIndex } from '../src/core/types';
 
@@ -81,4 +82,14 @@ describe('waiting for buses that only have a timetable', () => {
       ['2', { kind: 'none' }],
     ]);
   });
+});
+
+it('names the bus after a coach, but not past one whose time at this stop is not published', () => {
+  const after = (...more: IntercityTimetable['trips']) => {
+    const tt: IntercityTimetable = { ...trips(), trips: [...trips('21:20', '21:50').trips, ...more] };
+    const next = listedAfter({ timetable: { tt, seq: [0, 1] }, at: [0, 1200] } as unknown as Pattern, 1, at('21:38'), at('21:30'));
+    return next && [next.at - at('22:10'), next.last];
+  };
+  expect(after()).toEqual([0, true]);
+  expect(after({ days: 127, at: [min('21:35'), null], sub: '' })).toBeNull(); // about 21:55 here
 });

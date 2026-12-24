@@ -195,7 +195,8 @@ export function frameKey(frame: NavigationFrame): string {
     case 'route':
       return `route:${frame.routeId}`;
     case 'plan':
-      return `plan:${endpointKey(frame.origin)}>${endpointKey(frame.destination)}`;
+      // A started trip is not the plan it came from: a new plan to the same place opens over it.
+      return `plan:${endpointKey(frame.origin)}>${endpointKey(frame.destination)}${frame.trip === undefined ? '' : `#${frame.trip}`}`;
   }
 }
 
@@ -225,6 +226,11 @@ export function pushFrame(state: NavigationState, next: NavigationFrame): Naviga
 /** Replace the current destination without creating history (Back must not return to itself). */
 export function replaceCurrent(state: NavigationState, next: NavigationFrame): NavigationState {
   return { current: cloneFrame(next), stack: state.stack.map(cloneFrame) };
+}
+
+/** Take the screens of a trip that another one replaced out of the history: Back would show its old plan. */
+export function dropTrip(state: NavigationState, trip: number): NavigationState {
+  return { current: state.current, stack: state.stack.filter(f => f.kind !== 'plan' || f.trip !== trip) };
 }
 
 /** Mutate the current destination in place, e.g. a direction toggle, detent, scroll or camera. No history. */

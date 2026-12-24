@@ -32,6 +32,37 @@ describe('the picker’s stop rows', () => {
     expect(out[1]![2]).toBe('o0');
   });
 
+  it('a stop named as typed first, then the names that start with it by their routes, then the rest as found', () => {
+    const [named, park, prison, train, far] = ['Yilan', 'Yilan Park', 'Yilan Prison', 'Yilan Train Station', 'New Yilan'].map((n, i) =>
+      at(`n${i}`, n, n, 24.5 + i / 50, 121.75),
+    ) as [Place, Place, Place, Place, Place];
+    // Found by a name only some routes have for it.
+    const other = at('n9', 'Ziqiang Bridge', 'Ziqiang Bridge', 24.9, 121.75);
+    const found = [
+      { place: other, starts: true, exact: true, routes: 80 },
+      { place: named, starts: true, exact: true, named: true, routes: 1 },
+      { place: park, starts: true, named: true, routes: 18 },
+      { place: prison, starts: true, named: true, routes: 10 },
+      { place: train, starts: true, named: true, routes: 18 },
+      { place: yilan, starts: true, named: true, routes: 51 },
+      { place: far, starts: false, routes: 99 },
+    ];
+    expect(pickerStops(found, 'en', none).map(r => r.end.locationId)).toEqual(['n0', 'y1', 'n1', 'n3', 'n2', 'n9']);
+  });
+
+  it('keeps the last row for a stop found by another name that has the most routes, when its own rows would fill the list', () => {
+    const named = Array.from({ length: 8 }, (_, i) => ({
+      place: at(`j${i}`, `礁溪${i}`, `Jiaoxi ${i}`, 24.7 + i / 100, 121.75),
+      starts: true,
+      named: true,
+      routes: 10,
+    }));
+    const hub = (routes: number) => ({ place: at('hub', '礁溪轉運站', 'Jiaosi Transfer Station', 24.83, 121.77), starts: true, routes });
+    const ids = (routes: number) => pickerStops([...named, hub(routes)], 'en', none).map(r => r.end.locationId);
+    expect(ids(29)).toEqual(['j0', 'j1', 'j2', 'j3', 'j4', 'hub']);
+    expect(ids(9)).toEqual(['j0', 'j1', 'j2', 'j3', 'j4', 'j5']);
+  });
+
   it('names the city only when the rows span more than one, after the road in the name', () => {
     const taipei = at('c1', '市政府(松壽)', 'City Hall (Songshou)', 25.03588, 121.56471);
     const keelung = at('c2', '市政府', 'Keelung City Hall', 25.1313, 121.74455);

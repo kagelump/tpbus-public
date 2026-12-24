@@ -14,6 +14,12 @@ import type { Place } from '../../core/types';
 export interface FoundStop {
   place: Place;
   starts: boolean;
+  /** The query is the whole name. */
+  exact?: boolean;
+  /** Its own name starts with the query, the one the row shows: not only another name routes have for it. */
+  named?: boolean;
+  /** How many routes can be boarded there. */
+  routes?: number;
 }
 export interface PickStop {
   end: PlanPoint;
@@ -34,17 +40,44 @@ export function stopLines(name: string): [string, string] {
   return m ? [m[1]!, m[2]!] : [name, ''];
 }
 
+/**
+ * Best first: the search's order, but of the stops whose name only starts with the query, the ones with more routes first. The search puts
+ * the shorter name first, so a town's name ("Yilan") found its park and its prison and not its coach station. A stop found by another name
+ * than its row shows comes after those: a busy one at the top would look like a mistake.
+ */
+function byRoutes(found: readonly FoundStop[]): FoundStop[] {
+  const tier = (f: FoundStop) => (f.named ? (f.exact ? 0 : 1) : f.starts ? 2 : 3);
+  return [...found].sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? (b.routes ?? 0) - (a.routes ?? 0) : 0));
+}
+
+/**
+ * The stop found by another name that has more routes than any whose own name starts with the query: it keeps the last row. The feeds
+ * spell one town two ways ("Jiaoxi Train Station", "Jiaosi Transfer Station"), so a town's coach station can be such a one.
+ */
+function otherHub(sorted: readonly FoundStop[]): FoundStop | undefined {
+  const most = (fs: readonly FoundStop[]) =>
+    fs.reduce<FoundStop | undefined>((m, f) => ((f.routes ?? 0) > (m?.routes ?? 0) ? f : m), undefined);
+  const top = most(sorted.filter(f => f.starts));
+  return top?.named ? undefined : top;
+}
+
 /** `district`: a point's district, '' when not known (yet). */
 export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
   const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
-  for (const { place: p, starts } of found) {
+  const add = ({ place: p, starts }: FoundStop) => {
     const full = stopWithoutPart(nameFor(lang, p.name, p.nameEn));
     const key = stopNameKey(full);
     // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.
-    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
+    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) return;
     const c = cityOf(p);
     rows.push({ p, full, key, starts, city: (c && (lang === 'en' ? c.en : c.zh)) ?? '', tell: [] });
+  };
+  const sorted = byRoutes(found);
+  const hub = otherHub(sorted);
+  for (const f of sorted) {
+    if (rows.length === MAX_STOPS - 1 && hub && !rows.some(r => r.p === hub.place)) add(hub);
     if (rows.length === MAX_STOPS) break;
+    add(f);
   }
   const cities = new Set(rows.map(r => r.city).filter(Boolean)).size > 1;
   type Row = (typeof rows)[number];

@@ -20,6 +20,9 @@ RideMatcher *ride_matcher_create(const double *lon_lat, int count, const int *ve
 /* The vertices are stop locations. Progress needs a recent fix at a stop, and there is no distance or ETA. The alert comes once the
    movement so far fits the bus having left the last stop before the destination, and it is near the destination in a straight line. */
 void ride_matcher_use_stop_sequence(RideMatcher *matcher);
+/* The geometry is the road, but between some stops it is only a straight line. Progress comes from the road where the bus is on it; the
+   alert also comes as with stop order, so that a gap near the destination cannot hold it back. */
+void ride_matcher_use_road_gaps(RideMatcher *matcher);
 /* The bus only drives past this stop index: it is matched like the others, but "next stop" counts from the last stop not marked. */
 void ride_matcher_mark_pass_by(RideMatcher *matcher, int stop);
 /* A location-only alert never reports stop order or ETA. Set the approach to NaN if unknown. */

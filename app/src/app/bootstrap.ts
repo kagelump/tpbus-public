@@ -717,6 +717,7 @@ export function bootstrap(env: AppEnv): void {
     supported: () => locationSupported(),
     request: purpose => locationService.request({ ...LOCATE_NOW, purpose }),
     find: (origin, radiusM) => findNearby({ index: catIndex(), places: catMapPlaces(), origin, radiusM, lang: uiLang() }),
+    loading: at => (schedRegions.near(at), schedRegions.arrivingNear),
     afterData: retry => afterData(retry),
     inRoute: () => router.mounted === 'route',
     leave: () => {

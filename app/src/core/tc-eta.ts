@@ -9,7 +9,9 @@
 // (services/intercity byStop) under the direction's own sub-route. A stop's `etas` list the buses coming, each `etaTime` in minutes
 // (0: at or arriving). With none coming the row reads as not departed: with `comeTime` as its time when that is still ahead (the site
 // leaves the time of a bus already gone on stops behind it: 20:40 at 21:00 on route 300), else without one, so the timetable says when.
-// A day without service reads as not today, and a suspended stop has no time. The site sends no clock: the time the answer arrived stands
+// A day without service reads as not today. `isSuspended` is the site's mark for a stop that the day's last bus has passed: on routes 33 and
+// 5 on 2026-12-24 every stop got it within 2 min of that bus, but for three that got it up to 10 min early while the site had lost the bus,
+// and lost it again when the bus came back (core/intercity-arrivals weighs that, and does not believe it by day). The site sends no clock: the time the answer arrived stands
 // in for one, so a site whose rows stop changing still ages out (core/kl-snapshots holds the clock of the last change). `buses` give each
 // bus's GPS fix and its epoch time.
 import type { KlBus, KlDirection, KlRow } from './kl-eta';
@@ -30,14 +32,14 @@ const edges = (v: unknown): Record<string, unknown>[] => {
 };
 
 /** A stop row's code and text at `now`: the soonest bus in seconds, else not departed (with its scheduled time while that is ahead),
- *  not today, or no time. */
+ *  last bus gone, or not today. */
 export function tcCode(n: Record<string, unknown>, now: number): { code: number | null; info: string; plate: string | null } {
   const etas = (Array.isArray(n.etas) ? (n.etas as Record<string, unknown>[]) : [])
     .map(e => ({ min: num(e?.etaTime), bus: typeof e?.busId === 'string' ? e.busId.trim() : '' }))
     .filter((e): e is { min: number; bus: string } => e.min !== null && e.min >= 0)
     .sort((a, b) => a.min - b.min);
   const come = typeof n.comeTime === 'string' ? n.comeTime.trim() : '';
-  if (n.isSuspended === true) return { code: null, info: '', plate: null };
+  if (n.isSuspended === true) return { code: -3, info: '', plate: null };
   if (etas.length) {
     const e = etas[0]!;
     return { code: e.min * 60, info: '', plate: e.min === 0 && e.bus.includes('-') ? e.bus : null };

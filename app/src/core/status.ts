@@ -104,6 +104,9 @@ const minutesLabel = (r: number, tier: EtaTier, lang: Lang): EtaLabel => {
     parts: { value: String(m), unit: tr(lang, '分', 'min') },
   };
 };
+/** The day's last bus past its time, with nothing to show that it has gone: a started trip says the same (core/trip/buses). */
+export const lastLateText = (lang: Lang): string => tr(lang, '末班誤點或已過', 'Last bus late/gone');
+const lastLate = (lang: Lang, tier: EtaTier): EtaLabel => ({ kind: 'status', text: lastLateText(lang), sortKey: 9e7, tier });
 /**
  * A timetable row: "即將" when due (no GPS, so never 進站中), a minutes countdown under 2 h, then "約 N 小時"; a headway window as
  * "每 5–20 分". Never judged by a feed clock.
@@ -122,6 +125,7 @@ function scheduledLabel(a: EtaInput, now: number, lang: Lang): EtaLabel | null {
   }
   if (a.scheduledAt === undefined || !Number.isFinite(a.scheduledAt)) return null;
   const r = Math.round((a.scheduledAt - now) / 1000);
+  if (r < -120 && a.last) return lastLate(lang, 'scheduled'); // no next poll moves it on
   if (r < -120) return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier: 'scheduled' }; // the next poll moves on
   if (r < 60) {
     const value = tr(lang, '即將', 'Soon');
@@ -175,6 +179,7 @@ export type EtaInput = Pick<
   | 'fallback'
   | 'routeServedToday'
   | 'last'
+  | 'inferred'
 >;
 export function etaLabel(
   a: EtaInput,
@@ -228,6 +233,7 @@ function baseLabel(
   )
     return { kind: 'status', text: tr(lang, '更新中', 'Updating'), sortKey: 5e8, tier }; // bus probably gone; wait for the next feed
   if (r !== null) return r < 60 ? { kind: 'now', text: tr(lang, '進站中', 'Arriving'), sortKey: r, tier } : minutesLabel(r, tier, lang);
+  if (a.status === 'last_bus_gone' && a.inferred) return lastLate(lang, tier);
   const t: Record<string, string> = {
     not_departed: tr(lang, '未發車', 'Not departed'),
     skipped: tr(lang, '交管不停靠', 'Skipped (traffic control)'),

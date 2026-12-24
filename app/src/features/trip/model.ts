@@ -6,9 +6,10 @@ import { taipeiClock } from '../../core/intercity-schedule';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { lastSpoken } from '../../ui/last-tag';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
-import type { BusRow, BusTime } from '../../core/trip/buses';
+import { busAt, type BusRow, type BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
-import { dayChip, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
+import type { Later } from '../../core/planner/later';
+import { dayChip, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { RideLeft } from '../../core/trip/ride-left';
@@ -27,6 +28,13 @@ export interface RowView {
   time: BusTime;
   /** Reached with little time to spare, or too late: the rider may miss it. */
   tight?: true;
+  /** Beside `tight`, the listed one after it: "下一班約 21:45", and its time (epoch ms). */
+  next?: string;
+  nextAt?: number;
+  /** The trip's own bus: the departures after it and after `next` (features/plan `laterText`). */
+  later?: string;
+  /** The time in `next` or `later` ("21:45") that the trip's arrival ("22:35") now counts on, where that is not the row's bus. */
+  counted?: { at: string; arrive: string };
   /** The day's last bus (core/last-bus). */
   last?: true;
   /** "6 分", "進站", "每 12 分", "無資料" (nothing known). */
@@ -125,7 +133,7 @@ export type TripNow =
       next: { kind: 'bus'; label: string; train?: TrainView; inStation?: boolean } | { kind: 'walk' } | null;
     }
   /** The day's last train or bus left without the rider: nothing to follow. The planner can look for another way. */
-  | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView }
+  | { kind: 'missed'; title: string; place: string; badge?: Badge; train?: TrainView; note?: string }
   | { kind: 'finalWalk'; distance: string; place: string }
   | { kind: 'arrived'; place: string; title: string; time: string };
 
@@ -147,6 +155,8 @@ export interface TripView {
   arrive: string;
   /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left; or the bus is not coming. */
   late?: string;
+  /** `late` is of a bus past its time: no running figure, for there is nothing to hurry for. */
+  overdue?: true;
   now: TripNow;
   /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
   steps: PlanStep[];
@@ -157,6 +167,8 @@ export const tripMessage = (v: TripView): string | null => ('title' in v.now && 
 
 /** What the trip view needs besides the state: the time (the countdown), location availability, the plan's timeline. */
 export interface TripViewContext {
+  /** The departures after a ride's bus that comes at `shown` (core/planner/later). `live`: that time is the bus's own, not a listed one. */
+  later?: (l: RideLeg, shown: number, live: boolean) => Later | null;
   now?: number;
   /** Location on, off (or unsupported), or not allowed. */
   location?: 'on' | 'off' | 'denied';
@@ -172,6 +184,10 @@ export interface TripViewContext {
   busLeft?: boolean;
   /** The side of the road of the stop the rider goes to or waits at. */
   side?: string | null;
+  /** When the last bus was due, where only its time says that it has gone (epoch ms). */
+  wasDue?: number | null;
+  /** It was overdue when the rows ran out. */
+  late?: boolean;
   /** The feed says that no bus of this ride is coming. */
   notServed?: boolean;
 }
@@ -241,7 +257,9 @@ export function timeText(t: BusTime, lang: Lang): string {
     case 'updating':
       return tr(lang, '更新中…', 'Updating…');
     case 'listed':
-      return tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
+      return t.was
+        ? tr(lang, `原定約 ${taipeiClock(t.at)}`, `Due ~${taipeiClock(t.at)}`)
+        : tr(lang, `約 ${taipeiClock(t.at)}`, `~${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `每 ${t.min} 分`, `every ${t.min} min`);
     case 'none':
@@ -263,6 +281,7 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
     case 'updating':
       return tr(lang, `${name}，到站時間更新中`, `${name}, updating its time`);
     case 'listed':
+      if (t.was) return tr(lang, `${name}，原定約 ${taipeiClock(t.at)}`, `${name}, due about ${taipeiClock(t.at)}`);
       return tr(lang, `${name}，時刻表約 ${taipeiClock(t.at)}`, `${name}, timetabled about ${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `${name}，約每 ${t.min} 分一班`, `${name}, about every ${t.min} min`);
@@ -278,13 +297,50 @@ export const SAME_BUS_MS = 2 * 60_000;
  * comes before the walk shown above it is done with CATCH_MARGIN_S to spare. Judged for every row, so an unmarked one can be caught.
  */
 function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | undefined): boolean {
-  if (leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
-  const t = r.time;
-  const at = t.kind === 'arriving' ? now : t.kind === 'live' ? now + t.min * 60_000 : t.kind === 'listed' ? t.at : null;
+  if (r.overdue || leg?.kind !== 'bus' || now === undefined || !(s.stage === 'walk' || s.stage === 'armed')) return false;
+  const at = busAt(r.time, now);
   if (at === null) return false;
   if (leg.tight && r.routeId === leg.routeId && r.direction === leg.direction && Math.abs(at - leg.departAt) <= SAME_BUS_MS) return true;
   const walk = s.itinerary.legs[s.bus - 1];
   return s.stage === 'walk' && walk?.kind === 'walk' && at < now + (walk.arriveAt - walk.departAt) + CATCH_MARGIN_S * 1000;
+}
+
+/** The bus after a row's, but not where the trip counts on one later still: its arrival time is that one's, not of the one named. */
+function nextOf(leg: RideLeg | null, r: BusRow): BusRow['next'] | null {
+  const own = leg?.kind === 'bus' && leg.wait === 'timetable' && r.routeId === leg.routeId && r.direction === leg.direction;
+  return own && r.next && leg.departAt > r.next.at + SAME_BUS_MS ? null : r.next;
+}
+
+/**
+ * What the trip's own row says of the departures after its bus: on the way and at the stop, for a published timetable. And which of them
+ * the trip counts on once the rider may be too late for the row's: the arrival time jumps to that one's, so the row has to say so
+ * (`arrives`: the sheet shows an arrival time).
+ */
+function laterOf(
+  s: TripState,
+  leg: RideLeg | null,
+  r: BusRow,
+  next: BusRow['next'] | null,
+  ctx: TripViewContext,
+  lang: Lang,
+  arrives: boolean,
+): Pick<RowView, 'later' | 'counted'> {
+  const at = ctx.now === undefined ? null : busAt(r.time, ctx.now);
+  if (at === null || leg?.kind !== 'bus' || r.routeId !== leg.routeId || r.direction !== leg.direction || s.stage === 'armed') return {};
+  // `next` is a listed time; the row's own may be live, and then early or late.
+  let l = r.last || next?.last ? null : (ctx.later?.(leg, next?.at ?? at, !next && r.time.kind !== 'listed') ?? null);
+  const own = arrives && leg.wait === 'timetable' && leg.departAt > at + SAME_BUS_MS ? leg.departAt : null;
+  let further = false;
+  // One further on than the times listed is listed too, with "…" before it: there may be others between.
+  if (l && own !== null && own - (l.times.at(-1) ?? Infinity) >= 60_000 && (l.last === null || l.last - own >= 60_000)) {
+    l = { ...l, times: [...l.times, own] };
+    further = true;
+  }
+  const named = [next?.at, ...(l?.times ?? []), l?.last].some(t => t != null && own !== null && taipeiClock(t) === taipeiClock(own));
+  return {
+    ...(l ? { later: laterText(l, lang, further) } : {}),
+    ...(named ? { counted: { at: taipeiClock(own!), arrive: taipeiClock(s.itinerary.arriveAt) } } : {}),
+  };
 }
 
 /** At most this many bus rows: the soonest. */
@@ -315,13 +371,35 @@ export function tripView(
     shownRows(rows, leg).map(r => {
       const name = routeName(index, r.routeId, lang);
       const tight = mayMiss(s, leg, r, ctx.now);
+      const next = tight ? nextOf(leg, r) : null;
+      const nextClock = next && taipeiClock(next.at);
+      const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
         timeText: timeText(r.time, lang),
         ...(tight ? { tight: true as const } : {}),
+        ...(next
+          ? {
+              next: next.last
+                ? tr(lang, `末班約 ${nextClock}`, `last ~${nextClock}`)
+                : tr(lang, `下一班約 ${nextClock}`, `next ~${nextClock}`),
+              nextAt: next.at,
+            }
+          : {}),
         ...(r.last ? { last: true as const } : {}),
-        label: spoken(name, r.time, lang) + lastSpoken(r.last, lang) + (tight ? tr(lang, '，可能趕不上', ', you might miss it') : ''),
+        ...after,
+        label:
+          spoken(name, r.time, lang) +
+          lastSpoken(r.last, lang) +
+          (tight ? tr(lang, '，可能趕不上', ', you might miss it') : '') +
+          (after.counted
+            ? tr(lang, `，抵達時間以 ${after.counted.at} 這班計算`, `, the arrival time is for the ${after.counted.at}`)
+            : '') +
+          (next
+            ? tr(lang, `，下一班時刻表約 ${nextClock}`, `, the next is timetabled about ${nextClock}`) + lastSpoken(next.last, lang)
+            : '') +
+          (after.later ? tr(lang, `，${after.later.replace(' · ', '，')}`, `, ${after.later.replace(' · ', ', ')}`) : ''),
       };
     });
   const here = s.last;
@@ -347,9 +425,16 @@ export function tripView(
       steps: [],
       now: {
         kind: 'missed',
-        title: train ? tr(lang, '末班車已過', 'Last train has left') : tr(lang, '末班公車已過', 'Last bus has left'),
+        title: train
+          ? tr(lang, '末班車已過', 'Last train has left')
+          : missed.unseen
+            ? tr(lang, '末班公車可能已過', 'Last bus may have left')
+            : tr(lang, '末班公車已過', 'Last bus has left'),
         place: endName(index, ride.from, lang),
         ...(train ? { train } : { badge: { label: rideName(index, ride, lang), main: true } }),
+        ...(missed.unseen && ctx.wasDue
+          ? { note: tr(lang, `原定約 ${taipeiClock(ctx.wasDue)}`, `It was due about ${taipeiClock(ctx.wasDue)}`) }
+          : {}),
       },
     };
   }
@@ -357,14 +442,18 @@ export function tripView(
     ? lateText(missed, endName(index, missed.ride.from, lang), lang)
     : ctx.notServed
       ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
-      : null;
+      : (rows.length ? rows.every(r => r.overdue) : ctx.late)
+        ? tr(lang, '末班公車可能誤點或已過站', 'Last bus may be late or gone')
+        : null;
   const { alert } = ctx;
+  const overdue = !missed && !ctx.notServed;
   const pill = late
     ? {
         ...(alert ? { alert } : {}),
         place: s.destination.name,
         arrive: '',
         late,
+        ...(overdue ? { overdue: true as const } : {}),
         // No arrival time holds: the last row is only where to.
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }
@@ -512,9 +601,10 @@ export function tripView(
 }
 
 /** "可能趕不上末班車": the last service this pace misses; of a later ride, `from` where, and whether it has left already. */
-function lateText({ ride, gone, ahead }: Missed, from: string, lang: Lang): string {
+function lateText({ ride, gone, ahead, unseen }: Missed, from: string, lang: Lang): string {
   const [zh, en] = ride.kind === 'rail' ? ['末班車', 'last train'] : ['末班公車', 'last bus'];
   if (!ahead) return tr(lang, `可能趕不上${zh}`, `You might miss the ${en}`);
+  if (gone && unseen) return tr(lang, `${from}的${zh}可能已過`, `The ${en} from ${from} may have left`);
   return gone
     ? tr(lang, `${from}的${zh}已過`, `The ${en} from ${from} has left`)
     : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);

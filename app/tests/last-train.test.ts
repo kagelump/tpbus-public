@@ -9,9 +9,10 @@ import { isSecondBuilding, parseMetroNetwork } from '../src/core/metro';
 import { buildTransitNetwork, SAME_STATION_M } from '../src/core/planner/network';
 import { plan, type Itinerary, type PlanEnd, type RailLeg } from '../src/core/planner/router';
 import type { TripFix } from '../src/core/trip/trip';
-import type { ArrivalsResult, StaticIndex } from '../src/core/types';
+import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
 import { NAMED_TWICE, optionSteps } from '../src/features/plan/model';
 import { TripController } from '../src/features/trip/controller';
+import { tripMessage } from '../src/features/trip/model';
 import { tripPillHtml, tripSheetHtml, TripSheetView } from '../src/features/trip/view';
 
 const metro = parseMetroNetwork(JSON.parse(readFileSync('public/geo/metro.json').toString('utf8')))!;
@@ -62,7 +63,15 @@ function start(
   from: PlanEnd,
   to: PlanEnd,
   hhmm: string,
-  o: { arm?: boolean; departAt?: number; live?: { due: string; until: string }; pick?: (it: Itinerary) => boolean; lang?: Lang } = {},
+  o: {
+    arm?: boolean;
+    departAt?: number;
+    live?: { due: string; until: string };
+    /** What the feed says of the bus at P (null: nothing); a throw: it does not answer. */
+    feed?: (at: (time: string) => boolean) => Partial<Arrival> | null;
+    pick?: (it: Itinerary) => boolean;
+    lang?: Lang;
+  } = {},
 ) {
   let now = clock(hhmm);
   let fix: TripFix | null = null;
@@ -75,6 +84,15 @@ function start(
     lang: () => lang,
     now: () => now,
     arrivals: () => {
+      if (o.feed) {
+        try {
+          const says = o.feed(time => now >= clock(time));
+          const row = { routeId: 'tpe:B', stopId: 'tpe:B:0', etaSeconds: null, sourceUpdatedAt: now, ...says };
+          return Promise.resolve({ arrivals: says ? [row] : [], fetchedAt: now } as unknown as ArrivalsResult);
+        } catch (e) {
+          return Promise.reject(e as Error);
+        }
+      }
       if (!o.live) return Promise.resolve({ arrivals: [], fetchedAt: now } as unknown as ArrivalsResult);
       // A live time for the bus at P, with no newer row from `until` on.
       const sourceUpdatedAt = Math.min(now, clock(o.live.until));
@@ -94,7 +112,7 @@ function start(
   expect(it, 'a plan').toBeTruthy();
   c.start({ name: 'There', ...to }, it, {
     steps: (i, l, you) => optionSteps(i, INDEX, l, { origin: 'Here', originYou: you, destination: 'There' }),
-    ...(o.arm ? { arm: { origin: from, departAt: null } } : {}),
+    ...(o.arm ? { arm: { origin: from, departAt: o.departAt ?? null } } : {}),
   });
   /** Until `to`, polls every 20 s, with a fix at `p` each time (null: none comes). */
   const until = async (to: string | number, p: { lat: number; lon: number } | null, accuracy = 10) => {
@@ -391,27 +409,96 @@ describe('the last bus', () => {
     await t.until('22:58', STOPS.P);
     expect((await t.until('23:10', null)).now.kind).toBe('wait');
   });
-  it('gone while the rider stays at the stop: said two minutes on, not as it pulls out', async () => {
-    const t = start(STOPS.P, STOPS.Q, '22:50');
+  it('gone while the rider stays at the stop, by the feed: said two minutes on, not as it pulls out', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { feed: at => (at('23:01') ? { status: 'last_bus_gone' } : null) });
     expect(t.it.legs.some(l => l.kind === 'bus')).toBe(true);
     expect((await t.until('23:00', STOPS.P)).now.kind).toBe('wait');
     const v = await t.until('23:06', STOPS.P);
     expect(v.now).toMatchObject({ kind: 'missed', title: 'Last bus has left', badge: { label: 'B' } });
     expect(v.arrive).toBe('');
   });
+  it('past its time with nothing to show that it left: late, or gone; for half an hour, and then only "may have"', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50');
+    const v = await t.until('23:04', STOPS.P);
+    expect(v.now).toMatchObject({ kind: 'wait', rows: [{ timeText: 'Due ~23:00', last: true }] });
+    expect(v).toMatchObject({ late: 'Last bus may be late or gone', arrive: '' });
+    expect((await t.until('23:29', STOPS.P)).now.kind).toBe('wait');
+    // At no moment on the way does the trip look well again.
+    for (let at = clock('23:29'); at <= clock('23:35'); at += 20_000) {
+      const w = await t.until(at, STOPS.P);
+      expect(w.arrive).toBe('');
+      expect(tripMessage(w)).toMatch(/^Last bus may/);
+    }
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'missed', title: 'Last bus may have left', note: 'It was due about 23:00' });
+  });
+  it('late, and then seen pulling in and out: gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { live: { due: '23:15', until: '23:15' } });
+    await t.until('23:15', STOPS.P);
+    expect((await t.until('23:23', STOPS.P)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+  });
+  it('the bus before the last seen, and the feed says that one has still to set out: not gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', {
+      feed: at => (at('22:58') ? { status: 'not_departed' } : at('22:57') ? { status: 'eta', etaSeconds: 30 } : null),
+    });
+    for (const time of ['23:04', '23:20']) expect((await t.until(time, STOPS.P)).now.kind, time).toBe('wait');
+    expect((await t.until('23:34', STOPS.P)).now).toMatchObject({ kind: 'missed', title: 'Last bus may have left' });
+  });
+  it('said to be gone by a feed that then falls silent: still gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', {
+      feed: at => {
+        if (at('23:05')) throw new Error('offline');
+        return at('23:01') ? { status: 'last_bus_gone' } : null;
+      },
+    });
+    for (const time of ['23:04', '23:10', '23:40'])
+      expect((await t.until(time, STOPS.P)).now, time).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+  });
+  it('the same with a bus seen after the last one’s time, and a feed that then falls silent: not said to have left', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', {
+      feed: at => {
+        if (at('23:06')) throw new Error('offline');
+        return at('23:02') ? { status: 'not_departed' } : at('23:00') ? { status: 'eta', etaSeconds: 30 } : null;
+      },
+    });
+    for (const time of ['23:06', '23:12', '23:25']) expect((await t.until(time, STOPS.P)).now.kind, time).toBe('wait');
+    expect((await t.until('23:34', STOPS.P)).now).toMatchObject({ kind: 'missed', title: 'Last bus may have left' });
+  });
+  it('one odd "gone" earlier in the evening is not about the last bus', async () => {
+    const t = start(STOPS.P, STOPS.Q, '21:28', { feed: at => (at('21:30') && !at('21:31') ? { status: 'last_bus_gone' } : null) });
+    expect(await t.until('23:10', STOPS.P)).toMatchObject({ now: { kind: 'wait' }, late: 'Last bus may be late or gone' });
+  });
+  it('overdue, and then said to be gone: no arrival time in between', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { feed: at => (at('23:10') ? { status: 'last_bus_gone' } : null) });
+    await t.until('23:09', STOPS.P);
+    for (let at = clock('23:09'); at <= clock('23:14'); at += 20_000) expect((await t.until(at, STOPS.P)).arrive).toBe('');
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+  });
+  it('worked out to be gone, not said by the feed: late, or gone', async () => {
+    const t = start(STOPS.P, STOPS.Q, '22:50', { feed: at => (at('23:01') ? { status: 'last_bus_gone', inferred: true } : null) });
+    expect(await t.until('23:20', STOPS.P)).toMatchObject({ now: { kind: 'wait' }, late: 'Last bus may be late or gone' });
+  });
+  it('set for tomorrow once tonight’s last bus is overdue: nothing said of that one', async () => {
+    const t = start(STOPS.P, STOPS.Q, '23:05', { arm: true, departAt: clock('08:00') + 86_400_000 });
+    const v = await t.until('23:12', STOPS.P);
+    expect(v.late).toBeUndefined();
+    expect(v.arrive).not.toBe('');
+  });
   it('a live bus after the timetable’s last, its times no longer coming in: not gone before it is due', async () => {
     const t = start(STOPS.P, STOPS.Q, '22:50', { live: { due: '23:15', until: '23:01' } });
     for (const time of ['23:03', '23:10', '23:16']) expect((await t.until(time, STOPS.P)).now.kind, time).toBe('wait');
-    expect((await t.until('23:18', STOPS.P)).now.kind).toBe('missed');
+    expect((await t.until('23:18', STOPS.P)).late).toBe('Last bus may be late or gone');
+    // Half an hour from the later of the two times.
+    expect((await t.until('23:40', STOPS.P)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: 'Due ~23:15' }] });
+    expect((await t.until('23:48', STOPS.P)).now.kind).toBe('missed');
   });
   it('an hourly coach just missed is not the last one; the last one is', async () => {
     const t = start(STOPS.R, STOPS.S, '15:00');
     expect(t.it.legs.find(l => l.kind === 'bus')).toMatchObject({ routeId: 'kl:C', wait: 'timetable' });
     for (const time of ['15:09', '15:14', '15:40']) expect((await t.until(time, STOPS.R)).now.kind, time).toBe('wait');
     const end = start(STOPS.R, STOPS.S, '19:00');
-    // Ten minutes over its time it may still be coming, and is listed; gone two minutes after that.
-    expect((await end.until('19:14', STOPS.R)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: '~19:05', last: true }] });
-    expect((await end.until('19:18', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus has left' });
+    // Half an hour over its time it may still be coming, and is listed.
+    expect((await end.until('19:34', STOPS.R)).now).toMatchObject({ kind: 'wait', rows: [{ timeText: 'Due ~19:05', last: true }] });
+    expect((await end.until('19:38', STOPS.R)).now).toMatchObject({ kind: 'missed', title: 'Last bus may have left' });
   });
   it('before the day’s first bus: not gone', async () => {
     const t = start(STOPS.P, STOPS.Q, '04:40');

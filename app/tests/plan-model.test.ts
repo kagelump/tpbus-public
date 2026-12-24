@@ -435,6 +435,38 @@ describe('optionRow', () => {
         expect([p[0]!.row.best, p[0]!.row.label]).toEqual([true, 'fastest']);
       }
     });
+    it('has more changes than another only when each saves five minutes, sooner and on foot together', () => {
+      const direct = far(at(42, 22, trip('live')), 1400);
+      const first = (min: number, walkMin: number, transfers: number) => {
+        const other = { ...far(at(min, walkMin, change()), 100), transfers };
+        const p = shown(other, direct);
+        expect(p).toHaveLength(2); // the other keeps its place, with no "Best"
+        expect(p.map(o => !!o.row.best)).toEqual([true, false]);
+        return p[0]!.itinerary === other;
+      };
+      expect(first(41, 19, 2)).toBe(false); // two changes for one minute and three on foot
+      expect(first(41, 17, 1)).toBe(true);
+      expect(first(41, 17, 2)).toBe(false);
+      expect(first(41, 12, 2)).toBe(true);
+      expect(first(38, 18, 1)).toBe(true); // four minutes sooner and four on foot
+      expect(first(39, 21, 1)).toBe(false);
+      expect(first(36, 21, 2)).toBe(true); // over five minutes sooner: the direct one is no choice beside it
+    });
+    it('walks least of those with equal changes, against the soonest one that is out for its changes', () => {
+      const train = { kind: 'rail', line: 'R', colour: '#e3002c', toward: { zh: '淡水', en: 'Tamsui' }, path: [] };
+      const byBus = far(at(42, 19, change()), 1300);
+      const legs = byBus.legs.map(l => (l.kind === 'bus' ? { ...l, ...train } : l)) as unknown as Itinerary['legs'];
+      const soonest = { ...byBus, legs }; // all by train: never folded into a bus trip
+      const middle = far(at(43, 12, trip('live')), 900);
+      const easy = far(at(44, 8, trip('live')), 100);
+      expect(shown(soonest, middle, easy)[0]!.itinerary).toBe(easy);
+    });
+    it('walks least when the soonest is out for its changes and the next one walks more than it', () => {
+      const soonest = far(at(42, 13.5, change()), 700);
+      const direct = far(at(43, 17, trip('live')), 1300);
+      const easy = far(at(43, 9, change()), 100);
+      expect(shown(soonest, direct, easy)[0]!.itinerary).toBe(easy);
+    });
     it('is never one on a guessed wait, or one the rider may miss, for its shorter walk', () => {
       const fast = far(at(42, 17, trip('headway')), 1200);
       const bus = (over: Partial<BusLeg>) => {

@@ -3,7 +3,8 @@
 // hidden app. The trip owns that session: the journey bar stays away, the trip says whether an alert will come, ending the trip or getting
 // off ends it, and the alert's count of the stops is the trip's. A train has none: there is no position underground. No DOM.
 //
-// Nothing is asked twice: a refused permission, or an alert the rider turned off, stays so until "Turn on".
+// Nothing is asked twice: a refused permission, or an alert the rider turned off, stays so until "Turn on". And the phone's own question
+// never comes unasked: until an alert has been set once on this phone, the trip asks first, from its start, and sets none before the tap.
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
 import { minutes } from '../../core/journey';
@@ -88,6 +89,8 @@ export class TripAlert {
   private run = 0;
   /** Why the phone would not set one, for the rest of the trip or until "Turn on". */
   private refusal: RideReason | undefined;
+  /** The rider tapped "Turn on" where the trip asked first: the phone may ask now, for the rest of the trip. */
+  private agreed = false;
   /** "Turn on" went to Settings: try again once the app is back. */
   private asked = false;
   private unsub: (() => void) | undefined;
@@ -108,7 +111,10 @@ export class TripAlert {
     const leg = s && currentBus(s);
     const at = leg?.kind === 'bus' && onRide(s!) ? leg : null;
     if (this.held && (!at || this.held.ride !== rideOf(at))) this.release();
-    if (!s) this.refusal = this.before = undefined;
+    if (!s) {
+      this.refusal = this.before = undefined;
+      this.agreed = false;
+    }
     if (!journey?.session.ready) return;
     if (s) this.before ??= this.running(journey) ?? '';
     const { trail } = this;
@@ -134,6 +140,7 @@ export class TripAlert {
         void this.start(journey, h, at);
       return;
     }
+    if (this.asks()) return;
     // One stop to go: too late to begin.
     if (s.stage === 'getOff' || (h.never && !other)) return;
     if (h.phase === 'idle' || since >= retry) void this.start(journey, h, at);
@@ -152,6 +159,12 @@ export class TripAlert {
   /** "Turn on": set it again, or open the settings that refuse it. */
   turnOn(): void {
     const h = this.held;
+    const asked = this.asks() && !this.refusal;
+    this.agreed = true;
+    if (asked) {
+      this.sync();
+      return this.tell();
+    }
     if (h?.phase === 'refused' && this.refusal) {
       this.asked = true;
       h.why = this.refusal;
@@ -162,6 +175,11 @@ export class TripAlert {
       this.again(h);
       this.sync();
     }
+  }
+
+  /** The phone may ask to allow notifications when an alert is set, and the rider has not said yet that they want one. */
+  private asks(): boolean {
+    return !this.agreed && this.d.journey()?.session.worked === false;
   }
 
   /** The alert is the trip's: a tap on its notification belongs to the trip. */
@@ -369,7 +387,17 @@ export class TripAlert {
     const h = this.held;
     const status = this.owns ? this.d.journey()?.state.get().reminder?.status : undefined;
     const { lastPassedOccurrence, state, confidence } = status ?? {};
-    const now = [h?.ride, h?.phase, h?.driven, this.refusal, lastPassedOccurrence, state, confidence, status && minutes(status)].join();
+    const now = [
+      h?.ride,
+      h?.phase,
+      h?.driven,
+      this.refusal,
+      this.agreed,
+      lastPassedOccurrence,
+      state,
+      confidence,
+      status && minutes(status),
+    ].join();
     if (now === this.seen) return;
     this.seen = now;
     this.d.changed();
@@ -479,13 +507,31 @@ export class TripAlert {
 
   /** What the trip says of its alert now, or nothing while it is being set. */
   view(s: TripState, lang: Lang): TripAlertView | null {
-    if (!onRide(s)) return null;
     const leg = currentBus(s);
-    if (!leg) return null;
+    if (!leg || !(onRide(s) || s.stage === 'walk')) return null;
+    const session = this.d.journey()?.session;
+    if (leg.kind === 'bus' && session?.ready && s.stage !== 'getOff' && !this.refusal) {
+      if (this.asks())
+        return {
+          on: false,
+          text: tr(lang, '要在下車前提醒您嗎？需要開啟通知', 'Want an alert before your stop? It needs notifications.'),
+          action: true,
+        };
+      // An alert can only be set at the stop, with the app on screen: until then, what the rider still has to do.
+      if (s.stage === 'walk' && !session.worked)
+        return {
+          on: false,
+          text: tr(
+            lang,
+            '到站牌後請打開 App，才能設定提醒。手機可能會問您是否允許通知。',
+            'When you reach the stop, open the app to set the alert. Your phone may ask to allow it.',
+          ),
+        };
+    }
+    if (s.stage === 'walk') return null;
     if (leg.kind === 'rail')
       return { on: false, text: tr(lang, '捷運上不會通知，請留意站名', 'No alert on the MRT. Watch the station names.') };
-    if (!this.d.journey()?.session.ready)
-      return { on: false, text: tr(lang, '未開啟通知，不會提醒', 'Notifications are off, so no alert') };
+    if (!session?.ready) return { on: false, text: tr(lang, '未開啟通知，不會提醒', 'Notifications are off, so no alert') };
     const none = { on: false, text: tr(lang, '這班車無法通知，請留意站名', 'No alert on this bus. Watch the stop names.') };
     const h = this.held;
     if (!h || h.ride !== rideOf(leg)) return null;
