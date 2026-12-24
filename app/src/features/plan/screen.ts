@@ -230,10 +230,14 @@ export class PlanScreen {
       this.tripFramed = key;
       const riding = s.stage === 'ride' || s.stage === 'getOff';
       const board = s.stage === 'walk' && s.last ? currentBus(s) : null;
-      // To the stop: the rider and the stop, close enough to see which side of the road it is.
+      // To the stop: the rider and the stop (a station: its exit too), close enough to see which side of the road it is.
       if (board) {
         const at = street(board.from);
-        d.frame([[s.last!.lon, s.last!.lat] as const, [at.lon, at.lat] as const], d.detent(), WALK_ZOOM);
+        d.frame(
+          [s.last!, at, board.from].map(p => [p.lon, p.lat] as const),
+          d.detent(),
+          WALK_ZOOM,
+        );
         return;
       }
       const pts = riding ? lines[0]!.points : lines.slice(0, 2).flatMap((l, i) => (i === 0 ? l.points : l.points.slice(0, 12)));
