@@ -61,6 +61,8 @@ export class StopTiles {
   private dueAsked = false;
   /** ↻ was pressed and its answer is not in yet. The view clears it when the request fails. */
   asked = false;
+  /** The cards last given hold their places: the view keeps their columns too, which a card that loses or gains its time may change. */
+  held = false;
   /**
    * When the cards were last touched or scrolled (-Infinity: not since the side opened), and whether a finger (or button) is on them now.
    */
@@ -153,6 +155,7 @@ export class StopTiles {
     this.dueAsked = false;
     this.readAt = null;
     this.asked = false;
+    this.held = false;
     clearTimeout(this.timer);
   }
 
@@ -205,6 +208,7 @@ export class StopTiles {
       const held = !this.dueAsked && this.readAt !== null && this.now() - this.readAt >= READ_MS;
       let mode: 'arriving' | 'sort' | 'keep' = pending && !held ? 'arriving' : 'keep';
       if (held) this.due = false;
+      this.held = held;
       if (!pending && this.due) {
         const wait = this.down || this.fingers.size ? HOLD_MS : this.touchAt + HOLD_MS - this.now();
         clearTimeout(this.timer);
@@ -219,11 +223,11 @@ export class StopTiles {
       }
       // Never sorted yet but waiting for a touch to end: the route number order stays until the sort.
       if (mode === 'keep' && !this.sorted && !held) mode = 'arriving';
-      // While sources come in every row is a card (a status row too: its time fills in where it stands), after the ones with a time. Then a
-      // card that loses its time stays one: dropping into the 無預估 summary would move the cards after it. A sort of a full answer takes
-      // the cards without a time out.
+      // Before the first sort, and in one while a source is outstanding, every row is a card (a status row too: its time fills in where it
+      // stands), after the ones with a time. After a sort a card stays one when it loses its time (dropping into the 無預估 summary would
+      // move the cards after it), and what is in the summary stays there. A sort of a full answer takes the cards without a time out.
       const own = new Set(rows.map(r => cardKey(r.arrival)));
-      const stays = (key: string) => partial || (mode !== 'sort' && (!this.sorted || !!this.shown?.includes(key)));
+      const stays = (key: string) => (mode === 'sort' ? partial : !this.sorted || !!this.shown?.includes(key));
       const more = p.statuses.filter(r => !own.has(cardKey(r.arrival)) && stays(cardKey(r.arrival)));
       const all = [...rows, ...more.sort((x, y) => byNumber(x.arrival.routeName, y.arrival.routeName))];
       const byKey = new Map(all.map(r => [cardKey(r.arrival), r]));

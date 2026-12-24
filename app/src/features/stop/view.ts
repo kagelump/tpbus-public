@@ -146,6 +146,7 @@ export class StopSheetView {
     // Three columns (no destination line) only when every card's name fits in ~90px; one long name or status card keeps two columns and the list scrolls.
     if (content.scrollHeight > cards.clientHeight - 6 && buses && !buses.querySelector('.bus:not([data-compact])'))
       buses.classList.add('dense');
+    this.dense = buses.classList.contains('dense');
     sheet.style.height = height;
     if (handleExtra) sheet.style.setProperty('--handle-extra', handleExtra);
     else sheet.style.removeProperty('--handle-extra');
@@ -311,6 +312,8 @@ export class StopSheetView {
   }
   /** What the card layout (fitCards) was last decided for: a new stop, side, language, sheet height or compact count decides it again. */
   private fitKey = '';
+  /** The columns fitCards chose: three (dense), or two. */
+  private dense = false;
   /**
    * Paint the side's cards. An ETA tick with the same cards changes only their text in place (ui/patch-html), keeps their scroll, and
    * keeps the layout fitCards chose; `refit`: the card area changed size or content (a resize, a setting), so it is chosen again.
@@ -444,8 +447,11 @@ export class StopSheetView {
     d.paintCardRouteLoading();
     // Laying the cards out at the main-state height is a forced layout of every card: only for new cards, or a new side or size, or
     // when a card's name gained or lost its compact form (dense is chosen only when every card has it).
-    const fitKey = `${place.id}|${selLoc}|${d.uiLang()}|${d.layoutModel.sheet.sheetPx}|${content.querySelectorAll('[data-compact]').length}`;
-    if (!patched || refit || fitKey !== this.fitKey) {
+    const fitSide = `${place.id}|${selLoc}|${d.uiLang()}|${d.layoutModel.sheet.sheetPx}|`,
+      fitKey = fitSide + content.querySelectorAll('[data-compact]').length;
+    // Cards that hold their places (features/stop/tiles) keep their columns.
+    if (tiles?.held && !refit && this.fitKey.startsWith(fitSide)) content.querySelector('.buses')?.classList.toggle('dense', this.dense);
+    else if (!patched || refit || fitKey !== this.fitKey) {
       this.fitKey = fitKey;
       this.fitCards();
     }

@@ -315,6 +315,16 @@ describe('StopTiles (features/stop/tiles)', () => {
     expect(refreshed('A|a', result(), [row('1', null), row('2', 2), row('3', null)])).toEqual(['2']);
   });
 
+  it('a partial answer to a later poll leaves the cards and the summary as they are', () => {
+    const { show, tiles, at } = setup();
+    expect(show('A|a', result(), [row('1', 1), row('2', 3), row('7', null)])).toEqual(['1', '2']);
+    expect(tiles.held).toBe(false);
+    at(60_000);
+    expect(show('A|a', result({ sourcePending: true }), [row('1', 5), row('2', 3), row('7', null)])).toEqual(['1', '2']);
+    expect(tiles.held).toBe(true);
+    expect(show('A|a', result(), [row('1', 5), row('2', 3), row('7', null)])).toEqual(['1', '2']);
+  });
+
   it('sorts as the app comes back after AWAY_MS out of sight, not after a glance away', () => {
     vi.useFakeTimers();
     const state = vi.spyOn(document, 'visibilityState', 'get');

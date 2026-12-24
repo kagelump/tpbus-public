@@ -104,13 +104,15 @@ async function read() {
     const text = () => page.evaluate(() => document.getElementById('card-content').textContent);
     const before = await order(page),
       words = await text();
-    // Back online: the app polls by itself.
+    // Back online: the app polls by itself. Every time is another, and the first card's bus has not departed.
     const n = await page.evaluate(() => {
-      window.__workerControl.turnRound = true;
+      const { routeId, direction, locationId } = document.querySelector('#card-content .bus').dataset;
+      Object.assign(window.__workerControl, { turnRound: true, untimed: { routeId, direction: Number(direction), locationId } });
       dispatchEvent(new Event('online'));
       return window.__workerControl.delivered;
     });
     await page.waitForFunction(d => window.__workerControl.delivered > d, n, { timeout: 45000 });
+    await page.waitForSelector('#card-content .bus:first-child.status');
     await page.waitForTimeout(500);
     assert.notEqual(await text(), words, 'the new times were painted');
     assert.deepEqual(await order(page), before, 'a poll moved cards whose times could be read');

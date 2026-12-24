@@ -44,3 +44,19 @@
   grid-auto-flow: row;
   grid-template-columns: repeat(var(--tab-cols), minmax(0, 1fr));
 }
+/* Cards that hold their places keep three columns when one of them loses its time (features/stop/view): its words wrap in the narrow card,
+   beside the whole route name. */
+.dense .bus:is(.status, .departed) .who {
+  flex: none;
+}
+.dense .bus:is(.status, .departed) .time {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.1;
+  text-align: right;
+}
+.dense .bus.departed .time .next {
+  font-size: 10px;
+  white-space: normal;
+}
