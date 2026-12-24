@@ -19,6 +19,8 @@ export const PAST = {
   bend: 0.2,
   /** Seen there twice, this long apart, and not going back by more than the positions jump. */
   confirmMs: 4_000,
+  /** One position alone counts for something this long. */
+  waitMs: 20_000,
   backM: 15,
 } as const;
 

@@ -435,7 +435,9 @@ export function tripView(
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
   // No arrival time where a bus has an unknown wait, as its option said. Nor once it is boarded: the time still counts the guess.
   const open = unsure(s.itinerary);
-  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : open || s.past ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
+  const unsettled = maybePast(s, ctx.now ?? s.last?.at ?? 0);
+  const arrive =
+    s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : open || s.past || unsettled ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
   const { missed } = ctx;
   const stopNotes = {
@@ -474,7 +476,6 @@ export function tripView(
         : null;
   const { past } = s;
   // Past the stop, there is no more to alert of, and no arrival time holds.
-  const unsettled = maybePast(s);
   const alert = past || unsettled ? null : ctx.alert;
   const overdue = !missed && !ctx.notServed;
   const pill = late
@@ -623,19 +624,20 @@ export function tripView(
                 ? staticStrip(left)
                 : strip(left, s.stage === 'getOff'),
           // Past the stop, the way on is another one.
-          next: past
-            ? null
-            : afterLeg && afterLeg.kind !== 'walk'
-              ? {
-                  kind: 'bus',
-                  label: rideName(index, afterLeg, lang),
-                  ...(nextTrain ? {} : { open: { ...routeOf(afterLeg), occurrence: afterLeg.boarding } }),
-                  ...(nextTrain ? { train: nextTrain } : {}),
-                  ...(nextTrain && train && changeInStation(s.itinerary.legs, leg!, afterLeg) ? { inStation: true } : {}),
-                }
-              : after < 0 && s.itinerary.legs.at(-1)?.kind === 'walk' && s.itinerary.legs.at(-1) !== leg
-                ? { kind: 'walk' }
-                : null,
+          next:
+            past || unsettled
+              ? null
+              : afterLeg && afterLeg.kind !== 'walk'
+                ? {
+                    kind: 'bus',
+                    label: rideName(index, afterLeg, lang),
+                    ...(nextTrain ? {} : { open: { ...routeOf(afterLeg), occurrence: afterLeg.boarding } }),
+                    ...(nextTrain ? { train: nextTrain } : {}),
+                    ...(nextTrain && train && changeInStation(s.itinerary.legs, leg!, afterLeg) ? { inStation: true } : {}),
+                  }
+                : after < 0 && s.itinerary.legs.at(-1)?.kind === 'walk' && s.itinerary.legs.at(-1) !== leg
+                  ? { kind: 'walk' }
+                  : null,
         },
       };
     }

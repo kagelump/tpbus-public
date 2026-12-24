@@ -12,6 +12,7 @@ import {
   armedReady,
   armTrip,
   currentBus,
+  maybePast,
   patternOf,
   remainingLegs,
   tripActivate,
@@ -332,6 +333,37 @@ describe('trip stages', () => {
       };
       const change = { ...off, itinerary: { ...off.itinerary, legs: [bus, second] }, bus: 0 } as unknown as TripState;
       expect(go(change, 1700, 0, 60, { after: 5 * 60_000 }).at(-1)).toMatchObject({ stage: 'wait', bus: 1 });
+    });
+    it('off at the stop, a short walk to where the trip goes, and standing there: off, however short', () => {
+      for (const far of [10, 25, 30, 40, 60]) {
+        const off = go(toStop(), 1500, 0, 5).at(-1)!;
+        const there = go({ ...off, destination: { name: 'D', ...at(1500 + far) } }, 1500, 1.35, far / 1.35, { noise: 0.3 }).at(-1)!;
+        expect(go(there, 1500 + far, 0, 70, { noise: 0.3 }).at(-1)!.stage).toBe('arrived');
+      }
+    });
+    it('in a queue with positions that jump by some metres: still on the bus', () => {
+      let s = go(riding(), 0, 8, 80).at(-1)!;
+      let x = 640,
+        seed = 3;
+      const jump = () => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * 10;
+      const t = s.last!.at;
+      for (let k = 1; k <= 600 && x < 900; k++) {
+        if ((k - 1) % 30 < 5) x += 5;
+        s = tripFix(s, { ...at(x + jump(), jump()), at: t + k * 1000, accuracy: 8 }, NET);
+      }
+      expect(s.stage).toBe('ride');
+    });
+    it('a crawl, then a silence while the bus drives on: the way in it is no walk', () => {
+      const crawl = go(go(riding(), 0, 8, 30).at(-1)!, 240, 1.3, 60).at(-1)!;
+      expect(crawl).toMatchObject({ stage: 'ride', slow: { walked: true } });
+      expect(tripFix(crawl, fix(1100, crawl.last!.at + 120_000), NET)).toMatchObject({ stage: 'getOff', slow: null });
+    });
+    it('one stray position beyond the stop counts for seconds only, and not against a later one', () => {
+      const asleep = go(riding(), 0, 8, 60).at(-1)!;
+      const t = asleep.last!.at + 60_000;
+      const stray = tripFix(asleep, fix(1800, t), NET);
+      expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual([true, false]);
+      expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBe(false);
     });
     it('another bus than the one it was judged by: judged anew', () => {
       const sure = go(toStop(), 1488, 8, 40).at(-1)!;
