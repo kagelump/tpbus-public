@@ -7,6 +7,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { esc } from '../../ui/cards';
 import type { PlanView } from './controller';
 import type { MetroGap } from '../../core/city-gaps';
+import { taipeiClock } from '../../core/intercity-schedule';
 import { unsure } from '../../core/planner/router';
 import {
   clampLeaveAt,
@@ -393,6 +394,20 @@ const metroMayRun = (at: number): boolean => {
   return min >= METRO_DAY_MIN[0] || min < METRO_DAY_MIN[1] - 24 * 60;
 };
 
+/** Above the options: they are the night's last ways there, and when to leave. */
+function lastWayHtml(v: PlanView, lang: Lang): string {
+  if (!v.lastStart) return '';
+  const { at, now } = v.lastStart;
+  const min = (at - taipeiMidnight(at)) / 60_000;
+  const night = min >= 18 * 60 || min < 5 * 60;
+  const head = night
+    ? tr(lang, '這是今晚最後能到的走法', 'Last way there tonight.')
+    : tr(lang, '這是今天最後能到的走法', 'Last way there today.');
+  const clock = taipeiClock(at);
+  const by = now ? tr(lang, '，請現在出發。', ' Leave now.') : tr(lang, `，最晚 ${clock} 出發。`, ` Leave by ${clock}.`);
+  return `<p class="pl-lastway" role="status">${esc(head + by)}</p>`;
+}
+
 /** Above the options: that only buses were looked at, but where one end has a metro the app knows, only which one is missing. */
 const gapText = ({ metro, busOnly }: PlanView['gaps'], lang: Lang): string => {
   if (!metro) return '';
@@ -510,7 +525,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         );
   }
   const gap = gapText(v.gaps, lang);
-  return `${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  return `${lastWayHtml(v, lang)}${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll

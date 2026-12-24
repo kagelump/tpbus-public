@@ -3,7 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { departuresAt, scheduledAt } from '../intercity-schedule';
-import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
+import { LAST_LATE_MS, lastListedAt, NIGHT_GAP_MS } from '../last-bus';
 import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
@@ -103,6 +103,8 @@ export const EARLY_AT_STOP_MS = 3 * 60_000;
 export const CLOSING_S = 15 * 60;
 /** A listed bus overdue by no more than this may still be coming. */
 const LATE_MAX_MIN = 10;
+/** By the published hours, the day's last bus is named from this long before it passes a stop, or from one headway before. */
+const LAST_BUS_NEAR_S = 30 * 60;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
 
@@ -220,6 +222,14 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   // By the published hours, the last bus passes here in this long: no wait runs past it, and the rider is not planned onto one that may
   // have passed already.
   const leftS = first !== null && last !== null && !firstWaitS ? (last - terminal) * 60 : Infinity;
+  // Named near the end of service, like a last train: not on a route that runs all night by its hours (00:01 to 23:59), nor where buses are
+  // known to run on after the published last one.
+  const lastAt =
+    leftS <= Math.max(LAST_BUS_NEAR_S, h ? ((h[0] + h[1]) / 2) * 60 : 0) &&
+    first! + 24 * 60 - last! >= NIGHT_GAP_MS / 60_000 &&
+    !runsLate(`${pattern.routeId}:${pattern.direction}`)
+      ? { lastAt: Math.floor(readyAt / 60_000) * 60_000 + Math.round(leftS / 60) * 60_000 }
+      : {};
   // Not on a route that runs all night by its hours (00:01 to 23:59), nor where buses are known to run on after the published last one.
   const closingAt = Math.floor(readyAt / 60_000) * 60_000 + Math.round(leftS / 60 - fromStartMin) * 60_000;
   const closing =
@@ -235,6 +245,7 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       source: h ? 'headway' : 'unknown',
       ...(h ? { headwayS: ((h[0] + h[1]) / 2) * 60, lastInS: leftS } : { guess: true }),
       ...closing,
+      ...lastAt,
     };
   }
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
@@ -255,6 +266,7 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       guess: true,
       source: 'unknown',
       ...closing,
+      ...lastAt,
     };
   }
   const headwayS = ((h[0] + h[1]) / 2) * 60;
@@ -265,6 +277,7 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
     source: 'headway',
     ...(leftS < headwayS ? { lastInS: leftS } : {}),
     ...closing,
+    ...lastAt,
   };
 };
 
@@ -444,6 +457,18 @@ export function lastDue(pattern: Pattern, pos: number, at: number): { at: number
     if (due <= at) return { at: due, ...last };
   }
   return null;
+}
+
+/**
+ * When the day's last bus is due at a stop (epoch ms), near the end of a route's published hours and up to LAST_LATE_MS after it. Undefined
+ * further off, where departures are listed (their waits say which is the last), and where buses are known to run on after it.
+ */
+export function lastBusNear(pattern: Pattern, pos: number, at: number): number | undefined {
+  if (pattern.rail || pattern.timetable) return undefined;
+  const w = headwayWait(pattern, pos, at, { anyLeft: true });
+  if (w) return w.listed ? undefined : w.lastAt;
+  const due = lastDue(pattern, pos, at);
+  return due?.last && at - due.at <= LAST_LATE_MS ? due.at : undefined;
 }
 
 /**

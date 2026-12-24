@@ -13,7 +13,7 @@ import { etaUnconfirmed } from '../status';
 import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
 import type { RideLeg } from '../planner/router';
-import { EARLY_AT_STOP_MS, headwayWait, lastDue, listedAfter, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
+import { EARLY_AT_STOP_MS, headwayWait, lastBusNear, lastDue, listedAfter, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -75,6 +75,8 @@ export interface BusRow {
   last?: true;
   /** The day's last bus is this far past its time, and nothing says whether it has gone. */
   overdue?: true;
+  /** When the day's last bus is due here (epoch ms), near the end of service, where the time is not known to be that one's. */
+  lastAt?: number;
   /** The one listed after it (epoch ms), where departures are published: for a rider who may miss this one. `last`: the day's last. */
   next?: { at: number; last?: true };
 }
@@ -239,7 +241,14 @@ export function busRows(
       // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
       else if (s >= -GONE_S) {
         const time: BusTime = s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) };
-        rows.push({ row: { ...base, time, ...(a.last ? { last: true as const } : after(now + s * 1000)) }, sort: s });
+        const lastAt = a.last ? undefined : lastBusNear(pat, c.boarding, now);
+        const row: BusRow = {
+          ...base,
+          time,
+          ...(a.last ? { last: true as const } : after(now + s * 1000)),
+          ...(lastAt !== undefined ? { lastAt } : {}),
+        };
+        rows.push({ row, sort: s });
         continue;
       }
     }
@@ -264,8 +273,7 @@ export function busRows(
       continue;
     }
     // None left to come; but the day's last may be late, or be the live one whose times stopped coming.
-    const pushLast = () => {
-      const due = lastDue(pat, c.boarding, now + EARLY_AT_STOP_MS);
+    const pushLast = (due = lastDue(pat, c.boarding, now + EARLY_AT_STOP_MS)) => {
       const word = words?.get(busKey(c));
       if (!due || saidGone(word, due.at)) return;
       const at = Math.max(due.at, live ? clock + a.etaSeconds! * 1000 : 0);
@@ -293,8 +301,16 @@ export function busRows(
       pushLast(); // not running now
       continue;
     }
+    // No sooner one is sure within the usual gap, or nobody knows of one: the last one's time says more than how often they ran.
+    if (w.lastAt !== undefined && (w.lastInS !== undefined || w.guess)) {
+      pushLast({ at: w.lastAt, last: true });
+      continue;
+    }
     if (w.source === 'headway' && w.headwayS) {
-      rows.push({ row: { ...base, time: every(w.headwayS) }, sort: w.waitS });
+      rows.push({
+        row: { ...base, time: every(w.headwayS), ...(w.lastAt !== undefined ? { lastAt: w.lastAt } : {}) },
+        sort: w.waitS,
+      });
     } else rows.push({ row: { ...base, time: { kind: asked === 'read' ? 'none' : 'updating' } }, sort: 1e9 + w.waitS });
   }
   rows.sort((x, y) => x.sort - y.sort);

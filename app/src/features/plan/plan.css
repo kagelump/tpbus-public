@@ -591,6 +591,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   font-size: 13px;
 }
+/* The options are the last ways there tonight, above them. */
+#plan-sheet .pl-lastway {
+  margin: 0;
+  color: #8a5a00;
+  font-size: 15px;
+  font-weight: 700;
+}
 /* A last bus that may have gone already: under its option's rides, and under its step. */
 :is(#plan-sheet, #trip-sheet) .pl-closing {
   color: #8a5a00;
