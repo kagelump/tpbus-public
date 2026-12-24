@@ -1,25 +1,34 @@
-// Which side of the road a boarding stop is, for a line of its own under the stop's name. Not in core/label.ts, which the launch script holds.
-import { englishName, tr, type Lang } from './i18n';
+// Its own file, not core/label.ts: that one is in the start-up script and only the planner and a started trip need this.
+import type { Direction, Id, StaticIndex } from './types';
+import { type Lang, englishName, tr } from './i18n';
 import { COMPASS } from './label';
 import { isPassBy } from './pass-by';
-import type { Id, StaticIndex } from './types';
 
-/** A bus ride as the planner makes it; `boarding` counts every stop of the direction, those it only passes too. */
-interface Ride {
+/** The ride a side is named for: its route, and where it is boarded. */
+export interface SideRide {
   routeId: Id;
-  direction: 0 | 1;
+  direction: Direction;
+  /** The boarding's place in the route's sequence: which visit, when the route comes by the stop twice. */
   boarding: number;
   from: { locationId: Id };
 }
 
-/** 「往東 · 下一站 仁愛大安路口」 / "Eastbound · next stop Ren'ai Da'an": the ride's own next stop; empty when there is none. */
-export function sideText(index: Partial<StaticIndex>, ride: Ride, lang: Lang): string {
-  const stops = index.sequences?.[`${ride.routeId}:${ride.direction}`]?.filter(s => !!s),
-    next = stops?.find((s, i) => i > ride.boarding && !isPassBy(s));
+const short = (name: string): string => name.replace(/\(.*?\)/g, '').trim();
+
+/**
+ * The side of the road a bus is boarded on, in words: the way its buses go and this bus's own next stop. (The stop page names the next
+ * stop of most of a side's buses, which need not be this one's.) '' when it has none.
+ */
+export function sideText(index: Partial<StaticIndex>, ride: SideRide, lang: Lang): string {
+  const seq = index.sequences?.[`${ride.routeId}:${ride.direction}`] ?? [];
+  let at = -1;
+  seq.forEach((v, i) => {
+    if (v.locationId === ride.from.locationId && (at < 0 || Math.abs(i - ride.boarding) < Math.abs(at - ride.boarding))) at = i;
+  });
+  const next = at < 0 ? undefined : seq.find((v, i) => i > at && !isPassBy(v));
   if (!next) return '';
-  const zh = next.name,
-    en = englishName(next.nameEn ?? (next.locationId ? index.locations?.[next.locationId]?.nameEn : undefined));
-  const name = ((lang === 'en' && en) || zh).replace(/\(.*?\)/g, '').trim() || zh;
+  const en = lang === 'en' ? englishName(next.nameEn ?? (next.locationId ? index.locations?.[next.locationId]?.nameEn : undefined)) : null;
+  const name = short(en || next.name) || next.name;
   const way = COMPASS[index.locations?.[ride.from.locationId]?.bearing ?? ''];
   return way ? tr(lang, `往${way[0]} · 下一站 ${name}`, `${way[1]} · next stop ${name}`) : tr(lang, `下一站 ${name}`, `Next stop ${name}`);
 }

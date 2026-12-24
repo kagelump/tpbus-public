@@ -8,7 +8,7 @@ import type { StaticIndex } from '../../core/types';
 import type { SemanticHighlight } from '../../renderer-api';
 import type { PlanController, PlanTrip, PlanView } from './controller';
 import { endMarks, farYouEnd, optionLines, optionMarks, optionShape } from './model';
-import { stationEnd } from '../../core/planner/router';
+import { tripEnd } from '../../core/planner/poles';
 import type { PlanSheetView } from './view';
 import type { TripController } from '../trip/controller';
 import type { TripView } from '../trip/model';
@@ -145,7 +145,7 @@ export class PlanScreen {
     this.showing = 'trip';
     const to = v.trip.to;
     const place = to?.kind === 'place' && to.poiId ? { place: true } : {}; // not an address: its point is the door
-    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...stationEnd(to), ...place }, it, {
+    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...tripEnd(d.index(), to), ...place }, it, {
       steps: (itinerary, lang, fromYou) => d.controller.stepsOf(itinerary, lang, this.tripPlan(started.plan), fromYou),
       ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
     });

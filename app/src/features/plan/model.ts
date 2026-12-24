@@ -15,6 +15,7 @@ import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '..
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import { metroSearchKey } from '../../core/metro-station';
+import { sideText } from '../../core/side-text';
 import { passBysBetween } from '../../core/pass-by';
 import type { PlanEndpoint } from '../../core/navigation';
 import { PLAN_WALK_COLOR, type LonLat, type SemanticHighlight } from '../../renderer-api';
@@ -81,6 +82,8 @@ export interface OptionRow {
   label: OptionLabel | null;
   /** "最快" / "Fastest"; empty without a label. */
   labelText: string;
+  /** The first of several options: the one to take (`bestFirst`), 「建議」 / "Best", beside its label. */
+  best?: true;
   /** Whole minutes door to door (at least 1). */
   minutes: number;
   /** "約 37 分" / "About 37 min". */
@@ -103,6 +106,10 @@ const minutesOf = (s: number) => Math.max(1, Math.round(s / 60));
 /** Two options within this many seconds of each other are near-duplicates when the later one changes no less and walks barely more. */
 export const SIMILAR_S = 5 * 60;
 const SIMILAR_WALK_M = 200;
+/** This much less walking (seconds) is worth arriving up to SIMILAR_S later. */
+const BEST_WALK_GAIN_S = 5 * 60;
+/** Walks this close (seconds) are the same walk. */
+const SAME_WALK_S = 60;
 /** At most this many options are shown. */
 export const MAX_OPTIONS = 3;
 
@@ -364,10 +371,11 @@ export function presentPlan(
   lang: Lang,
   showAll = false,
   fareOf: FareOf = () => null,
-  /** An option to show whatever is like it or sooner (the walk of a very short trip). */
+  /** The walk of a very short trip: shown whatever is like it, with only what arrives before it. */
   always?: Itinerary,
 ): PresentedPlan {
-  const all = plan.itineraries;
+  const beatsIt = (it: Itinerary) => !always || it === always || it.arriveAt < always.arriveAt;
+  const all = plan.itineraries.filter(beatsIt);
   // Keep the better of two near-duplicates: fewer changes, then fewer guessed waits, then sooner.
   const byQuality = [...all].sort(
     (a, b) => a.transfers - b.transfers || guesses(a) - guesses(b) || a.arriveAt - b.arriveAt || walkM(a) - walkM(b),
@@ -380,7 +388,9 @@ export function presentPlan(
         Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 &&
         k.transfers <= it.transfers &&
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
-        !(allRail(it) && !allRail(k)),
+        !(allRail(it) && !allRail(k)) &&
+        // Nor one they can catch behind one they may miss.
+        !(mayMiss(k) && !mayMiss(it)),
     );
     if (!similar || showAll || it === always) kept.push(it);
   }
@@ -388,23 +398,29 @@ export function presentPlan(
   kept.sort((a, b) =>
     Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b) ? guesses(a) - guesses(b) : a.arriveAt - b.arriveAt,
   );
+  const soonest = Math.min(...all.map(it => it.arriveAt));
+  bestFirst(kept, soonest);
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
   // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
   const train = kept.find(allRail);
   if (train && !shown.some(allRail) && shown.length && train.arriveAt - Math.min(...shown.map(it => it.arriveAt)) <= RAIL_KEEP_S * 1000) {
     let i = shown.length - 1;
-    while (i >= 0 && shown[i]!.transfers < train.transfers) i--;
-    // The train comes after every shown option in the sort, so it goes last.
-    if (i >= 0) {
+    while (i > 0 && shown[i]!.transfers < train.transfers) i--;
+    // The train comes after every shown option in the sort, so it goes last. The first option keeps its place.
+    if (i > 0) {
       shown.splice(i, 1);
       shown.push(train);
     }
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
-  const leaving = plan.leaving;
-  const labels = optionLabels(shown, Math.min(...all.map(it => it.arriveAt)), leaving);
-  const options = shown.map((it, i) => ({ row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it)), itinerary: it }));
+  const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
+  const labels = optionLabels(shown, soonest, leaving);
+  const several = shown.length > 1 || !!leaving;
+  const options = shown.map((it, i) => ({
+    row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0),
+    itinerary: it,
+  }));
   // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
   if (leaving) {
     const row = optionRow(leaving, index, lang, null, fareOf(leaving));
@@ -414,6 +430,34 @@ export function presentPlan(
     options,
     hidden: all.length - shown.length,
   };
+}
+
+/** The rider may miss its first bus. */
+const mayMiss = (it: Itinerary): boolean => {
+  const first = busesOf(it)[0];
+  return first?.kind === 'bus' && !!first.tight;
+};
+
+/**
+ * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the `soonest` (shown or
+ * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. Never
+ * one that rests on more guessed waits than the first. When the rider may miss the first one's bus, the choice is among those they can
+ * catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order.
+ */
+function bestFirst(sorted: Itinerary[], soonest: number): void {
+  const top = sorted[0];
+  if (!top) return;
+  const near = sorted.filter(it => it === top || (it.arriveAt - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
+  const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
+  const pool = sure.length ? sure : near;
+  const first = pool[0]!;
+  const least = Math.min(...pool.map(it => it.walkS));
+  const walkS = first.walkS - least >= BEST_WALK_GAIN_S ? least : first.walkS;
+  const best = pool
+    .filter(it => it.walkS <= walkS + SAME_WALK_S)
+    .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || a.arriveAt - b.arriveAt)[0]!;
+  sorted.splice(sorted.indexOf(best), 1);
+  sorted.unshift(best);
 }
 
 /**
@@ -452,11 +496,16 @@ export function optionRow(
   lang: Lang,
   label: OptionLabel | null = null,
   fare: FareQuote | null = null,
+  best = false,
 ): OptionRow {
   const minutes = minutesOf((it.arriveAt - it.departAt) / 1000);
   const buses = busesOf(it);
-  // A listed bus they may miss is praised for nothing: the card says so where the label goes (view.ts optionHtml).
-  if (buses[0]?.kind === 'bus' && buses[0].tight && buses[0].wait === 'timetable') label = null;
+  // "Best" beside "might miss it" would contradict itself. A listed bus they may miss takes no label at all: the card says so in its
+  // place (view.ts optionHtml).
+  if (mayMiss(it)) {
+    best = false;
+    if (buses[0]!.wait === 'timetable') label = null;
+  }
   const seq: SeqItem[] = [];
   const spoken: string[] = [];
   let ri = 0;
@@ -481,6 +530,7 @@ export function optionRow(
   });
   const fareWords = fareRowText(fare, lang);
   const aria = [
+    best ? tr(lang, '建議', 'Best') : '',
     label ? tr(lang, ...LABEL_TEXT[label]) : '',
     tr(lang, `約 ${minutes} 分`, `about ${minutes} min`),
     tr(lang, `${taipeiClock(it.arriveAt)} 到`, `arrive ${taipeiClock(it.arriveAt)}`),
@@ -493,6 +543,7 @@ export function optionRow(
     key: it.legs.map(legKey).join('|'),
     label,
     labelText: label ? tr(lang, ...LABEL_TEXT[label]) : '',
+    ...(best ? { best: true as const } : {}),
     minutes,
     durationText: tr(lang, `約 ${minutes} 分`, `About ${minutes} min`),
     arriveText: tr(lang, `${taipeiClock(it.arriveAt)} 到`, `Arrive ${taipeiClock(it.arriveAt)}`),
@@ -546,12 +597,16 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
   }
 }
 
+/** The adult card fare, and that other tickets (senior, student, single) cost something else. */
+const farePaidBy = (price: string, lang: Lang) =>
+  tr(lang, `$${price} · 全票・電子票證 · 其他票種票價不同`, `NT$${price} · adult, card · other tickets differ`);
+
 /** The timeline's fare line: the fare, or the known part of it and how many rides have no known fare. */
 export function fareSummaryText(q: FareQuote, lang: Lang): string {
   if (q.kind === 'unknown') return tr(lang, '車資未知', 'Fare unknown');
   let base: string;
-  if (q.kind === 'known') base = tr(lang, `$${q.total} · 全票・電子票證`, `NT$${q.total} · adult, card`);
-  else if (q.kind === 'range') base = tr(lang, `$${q.min}–${q.max} · 全票・電子票證`, `NT$${q.min}–${q.max} · adult, card`);
+  if (q.kind === 'known') base = farePaidBy(`${q.total}`, lang);
+  else if (q.kind === 'range') base = farePaidBy(`${q.min}–${q.max}`, lang);
   else {
     const n = q.unknownRides;
     const rides = n === 1 ? 'ride' : 'rides';
@@ -616,6 +671,10 @@ export type PlanStep =
       boarding: number;
       fromLocationId: string;
       fromStopName: string;
+      /** Which side of the road a bus is boarded on, as the stop page tells its sides apart: "往東 · 下一站 仁愛大安路口". */
+      side?: string;
+      /** The trip's first train: "捷運" / "MRT" stands before its line's disc. */
+      firstTrain?: true;
       /** The station exit to go in by (a train boarded from the street). */
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
@@ -641,13 +700,13 @@ export interface StepNames {
   /** The start is the rider's live location (its walk hands no start to the maps app). */
   originYou: boolean;
   destination: string;
-  /** The destination is an MRT station (a station end): a trip that ends on the train gets off there, one row for both. */
-  destinationStation?: boolean;
+  /** The destination is an MRT station or a bus stop itself: a trip whose last ride ends there gets off there, one row for both. */
+  destinationStop?: boolean;
 }
 
 export function optionSteps(
   it: Itinerary,
-  index: Pick<StaticIndex, 'routes' | 'locations'> & Partial<Pick<StaticIndex, 'sequences'>>,
+  index: Pick<StaticIndex, 'routes' | 'locations'> & Partial<Pick<StaticIndex, 'sequences' | 'visitsByLocation'>>,
   lang: Lang,
   names: StepNames,
 ): PlanStep[] {
@@ -685,6 +744,7 @@ export function optionSteps(
   });
   let bi = 0;
   let lastRide: RideLeg | null = null;
+  const firstTrain = it.legs.find(l => l.kind === 'rail');
   let lastColour: string | undefined;
   const alightStep = (r: RideLeg): PlanStep => {
     const name = withBuilding(endStopName(index, r.to, lang), r.to.locationId, lang);
@@ -743,6 +803,8 @@ export function optionSteps(
     const far = l.kind === 'rail' && !names.originYou ? l.notCounted : undefined;
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
+    // Not at a change at one pole: the rider is standing at it.
+    const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',
       ride,
@@ -753,12 +815,15 @@ export function optionSteps(
       boarding: l.boarding,
       fromLocationId: l.from.locationId,
       fromStopName: board,
+      ...(side ? { side } : {}),
+      ...(l === firstTrain ? { firstTrain: true as const } : {}),
       ...(fromExit ? { fromExit } : {}),
       ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +
         rideSpoken(ride, lang) +
         tr(lang, `，在 ${board} 上車`, `, board at ${board}`) +
+        (side ? tr(lang, `，${side.replace(' · ', '，')}`, `, ${side}`) : '') +
         exitWords(fromExit, lang) +
         (far
           ? tr(
@@ -779,7 +844,7 @@ export function optionSteps(
   const key = metroSearchKey(names.destination);
   const own = last?.kind !== 'walk' ? last?.to.station : undefined;
   const sameName = !own || [own.zh, own.en].some(n => metroSearchKey(n) === key);
-  if (last && last.kind !== 'walk' && names.destinationStation && sameName) {
+  if (last && last.kind !== 'walk' && names.destinationStop && sameName) {
     const name = withBuilding(names.destination, last.to.locationId, lang);
     out.push({
       kind: 'place',

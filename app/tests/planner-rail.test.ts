@@ -245,7 +245,7 @@ describe('a trip end at a station', () => {
     expect(lastRail(it0.legs)).toBe(true);
     expect(rails(it0.legs)[0]!.to.station?.zh).toBe('R5');
     // One row for getting off and arriving.
-    const names = { origin: '起點', originYou: false, destination: 'R5站', destinationStation: true };
+    const names = { origin: '起點', originYou: false, destination: 'R5站', destinationStop: true };
     const steps = optionSteps(it0, INDEX, 'zh-Hant', names);
     expect(steps.filter(s => s.kind === 'place' && s.role !== 'origin')).toEqual([
       expect.objectContaining({
@@ -352,7 +352,7 @@ describe('a trip end at a station', () => {
     const to = { lat: s('BL08').lat, lon: s('BL08').lon, station: 'BL08', anyPlatform: true };
     const steps = (from: string) => {
       const it0 = plan(net, { from: { lat: s(from).lat, lon: s(from).lon, station: from }, to, departAt: WED_10 }).itineraries[0]!;
-      const names = { origin: '', originYou: false, destination: '捷運新埔站', destinationStation: true };
+      const names = { origin: '', originYou: false, destination: '捷運新埔站', destinationStop: true };
       return optionSteps(it0, INDEX, 'zh-Hant', names).flatMap(x => (x.kind === 'place' && x.role !== 'origin' ? [x.name] : []));
     };
     expect(steps('Y12')).toEqual(['新埔民生', '捷運新埔站']);
