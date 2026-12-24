@@ -336,30 +336,25 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   fill: currentColor;
   flex: none;
 }
-/* Open in Maps: a round icon on a walk row (44 px hit area); the walk-only trip's primary button keeps its words. */
+/* Open in Maps: words on a walk row (44 px hit area), which leave the app; the walk-only trip's is the primary button. */
 :is(#plan-sheet, #trip-sheet) .pl-maps {
   margin-left: auto;
-  width: 44px;
-  height: 44px;
+  min-height: 44px;
+  padding-left: 12px;
   display: inline-grid;
   place-items: center;
-  border-radius: 50%;
   color: #146d50;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: right;
   text-decoration: none;
-}
-:is(#plan-sheet, #trip-sheet) .pl-maps .pl-ic {
-  width: 36px;
-  height: 36px;
-  padding: 8px;
-  box-sizing: border-box;
-  border-radius: 50%;
-  background: rgba(20, 109, 80, 0.12);
 }
 :is(#plan-sheet, #trip-sheet) .pl-maps.is-primary {
   margin: 0;
+  padding: 0;
   width: 100%;
-  height: auto;
   min-height: 48px;
+  font-size: inherit;
   border-radius: 12px;
   background: #146d50;
   color: #fff;
@@ -442,8 +437,15 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   background: #fdeccf;
   color: #8a4b00;
 }
-:is(#plan-sheet, #trip-sheet) .pl-top .pl-label {
+:is(#plan-sheet, #trip-sheet) .pl-label.is-best {
+  background: #146d50;
+  color: #fff;
+}
+:is(#plan-sheet, #trip-sheet) .pl-labels {
   margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 :is(#plan-sheet, #trip-sheet) .pl-seq {
   display: flex;
@@ -460,6 +462,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  white-space: nowrap;
   color: var(--muted, #5b6670);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -476,7 +479,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   min-width: 0;
   max-width: 100%;
 }
-/* A route name too long for the line is shortened; the "+n" and the time beside it stay whole. */
+/* A route name too long for the line is shortened; the time beside it stays whole. */
 :is(#plan-sheet, #trip-sheet) .pl-rp .pl-rchip {
   flex: 0 1 auto;
   min-width: 0;
@@ -486,7 +489,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   overflow: hidden;
   text-overflow: ellipsis;
 }
-:is(#plan-sheet, #trip-sheet) .pl-rp :is(.pl-rseg.is-more, .pl-rwhen) {
+:is(#plan-sheet, #trip-sheet) .pl-rp .pl-rwhen {
   flex: none;
 }
 :is(#plan-sheet, #trip-sheet) .pl-rp.is-live {
@@ -559,8 +562,44 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 :is(#plan-sheet, #trip-sheet) .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
 }
-:is(#plan-sheet, #trip-sheet) .pl-rseg.is-more {
-  background: rgba(255, 255, 255, 0.18);
+/* The other buses that do the ride, in words: on an option's card, and under a ride's step, where a tap names them. */
+:is(#plan-sheet, #trip-sheet) .pl-others {
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+:is(#plan-sheet, #trip-sheet) details.pl-others {
+  margin-top: -6px;
+  margin-left: 9px;
+  padding-left: 19px;
+  border-left: 3px solid var(--pl-c);
+}
+:is(#plan-sheet, #trip-sheet) .pl-others summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: #146d50;
+  font-weight: 600;
+  list-style: none;
+}
+:is(#plan-sheet, #trip-sheet) .pl-others summary::-webkit-details-marker {
+  display: none;
+}
+:is(#plan-sheet, #trip-sheet) .pl-others summary::after {
+  content: '▾';
+  margin-left: 4px;
+}
+:is(#plan-sheet, #trip-sheet) .pl-others p {
+  margin: 0;
+  padding-bottom: 8px;
+}
+/* Which side of the road, under the boarding stop's name. */
+:is(#plan-sheet, #trip-sheet) .pl-side {
+  margin-top: -2px;
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
+:is(#plan-sheet, #trip-sheet) .pl-mrt {
+  font-size: 14px;
 }
 /* WHEN: live (dot, bold green number) and estimate (grey, ↻, 每) share nothing. */
 :is(#plan-sheet, #trip-sheet) .pl-rwhen {
@@ -709,7 +748,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   max-width: 100%;
 }
 /* The steps are where a name shortened above can be read whole: one longer than the line goes on below. */
-:is(#plan-sheet, #trip-sheet) .pl-rline .pl-rseg:not(.is-more) {
+:is(#plan-sheet, #trip-sheet) .pl-rline .pl-rseg {
   min-width: 0;
   white-space: normal;
 }

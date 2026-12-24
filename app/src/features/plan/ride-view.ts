@@ -22,10 +22,6 @@ export const ICON = {
     'is-run',
   ),
   every: svg('M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z', 'is-every'),
-  turn: svg(
-    'M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z',
-    'is-turn',
-  ),
   play: svg('M8 5v14l11-7z', 'is-play'),
 };
 
@@ -70,21 +66,29 @@ export function whenHtml(w: RideWhen, lang: Lang, size: 'compact' | 'row'): stri
   }
 }
 
-/** WHO: one chip, the planned route first, interchangeable routes as segments, then "+n". */
+/**
+ * How many more buses do the ride than the `shown` ones on its chip, in words: "或另外 2 條路線". '' when there are none. A bare "+2" said
+ * nothing to riders.
+ */
+export function othersText(r: Ride, shown: number, lang: Lang): string {
+  const n = r.rail ? 0 : r.routes.length - shown;
+  return n > 0 ? tr(lang, `或另外 ${n} 條路線`, `or ${n} other ${n === 1 ? 'route' : 'routes'}`) : '';
+}
+
+/** WHO: one chip, the planned route first, interchangeable routes as segments, `max` at most (othersText says how many more). */
 export function routeChipHtml(r: Ride, max: number): string {
   // A train: a round disc in the line's official colour (MRT design §4), so shape tells train from bus.
   if (r.rail)
     return `<span class="pl-rchip is-rail${r.rail.pale ? ' is-pale' : ''}" style="--pl-c:${esc(r.rail.colour || '#183d33')}"><span class="pl-rseg">${esc(
       r.routes[0] ?? '',
     )}</span></span>`;
-  const shown = r.routes.slice(0, max);
-  const more = r.routes.length - shown.length;
-  return `<span class="pl-rchip" style="--pl-c:${paletteColor(r.colorIndex)}">${shown
+  return `<span class="pl-rchip" style="--pl-c:${paletteColor(r.colorIndex)}">${r.routes
+    .slice(0, max)
     .map(n => `<span class="pl-rseg">${esc(n)}</span>`)
-    .join('')}${more > 0 ? `<span class="pl-rseg is-more">+${more}</span>` : ''}</span>`;
+    .join('')}</span>`;
 }
 
-/** The ride at compact size (an option row, the Start button): one route and "+n", and WHEN, as one unit. */
+/** The ride at compact size (an option row, the Start button): one route and WHEN, as one unit. */
 export function rideCompactHtml(r: Ride, lang: Lang): string {
   // An unknown wait has no compact form: the route chip stands alone.
   const w = r.when;
