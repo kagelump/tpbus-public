@@ -135,7 +135,7 @@ export const nearestShown = (
   detail: RouteDetail,
   direction: Direction,
   near: Point | null | undefined,
-  fix: (Point & { accuracy?: number }) | null,
+  fix: (Point & { accuracy?: number | null }) | null,
 ): number | null =>
   near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) - (fix.accuracy ?? 0) > NEAREST_LEFT_M
     ? null
