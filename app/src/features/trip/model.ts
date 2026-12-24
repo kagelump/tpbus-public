@@ -735,9 +735,9 @@ const WALK_BACK_MAX_MIN = 20;
 function maybeWords(stop: string, end: boolean, lang: Lang): { title: string; past: { note: string; short: string; news: string } } {
   const title = tr(lang, '可能已過站', 'You may have passed your stop');
   const note = end
-    ? tr(lang, `若已過「${stop}」，請儘快下車。`, `If ${stop} has gone by, get off as soon as you can.`)
-    : tr(lang, `若已過「${stop}」，請在下一站下車。`, `If ${stop} has gone by, get off at the next stop.`);
-  return { title, past: { note, short: title, news: note } };
+    ? tr(lang, `請在「${stop}」下車；若已過站，請儘快下車。`, `Get off at ${stop}, or as soon as you can if it has gone by.`)
+    : tr(lang, `請在「${stop}」下車；若已過站，請在下一站下車。`, `Get off at ${stop}, or at the next stop if it has gone by.`);
+  return { title, past: { note, short: tr(lang, '可能已過站', 'May have passed your stop'), news: note } };
 }
 /** Past the get-off stop: for sure on the bus still, or on it or on foot. */
 function pastWords(

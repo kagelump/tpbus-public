@@ -242,7 +242,7 @@ html[data-text='xl'] #trip-sheet .tp-ridehead:has(+ .tp-title.is-past) {
 }
 /* Nor to the size of the words, which are large as they are: the stop's name shows, and the way back needs no scrolling. */
 html[data-text='xl'] #trip-sheet .tp-title.is-past {
-  font-size: 18px;
+  font-size: max(18px, calc(30px / var(--text-scale)));
   line-height: 1.1;
   -webkit-line-clamp: 3;
 }
