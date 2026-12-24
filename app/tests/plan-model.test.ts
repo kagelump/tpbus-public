@@ -462,6 +462,7 @@ describe('optionRow', () => {
         expect([p[0]!.row.best, p[0]!.row.label]).toEqual([true, 'fastest']);
       }
     });
+    const tight = (it: Itinerary): Itinerary => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) });
     it('leaves a place in the list to the easiest one, in the order of time, with the labels it earns', () => {
       const soon = far(at(40, 22, change()), 1400);
       const next = far(at(47, 10, change()), 700);
@@ -471,13 +472,16 @@ describe('optionRow', () => {
       expect(p.options.map(o => [Math.round((o.itinerary.arriveAt - T0) / 60_000), o.row.label])).toEqual([
         [40, 'fastest'],
         [47, null],
-        [78, 'direct'],
+        [78, 'leastWalking'], // that it is direct shows on the card
       ]);
       expect(p.hidden).toBe(1);
       const last = (it: Itinerary) => shown(soon, next, direct, it).at(-1)!.itinerary;
       expect(last(easy(86))).toBe(direct); // over 45 minutes later than the soonest
       expect(last(easy(78, 6))).toBe(direct); // four minutes less on foot than the one with 10
       expect(last(easy(78, 2, change()))).toBe(direct); // a change more than the direct one
+      // Soonest of those with about the least walking, and one they can catch before one they may miss.
+      expect(shown(soon, next, direct, easy(80, 2.5), easy(62, 3)).at(-1)!.itinerary.walkS).toBe(180);
+      expect(shown(soon, next, direct, tight(easy(60)), easy(78)).at(-1)!.itinerary).toEqual(easy(78));
     });
     it('has more changes than another only when each saves five minutes, sooner and on foot together', () => {
       const direct = far(at(42, 22, trip('live')), 1400);
@@ -521,10 +525,9 @@ describe('optionRow', () => {
       expect(shown(fast, bus({ tight: true }))[0]!.itinerary).toBe(fast);
       expect(shown(fast, bus({}))[0]!.itinerary).not.toBe(fast);
     });
-    const tight = (it: Itinerary): Itinerary => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) });
     it('is one the rider can catch, before a bus they may miss, unless it walks much further', () => {
-      const run = far(tight(at(42, 9, trip('live'))), 700);
-      const safe = far(at(43, 10, change()), 100);
+      const run = far(tight(at(42, 10, trip('live'))), 700);
+      const safe = far(at(43, 9, change()), 100);
       const p = shown(run, safe);
       expect(p.map(o => [o.itinerary, o.row.best, o.row.label])).toEqual([
         [safe, true, 'leastWalking'],

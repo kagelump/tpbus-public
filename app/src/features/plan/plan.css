@@ -254,6 +254,13 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   font-size: 16px;
 }
+/* The options of the old time, while another is being set. */
+:is(#plan-sheet, #trip-sheet) .pl-stale {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.5;
+}
 :is(#plan-sheet, #trip-sheet) .pl-time-done {
   width: 100%;
   min-height: 52px;
