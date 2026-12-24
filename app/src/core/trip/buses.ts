@@ -3,14 +3,15 @@
 // so the rider takes whichever comes first and the app follows (core/trip/boarding). Pure.
 //
 // Honesty (AGENTS.md): a time is a live number only when the city feed's row is fresh and confirmed; a bus at the stop reads 進站;
-// without a live row the time is the next listed departure (with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes none has no time at
-// all, and late at night, with no live row either, no row (timing.ts).
+// without a live row the time is the next listed departure (from the city's list, or the published timetable of a coach or another city's
+// bus, with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes neither reads 無資料, and late
+// at night, with no live row either, has no row (timing.ts).
 import { FRESHNESS } from '../freshness';
 import { PAST_CLOCK_MS } from '../intercity-arrivals';
 import { etaUnconfirmed } from '../status';
 import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
-import { headwayWait, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
+import { EARLY_AT_STOP_MS, headwayWait, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -72,6 +73,8 @@ export interface BusRow {
   last?: true;
 }
 
+export const busKey = (r: { routeId: Id; direction: Direction }): string => `${r.routeId}:${r.direction}`;
+
 /** A live ETA at or under this reads 進站 (the bus is pulling in). */
 export const ARRIVING_S = 60;
 /** A live time this long past its bus is no time any more. */
@@ -113,6 +116,7 @@ export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[],
  * The rows for a stop: candidates with their times, soonest first (at the stop, then by live minutes, listed times and
  * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
  * A live number that has grown old says so, while its bus can still be on its way. `asked`: whether a better answer is to come.
+ * `came`: when a bus of a route (`busKey`) was last seen pulling in: the timetable does not list that one again.
  */
 export function busRows(
   net: TransitNetwork,
@@ -120,6 +124,7 @@ export function busRows(
   arrivals: readonly LiveArrival[],
   now: number,
   asked: Asked = 'read',
+  came?: ReadonlyMap<string, number>,
 ): BusRow[] {
   const byKey = new Map<string, LiveArrival>();
   for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
@@ -150,7 +155,8 @@ export function busRows(
     }
     // Not on its way yet, but its live site lists when it comes; often some minutes late, and then not above a bus on its way.
     const listed = a && siteDeparture(a);
-    if (listed && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
+    const cameAt = came?.get(busKey(c)) ?? -Infinity;
+    if (listed && listed > cameAt + EARLY_AT_STOP_MS && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
       const row: BusRow = { ...base, time: { kind: 'listed', at: listed }, ...(a.last ? { last: true as const } : {}) };
       rows.push({ row, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
@@ -160,7 +166,7 @@ export function busRows(
       continue;
     }
     const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });
-    const next = listedNext(pat, c.boarding, now);
+    const next = listedNext(pat, c.boarding, now, cameAt);
     if (next === null) continue; // none left today
     if (next) {
       const time: BusTime = 'at' in next ? { kind: 'listed', at: next.at } : every(next.everyS);

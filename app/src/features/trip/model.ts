@@ -29,7 +29,7 @@ export interface RowView {
   tight?: true;
   /** The day's last bus (core/last-bus). */
   last?: true;
-  /** "6 分", "進站", "每 12 分", "" (nothing known). */
+  /** "6 分", "進站", "每 12 分", "無資料" (nothing known). */
   timeText: string;
   /** Spoken: "信義幹線, 6 分鐘後到站". */
   label: string;
@@ -245,7 +245,7 @@ export function timeText(t: BusTime, lang: Lang): string {
     case 'every':
       return tr(lang, `每 ${t.min} 分`, `every ${t.min} min`);
     case 'none':
-      return '';
+      return tr(lang, '無資料', 'No data');
   }
 }
 
