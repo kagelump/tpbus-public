@@ -6,6 +6,7 @@ import type { TripState } from '../src/core/trip/trip';
 import type { Itinerary } from '../src/core/planner/router';
 import type { TransitNetwork } from '../src/core/planner/network';
 import type { StaticIndex } from '../src/core/types';
+import type { RideLeft } from '../src/core/trip/ride-left';
 import { WalkNow } from '../src/core/trip/walk-now';
 import { distanceText, tripView, type TripView } from '../src/features/trip/model';
 import { TripSheetView, tripAwayHtml, tripPillHtml, tripSheetHtml } from '../src/features/trip/view';
@@ -77,6 +78,8 @@ const ROWS: BusRow[] = [
   { routeId: 'tpe:R2', direction: 1, boarding: 0, alighting: 5, time: { kind: 'none' } },
 ];
 
+const unknownBus = { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null };
+
 describe('tripView', () => {
   it('names no arrival time while a bus still to board has an unknown wait', () => {
     const itinerary: Itinerary = { ...IT, legs: IT.legs.map(l => (l.kind === 'bus' ? { ...l, guess: true as const } : l)) };
@@ -101,7 +104,7 @@ describe('tripView', () => {
     ]);
   });
 
-  it('riding: stops left, get-off stop and the hint that a walk follows; no count before the bus is known', () => {
+  it('riding: stops left, get-off stop and the hint that a walk follows; before the bus is known, its route only where it is surely the one waited for', () => {
     const riding: TripState = {
       ...base,
       stage: 'ride',
@@ -111,14 +114,52 @@ describe('tripView', () => {
     const v = tripView(riding, [], INDEX, 'en');
     if (v.now.kind !== 'ride') throw new Error(v.now.kind);
     expect([v.now.badge?.label, v.now.stops, v.now.getOff, v.now.next]).toEqual(['信義幹線', '2 stops', '信義敦化路口', { kind: 'walk' }]);
-    const unknown = tripView(
-      { ...riding, onBus: { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null } },
-      [],
-      INDEX,
-      'en',
-    );
+    const unknown = tripView({ ...riding, onBus: unknownBus }, [], INDEX, 'en');
     if (unknown.now.kind !== 'ride') throw new Error(unknown.now.kind);
     expect([unknown.now.badge, unknown.now.stops, unknown.now.strip]).toEqual([null, null, []]);
+    const { now: awaited } = tripView({ ...riding, onBus: unknownBus }, [], INDEX, 'en', { awaited: true });
+    expect(awaited).toMatchObject({ kind: 'ride', badge: { label: '信義幹線' } });
+  });
+
+  it('the trip’s own bus is always listed, first among equal times', () => {
+    const row = (routeId: string, min: number): BusRow => ({ ...ROWS[1]!, routeId, time: { kind: 'live', min } });
+    const listed = (rows: BusRow[]) => {
+      const { now } = tripView(base, rows, INDEX, 'en');
+      return now.kind === 'wait' ? now.rows.map(r => `${r.badge.main ? 'own' : ''} ${r.timeText}`.trim()) : [];
+    };
+    const others = [row('tpe:R2', 5), row('tpe:R2', 5), row('tpe:R2', 5)];
+    expect(listed([...others, row('tpe:R1', 5)])).toEqual(['own 5 min', '5 min', '5 min']);
+    expect(listed([...others, row('tpe:R1', 9)])).toEqual(['5 min', '5 min', 'own 9 min']);
+  });
+
+  it('riding: what is left by the clock is marked so, and stops left out of the strip show', () => {
+    const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+    const riding: TripState = { ...base, stage: 'ride', onBus, reached: 2 };
+    const now = (left: RideLeft, lang: 'en' | 'zh-Hant') => {
+      const { now } = tripView(riding, [], INDEX, lang, { left });
+      if (now.kind !== 'ride') throw new Error(now.kind);
+      return [now.stops, now.minutes, now.strip.join(' ')];
+    };
+    const seen = { stops: 6, stopsAbout: false, minutes: 11, minutesAbout: false };
+    expect(now(seen, 'en')).toEqual(['6 stops', '11 min', 'here ahead more ahead getOff']);
+    const guess = { stops: 9, stopsAbout: true, minutes: 14, minutesAbout: true };
+    expect(now(guess, 'zh-Hant')).toEqual(['約 9 站', '約 14 分', 'ahead ahead more ahead getOff']);
+    expect(now({ ...guess, stops: 1 }, 'en')).toEqual(['~1 stop', '~14 min', '']);
+    expect(tripSheetHtml(tripView(riding, [], INDEX, 'en', { left: seen }), 'en')).toContain('<li class="is-more"></li>');
+  });
+
+  it('an old time says its age, one on its way that it is, and a bus that left without the rider is named', () => {
+    const rows: BusRow[] = [
+      { ...ROWS[0]!, time: { kind: 'old', min: 15, ageMin: 5 } },
+      { ...ROWS[1]!, time: { kind: 'updating' } },
+    ];
+    const html = (lang: 'en' | 'zh-Hant') =>
+      tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound · next stop B' }), lang);
+    const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+    expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
+    expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
+    expect(html('en')).not.toContain('tp-live');
+    expect(html('en')).toContain('aria-label="信義幹線, in 15 min as of 5 min ago"');
   });
 
   it('get off: the title says so', () => {

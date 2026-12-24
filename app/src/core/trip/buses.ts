@@ -45,9 +45,21 @@ export function tripCandidates(net: TransitNetwork, from: Id, to: Id): TripCandi
   return out;
 }
 
-/** A row's time: at the stop, a live number of minutes, the next departure the city lists (due here about `at`), a frequency, or nothing. */
+/**
+ * A row's time: at the stop, a live number of minutes, the last live number with its age (no newer answer yet), one on its way (`updating`), the next departure
+ * the city lists (due here about `at`), a frequency, or nothing.
+ */
 export type BusTime =
-  { kind: 'arriving' } | { kind: 'live'; min: number } | { kind: 'listed'; at: number } | { kind: 'every'; min: number } | { kind: 'none' };
+  | { kind: 'arriving' }
+  | { kind: 'live'; min: number }
+  | { kind: 'old'; min: number; ageMin: number }
+  | { kind: 'updating' }
+  | { kind: 'listed'; at: number }
+  | { kind: 'every'; min: number }
+  | { kind: 'none' };
+
+/** How the stop's times stand: an answer is on its way (the trip or the app just came up), the last try failed, or read. */
+export type Asked = 'waiting' | 'failed' | 'read';
 
 export interface BusRow {
   routeId: Id;
@@ -61,6 +73,8 @@ export interface BusRow {
 export const ARRIVING_S = 60;
 /** An overdue listed bus sorts as one this far off. */
 const OVERDUE_SORT_S = 10 * 60;
+/** A live number is shown with its age up to this old. */
+const OLD_MAX_MS = 10 * 60_000;
 
 const NOT_HERE: ReadonlySet<LiveArrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
 
@@ -87,8 +101,15 @@ export function noneServed(net: TransitNetwork, cands: readonly TripCandidate[],
 /**
  * The rows for a stop: candidates with their times, soonest first (at the stop, then by live minutes, listed times and
  * expected waits from frequency, then unknown). A route the feed says does not run here now, or whose service has ended, is left out.
+ * A live number that has grown old says so, while its bus can still be on its way. `asked`: whether a better answer is to come.
  */
-export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], arrivals: readonly LiveArrival[], now: number): BusRow[] {
+export function busRows(
+  net: TransitNetwork,
+  cands: readonly TripCandidate[],
+  arrivals: readonly LiveArrival[],
+  now: number,
+  asked: Asked = 'read',
+): BusRow[] {
   const byKey = new Map<string, LiveArrival>();
   for (const a of arrivals) byKey.set(`${a.routeId}|${a.stopId}`, a);
   const rows: { row: BusRow; sort: number }[] = [];
@@ -98,18 +119,19 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
     const a = byKey.get(`${c.routeId}|${pat.stopIds[c.boarding]}`);
     const clock = a?.sourceUpdatedAt;
     if (notHere(a, now)) continue;
-    const fresh =
-      a &&
-      a.tier !== 'scheduled' &&
-      a.status === 'eta' &&
-      a.etaSeconds != null &&
-      clock != null &&
-      Math.abs(now - clock) <= FRESHNESS.planEtaMs &&
-      !etaUnconfirmed(a, now);
-    if (fresh) {
-      const s = a.etaSeconds! - (now - clock!) / 1000;
+    const live = a && a.tier !== 'scheduled' && a.status === 'eta' && a.etaSeconds != null && clock != null && !etaUnconfirmed(a, now);
+    if (live) {
+      const age = now - clock;
+      const s = a.etaSeconds! - age / 1000;
+      if (Math.abs(age) > FRESHNESS.planEtaMs) {
+        if (age > 0 && age <= OLD_MAX_MS && s >= -30) {
+          const time: BusTime = { kind: 'old', min: Math.max(1, Math.round(a.etaSeconds! / 60)), ageMin: Math.round(age / 60_000) };
+          rows.push({ row: { ...base, time }, sort: s });
+          continue;
+        }
+      }
       // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
-      if (s >= -30) {
+      else if (s >= -30) {
         rows.push({ row: { ...base, time: s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) } }, sort: s });
         continue;
       }
@@ -118,6 +140,10 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
     const listed = a && siteDeparture(a);
     if (listed && listed >= now && listed - now <= MAX_LISTED_WAIT_S * 1000) {
       rows.push({ row: { ...base, time: { kind: 'listed', at: listed } }, sort: (listed - now) / 1000 });
+      continue;
+    }
+    if (live && now > clock && asked === 'waiting') {
+      rows.push({ row: { ...base, time: { kind: 'updating' } }, sort: Math.max(0, a.etaSeconds! - (now - clock) / 1000) });
       continue;
     }
     const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });
@@ -134,7 +160,7 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
     if (!w) continue; // not running now
     if (w.source === 'headway' && w.headwayS) {
       rows.push({ row: { ...base, time: every(w.headwayS) }, sort: w.waitS });
-    } else rows.push({ row: { ...base, time: { kind: 'none' } }, sort: 1e9 + w.waitS });
+    } else rows.push({ row: { ...base, time: { kind: asked === 'read' ? 'none' : 'updating' } }, sort: 1e9 + w.waitS });
   }
   rows.sort((x, y) => x.sort - y.sort);
   return rows.map(r => r.row);
