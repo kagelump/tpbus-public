@@ -26,6 +26,7 @@ import {
 } from '../features/plan/feature';
 import { progressOf } from '../features/route/model';
 import type { RouteScreenController } from '../features/route/screen';
+import { livePresence } from '../platform/presence';
 import { openLocationSettings } from '../platform/ride-reminder';
 import { sceneFit, type CameraDirector } from '../presentation/camera-director';
 import type { MapIntentStore } from '../presentation/map-intent';
@@ -136,6 +137,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       const t = setTimeout(fn, ms);
       return () => clearTimeout(t);
     },
+    presence: livePresence,
     feedsChanged: d.feedsChanged,
     here: d.here,
     ended: () => planScreen.tripEnded(),

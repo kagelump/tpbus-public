@@ -13,7 +13,7 @@ import type { PlanSheetView } from './view';
 import type { TripController } from '../trip/controller';
 import type { TripView } from '../trip/model';
 import type { TripSheetView } from '../trip/view';
-import { remainingLegs } from '../../core/trip/trip';
+import { currentBus, remainingLegs, street } from '../../core/trip/trip';
 
 export interface PlanScreenDeps {
   controller: PlanController;
@@ -143,7 +143,9 @@ export class PlanScreen {
     const it = sel.itinerary;
     const started = (this.started = { id: (this.started?.id ?? 0) + 1, plan: v, frame: null as PlanFrame | null });
     this.showing = 'trip';
-    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...stationEnd(v.trip.to) }, it, {
+    const to = v.trip.to;
+    const place = to?.kind === 'place' && to.poiId ? { place: true } : {}; // not an address: its point is the door
+    d.trip.start({ name: v.to.name, lat: v.to.lat, lon: v.to.lon, ...stationEnd(to), ...place }, it, {
       steps: (itinerary, lang, fromYou) => d.controller.stepsOf(itinerary, lang, this.tripPlan(started.plan), fromYou),
       ...(now ? {} : { arm: { origin: v.from ? { lat: v.from.lat, lon: v.from.lon } : null, departAt: v.trip.departAt } }),
     });
@@ -227,6 +229,17 @@ export class PlanScreen {
     if (this.tripFramed !== key && lines.length) {
       this.tripFramed = key;
       const riding = s.stage === 'ride' || s.stage === 'getOff';
+      const board = s.stage === 'walk' && s.last ? currentBus(s) : null;
+      // To the stop: the rider and the stop (a station: its exit too), close enough to see which side of the road it is.
+      if (board) {
+        const at = street(board.from);
+        d.frame(
+          [s.last!, at, board.from].map(p => [p.lon, p.lat] as const),
+          d.detent(),
+          WALK_ZOOM,
+        );
+        return;
+      }
       const pts = riding ? lines[0]!.points : lines.slice(0, 2).flatMap((l, i) => (i === 0 ? l.points : l.points.slice(0, 12)));
       // Armed: the trip's start, not the rider (who may be anywhere, even in another city).
       const here = s.last && s.stage !== 'armed' ? [[s.last.lon, s.last.lat] as const] : [];
@@ -345,5 +358,7 @@ export class PlanScreen {
 
 /** A single end of the trip: close enough to read the streets around it (z15–16). */
 const END_ZOOM = 15.5;
+/** Walking to a stop: no closer than this, however near it is. */
+const WALK_ZOOM = 17;
 
 const tripOf = (f: PlanFrame): PlanTrip => ({ from: f.origin, to: f.destination, departAt: f.departAt });

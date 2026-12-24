@@ -48,3 +48,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Why the route opened here, so it reads larger than the row's other tags. */
+.rd-tag.near-tag {
+  font-size: 11px;
+}

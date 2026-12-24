@@ -43,7 +43,7 @@ import './route-detail.css';
 export function patchRouteSheet(scope: HTMLElement, inPlace: boolean, html: string): boolean {
   if (inPlace)
     return patchHtml(scope, html, {
-      skip: '.rr-bell-slot, .rr-inline, .rr-mark',
+      skip: '.rr-bell-slot, .rr-inline, .rr-mark, .rr-ride, .rr-next',
       keepClasses: ['rr-has-bell', 'rr-destination'],
       keepAttrs: ['open', 'data-at-top'],
       opaque: '[data-tt-body], [data-route-fares]', // filled by features/route (timetable, fares); a tick refills an open timetable
@@ -101,6 +101,8 @@ export interface RouteSheetSelection {
   contextLocationId?: string | null;
   /** The one occurrence matched to the context location, if the caller could resolve it. */
   contextOccurrence?: number | null;
+  /** The stop nearest to the rider, on a route opened from search with their position known (core/route-direction). */
+  nearestOccurrence?: number | null;
   selectedOccurrence?: number | null;
 }
 /** `refreshing`: a download is on its way after a pause (the phone was locked), and the times held are from before it. */
@@ -183,6 +185,7 @@ const noSequence = (other: RouteDirectionDetail, lang: Lang) => {
   return `<div class="rd-no-sequence"><p class="rd-empty" role="status">${tr(lang, '此方向沒有站序資料', 'No stop sequence is available for this direction.')}</p>${action}</div>`;
 };
 
+const nearestText = (lang: Lang) => tr(lang, '離你最近', 'Nearest to you');
 const minutesText = (seconds: number, lang: Lang) => {
   const minutes = Math.floor(seconds / 60);
   return tr(lang, `${minutes} 分`, `${minutes} min`);
@@ -319,6 +322,7 @@ const stopRow = (
 ) => {
   const context =
     state.contextOccurrence !== null && state.contextOccurrence !== undefined ? state.contextOccurrence === s.occurrence : false;
+  const nearest = !context && state.nearestOccurrence === s.occurrence;
   const selected = state.selectedOccurrence === s.occurrence;
   const expanded = selected && state.selectedExpanded === true;
   const before = state.contextOccurrence !== null && state.contextOccurrence !== undefined && s.occurrence < state.contextOccurrence;
@@ -335,7 +339,8 @@ const stopRow = (
 
   const tags: string[] = [];
   if (context) tags.push(`<span class="rd-tag ctx-tag">${tr(lang, '你的站牌', 'Your stop')}</span>`);
-  if (context && !selected && eta?.last) tags.push(lastTag(true, lang)); // the selected row has it on its next-bus line
+  if (nearest) tags.push(`<span class="rd-tag near-tag">${nearestText(lang)}</span>`);
+  if ((context || nearest) && !selected && eta?.last) tags.push(lastTag(true, lang)); // the selected row has it on its next-bus line
   if (selected) tags.push(`<span class="rd-tag sel-tag">${tr(lang, '已選取', 'Selected')}</span>`);
   if (repeat) tags.push(`<span class="rd-tag repeat-tag">${repeat}</span>`);
   if (s.duplicateSequence) tags.push(`<span class="rd-tag branch-tag">${tr(lang, '分支', 'Branch')}</span>`);
@@ -360,6 +365,7 @@ const stopRow = (
         : '';
   const extras = [
     context ? tr(lang, '你的站牌', 'your stop') : null,
+    nearest ? tr(lang, '離你最近', 'nearest to you') : null,
     selected ? tr(lang, '已選取', 'selected') : null,
     before ? tr(lang, '在你的站牌之前', 'before your stop') : null,
     repeat,
@@ -433,13 +439,15 @@ const pinnedCard = (
   explained: boolean,
 ) => {
   const match = routeDirectionNotice(dir, state.directionMatch, lang);
-  const occurrence = state.selectedOccurrence ?? state.contextOccurrence ?? match?.stop.occurrence;
+  const occurrence = state.selectedOccurrence ?? state.contextOccurrence ?? state.nearestOccurrence ?? match?.stop.occurrence;
   const s = occurrence !== null && occurrence !== undefined ? dir.stops.find(x => x.occurrence === occurrence) : undefined;
   if (!s) return `<div class="rd-pin rd-pin-empty" role="note">${esc(tr(lang, '選站查看詳情。', 'Select a stop.'))}</div>`;
   const isPinnedContext = state.contextOccurrence === s.occurrence;
   const isPinnedSelected = state.selectedOccurrence === s.occurrence;
-  const sub =
-    isPinnedContext && isPinnedSelected
+  const isPinnedNearest = !isPinnedContext && state.nearestOccurrence === s.occurrence;
+  const sub = isPinnedNearest
+    ? [nearestText(lang), isPinnedSelected && tr(lang, '已選取', 'Selected')].filter(Boolean).join(' · ')
+    : isPinnedContext && isPinnedSelected
       ? tr(lang, '你的站牌 · 已選取', 'Your stop · Selected')
       : isPinnedSelected
         ? tr(lang, '已選取', 'Selected')

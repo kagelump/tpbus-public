@@ -1,8 +1,11 @@
-// features/stop/tiles: no reorder under the finger. The order of a stop's arrival cards while its arrivals come in and after: while a
-// source is still outstanding the cards stay in route number order (the stop's known routes as placeholders before any answer, then each
-// time filled in place); the first full answer sorts them by soonest once; after that they are sorted again only when a refresh brings a
-// new answer, and never while a finger is on the cards or they scroll, nor within HOLD_MS after (the sort waits until then). A stop
-// closed and opened again starts over. Loaded on first use (a chunk of its own, features/stop/view), so the launch bundle carries none
+// features/stop/tiles: no reorder under the finger. The order of a stop's arrival cards while its arrivals come in and after. Before any
+// time is in, they stand in route number order (the stop's known routes as placeholders, then their status). The first answer with times
+// sorts them by soonest, also while another source is outstanding: its routes stand last, and their times fill in there. Once times have
+// been readable for READ_MS the cards stay where they are, whatever comes in: a rider may be reaching for one. Times change in place, a
+// card that loses its time keeps its place, and a route that was not shown goes after the rest. They are sorted again only when no finger
+// can be on its way to a card: with the answer ↻ brings, and as the app comes back after AWAY_MS or more out of sight; READ_MS then starts
+// again. A stop closed and opened again, or another side, starts over. No sort happens while a finger is on the cards or they scroll, nor
+// within HOLD_MS after (it waits). Loaded on first use (a chunk of its own, features/stop/view), so the launch bundle carries none
 // of it: until it is in, the cards keep their old order.
 
 import type { PresentRow, Presentation } from '../../core/present';
@@ -16,6 +19,10 @@ export { watchTabs } from './tab-fit';
 
 /** How long after a touch on the cards (or their scroll) they hold still (ms). */
 export const HOLD_MS = 300;
+/** How long times may be on screen before their cards hold their places (ms). */
+export const READ_MS = 2000;
+/** How long the app must have been out of sight for the cards to be sorted as it comes back (ms). */
+export const AWAY_MS = 5000;
 const ENDS = ['touchend', 'touchcancel'] as const;
 
 /** Route number order: numbers by value, then the rest (Chinese source names, so both languages agree). */
@@ -48,6 +55,14 @@ export class StopTiles {
   private sorted = false;
   private result: ArrivalsResult | null = null;
   private due = false;
+  /** When the first time of this side (or of ↻'s answer) was painted: from then it can be read. Null: none yet. */
+  private readAt: number | null = null;
+  /** The sort that is due follows ↻ or a return to the app: it happens however long the times have been up. */
+  private dueAsked = false;
+  /** ↻ was pressed and its answer is not in yet. The view clears it when the request fails. */
+  asked = false;
+  /** The cards last given hold their places: the view keeps their columns too, which a card that loses or gains its time may change. */
+  held = false;
   /**
    * When the cards were last touched or scrolled (-Infinity: not since the side opened), and whether a finger (or button) is on them now.
    */
@@ -59,6 +74,8 @@ export class StopTiles {
    */
   private readonly fingers = new Set<number>();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** When the page went out of sight. By the wall clock: a page's own clock may stop while the phone sleeps. */
+  private hiddenAt: number | null = null;
 
   /**
    * `cards`: the scrolling card area, whose touches and scrolling hold the order; `repaint`: paint the cards again (a sort held by a
@@ -69,6 +86,18 @@ export class StopTiles {
     private readonly repaint: () => void,
     private readonly now: () => number = () => performance.now(),
   ) {
+    const doc = cards.ownerDocument;
+    doc.addEventListener('visibilitychange', () => {
+      if (doc.visibilityState === 'hidden') {
+        this.hiddenAt = Date.now();
+        return;
+      }
+      const away = this.hiddenAt === null ? 0 : Date.now() - this.hiddenAt;
+      this.hiddenAt = null;
+      if (away < AWAY_MS || !this.shown) return;
+      this.askSort();
+      this.repaint();
+    });
     const touched = () => (this.touchAt = this.now());
     cards.addEventListener('pointerdown', () => ((this.down = true), touched()), { passive: true });
     for (const type of ['wheel', 'keydown']) cards.addEventListener(type, touched, { passive: true });
@@ -106,6 +135,14 @@ export class StopTiles {
   open(): void {
     this.touchAt = -Infinity;
     this.fingers.clear();
+    this.readAt = null;
+    this.asked = false;
+  }
+
+  /** Sort at the next paint, however long the times have been up. */
+  private askSort(): void {
+    this.due = true;
+    this.dueAsked = true;
   }
 
   /** The stop is closed or has no answer (yet): the next answer starts over in route number order. */
@@ -115,6 +152,10 @@ export class StopTiles {
     this.sorted = false;
     this.result = null;
     this.due = false;
+    this.dueAsked = false;
+    this.readAt = null;
+    this.asked = false;
+    this.held = false;
     clearTimeout(this.timer);
   }
 
@@ -135,7 +176,7 @@ export class StopTiles {
 
   /**
    * The order hook for ui/cards `renderCardsHtml` on side `side` (a stop and boarding side: another one starts over) with its answer
-   * `result` (a new answer is a refresh tick; none starts over) and the poll's `lastError` (a failed poll stops the progress line).
+   * `result` (none starts over) and the poll's `lastError` (a failed poll stops the progress line).
    */
   order(
     side: string,
@@ -150,25 +191,45 @@ export class StopTiles {
     if (result !== this.result) {
       this.result = result;
       this.due = true;
+      if (this.asked) {
+        this.asked = false;
+        this.askSort();
+      }
     }
     this.mark(!lastError && arriving(result));
     return rows => {
-      const pending = !this.sorted && arriving(result);
-      // While sources come in, every row is a card (a status row too: its time fills in where it stands).
-      const all = pending ? [...new Set([...rows, ...p.statuses])] : rows;
-      let mode: 'arriving' | 'sort' | 'keep' = pending ? 'arriving' : 'keep';
+      const partial = arriving(result);
+      // Nothing to read yet while sources come in: route number order.
+      const pending = !this.sorted && !this.dueAsked && partial && !p.timed.length;
+      // With no time on screen there is nothing to read (all too old as the app comes back): the next times sort, however late.
+      if (p.timed.length) this.readAt ??= this.now();
+      else this.readAt = null;
+      // Read long enough to be reached for: nothing moves by itself.
+      const held = !this.dueAsked && this.readAt !== null && this.now() - this.readAt >= READ_MS;
+      let mode: 'arriving' | 'sort' | 'keep' = pending && !held ? 'arriving' : 'keep';
+      if (held) this.due = false;
+      this.held = held;
       if (!pending && this.due) {
         const wait = this.down || this.fingers.size ? HOLD_MS : this.touchAt + HOLD_MS - this.now();
         clearTimeout(this.timer);
         if (wait > 0) this.timer = setTimeout(this.repaint, wait);
         else {
           mode = 'sort';
+          if (this.dueAsked && this.readAt !== null) this.readAt = this.now(); // a new order to read
           this.due = false;
+          this.dueAsked = false;
           this.sorted = true;
         }
       }
-      // Never sorted yet but held by a touch: the route number order stays until the sort.
-      if (mode === 'keep' && !this.sorted) mode = 'arriving';
+      // Never sorted yet but waiting for a touch to end: the route number order stays until the sort.
+      if (mode === 'keep' && !this.sorted && !held) mode = 'arriving';
+      // Before the first sort, and in one while a source is outstanding, every row is a card (a status row too: its time fills in where it
+      // stands), after the ones with a time. After a sort a card stays one when it loses its time (dropping into the 無預估 summary would
+      // move the cards after it), and what is in the summary stays there. A sort of a full answer takes the cards without a time out.
+      const own = new Set(rows.map(r => cardKey(r.arrival)));
+      const stays = (key: string) => (mode === 'sort' ? partial : !this.sorted || !!this.shown?.includes(key));
+      const more = p.statuses.filter(r => !own.has(cardKey(r.arrival)) && stays(cardKey(r.arrival)));
+      const all = [...rows, ...more.sort((x, y) => byNumber(x.arrival.routeName, y.arrival.routeName))];
       const byKey = new Map(all.map(r => [cardKey(r.arrival), r]));
       const byRoute = [...all].sort((x, y) => byNumber(x.arrival.routeName, y.arrival.routeName)).map(r => cardKey(r.arrival));
       const order = tileOrder(this.shown, [...byKey.keys()], byRoute, mode);

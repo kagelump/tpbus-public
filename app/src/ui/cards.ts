@@ -168,7 +168,7 @@ const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
  * `alerted`: the visits an active service alert covers, as `routeId|stopId` (core/service-alerts `LocationAlerts.visits`); their cards
  * carry a small mark, and their names say so. The notice itself is the stop sheet's strip (ui/service-alerts).
  * `order`: the cards in the order to show them (features/stop/tiles: no reorder under the finger), given the strip's own order; a status
- * row it adds is a card, and leaves the 無預估 summary.
+ * row it adds is a card, and leaves the 無預估 summary to the others.
  */
 export function renderCardsHtml(
   p: Presentation,
@@ -194,6 +194,8 @@ export function renderCardsHtml(
     : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
   // The 無預估 summary only adds information when the strip is showing ETAs; once the statuses are
   // cards themselves it would say the same thing twice.
-  const group = p.timed.length && p.statuses.length && !p.statuses.some(r => shown.includes(r)) ? groupHtml(p.statusGroups, lang) : '';
-  return `<div class="buses">${strip}</div>${group}`;
+  const groups = p.timed.length
+    ? p.statusGroups.map(g => ({ ...g, rows: g.rows.filter(r => !shown.includes(r)) })).filter(g => g.rows.length)
+    : [];
+  return `<div class="buses">${strip}</div>${groups.length ? groupHtml(groups, lang) : ''}`;
 }
