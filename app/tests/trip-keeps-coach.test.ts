@@ -106,7 +106,15 @@ async function ride({ detour, mps = 1.45, live = () => null, site, drift = () =>
   });
   const to = at(45_000);
   c.start({ name: 'Yilan', ...to }, plan(net, { from: at(x), to, departAt: now }).itineraries[0]!);
-  const seen: { at: number; arrive: string; row: string; next: string | undefined; label: string | undefined }[] = [];
+  const seen: {
+    at: number;
+    arrive: string;
+    row: string;
+    next: string | undefined;
+    label: string | undefined;
+    later?: string;
+    counted?: string;
+  }[] = [];
   while (now < LEAVES - 10_000) {
     now += 10_000;
     if (now >= T0 + 37_000) walks = mapped(detour);
@@ -118,7 +126,15 @@ async function ride({ detour, mps = 1.45, live = () => null, site, drift = () =>
     for (let k = 0; k < 8; k++) await Promise.resolve();
     const v = c.view.get()!;
     const row = v.now.kind === 'walk' || v.now.kind === 'wait' ? v.now.rows[0] : undefined;
-    seen.push({ at: now, arrive: v.arrive, row: row?.timeText ?? '', next: row?.next, label: row?.label });
+    seen.push({
+      at: now,
+      arrive: v.arrive,
+      row: row?.timeText ?? '',
+      next: row?.next,
+      label: row?.label,
+      later: row?.later,
+      counted: row?.counted,
+    });
   }
   return seen;
 }
@@ -144,7 +160,23 @@ describe('a coach the rider may just miss', () => {
       '~21:30|next ~21:45|~22:35',
       '~21:45||~22:35', // too far off, however fast they went
     ]);
-    expect(seen[0]!.label).toBe('1571, timetabled about 21:30, you might miss it, the next is timetabled about 21:45');
+    expect(seen[0]!.label).toBe(
+      '1571, timetabled about 21:30, you might miss it, the next is timetabled about 21:45, Then the last, 22:00, the arrival time is for the 21:45',
+    );
+    // The row's words say which coach the arrival is for.
+    expect(distinct(seen.map(s => [s.row, s.later, s.counted].join('|')))).toEqual([
+      '~21:30|Then the last, 22:00|21:45',
+      '~21:45|Then the last, 22:00|',
+    ]);
+  });
+  it('its row lists the coaches after it, and never a live one as its own later one', async () => {
+    const seen = await ride({ detour: 1.45, leaves: [11, 26, 41, 56] });
+    expect(seen.at(-1)).toMatchObject({ row: '~21:30', later: 'Then 21:45, 22:00 · last 22:15', counted: undefined });
+    expect(seen[0]).toMatchObject({ next: 'next ~21:45', later: 'Then 22:00 · last 22:15' });
+    const live = (now: number) => (LEAVES - 4 * MIN - now) / 1000;
+    const early = await ride({ detour: 1, live, leaves: [1, 11, 41] });
+    for (const s of early.filter(s => / min$/.test(s.row))) expect(s.later ?? '').not.toContain('21:30');
+    expect(distinct((await ride({ detour: 1.45, leaves: [11] })).map(s => s.later))).toEqual([undefined]);
   });
   it('one that leaves long before they can be there gives way to the one they go for, unless it is the last', async () => {
     const early = await ride({ detour: 1.45, leaves: [2, 11, 26] }); // 21:21, two minutes after the start

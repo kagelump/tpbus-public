@@ -392,15 +392,23 @@ html[data-text='xl'] #plan-sheet .pl-rwhen b {
 }
 
 /* ---- a trip under way */
-/* On the way and at the stop, the question about an alert goes above the buses: below them its button is off the screen. */
+/* On the way and at the stop, the question about an alert goes above the buses: below them its button is off the screen. Not above a bus the
+   rider may miss: that is more urgent. */
 html[data-text='xl'] #trip-sheet .tp-alert:not(.is-on) {
   font-size: calc(15px * var(--grow-title));
 }
-html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box > .tp-alert:has(.tp-now) {
+html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box:not(:has(.tp-tight)) > .tp-alert:has(.tp-now) {
   order: -1;
 }
-html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box:has(> .tp-alert .tp-now) > :is(.tp-head, .tp-stop) {
+html[data-text='xl']
+  #trip-sheet
+  :is(.is-walk, .is-wait)
+  .tp-now-box:has(> .tp-alert .tp-now):not(:has(.tp-tight))
+  > :is(.tp-head, .tp-stop) {
   order: -2;
+}
+html[data-text='xl'] #trip-sheet .tp-later {
+  font-size: calc(13px * var(--grow-title));
 }
 html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
   font-size: calc(30px * var(--grow-title));

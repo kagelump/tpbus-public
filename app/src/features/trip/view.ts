@@ -43,6 +43,9 @@ const exitRing = (x: string | undefined) => (x ? `<span class="tp-exit" aria-hid
 
 const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 
+/** Words with a time in them, the one the trip counts on in bold. */
+const withCounted = (text: string, at: string | undefined) => esc(text).replace(at ?? '\0', t => `<b>${t}</b>`);
+
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
@@ -57,9 +60,9 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
     live ? '' : ' is-muted'
   }${t.kind === 'every' || t.kind === 'updating' || t.kind === 'none' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${num}</span></span>${
     r.tight
-      ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${esc(r.next)}</span>` : ''}</span>`
+      ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${withCounted(r.next, r.counted)}</span>` : ''}</span>`
       : ''
-  }</li>`;
+  }${r.later ? `<span class="tp-later" aria-hidden="true">${withCounted(r.later, r.counted)}</span>` : ''}</li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
