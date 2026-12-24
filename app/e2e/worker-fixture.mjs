@@ -7,6 +7,7 @@
 //   failNext             replace the next arrivals reply with an error carrying a 15 s retry hint (one shot)
 //   failAll              replace every arrivals reply with an error without a hint, like a dead connection (until cleared)
 //   dropNext             never deliver the next arrivals reply (a lost worker reply; one shot)
+//   untimed              { routeId, direction, locationId }: that route has not departed, in each successful reply
 //   delay                hold the next successful arrivals reply this many ms (one shot)
 //   kill()               terminate the current data worker silently, as the OS does (no error event): calls to it are never answered
 //   started / killed     how many data workers were started (the app's restarts included) / killed
@@ -20,6 +21,7 @@ export function installWorkerFixture() {
     remove: null,
     removeAll: null,
     turnRound: false,
+    untimed: null,
     failNext: false,
     failAll: false,
     dropNext: false,
@@ -66,6 +68,17 @@ export function installWorkerFixture() {
               data.ok = {
                 ...data.ok,
                 arrivals: data.ok.arrivals.map(a => (a.etaSeconds === null ? a : { ...a, etaSeconds: last - a.etaSeconds })),
+              };
+            }
+            if (control.untimed) {
+              const match = control.untimed;
+              data.ok = {
+                ...data.ok,
+                arrivals: data.ok.arrivals.map(a =>
+                  a.routeId === match.routeId && a.direction === match.direction && a.locationId === match.locationId
+                    ? { ...a, etaSeconds: null, status: 'not_departed' }
+                    : a,
+                ),
               };
             }
             if (control.remove) {

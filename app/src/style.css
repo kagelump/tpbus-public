@@ -342,7 +342,7 @@ body.search-full #q-back {
   height: 24px;
 }
 #q-plan {
-  margin: -2px -8px -2px -4px;
+  margin: -3px -8px -3px -4px;
 }
 body.search-full #q-plan {
   display: none;

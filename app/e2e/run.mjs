@@ -104,6 +104,7 @@ const FLOWS = [
   ['plan-trip', 'e2e/plan-trip.mjs', '/'], // trip planner: picker, plan from your location, ⇅, a ride and Back, Start and ending the trip
   ['plan-doors', 'e2e/plan-doors.mjs', '/'], // the ways into the trip planner: the arrow in the search bar, on a search row and on a stop card, by where the rider is
   ['trip-back', 'e2e/trip-back.mjs', '/'], // Back during a started trip: it goes on, with its pill over the map or a stop as the way back
+  ['trip-current', 'e2e/trip-current.mjs', '/'], // a started trip after a phone lock, and as its bus comes and goes with or without the rider
   ['trip-picked', 'e2e/trip-picked.mjs', '/'], // a started trip stays the slower option its rider picked, refresh after refresh
   ['plan-before-index', 'e2e/plan-before-index.mjs', '/'], // the planner opened before the stop index is in says it is planning, then plans by itself
   ['large-text', 'e2e/large-text.mjs', '/'], // text at 1.3 (Android's font size setting) on home, stop, route and plan, both languages: no time is cut
