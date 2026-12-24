@@ -237,10 +237,25 @@ describe('tripView', () => {
       expect(news(25.028)).toBe(news(25.0318));
     });
     it('one position beyond it: neither "next stop" nor "passed" until the next', () => {
-      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400 } } as TripState;
+      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400, since: T, from: 400 } } as TripState;
       const v = tripView(s, [], index, 'en', { alert: { on: true, text: 'x' } });
       expect(v.now).toMatchObject({ title: 'Checking where you are…', strip: [] });
       expect(v.alert ?? null).toBeNull();
+    });
+    it('and none that tells for 20 s: it may be passed, never "next stop"', () => {
+      const s = { ...base, stage: 'getOff', beyond: { fix: { lat: 25.03, lon: 121.5, at: T }, m: 400, since: T, from: 400 } } as TripState;
+      const at = (state: TripState, lang: 'en' | 'zh-Hant') => tripView(state, [], index, lang, { now: T + 21_000 }).now;
+      expect(at(s, 'en')).toMatchObject({
+        title: 'You may have passed your stop',
+        past: { note: 'Get off at 信義敦化路口, or at the next stop if it has gone by.' },
+      });
+      expect(at(s, 'zh-Hant')).toMatchObject({
+        title: '可能已過站',
+        past: { note: '請在「信義敦化路口」下車；若已過站，請在下一站下車。' },
+      });
+      expect(at({ ...s, beyond: { ...s.beyond!, end: true } }, 'en')).toMatchObject({
+        past: { note: 'Get off at 信義敦化路口, or as soon as you can if it has gone by.' },
+      });
     });
     it('on the bus or on foot, nobody knows: words true of both', () => {
       expect(show({ sure: false }, 'en')).toEqual([

@@ -14,7 +14,7 @@ import { buildRouteDetail, type RouteDetail } from '../../core/route-detail';
 import type { StaticIndex } from '../../core/types';
 import type { TransitNetwork } from '../../core/planner/network';
 import type { RideLeg } from '../../core/planner/router';
-import { currentBus, noStopsIn, patternOf, stopsLeft, TRIP, tripBoarded, type TripState } from '../../core/trip/trip';
+import { currentBus, maybePast, noStopsIn, patternOf, stopsLeft, TRIP, tripBoarded, type TripState } from '../../core/trip/trip';
 import type { Presence } from '../../ports';
 import type { JourneyRuntime } from '../../services/journey';
 import type { TripController } from './controller';
@@ -440,7 +440,7 @@ export class TripAlert {
   }
 
   /** The displayed occurrence of the stop the alert has the bus past, while it is sure of it and the rider has left the boarding stop. */
-  private place(s: TripState): { passed: number | null; alerted: boolean } | null {
+  private place(s: TripState): { passed: number | null; alerted: boolean; fixAt: number } | null {
     const h = this.held,
       leg = currentBus(s),
       journey = this.d.journey();
@@ -459,7 +459,7 @@ export class TripAlert {
       // Going along the road on foot, to the next stop at most, is not the ride.
       if (s.stage === 'wait' && !h.driven && passed !== null && passed <= leg.boarding + 1) passed = null;
     }
-    return { passed, alerted: status.state === 'alerted' };
+    return { passed, alerted: status.state === 'alerted', fixAt: status.lastFixAtMs ?? 0 };
   }
 
   /**
@@ -474,6 +474,9 @@ export class TripAlert {
     if (s.past) return s;
     if (!at || !leg || (at.passed === null && !at.alerted)) return s;
     const { routeId, direction, boarding, alighting } = leg;
+    // The stop only may be behind, by one position a while ago: the alert has seen the bus since, short of it.
+    if (at.passed !== null && at.passed < alighting && maybePast(s, this.d.now()) === 'maybe' && at.fixAt > s.beyond!.fix.at)
+      s = { ...s, beyond: null };
     // No vehicle: the bus feed may still name another bus of the ride (core/trip `tripBoarded`), and the alert then moves to it.
     let n = s.onBus?.routeId == null ? tripBoarded(s, { routeId, direction, boarding, alighting, vehicle: null }) : s;
     if (at.passed !== null) {

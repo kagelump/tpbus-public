@@ -362,8 +362,16 @@ describe('trip stages', () => {
       const asleep = go(riding(), 0, 8, 60).at(-1)!;
       const t = asleep.last!.at + 60_000;
       const stray = tripFix(asleep, fix(1800, t), NET);
-      expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual([true, false]);
-      expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBe(false);
+      expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual(['checking', 'maybe']);
+      expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBeNull();
+      // Too far on at first, then truly past it: told all the same.
+      const past = go(tripFix(asleep, fix(2300, t + 60_000), NET), 1800, 0, 20).at(-1)!;
+      expect(past.past).toBeTruthy();
+      expect(go(past, 1800, 8, 30).at(-1)!.past?.sure).toBe(true);
+      // Nearer the stop with each position: a bus that comes to it from there.
+      let back = stray;
+      for (const [k, x] of [1760, 1720, 1690].entries()) back = tripFix(back, fix(x, t + (k + 1) * 10_000), NET);
+      expect(maybePast(back, t + 31_000)).toBeNull();
     });
     it('a bus that came by the stop before the end of the ride, then a long light: still on it', () => {
       const drivenBy = { ...go(riding(), 0, 8, 75).at(-1)!, atPole: true, atGetOff: true };

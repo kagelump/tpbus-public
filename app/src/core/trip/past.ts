@@ -22,6 +22,12 @@ export const PAST = {
   /** One position alone counts for something this long. */
   waitMs: 20_000,
   backM: 15,
+  /**
+   * Come this much nearer to a stop that only may be behind, it is not: more than positions jump, and after this time at least, for the
+   * first position after a silence can be the wrong one.
+   */
+  nearerM: 100,
+  nearerMs: 10_000,
 } as const;
 
 /** The rider's get-off stop is behind them. */
