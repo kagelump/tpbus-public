@@ -49,6 +49,23 @@ describe('searchPlaces', () => {
     expect(names('台北車站', { lat: 2263000, lon: 12030000 })).toEqual(['n2', 'n1', 'w23641610']);
   });
 
+  it('puts a mall before the places in it, whichever is nearer, and a closed place after all others', () => {
+    const table = parsePois(
+      tsv([
+        ['n1', '美麗華戲院 (廢)', '', '0', '2500586', '12152021', '', '', ''],
+        ['n2', '美麗華摩天輪', '', '0', '2508281', '12155772', '', '', ''],
+        ['n3', '美麗華飯店', '', '0', '2505000', '12153000', '', '', ''],
+        ['w4', '美麗華百樂園', '', '1', '2508336', '12155749', '', '', ''],
+        ['n5', '劍南路', '', '0', '2508485', '12155565', '', '美麗華', ''],
+        ['n6', '新美麗華', '', '0', '2499900', '12151700', '', '', ''],
+      ]),
+      'tourism=attraction\nshop=mall\n',
+    );
+    const hits = searchPlaces(buildPlaceIndex(table, addresses), '美麗華', { near: { lat: 2499840, lon: 12151710 } });
+    // The hotel is nearer, and no part of the mall.
+    expect(hits.map(h => h.kind === 'poi' && h.id)).toEqual(['n5', 'n3', 'w4', 'n2', 'n6', 'n1']);
+  });
+
   it('leaves streets out unless asked', () => {
     expect(names('重慶南路')).toEqual(['n4']);
     expect(searchPlaces(ix, '文化路一段')).toEqual([]);
