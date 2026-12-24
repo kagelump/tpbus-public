@@ -41,13 +41,17 @@ describe('a light tapped before the signal card has loaded', () => {
 
   it('does not replace a card opened meanwhile, nor open after a close', async () => {
     const a = await card();
+    const closed = (a.mc.onClose = vi.fn());
     a.mc.showSignal(light('a', 'First'), 'en');
     a.mc.showChooser([{ lid: 'l', pid: 'p', name: 'Stop' }], 'en');
     await a.loaded();
     expect(a.mc.kind).toBe('chooser');
+    expect(closed).toHaveBeenCalledOnce(); // the light is let go of
     const b = await card();
     b.mc.showSignal(light('a', 'First'), 'en');
+    const dropped = (b.mc.onClose = vi.fn());
     b.mc.close();
+    expect(dropped).toHaveBeenCalledOnce();
     await b.loaded();
     expect(b.mc.isOpen()).toBe(false);
   });

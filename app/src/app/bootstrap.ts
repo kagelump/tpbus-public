@@ -3913,7 +3913,7 @@ export function bootstrap(env: AppEnv): void {
       return open;
     });
     mapHost.signals?.setOnRefresh(() => {
-      if (mc.isOpen() && mc.kind === 'signal') {
+      if (mc.loading || (mc.isOpen() && mc.kind === 'signal')) {
         const p = mapHost.signals?.repick();
         if (p) mc.showSignal(p, uiLang());
         else mc.close();
