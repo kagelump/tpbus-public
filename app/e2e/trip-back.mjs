@@ -126,9 +126,9 @@ try {
   await page.setViewportSize({ width: 390, height: 720 });
   await page.waitForTimeout(300);
   await homeTo(1);
+  assert.equal(await pill.isVisible(), true, 'the pill is back once the nearby sheet is down');
   await page.setViewportSize({ width: 390, height: 780 });
   await page.waitForTimeout(600);
-  assert.equal(await pill.isVisible(), true, 'the pill is back once the nearby sheet is down');
   // Full-screen search has the whole screen.
   await page.locator('#q').click();
   await page.waitForFunction(() => document.body.classList.contains('search-full'));

@@ -613,6 +613,11 @@ describe('the pill over another screen', () => {
     expect(t.said()).toBe('Your trip: a last train has left');
     t.view.away(v, 'en');
     expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('The last train from Ximen has left');
+    // Nor does the largest text leave room for it, over any screen.
+    document.documentElement.dataset.text = 'xl';
+    t.view.away(v, 'en');
+    delete document.documentElement.dataset.text;
+    expect(t.pill.querySelector('.tp-msg')!.textContent).toBe('A last train has left');
   });
   it('goes while a sheet leaves less of it in view than a tap target, its focus to the sheet, and comes back', () => {
     const t = setup();
