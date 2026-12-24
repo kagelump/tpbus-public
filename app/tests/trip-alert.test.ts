@@ -25,7 +25,7 @@ IDS.forEach((id, i) => (locations[id] = { id, name: id.slice(4), address: '', be
 const visits = (routeId: string): RouteVisit[] =>
   IDS.map((locationId, i) => ({ routeId, direction: 0, stopId: `${routeId}:${i}`, seq: i + 1, locationId, name: locationId.slice(4) }));
 const routes = Object.fromEntries(
-  ['tpe:A', 'tpe:B'].map(id => [id, { id, name: id.slice(4), departure: '', destination: '', operator: '' }]),
+  ['tpe:A', 'tpe:B', 'txg:C'].map(id => [id, { id, name: id.slice(4), departure: '', destination: '', operator: '' }]),
 );
 const INDEX = {
   version: 1,
@@ -33,7 +33,7 @@ const INDEX = {
   sourceUpdatedAt: '',
   locations,
   routes,
-  sequences: { 'tpe:A:0': visits('tpe:A'), 'tpe:B:0': visits('tpe:B') },
+  sequences: { 'tpe:A:0': visits('tpe:A'), 'tpe:B:0': visits('tpe:B'), 'txg:C:0': visits('txg:C') },
   visitsByLocation: Object.fromEntries(IDS.map((id, i) => [id, [visits('tpe:A')[i]!, visits('tpe:B')[i]!]])),
   stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
 } as unknown as StaticIndex;
@@ -53,7 +53,12 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
   if (!o.fresh) kv.setItem(WORKED_KEY, '1');
   const net = {
     road: o.road !== false,
-    cityShapes: async () => (net.road ? ({ patterns: { 'tpe:A:0': road, 'tpe:B:0': road } } as never) : null),
+    asked: [] as string[],
+    cityShapes: async (source: string) => {
+      net.asked.push(source);
+      const patterns = source === 'tpe' ? { 'tpe:A:0': road, 'tpe:B:0': road } : { [`${source}:C:0`]: road };
+      return net.road ? ({ patterns } as never) : null;
+    },
   };
   const journey = new JourneyRuntime({
     bridge: sim,
@@ -62,7 +67,7 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
     kv,
     language: () => 'en',
     riderFix: () => fix && { lat: fix.lat, lon: fix.lon, at: fix.at, accuracy: fix.accuracy },
-    cityShapes: () => net.cityShapes(),
+    cityShapes: source => net.cityShapes(source),
     serviceOrders: async (): Promise<RideServiceResult> => ({ reason: 'service-unavailable' }),
     newId: () => `s${++ids}`,
     open: id => void opened.push(id),
@@ -276,6 +281,17 @@ describe('a trip’s get-off alert', () => {
         expect(text(t)).toBeUndefined();
       }
     });
+  });
+
+  it('follows the road in another city too, from that city’s own road shapes', async () => {
+    const t = await setup();
+    await t.start();
+    t.c.trip!.itinerary.legs[0] = { ...(t.c.trip!.itinerary.legs[0] as RideLeg), routeId: 'txg:C' };
+    await t.move(GAP);
+    const { route } = t.sim.starts.at(-1)!;
+    expect(t.net.asked).toEqual(['txg']);
+    expect(route.routeId).toBe('txg:C');
+    expect(route.mode).toBeUndefined(); // the road, not straight lines between the stops
   });
 
   it('gives the trip its count and "on board", then its alert; off the bus it is over, with no Undo', async () => {
@@ -671,9 +687,9 @@ describe('a trip’s get-off alert', () => {
     t.journey.view({ detail: buildRouteDetail(INDEX, 'tpe:B', 'en')!, direction: 0, context: null });
     let load = () => {};
     const { cityShapes } = t.net;
-    t.net.cityShapes = async () => {
+    t.net.cityShapes = async source => {
       await new Promise<void>(r => (load = r));
-      return cityShapes();
+      return cityShapes(source);
     };
     const tapped = t.journey.bell(5);
     await flushMicrotasks();

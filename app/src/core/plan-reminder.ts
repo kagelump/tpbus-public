@@ -22,7 +22,7 @@ import {
   type RideSessionConfig,
 } from './ride-reminder';
 import type { RouteDetail } from './route-detail';
-import type { City, Direction } from './types';
+import type { Direction } from './types';
 
 /** What the native runtime said it can do (`getCapabilities`). */
 export interface ReminderCaps {
@@ -41,18 +41,18 @@ export const reminderPatternKey = (detail: RouteDetail, direction: Direction) =>
 
 /**
  * The evidence a preflight must fetch: the official service orders (a route with several services, unless the direction repeats a
- * sequence number), and the city's road shapes when the route view did not hand in this direction's pattern. A simulated bridge needs none.
+ * sequence number), and its source's road shapes (a city's, or the coaches') when nobody handed in this direction's pattern: a started trip
+ * never does, and a route view opens before its road is in. A simulated bridge needs none.
  */
 export function reminderNeeds(
   detail: RouteDetail,
   direction: Direction,
   patterns: Record<string, EncodedPattern> | undefined,
   simulated: boolean,
-): { orders: boolean; road?: City } {
-  const source = detail.routeId.split(':')[0];
+): { orders: boolean; road?: string } {
   const orders = !simulated && needsRideServiceOrder(detail) && !detail.directions[direction].duplicateSeq;
-  const road = !simulated && !patterns?.[reminderPatternKey(detail, direction)] && (source === 'tpe' || source === 'ntpc');
-  return { orders, ...(road ? { road: source } : {}) };
+  const road = !simulated && !patterns?.[reminderPatternKey(detail, direction)];
+  return { orders, ...(road ? { road: detail.routeId.split(':')[0]! } : {}) };
 }
 
 export interface ReminderPlan {

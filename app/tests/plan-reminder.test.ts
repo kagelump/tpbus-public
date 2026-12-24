@@ -43,8 +43,9 @@ describe('reminderNeeds', () => {
     expect(reminderNeeds(detail, 0, undefined, true)).toEqual({ orders: false });
   });
 
-  it('never asks for a scheduled-layer road (a region bus or coach is not a city feed)', () => {
-    expect(reminderNeeds({ ...detail, routeId: 'aaa:R1' }, 0, undefined, false)).toEqual({ orders: false });
+  it('asks for the road of any source: another city’s bus or a coach follows its road too', () => {
+    for (const source of ['txg', 'thb'])
+      expect(reminderNeeds({ ...detail, routeId: `${source}:R1` }, 0, undefined, false)).toEqual({ orders: false, road: source });
   });
 });
 
