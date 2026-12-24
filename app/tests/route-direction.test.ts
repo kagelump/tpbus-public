@@ -173,6 +173,7 @@ describe('the stop nearest to the rider', () => {
     expect(nearestShown(detail, 0, me, at(250))).toBe(0);
     expect(nearestShown(detail, 0, me, null)).toBe(0);
     expect(nearestShown(detail, 0, me, at(350))).toBeNull();
+    expect(nearestShown(detail, 0, me, { ...at(350), accuracy: 200 })).toBe(0); // a poor fix says nothing sure
   });
   it('at a terminal, opens the direction that leaves from it', () => {
     expect(nearestDirection(route([[5000], [10]], [[40], [5000]]), me)).toBe(1);

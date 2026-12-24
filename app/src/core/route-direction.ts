@@ -129,11 +129,14 @@ export function nearestDirection(detail: RouteDetail, at: Point): Direction | un
 /** How far the rider may go from where they opened the route before "nearest to you" is no longer said of the stop. */
 const NEAREST_LEFT_M = 300;
 
-/** `nearestOccurrence` as the sheet may still say it: null once the latest fix is clearly away from where the route was opened. */
+/** `nearestOccurrence` as the sheet may still say it: null once the latest fix is clearly away (its accuracy allowed for) from where the
+ * route was opened. */
 export const nearestShown = (
   detail: RouteDetail,
   direction: Direction,
   near: Point | null | undefined,
-  fix: Point | null,
+  fix: (Point & { accuracy?: number }) | null,
 ): number | null =>
-  near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) > NEAREST_LEFT_M ? null : nearestOccurrence(detail, direction, near);
+  near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) - (fix.accuracy ?? 0) > NEAREST_LEFT_M
+    ? null
+    : nearestOccurrence(detail, direction, near);
