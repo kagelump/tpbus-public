@@ -24,6 +24,8 @@ import {
   type TimetableItem,
   type TimetableBranch,
 } from '../../core/timetable';
+import { isPublicHoliday } from '../../core/holidays';
+import { taipeiDayNumber } from '../../core/last-bus';
 import { esc } from '../../ui/cards';
 import { patchHtml } from '../../ui/patch-html';
 
@@ -193,12 +195,17 @@ export function timetableHtml(branches: readonly BranchTimetable[], lang: Lang, 
     '公車從起點站出發的預定時間，不是各站的到站時間；公車何時到站請看上方即時資訊。',
     'Scheduled departures from the first stop, not arrivals at your stop. For when a bus will reach you, check the live times above.',
   )}</p>`;
+  // The weekly tables go by the weekday and do not say what a holiday runs; the operators' plan and one-date rows are for the date itself.
+  const unsure = isPublicHoliday(taipeiDayNumber(now)) && branches.some(b => b.days.some(d => d.source === 'weekly'));
+  const holiday = unsure
+    ? `<p class="rd-tt-holiday">${tr(lang, '今天是國定假日，可能減班或停駛。', 'Today is a public holiday: buses may run less often or not at all.')}</p>`
+    : '';
   const nowMin = taipeiMinutes(now);
   const groups = branches
     .flatMap(b => b.days.map(d => ({ label: b.label, day: d })))
     .map(({ label, day }) => branchHtml(label, day, lang, nowMin))
     .join('');
-  return caption + groups;
+  return caption + holiday + groups;
 }
 
 function branchHtml(label: string | null, day: BranchDay, lang: Lang, nowMin: number): string {

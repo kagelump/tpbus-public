@@ -412,6 +412,12 @@ const gapText = ({ metro, busOnly }: PlanView['gaps'], lang: Lang): string => {
   return busOnly ? text : text.replace(/^只查公車。|^Buses only\. /, '');
 };
 
+/** Above the options, or the first departure of the morning. */
+const holidayHtml = (v: PlanView, lang: Lang): string =>
+  v.holidayUnsure
+    ? `<p class="pl-holiday">${tr(lang, '國定假日，部分公車可能減班或停駛。', 'Public holiday: some buses may run less often or not at all.')}</p>`
+    : '';
+
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
     switch (v.problem) {
@@ -493,7 +499,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         true,
       );
     }
-    if (v.first) return firstHtml(v.first, leaveAt, lang, busOnly, metro);
+    if (v.first) return holidayHtml(v, lang) + firstHtml(v.first, leaveAt, lang, busOnly, metro);
     return leaveAt
       ? stateHtml(
           m
@@ -522,7 +528,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         );
   }
   const gap = gapText(v.gaps, lang);
-  return `${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  return `${holidayHtml(v, lang)}${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll

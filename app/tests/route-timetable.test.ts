@@ -271,6 +271,14 @@ describe('timetableHtml', () => {
     expect(timetableHtml(branches, 'en', NOW, true)).toContain('Today (Monday) · Taipei time');
     expect(timetableHtml(branches, 'en', NOW, true)).toContain('From 福美站');
   });
+  it('says on a public holiday that weekly times may not hold, but not for times listed for the date', () => {
+    const weekly = [{ ...branches[0]!, days: [{ ...branches[0]!.days[0]!, source: 'weekly' as const }] }];
+    const christmas = Date.parse('2026-12-25T08:00:00+08:00');
+    expect(timetableHtml(weekly, 'zh-Hant', christmas, false)).toContain('今天是國定假日，可能減班或停駛。');
+    expect(timetableHtml(weekly, 'en', christmas, false)).toContain('Today is a public holiday');
+    expect(timetableHtml(branches, 'en', christmas, false)).not.toContain('holiday');
+    expect(timetableHtml(weekly, 'en', NOW, false)).not.toContain('holiday');
+  });
   it('escapes source names', () => {
     const hostile = [{ ...branches[0]!, label: '<img src=x>', days: [{ ...branches[0]!.days[0]!, firstStop: { zh: '"><b>', en: null } }] }];
     const html = timetableHtml(hostile, 'en', NOW, false);

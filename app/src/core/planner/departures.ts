@@ -22,6 +22,8 @@ export interface Departures {
   outMin: Float64Array;
   /** Stretches of the day given as a frequency instead, on the same clock. */
   windows: { start: number; end: number; min: number; max: number }[];
+  /** All of them are listed for the date itself, none by its weekday: they hold on a public holiday too. */
+  forDate?: true;
 }
 
 /** Listed times before this (04:00) are the end of the day's service, not its start. */
@@ -102,17 +104,22 @@ export function withDepartures(
 ): TransitNetwork {
   const dayAt = Date.parse(`${day.date}T00:00:00+08:00`);
   const weekend = day.weekday === 1 || day.weekday === 7;
-  const branches = new Map<string, { items: TimetableItem[]; dir: Direction | null }[]>();
+  const branches = new Map<string, { items: TimetableItem[]; dir: Direction | null; forDate: boolean }[]>();
   for (const [path, routeId] of Object.entries(index.routeIdByPath ?? {})) {
     const n = branchNumberOf(path);
     const route = index.routes[routeId];
-    const items = n === null ? undefined : days[path.slice(0, path.indexOf(':')) as City]?.get(n)?.flatMap(d => d.items);
+    const listed = n === null ? undefined : days[path.slice(0, path.indexOf(':')) as City]?.get(n);
+    const items = listed?.flatMap(d => d.items);
     const name = route?.servicePaths?.labels?.[path]?.zh;
     if (!items?.length || !route || (name && PET_BUS.test(name))) continue;
     const list = branches.get(routeId) ?? [];
     branches.set(routeId, list);
     const firstStop = (d: Direction) => index.sequences[`${routeId}:${d}`]?.[0]?.name;
-    list.push({ items, dir: stated(name) ?? byClock(items, route, weekend) ?? byName(name, route, firstStop) });
+    list.push({
+      items,
+      dir: stated(name) ?? byClock(items, route, weekend) ?? byName(name, route, firstStop),
+      forDate: listed!.every(d => d.source !== 'weekly'),
+    });
   }
   const outS = new Map<string, number>();
   for (const p of net.patterns) if (!p.rail && p.direction === 0) outS.set(p.routeId, p.at[p.at.length - 1] ?? 0);
@@ -121,10 +128,12 @@ export function withDepartures(
     if (!list) return p;
     const leave: { at: number; out: number }[] = [];
     const windows: Departures['windows'] = [];
+    let forDate = true;
     for (const b of list) {
       if (b.dir !== null && b.dir !== p.direction) continue;
       // Some routes list the round trip and its two halves: the halves say when the bus really leaves each end.
       if (b.dir === null && list.some(o => o.dir !== null && sameTimes(o.items, b.items))) continue;
+      forDate &&= b.forDate;
       const before = b.dir === null && p.direction === 1 ? (outS.get(p.routeId) ?? 0) / 60 : 0;
       for (const i of b.items) {
         if (i.kind === 'departure') leave.push({ at: startOf(i) + before, out: before });
@@ -137,7 +146,13 @@ export function withDepartures(
     const each = leave.filter((x, i) => i === 0 || x.at !== leave[i - 1]!.at);
     return {
       ...p,
-      departures: { dayAt, leave: Float64Array.from(each, x => x.at), outMin: Float64Array.from(each, x => x.out), windows },
+      departures: {
+        dayAt,
+        leave: Float64Array.from(each, x => x.at),
+        outMin: Float64Array.from(each, x => x.out),
+        windows,
+        ...(forDate ? { forDate } : {}),
+      },
     };
   });
   return { ...net, patterns };

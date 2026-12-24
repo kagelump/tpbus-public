@@ -25,6 +25,7 @@ import {
   type RideToAsk,
 } from '../../core/planner/live';
 import { lastStart, mayBeLast } from '../../core/planner/last-way';
+import { holidayUnsure } from '../../core/planner/holiday';
 import { cityAt, planGaps, type PlanGaps } from '../../core/city-gaps';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import {
@@ -157,6 +158,8 @@ export interface PlanView {
   withMetro: boolean;
   /** What the plan leaves out where it starts or ends (core/city-gaps). */
   gaps: PlanGaps;
+  /** It is for a public holiday, and one of its buses may not keep the times it goes by (core/planner/holiday). */
+  holidayUnsure: boolean;
   /** The options are the night's last ways there: the latest start that still makes it. `now`: that time has come. Null while not known. */
   lastStart: { at: number; now: boolean } | null;
 }
@@ -267,6 +270,7 @@ const IDLE: PlanView = {
   fareSummary: null,
   withMetro: false,
   gaps: { metro: null, busOnly: false },
+  holidayUnsure: false,
   lastStart: null,
 };
 
@@ -866,6 +870,7 @@ export class PlanController {
     // option off the screen, nor every option: the final plan does, if it must.
     if (liveNote === 'updating' && this.last?.live && (gone || (!rows.length && v.rows.length))) return;
     this.wanted = hold ? was : null;
+    const itineraries = shown.options.map(o => o.itinerary);
     this.put({
       ...v,
       status,
@@ -873,13 +878,17 @@ export class PlanController {
       plan: p,
       first: first && firstOption(first, this.d.index(), this.d.lang(), this.d.now()),
       rows,
-      itineraries: shown.options.map(o => o.itinerary),
+      itineraries,
       hidden: shown.hidden,
       selectedKey,
       selectedByUser: v.selectedByUser && (!gone || hold),
       optionGone: v.optionGone || (gone && !hold),
       withMetro: !!this.net?.metro,
       gaps: planGaps(this.cityOf(v.from), this.cityOf(v.to)),
+      // The first ride of the morning was found on its own day's departures.
+      holidayUnsure: first
+        ? holidayUnsure([first.itinerary], this.planning(first.leaveAt).net)
+        : holidayUnsure(itineraries, this.plannedOn),
       // The one found for the plan before stays until this one's is in.
       lastStart: mayBeLast(p.itineraries) ? v.lastStart : null,
     });
