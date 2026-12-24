@@ -274,7 +274,10 @@ async function offRouteStop() {
     assert.equal(await page.evaluate(() => window.__tpbus.diagnostics.nav().stack.at(-1)?.kind), 'route', 'the route is not kept for Back');
     await page.evaluate(() => window.__tpbus.diagnostics.actions.back());
     await page.waitForFunction(() => window.__tpbus.diagnostics.mounted() === 'route');
-    assert.equal(await page.evaluate(() => document.getElementById('route-place-toast').hidden), true, 'the prompt outlived the stop');
+    // It fades out from the tap on (a quarter of a second), which a quick Back can beat; by itself it would stay for 6 s.
+    await page
+      .waitForFunction(() => document.getElementById('route-place-toast').hidden, null, { timeout: 2000 })
+      .catch(() => assert.fail('the prompt outlived the stop'));
   } finally {
     await context.close();
   }

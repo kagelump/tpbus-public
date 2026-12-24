@@ -100,7 +100,7 @@ export interface OptionRow {
   best?: true;
   /** Whole minutes door to door (at least 1), less any wait nobody can say (router.ts BusLeg.guess). */
   minutes: number;
-  /** "約 37 分" / "About 37 min"; with such a wait "約 32 分＋候車" / "About 32 min + wait". */
+  /** The headline. "約 37 分" / "About 37 min"; to be there by a time, "07:52 出發 · 08:31 到", and how long it takes in `arriveText`; with such a wait "約 32 分＋候車" / "About 32 min + wait". */
   durationText: string;
   /** "18:16 到" / "Arrive 18:16"; empty with such a wait. */
   arriveText: string;
@@ -182,6 +182,8 @@ const soonestArrival = (it: Itinerary) => {
   }
   return it.arriveAt - ms;
 };
+/** How long it takes, less those waits. */
+const shortest = (it: Itinerary) => soonestArrival(it) - it.departAt;
 const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown').length;
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -412,19 +414,23 @@ export function presentPlan(
   fareOf: FareOf = () => null,
   /** The walk of a very short trip: shown whatever is like it, with only what arrives before it. */
   always?: Itinerary,
+  now = plan.arriveBy ?? 0,
 ): PresentedPlan {
-  const beatsIt = (it: Itinerary) => !always || it === always || it.arriveAt < always.arriveAt;
+  // What "sooner" is: arriving, or with a time to be there by, how late it leaves.
+  const byThen = plan.arriveBy !== undefined;
+  const time = (it: Itinerary) => (byThen ? -it.departAt : it.arriveAt);
+  const beatsIt = (it: Itinerary) => !always || it === always || time(it) < time(always);
   const all = plan.itineraries.filter(beatsIt);
   // Keep the better of two near-duplicates: fewer changes, then fewer guessed waits, then sooner.
   const byQuality = [...all].sort(
-    (a, b) => a.transfers - b.transfers || guesses(a) - guesses(b) || a.arriveAt - b.arriveAt || walkM(a) - walkM(b),
+    (a, b) => a.transfers - b.transfers || guesses(a) - guesses(b) || time(a) - time(b) || walkM(a) - walkM(b),
   );
   const kept: Itinerary[] = [];
   for (const it of byQuality) {
     // An all-rail option is never hidden behind one that uses a bus (router.ts RAIL_KEEP_S): the train is the predictable choice.
     const similar = kept.some(
       k =>
-        Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 &&
+        Math.abs(time(k) - time(it)) <= SIMILAR_S * 1000 &&
         k.transfers <= it.transfers &&
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
         !(allRail(it) && !allRail(k)) &&
@@ -439,16 +445,16 @@ export function presentPlan(
   kept.sort((a, b) =>
     unsure(a) !== unsure(b)
       ? Number(unsure(a)) - Number(unsure(b))
-      : Math.abs(a.arriveAt - b.arriveAt) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b)
+      : Math.abs(time(a) - time(b)) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b)
         ? guesses(a) - guesses(b)
-        : a.arriveAt - b.arriveAt,
+        : time(a) - time(b),
   );
-  bestFirst(kept, Math.min(...all.filter(it => !unsure(it)).map(it => it.arriveAt)));
+  bestFirst(kept, time, Math.min(...all.filter(it => !unsure(it)).map(time)));
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
   // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
   const train = kept.find(allRail);
-  if (train && !shown.some(allRail) && shown.length && train.arriveAt - Math.min(...shown.map(it => it.arriveAt)) <= RAIL_KEEP_S * 1000) {
+  if (train && !shown.some(allRail) && shown.length && time(train) - Math.min(...shown.map(time)) <= RAIL_KEEP_S * 1000) {
     let i = shown.length - 1;
     while (i > 0 && shown[i]!.transfers < train.transfers) i--;
     // The train comes after every shown option in the sort, so it goes last. The first option keeps its place.
@@ -459,12 +465,22 @@ export function presentPlan(
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
-  const labels = optionLabels(shown, Math.min(...all.map(soonestArrival)), leaving);
+  const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
   // The first is not the best when one with an unknown wait, though listed after it, is sooner even at its longest wait.
-  const beaten = shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
+  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
   const several = !beaten && (shown.length > 1 || !!leaving);
+  // One that leaves on another day than the one to be there: each says its day.
+  const otherDay = byThen && shown.some(it => taipeiMidnight(it.departAt) !== taipeiMidnight(plan.arriveBy!));
   const options = shown.map((it, i) => ({
-    row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0),
+    row: optionRow(
+      it,
+      index,
+      lang,
+      labels[i] ?? null,
+      fareOf(it),
+      several && i === 0,
+      byThen ? (otherDay ? leaveDay(it, now, lang) : '') : null,
+    ),
     itinerary: it,
   }));
   // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS. With an unknown wait later on it
@@ -480,6 +496,9 @@ export function presentPlan(
   };
 }
 
+/** The day it leaves: 今天, 明天 週五. */
+const leaveDay = (it: Itinerary, now: number, lang: Lang): string => dayChip(leaveAtParts(it.departAt, now).dayOffset, now, lang).text;
+
 /** The rider may miss its first bus. */
 const mayMiss = (it: Itinerary): boolean => {
   const first = busesOf(it)[0];
@@ -489,13 +508,14 @@ const mayMiss = (it: Itinerary): boolean => {
 /**
  * Puts first the option a person would take, not the fastest by a minute: of those arriving within SIMILAR_S of the `soonest` (shown or
  * folded away), the one with the least walking when that saves BEST_WALK_GAIN_S; with equal walking, the one with fewer changes. Never
- * one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's bus, the choice is among those they can
- * catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order.
+ * one that rests on more guessed waits than the first, or whose times are not known. When the rider may miss the first one's bus, the
+ * choice is among those they can catch without walking BEST_WALK_GAIN_S more, if there are any. The others keep their order. `time`: when
+ * an option arrives, or how early it leaves.
  */
-function bestFirst(sorted: Itinerary[], soonest: number): void {
+function bestFirst(sorted: Itinerary[], time: (it: Itinerary) => number, soonest: number): void {
   const top = sorted[0];
   if (!top || unsure(top)) return;
-  const near = sorted.filter(it => it === top || (!unsure(it) && it.arriveAt - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
+  const near = sorted.filter(it => it === top || (!unsure(it) && time(it) - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
   const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
   const pool = sure.length ? sure : near;
   const first = pool[0]!;
@@ -503,13 +523,13 @@ function bestFirst(sorted: Itinerary[], soonest: number): void {
   const walkS = first.walkS - least >= BEST_WALK_GAIN_S ? least : first.walkS;
   const best = pool
     .filter(it => it.walkS <= walkS + SAME_WALK_S)
-    .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || a.arriveAt - b.arriveAt)[0]!;
+    .sort((a, b) => a.transfers - b.transfers || Number(b === first) - Number(a === first) || time(a) - time(b))[0]!;
   sorted.splice(sorted.indexOf(best), 1);
   sorted.unshift(best);
 }
 
 /**
- * `soonest`: when the soonest option arrives, shown or folded away as similar; one with an unknown wait, if its bus came at once.
+ * `soonest`: how long the shortest option takes, shown or folded away as similar; one with an unknown wait, if its bus came at once.
  * `leaving`: a bus the rider may miss, shown beside these: it takes no label, and no option is called best at what it is better at.
  */
 function optionLabels(its: readonly Itinerary[], soonest: number, leaving?: Itinerary): (OptionLabel | null)[] {
@@ -523,9 +543,9 @@ function optionLabels(its: readonly Itinerary[], soonest: number, leaving?: Itin
     const i = winners.find(w => out[w] === null);
     if (i !== undefined) out[i] = label;
   };
-  // "Fastest" must hold against the folded options too: no label when one of them arrives a minute or more before every shown one.
+  // "Fastest" must hold against the folded options too: no label when one of them takes a minute or more less than every shown one.
   // Nor when one with an unknown wait could: such an option is never called the fastest itself.
-  const known = (it: Itinerary) => (unsure(it) ? Infinity : it.arriveAt);
+  const known = (it: Itinerary) => (unsure(it) ? Infinity : it.arriveAt - it.departAt);
   if (Math.min(...its.map(known)) - soonest < 60_000) take('fastest', known);
   const fewest = Math.min(...its.map(it => it.transfers));
   take(fewest === 0 && its.some(it => busesOf(it).length > 0) ? 'direct' : 'fewestChanges', it => (busesOf(it).length ? it.transfers : 99));
@@ -547,15 +567,21 @@ export function optionRow(
   label: OptionLabel | null = null,
   fare: FareQuote | null = null,
   best = false,
+  /** Planned to be there by a time: the card leads with when to leave (on this day, "" when it needs no saying), then says how long it takes. */
+  day: string | null = null,
 ): OptionRow {
-  const minutes = minutesOf((soonestArrival(it) - it.departAt) / 1000);
+  const minutes = minutesOf(shortest(it) / 1000);
   // A guessed wait is no part of what the card says: "＋候車" for it, and no arrival time.
   const open = unsure(it);
   const at = taipeiClock(it.arriveAt);
-  const durationText = open
+  const takes = open
     ? tr(lang, `約 ${minutes} 分＋候車`, `About ${minutes} min + wait`)
     : tr(lang, `約 ${minutes} 分`, `About ${minutes} min`);
-  const arriveText = open ? '' : tr(lang, `${at} 到`, `Arrive ${at}`);
+  const arrives = open ? '' : tr(lang, `${at} 到`, `Arrive ${at}`);
+  const byThen = day !== null;
+  const leave = `${day ? `${tr(lang, day, day.replace(/^To/, 'to'))} ` : ''}${taipeiClock(it.departAt)}`;
+  const leaves = tr(lang, `${leave} 出發`, `Leave ${leave}`) + (open ? '' : ` · ${arrives.replace('Arrive', 'arrive')}`);
+  const [durationText, arriveText] = byThen ? [leaves, takes] : [takes, arrives];
   const buses = busesOf(it);
   // "Best" beside "might miss it", or beside a time nobody knows, would contradict itself. A listed bus they may miss takes no label at
   // all: the card says so in its place (view.ts optionHtml).
@@ -590,10 +616,11 @@ export function optionRow(
   const aria = [
     best ? tr(lang, '建議', 'Best') : '',
     label ? tr(lang, ...LABEL_TEXT[label]) : '',
+    byThen ? tr(lang, `${leave} 出發`, `leave ${leave}`) : '',
     // The card's "+" and its missing time, in words: a screen reader may skip the sign.
     open
       ? tr(lang, `約 ${minutes} 分，另加候車時間，抵達時間不明`, `about ${minutes} min plus waiting time, arrival time unknown`)
-      : `${durationText.replace('About', 'about')}${tr(lang, '，', ', ')}${arriveText.replace('Arrive', 'arrive')}`,
+      : `${takes.replace('About', 'about')}${tr(lang, '，', ', ')}${arrives.replace('Arrive', 'arrive')}`,
     fareWords ? tr(lang, `票價 ${fareWords}`, `fare ${fareWords}`) : '',
   ]
     .filter(Boolean)
@@ -1124,10 +1151,14 @@ export function dayChip(dayOffset: number, now: number, lang: Lang): { text: str
   };
 }
 
-/** The time chip: 現在出發, or 明天 週六 08:30 出發. */
-export function leaveAtText(departAt: number | null, now: number, lang: Lang): string {
+/** The time chip: 現在出發, 明天 週六 08:30 出發, or 08:40 前抵達 (`arrive`: the time is when to be there by). */
+export function leaveAtText(departAt: number | null, now: number, lang: Lang, arrive = false): string {
   if (departAt === null) return tr(lang, '現在出發', 'Leave now');
   const { dayOffset, hhmm } = leaveAtParts(departAt, now);
   const day = dayChip(dayOffset, now, lang).text;
+  if (arrive)
+    return dayOffset === 0
+      ? tr(lang, `${hhmm} 前抵達`, `Arrive by ${hhmm}`)
+      : tr(lang, `${day} ${hhmm} 前抵達`, `Arrive by ${hhmm}, ${dayOffset === 1 ? day.replace('T', 't') : day}`);
   return tr(lang, `${day} ${hhmm} 出發`, `Leave ${dayOffset === 0 ? 'today' : day} ${hhmm}`);
 }
