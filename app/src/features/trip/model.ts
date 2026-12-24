@@ -13,6 +13,7 @@ import { closingWords, dayChip, lastBusText, laterText, leaveAtParts, withBuildi
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import { walkSeconds } from '../../core/planner/network';
+import type { Departure } from '../../core/trip/departure';
 import type { Past } from '../../core/trip/past';
 import type { RideLeft } from '../../core/trip/ride-left';
 import type { Direction, StaticIndex } from '../../core/types';
@@ -86,6 +87,14 @@ export interface TrainView {
 /** Why an armed trip is not guiding yet: away from its start, leaving later, or location off. */
 export type ArmedReason = 'origin' | 'later' | 'location';
 
+/** When to set out for the bus, or that it may be missed or gone; `short` for the pill of other screens, `warn` in its warning colour. */
+export interface DepartView {
+  text: string;
+  small?: string;
+  short?: string;
+  warn: boolean;
+}
+
 export type TripNow =
   /**
    * Trip detail (armed): a status line in place of the instruction, then the first stop with its live times (or its train), as the
@@ -119,11 +128,12 @@ export type TripNow =
       side?: string;
       /** The bus that was at the stop has left without the rider. */
       note?: string;
+      depart?: DepartView;
       rows: RowView[];
       train?: TrainView;
       exit?: string;
     }
-  | { kind: 'wait'; place: string; side?: string; note?: string; rows: RowView[]; train?: TrainView; exit?: string }
+  | { kind: 'wait'; place: string; side?: string; note?: string; depart?: DepartView; rows: RowView[]; train?: TrainView; exit?: string }
   | {
       kind: 'ride' | 'getOff';
       /** The bus's route: named by the feed, or the one waited for where no other can have been boarded; else null. */
@@ -186,6 +196,9 @@ export interface TripView {
 export const tripMessage = (v: TripView): string | null =>
   ('past' in v.now && v.now.past?.short) || ('title' in v.now && v.now.title) || v.late || null;
 
+/** Before boarding, what the pill over other screens says of when to set out for the bus. */
+export const departMessage = (v: TripView): DepartView | null => ('depart' in v.now && v.now.depart?.short && v.now.depart) || null;
+
 /** What the trip view needs besides the state: the time (the countdown), location availability, the plan's timeline. */
 export interface TripViewContext {
   /** The departures after a ride's bus that comes at `shown` (core/planner/later). `live`: that time is the bus's own, not a listed one. */
@@ -195,6 +208,8 @@ export interface TripViewContext {
   location?: 'on' | 'off' | 'denied';
   steps?: PlanStep[];
   alert?: TripAlertView | null;
+  /** The trip's own bus: when to set out for it, or that it may be missed or gone (core/trip/departure). */
+  departure?: Departure | null;
   /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
   missed?: Missed | null;
   /** On board: what is left of the ride (core/trip/ride-left). */
@@ -489,6 +504,8 @@ export function tripView(
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }
     : { ...(alert ? { alert } : {}), place: s.destination.name, arrive, steps };
+  // The last bus of the night has a warning of its own.
+  const depart = !late && ctx.departure && leg ? { depart: departView(ctx.departure, routeName(index, leg.routeId, lang), lang) } : {};
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -551,6 +568,7 @@ export function tripView(
               : tr(lang, `約 ${min} 分`, `~${min} min`),
           place: leg ? endName(index, leg.from, lang) : '',
           ...stopNotes,
+          ...depart,
           rows: rowViews(),
           ...(train ? { train } : {}),
           ...(leg?.from.exit ? { exit: leg.from.exit } : {}),
@@ -565,6 +583,7 @@ export function tripView(
           kind: 'wait',
           place: leg ? endName(index, leg.from, lang) : '',
           ...stopNotes,
+          ...depart,
           rows: rowViews(),
           ...(train ? { train } : {}),
           ...(train && leg?.from.exit ? { exit: leg.from.exit } : {}),
@@ -659,6 +678,46 @@ function lateText({ ride, gone, ahead, unseen }: Missed, from: string, lang: Lan
   return gone
     ? tr(lang, `${from}的${zh}已過`, `The ${en} from ${from} has left`)
     : tr(lang, `可能趕不上${from}的${zh}`, `You might miss the ${en} from ${from}`);
+}
+
+/** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */
+function departView(d: Departure, route: string, lang: Lang): DepartView {
+  const bus = taipeiClock(d.bus);
+  const then = d.last
+    ? tr(lang, '（末班）', ', the last bus')
+    : d.next
+      ? d.next.last
+        ? tr(lang, ` · 末班 ${taipeiClock(d.next.at)}`, ` · last ${taipeiClock(d.next.at)}`)
+        : tr(lang, ` · 下一班 ${taipeiClock(d.next.at)}`, ` · next ${taipeiClock(d.next.at)}`)
+      : '';
+  switch (d.kind) {
+    case 'leaveBy': {
+      const text = tr(lang, `最晚 ${taipeiClock(d.at!)} 出發`, `Leave by ${taipeiClock(d.at!)}`);
+      return { text, small: tr(lang, '該出發時不會通知您', 'The app won’t tell you when to go'), short: text, warn: false };
+    }
+    case 'leaveNow':
+      return {
+        text: tr(lang, `現在走過去才趕得上${/^[\x20-\x7e]/.test(route) ? ' ' : ''}${route}`, `Head there now to catch the ${route}`),
+        short: tr(lang, '現在走過去', 'Head there now'),
+        warn: true,
+      };
+    case 'mightMiss': {
+      const short = tr(lang, `可能趕不上 ${bus}`, `Might miss the ${bus}`);
+      return { text: short + then, short, warn: true };
+    }
+    case 'missed': {
+      const short = tr(lang, `可能已錯過 ${bus}`, `May have missed the ${bus}`);
+      return { text: short + then, short, warn: true };
+    }
+    case 'late':
+      return { text: tr(lang, `${bus} 這班可能誤點`, `The ${bus} may be late`) + then, warn: false };
+    case 'gone':
+      return {
+        text: tr(lang, `${bus} 這班應已開走`, `The ${bus} should have left`) + then,
+        short: tr(lang, `${bus} 應已開走`, `${bus} should have left`),
+        warn: true,
+      };
+  }
 }
 
 /** The stop a rider carried past theirs can get off at. */

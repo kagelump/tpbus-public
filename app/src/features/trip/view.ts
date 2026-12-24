@@ -12,8 +12,10 @@ import { ICON } from '../plan/ride-view';
 import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
 import {
   ageText,
+  departMessage,
   tripMessage,
   type Badge,
+  type DepartView,
   type RouteAt,
   type RowView,
   type StripDot,
@@ -98,6 +100,13 @@ const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
   rows.length ? `<ol class="tp-rows">${rows.map((r, i) => rowHtml(r, i === 0, lang)).join('')}</ol>` : '';
 
 const sideHtml = (s: string | undefined) => (s ? `<span class="tp-side">${esc(s)}</span>` : '');
+/** The next bus's time stays whole. With the largest text, the short words: the row below names the bus and the next one. */
+const departHtml = (d: DepartView | undefined) => {
+  if (!d) return '';
+  const full = esc(d.text).replace(/(?<= · ).+$/, t => `<span class="tp-whole">${t}</span>`);
+  const text = d.short && d.short !== d.text ? `<span class="tp-full">${full}</span><span class="tp-brief">${esc(d.short)}</span>` : full;
+  return `<p class="tp-depart${d.warn ? ' is-warn' : ''}"><b>${text}</b>${d.small ? `<small>${esc(d.small)}</small>` : ''}</p>`;
+};
 const noteHtml = (s: string | undefined) => (s ? `<p class="tp-note">${esc(s)}</p>` : '');
 
 const PIN = '<span class="tp-pin" aria-hidden="true"></span>';
@@ -146,14 +155,14 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
       )}</span></button></div>${stop}${n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)}`;
     }
     case 'walk':
-      return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
+      return `${departHtml(n.depart)}<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
         n.minutes,
       )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span>${sideHtml(n.side)}</div></div>${noteHtml(n.note)}${
         n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
       }${alertHtml(alert, lang)}`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
+      return `${departHtml(n.depart)}<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -258,7 +267,9 @@ const ofTrip = (msg: string, lang: Lang): string => tr(lang, `原行程：${msg}
 
 /** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
 export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string {
-  const msg = tripMessage(v);
+  const own = tripMessage(v);
+  const depart = own ? null : departMessage(v);
+  const msg = own ?? depart?.short;
   const said = msg && overPlan ? ofTrip(msg, lang) : msg;
   const label = msg
     ? overPlan
@@ -272,7 +283,7 @@ export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string 
           `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
         );
   const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
-  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
+  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' && depart?.warn !== false ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
     said
       ? `<span class="tp-msg">${esc(said)}</span>`
       : `<b>${esc(v.place)}</b>${v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''}`
@@ -367,7 +378,9 @@ export class TripSheetView {
       if (had) this.pill.querySelector('button')?.focus({ preventScroll: true });
     }
     // The button's own name has what it said when it came up.
-    const news = (v && tripMessage(v)) ?? '';
+    // A time to leave by moves with every step: only that it is time to go, or too late, is said.
+    const depart = v && departMessage(v);
+    const news = (v && (tripMessage(v) ?? (depart?.warn ? depart.short : null))) ?? '';
     const msg = news && overPlan ? ofTrip(news, lang) : news;
     if (first) this.said = msg;
     else if (msg !== this.said) this.status.textContent = this.said = msg;
