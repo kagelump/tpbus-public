@@ -60,6 +60,19 @@ describe('planReminder and reminderOutcome', () => {
     expect(outcome.start.stops.map(stop => stop.stopId)).toEqual(stops);
   });
 
+  it('follows a road with a gap as such where the app can, and by stop order in an older app', () => {
+    const gapped = { [`${routeId}:0`]: encodePattern(coordinates, [0, 1, 2, 3], stops, [2, 3]) };
+    const start = (patterns: typeof gapped, roadGaps?: boolean) => {
+      const outcome = reminderOutcome(planReminder(detail, 0, 2, { patterns }, { ...caps, roadGaps }, 'en'), 2);
+      return 'start' in outcome ? outcome.start : undefined;
+    };
+    expect(start(gapped, true)).toMatchObject({ mode: 'road-gaps', stops: [{}, { vertex: 1 }, {}, {}] });
+    expect(start(gapped)!.mode).toBe('stop-sequence');
+    expect(start(patterns, true)!.mode).toBeUndefined();
+    // Mostly straight lines: no road to speak of.
+    expect(start({ [`${routeId}:0`]: encodePattern(coordinates, [0, 1, 2, 3], stops, [1, 3]) }, true)!.mode).toBe('stop-sequence');
+  });
+
   it('without a road or stop-sequence tracking, offers the location alert as a draft to confirm', () => {
     const plan = planReminder(detail, 0, 2, {}, { stopSequence: false, proximity: true }, 'en');
     expect(plan.tracking).not.toBe('available');
