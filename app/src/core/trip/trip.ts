@@ -717,8 +717,11 @@ function hiddenRide(n: TripState, b: RideLeg, f: TripFix, last: TripFix | null):
   const toBoard = (p: TripFix) => distM(p.lat, p.lon, b.from.lat, b.from.lon);
   if (toBoard(f) <= TRIP.leftStopM) return n.unseen || n.unplaced != null ? { ...n, unseen: false, unplaced: null } : n;
   const quiet = last ? f.at - last.at : 0;
+  // Where they were when it went silent, give or take: no ride, nor one before.
+  const stayed = !!last && near(f, last, TRIP.upMovedM);
+  if (stayed && quiet >= TRIP.upGapMs) return { ...n, unseen: false, unplaced: null };
   const least = n.stage === 'wait' || n.nearBoard ? TRIP.gapMs : TRIP.upGapMs;
-  if (!last || quiet < least || toBoard(last) > TRIP.boardWalkM || toBoard(f) <= toBoard(last)) return n;
+  if (!last || stayed || quiet < least || toBoard(last) > TRIP.boardWalkM || toBoard(f) <= toBoard(last)) return n;
   const far = (TRIP.gapMps * quiet) / 1000;
   if (toBoard(last) + toBoard(f) > far) return n;
   const by = toBoard(last) + distM(b.from.lat, b.from.lon, b.to.lat, b.to.lon) + distM(f.lat, f.lon, b.to.lat, b.to.lon) <= far;

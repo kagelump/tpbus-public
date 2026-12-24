@@ -326,6 +326,19 @@ it('locked at the boarding stop, or on the walk there, and unlocked past the get
     expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', title: expect.stringMatching(/past your stop|passed/) });
   }
 });
+it('looking at it now and then from where the rider stays: the times show, never "Checking"', async () => {
+  const t = await start(EVERY, () => ({ min: 14 }), 9, -300);
+  await t.pass(MIN, () => -300);
+  for (const x of [-301, -340, -301]) {
+    t.show(false);
+    await t.pass(4 * MIN, null);
+    t.show(true);
+    await t.settle();
+    await t.pass(10_000, () => x);
+    expect(t.c.view.get()!.now).not.toHaveProperty('title');
+    expect(t.row()).toBeTruthy();
+  }
+});
 it('unlocked there on foot: checks for a minute at most, then plans from there', async () => {
   const t = await start(EVERY, () => ({ min: 14 }), 9, -300);
   await t.pass(MIN, () => -300);

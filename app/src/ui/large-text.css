@@ -432,6 +432,6 @@ html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time:not(.is-every) b {
   font-size: calc(38px * var(--grow-title));
 }
 /* The 無預估 line's names take the whole width, below its heading. */
-html[data-text='xl'] .group {
+html[data-text='xl'] :is(.group, .group strong) {
   display: block;
 }
