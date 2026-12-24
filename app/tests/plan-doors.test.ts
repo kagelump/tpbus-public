@@ -97,10 +97,25 @@ describe('the ways into the planner', () => {
     doors.paint();
     expect(button.title).toBe('從這裡出發');
   });
-  it('plans to a stop found in search wherever the rider is', () => {
-    const { doors, log } = setup({ here: () => at(25.034) });
-    doors.toStop('tpe:L1');
-    doors.toStop('gone');
-    expect(log).toEqual([{ to: END, from: YOU }]);
+  it('plans to a stop or station found in search from far away, and from it when the rider is there; search stays under the planner', () => {
+    let here = at(25.05);
+    const { doors, log } = setup({ here: () => here });
+    expect(doors.stopRowLabel('tpe:L1')).toBe('到這裡的路線');
+    doors.stopRow('tpe:L1');
+    doors.stopRow('gone');
+    doors.row(STATION);
+    expect(log.splice(0)).toEqual([
+      { to: END, from: YOU },
+      { to: STATION, from: YOU },
+    ]);
+    here = at(25.0335 + 0.0035); // 390 m from one side, more from the stop's middle
+    expect(doors.stopRowLabel('tpe:L1')).toBe('從這裡出發');
+    doors.stopRow('tpe:L1');
+    here = { kind: 'fresh', lat: 25.0335, lon: 121.5437 };
+    doors.row(STATION);
+    expect(log).toEqual([
+      { from: END, pick: 'to' },
+      { from: STATION, pick: 'to' },
+    ]);
   });
 });

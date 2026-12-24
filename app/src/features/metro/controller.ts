@@ -41,7 +41,11 @@ export interface MetroStationsDeps {
   /** Plan a trip to a point (null: the planner is not available, so no button). */
   planTo: ((p: StationEnd) => void) | null;
   /** The card's directions button: to the station, or from it when the rider is there; and its name now (absent: `planTo`). */
-  planAt?: { go(p: StationEnd): void; label(p: StationEnd): string };
+  planAt?: {
+    go(p: StationEnd): void;
+    label(p: StationEnd): string;
+    /** A search row's button, by the same rule. */ row(p: StationEnd): void;
+  };
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
   /** A station's card opened (search or a tap): where it is, for the home sheet to rank around; null: it closed. */
@@ -203,7 +207,14 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     },
     planFromSearch: i => {
       const r = rows[i];
-      if (r) d.planTo?.({ name: metroFullName(r.name, d.lang()), lat: r.lat, lon: r.lon, station: r.station, anyPlatform: true });
+      if (r)
+        (d.planAt?.row ?? d.planTo)?.({
+          name: metroFullName(r.name, d.lang()),
+          lat: r.lat,
+          lon: r.lon,
+          station: r.station,
+          anyPlatform: true,
+        });
     },
     section: q => {
       if (!wantsMetro(q)) return ((rows = []), null);
@@ -213,7 +224,7 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       const items = rows
         .map(
           (r, i) =>
-            `<li class="m go"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button>${goButtonHtml(metroFullName(r.name, lang), `metro:${r.complex}`, lang)}</li>`,
+            `<li class="m go"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button>${goButtonHtml(metroFullName(r.name, lang), `metro:${r.complex}`, lang, d.planAt?.label({ name: r.name, lat: r.lat, lon: r.lon, station: r.station }))}</li>`,
         )
         .join('');
       return { html: items, count: rows.length, at: metroSectionAt(rows) };

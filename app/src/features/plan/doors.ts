@@ -79,9 +79,20 @@ export class PlanDoors {
   }
 
   /** A stop row's directions button in search. */
-  toStop(placeId: string): void {
+  stopRow(placeId: string): void {
     const p = this.d.placeOf(placeId);
-    if (p) this.d.open(stopEnd(p, this.d.lang()), { kind: 'you' });
+    if (p) this.row(stopEnd(p, this.d.lang()), p.locations);
+  }
+
+  /** A row's directions button (a station's; `stopRow`): by the same rule, but search stays under the planner, for Back to return to. */
+  row(end: PlanPoint, points: readonly LatLon[] = [end]): void {
+    if (isHere(points, this.d.here())) this.d.openFrom(end);
+    else this.d.open(end, { kind: 'you' });
+  }
+
+  /** What a stop row's directions button is called. */
+  stopRowLabel(placeId: string): string {
+    return this.label(this.d.placeOf(placeId)?.locations ?? []);
   }
 
   /** Which end a place reached at `points` will be. */
