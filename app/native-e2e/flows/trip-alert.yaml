@@ -45,5 +45,5 @@ name: trip-alert
     timeout: 15000
 - tapOn: 'Turn on get-off alert'
 - extendedWaitUntil:
-    visible: '.*Open the app at the stop to set the alert.*'
+    visible: '.*When you reach the stop, open the app to set the alert.*'
     timeout: 15000

@@ -3,6 +3,7 @@
 // Labels are real Taipei / New Taipei route names; the table is query -> expected top results.
 import { describe, expect, it } from 'vitest';
 import { abbreviationGap, buildSearchIndex, search } from '../src/core/search';
+import { startsName } from '../src/core/search';
 import { cityOf, spotEn, streetEn } from '../src/core/stop-city';
 import type { Place, Route, StaticIndex } from '../src/core/types';
 
@@ -399,6 +400,13 @@ describe('stop rows riders can tell apart', () => {
       expect(rows('en', taipei, odd('hsz:L1'), odd('hsz:L2')).join()).not.toMatch(/新竹市/);
       const plain = search(buildSearchIndex(none, [odd('hsz:L1'), odd('hsz:L2')]), 'city hall', 20, 'en', { streetEn }).map(h => h.sub);
       expect(plain.join()).not.toMatch(/新竹市/);
+    });
+
+    it('a stop’s own name starts with the query with either word for "station", and another name of it does not count', () => {
+      const main = at('tpe:L9', '臺北車站(忠孝)', 'Taipei Main Sta. (Zhongxiao)', 25.046, 121.517);
+      expect(startsName(main, 'Taipei Main Station')).toBe(true);
+      expect(startsName(main, '台北車站')).toBe(true);
+      expect(startsName(main, 'Zhongxiao')).toBe(false);
     });
 
     it('in English, a route named as a stop is beside it in the list', () => {

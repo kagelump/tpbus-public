@@ -50,17 +50,34 @@ function byRoutes(found: readonly FoundStop[]): FoundStop[] {
   return [...found].sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? (b.routes ?? 0) - (a.routes ?? 0) : 0));
 }
 
+/**
+ * The stop found by another name that has more routes than any whose own name starts with the query: it keeps the last row. The feeds
+ * spell one town two ways ("Jiaoxi Train Station", "Jiaosi Transfer Station"), so a town's coach station can be such a one.
+ */
+function otherHub(sorted: readonly FoundStop[]): FoundStop | undefined {
+  const most = (fs: readonly FoundStop[]) =>
+    fs.reduce<FoundStop | undefined>((m, f) => ((f.routes ?? 0) > (m?.routes ?? 0) ? f : m), undefined);
+  const top = most(sorted.filter(f => f.starts));
+  return top?.named ? undefined : top;
+}
+
 /** `district`: a point's district, '' when not known (yet). */
 export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
   const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
-  for (const { place: p, starts } of byRoutes(found)) {
+  const add = ({ place: p, starts }: FoundStop) => {
     const full = stopWithoutPart(nameFor(lang, p.name, p.nameEn));
     const key = stopNameKey(full);
     // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.
-    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) continue;
+    if (rows.some(r => r.key === key && distM(r.p.lat, r.p.lon, p.lat, p.lon) < ONE_PLACE_M)) return;
     const c = cityOf(p);
     rows.push({ p, full, key, starts, city: (c && (lang === 'en' ? c.en : c.zh)) ?? '', tell: [] });
+  };
+  const sorted = byRoutes(found);
+  const hub = otherHub(sorted);
+  for (const f of sorted) {
+    if (rows.length === MAX_STOPS - 1 && hub && !rows.some(r => r.p === hub.place)) add(hub);
     if (rows.length === MAX_STOPS) break;
+    add(f);
   }
   const cities = new Set(rows.map(r => r.city).filter(Boolean)).size > 1;
   type Row = (typeof rows)[number];

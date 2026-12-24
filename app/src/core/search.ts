@@ -228,7 +228,8 @@ export const startsWithQuery = (h: SearchHit) => h.score >= (h.kind === 'route' 
 /** A stop whose name (or another name of it) is the query: a drop-off-only one is ranked 0.5 lower. */
 export const isQuery = (h: SearchHit) => h.score >= 99.5;
 /** The query is, or starts, the stop's own name in either language, the one its row shows, not only another name routes have for it. */
-export const startsName = (p: Place, query: string) => bestScore(norm(p.name), norm(p.nameEn ?? ''), norm(query)) >= 60;
+export const startsName = (p: Place, query: string) =>
+  [norm, (s: string) => norm(oneStation(s))].some(n => bestScore(n(p.name), n(p.nameEn ?? ''), n(query)) >= 60);
 const score = (k: string, q: string) => (k === q ? 100 : k.startsWith(q) ? 80 - Math.min(20, k.length - q.length) : k.includes(q) ? 50 : 0);
 const bestScore = (zh: string, en: string, q: string) => Math.max(score(zh, q), en ? score(en, q) : 0);
 const count = (s: string) => [...s].length;

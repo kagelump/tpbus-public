@@ -3,7 +3,7 @@
 // a live one must not repeat the same bus, and must not name a last one that is not sure (core/last-bus), so each says nothing when in
 // doubt. The cities' own buses have none: their listed times are estimates past the first stop, and their live times say more. Pure.
 import { departuresAt } from '../intercity-schedule';
-import { lastListedAt, type Departure } from '../last-bus';
+import { lastListedAt, taipeiDayNumber, type Departure } from '../last-bus';
 import { runsLate } from '../late-routes';
 import type { Pattern, TransitNetwork } from './network';
 import type { RideLeg } from './router';
@@ -57,6 +57,8 @@ export function laterDepartures(rides: readonly Boarding[], shown: number, live:
   own.sort((a, b) => a.at - b.at);
   const near = all.reduce<Departure | null>((n, d) => (n && Math.abs(n.at - shown) <= Math.abs(d.at - shown) ? n : d), null);
   if (!near || Math.abs(near.at - shown) > SAME_BUS_MS) return null;
+  // A bus of just after midnight that comes just before it: what follows its own day is not among the listed.
+  if (near.day > taipeiDayNumber(shown)) sure = false;
   // One time a minute: two coaches that leave together are one line's worth. Never one before the time shown.
   const after = Math.max(near.at, shown);
   const same = live ? maybeSame(own, shown) : [];

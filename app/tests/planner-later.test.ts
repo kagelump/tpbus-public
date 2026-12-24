@@ -57,6 +57,10 @@ describe('the departures after a coach', () => {
     // Another route's last one is another bus.
     expect(laterLive(at('22:54'), night, route('kl:R2', ['07:00', '23:05']))).toEqual({ times: [], last: at('23:05') });
   });
+  it('name no last one when a live coach of just after midnight comes before it', () => {
+    const night = route('kl:R1', ['00:00', '00:15', '23:40']);
+    expect(laterLive(at('23:59'), night)).toMatchObject({ last: null });
+  });
   it('name no last one that is not timed at the get-off stop when others are', () => {
     const short = route('kl:R1', ['21:00', '22:00', '23:00']);
     (short.timetable!.tt.trips[2] as unknown as { at: (number | null)[] }).at[1] = null;

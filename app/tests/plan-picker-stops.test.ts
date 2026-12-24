@@ -50,6 +50,19 @@ describe('the picker’s stop rows', () => {
     expect(pickerStops(found, 'en', none).map(r => r.end.locationId)).toEqual(['n0', 'y1', 'n1', 'n3', 'n2', 'n9']);
   });
 
+  it('keeps the last row for a stop found by another name that has the most routes, when its own rows would fill the list', () => {
+    const named = Array.from({ length: 8 }, (_, i) => ({
+      place: at(`j${i}`, `礁溪${i}`, `Jiaoxi ${i}`, 24.7 + i / 100, 121.75),
+      starts: true,
+      named: true,
+      routes: 10,
+    }));
+    const hub = (routes: number) => ({ place: at('hub', '礁溪轉運站', 'Jiaosi Transfer Station', 24.83, 121.77), starts: true, routes });
+    const ids = (routes: number) => pickerStops([...named, hub(routes)], 'en', none).map(r => r.end.locationId);
+    expect(ids(29)).toEqual(['j0', 'j1', 'j2', 'j3', 'j4', 'hub']);
+    expect(ids(9)).toEqual(['j0', 'j1', 'j2', 'j3', 'j4', 'j5']);
+  });
+
   it('names the city only when the rows span more than one, after the road in the name', () => {
     const taipei = at('c1', '市政府(松壽)', 'City Hall (Songshou)', 25.03588, 121.56471);
     const keelung = at('c2', '市政府', 'Keelung City Hall', 25.1313, 121.74455);

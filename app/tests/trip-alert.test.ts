@@ -203,7 +203,7 @@ describe('a trip’s get-off alert', () => {
       t.alert.turnOn();
       await flushMicrotasks();
       expect(t.sim.starts).toHaveLength(0);
-      expect(text(t)).toEqual({ on: false, text: 'Open the app at the stop to set the alert. Your phone may ask to allow it.' });
+      expect(text(t)).toEqual({ on: false, text: 'When you reach the stop, open the app to set the alert. Your phone may ask to allow it.' });
       await t.move(GAP - 5, 200);
       expect(t.sim.starts).toHaveLength(1);
       expect(text(t)).toMatchObject({ on: true });

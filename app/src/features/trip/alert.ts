@@ -524,7 +524,7 @@ export class TripAlert {
           text: tr(
             lang,
             '到站牌後請打開 App，才能設定提醒。手機可能會問您是否允許通知。',
-            'Open the app at the stop to set the alert. Your phone may ask to allow it.',
+            'When you reach the stop, open the app to set the alert. Your phone may ask to allow it.',
           ),
         };
     }
