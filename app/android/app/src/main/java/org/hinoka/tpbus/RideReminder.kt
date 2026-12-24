@@ -101,6 +101,13 @@ private const val OLD_TRACKING = "ride_reminder_tracking"
  * and the earlier channel had the phone's one short buzz.
  */
 private const val ALERT = "ride_reminder_get_off"
+/**
+ * The alert's own group. Android 16 puts an app's ungrouped notifications together once there are two, and mutes the one just posted: the
+ * alert, with the ride's card up, came without a sound. One that names a group is left out of that until 3 s later.
+ */
+private const val ALERT_GROUP = "ride_reminder_alert"
+/** The same for the early step. Not the alert's: it is another notice. */
+private const val READY_GROUP = "ride_reminder_ready"
 private const val OLD_ALERT = "ride_reminder_alert"
 /** The early "get ready" step of a GPS alert: a channel of its own, as it vibrates once. */
 private const val READY = "ride_reminder_get_ready"
@@ -362,7 +369,7 @@ private object RideRuntime {
         )
         val open = Intent(app, MainActivity::class.java).setAction(ACTION_OPEN)
             .setData(Uri.parse("tpbus-ride:/open/${ride.id}")).putExtra(EXTRA_SESSION, ride.id)
-        val n = NotificationCompat.Builder(app, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+        val n = NotificationCompat.Builder(app, ALERT).setGroup(ALERT_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
@@ -1088,7 +1095,7 @@ class RideReminderService : Service() {
     /** The early step of a GPS alert, about a minute out: once, and gone when the alert comes or the ride ends. */
     private fun getReady(ride: Ride) {
         val (title, body) = RideReminderPolicy.readyText(ride.zh, ride.status.optString("destinationName"))
-        val n = NotificationCompat.Builder(this, READY).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+        val n = NotificationCompat.Builder(this, READY).setGroup(READY_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -1156,7 +1163,7 @@ class RideReminderService : Service() {
         val seen = seenIntent(ride)
         val at = nowMs()
         return Repeat(ride, title, past) {
-            NotificationCompat.Builder(this, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+            NotificationCompat.Builder(this, ALERT).setGroup(ALERT_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
                 .addAction(0, if (ride.zh) "知道了" else "Got it", seen).setDeleteIntent(seen).setWhen(at)
