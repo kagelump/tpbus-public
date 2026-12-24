@@ -133,7 +133,18 @@ export type TripNow =
       train?: TrainView;
       exit?: string;
     }
-  | { kind: 'wait'; place: string; side?: string; note?: string; depart?: DepartView; rows: RowView[]; train?: TrainView; exit?: string }
+  /** `title`: "Checking where you are…", in place of the rest. */
+  | {
+      kind: 'wait';
+      title?: string;
+      place: string;
+      side?: string;
+      note?: string;
+      depart?: DepartView;
+      rows: RowView[];
+      train?: TrainView;
+      exit?: string;
+    }
   | {
       kind: 'ride' | 'getOff';
       /** The bus's route: named by the feed, or the one waited for where no other can have been boarded; else null. */
@@ -220,6 +231,8 @@ export interface TripViewContext {
   awaited?: boolean;
   /** The bus that was at the stop has just left without the rider. */
   busLeft?: boolean;
+  /** Before boarding, just unlocked away from the stop: a bus may have taken the rider, and the walk or wait there may be over. */
+  checking?: boolean;
   /** The side of the road of the stop the rider goes to or waits at. */
   side?: string | null;
   /** When the last bus was due, where only its time says that it has gone (epoch ms). */
@@ -456,6 +469,9 @@ export function tripView(
   const arrive =
     s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : open || s.past || unsettled ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
+  const checking = tr(lang, '正在確認位置…', 'Checking where you are…');
+  if (ctx.checking)
+    return { place: s.destination.name, arrive: '', steps: [], now: { kind: 'wait', title: checking, place: '', rows: [] } };
   const { missed } = ctx;
   const stopNotes = {
     ...(ctx.side ? { side: ctx.side } : {}),
@@ -635,7 +651,7 @@ export function tripView(
           ...(leg && past
             ? pastWords(past, endName(index, leg.to, lang), nextStop(index, s, lang), away ?? 0, lang)
             : unsettled === 'checking'
-              ? { title: tr(lang, '正在確認位置…', 'Checking where you are…') }
+              ? { title: checking }
               : leg && unsettled
                 ? maybeWords(endName(index, leg.to, lang), !!s.beyond?.end, lang)
                 : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),

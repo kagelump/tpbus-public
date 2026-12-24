@@ -150,18 +150,50 @@ const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang, ale
   return `<button type="button" class="bus status"${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}</span><span class="time" aria-hidden="true">${esc(e.text)}</span></button>`;
 };
 
-/** Each route name once: two patterns of one route (a short trip, a branch) read the same here. */
-const namesOnce = (rows: readonly PresentRow[], lang: Lang) => [
-  ...new Set(rows.map(x => disp(routeNameFor(x.arrival, lang), x.arrival.routeId))),
-];
-const groupHtml = (g: Presentation['statusGroups'], lang: Lang) =>
-  `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${g
-    .map(
-      ({ text, rows }) =>
-        `<em>${esc(text)}</em> ${namesOnce(rows, lang)
-          .map(esc)
-          .join(tr(lang, '、', ', '))}`,
-    )
+/** What a status says of a number's next bus, the most first: one may be coming; not known now; gone or none today; no data. */
+const TELLS: Partial<Record<Arrival['status'], number>> = { not_departed: 1, last_bus_gone: 3, not_in_service: 3, no_data: 4, skipped: 5 };
+const tells = ({ arrival: a, label: e }: PresentRow): number =>
+  e.pending ? 0 : e.kind !== 'status' ? 2 : a.status === 'last_bus_gone' && a.inferred ? 1 : (TELLS[a.status] ?? 0);
+
+/**
+ * The summary's groups as text, each name once in a group: two patterns of one route (a short trip, a branch) read the same here. One
+ * number to one end stands only where it says most: on its card, else in the group that `tells` most. A stop left out for now stands in
+ * any case: a warning about the stop. A number that is elsewhere too, to another end (the other direction at the same pole), says which
+ * end it means.
+ */
+function groupNames(groups: Presentation['statusGroups'], shown: readonly PresentRow[], lang: Lang): { text: string; names: string[] }[] {
+  const nameOf = (x: PresentRow) => disp(routeNameFor(x.arrival, lang), x.arrival.routeId);
+  const endOf = (x: PresentRow) => short(destinationFor(x.arrival, lang));
+  // Without an end, only its own direction is the same.
+  const key = (x: PresentRow) => `${nameOf(x)}\n${endOf(x) || `${x.arrival.routeId}:${x.arrival.direction}`}`;
+  /** Where each number stands, its cards (-1) and groups; and to which ends. */
+  const places = new Map<string, Set<number>>();
+  const ends = new Map<string, Set<string>>();
+  const say = (x: PresentRow, place: number) => {
+    places.set(nameOf(x), (places.get(nameOf(x)) ?? new Set()).add(place));
+    ends.set(nameOf(x), (ends.get(nameOf(x)) ?? new Set()).add(endOf(x)));
+  };
+  const best = new Map<string, number>();
+  for (const x of shown) {
+    say(x, -1);
+    best.set(key(x), -1);
+  }
+  const inOrder = groups.flatMap(({ rows }, k) => rows.map(x => ({ x, k }))).sort((a, b) => tells(a.x) - tells(b.x));
+  for (const { x, k } of inOrder) if (!best.has(key(x))) best.set(key(x), k);
+  const kept = groups.map(({ text, rows }, k) => {
+    const mine = rows.filter(x => best.get(key(x)) === k || (x.arrival.status === 'skipped' && !shown.includes(x)));
+    mine.forEach(x => say(x, k));
+    return { text, rows: mine };
+  });
+  const withEnd = (x: PresentRow) =>
+    places.get(nameOf(x))!.size > 1 && ends.get(nameOf(x))!.size > 1 && endOf(x)
+      ? tr(lang, `${nameOf(x)}（往 ${endOf(x)}）`, `${nameOf(x)} (to ${endOf(x)})`)
+      : nameOf(x);
+  return kept.filter(g => g.rows.length).map(({ text, rows }) => ({ text, names: [...new Set(rows.map(withEnd))] }));
+}
+const groupHtml = (groups: ReturnType<typeof groupNames>, lang: Lang) =>
+  `<div class="group none"><strong>${esc(tr(lang, '無預估', 'No estimate'))}</strong><span>${groups
+    .map(({ text, names }) => `<em>${esc(text)}</em> ${names.map(esc).join(tr(lang, '、', ', '))}`)
     .join(' · ')}</span></div>`;
 
 /**
@@ -194,8 +226,6 @@ export function renderCardsHtml(
     : `<span class="empty">${esc(p.emptyText ?? '')}</span>`;
   // The 無預估 summary only adds information when the strip is showing ETAs; once the statuses are
   // cards themselves it would say the same thing twice.
-  const groups = p.timed.length
-    ? p.statusGroups.map(g => ({ ...g, rows: g.rows.filter(r => !shown.includes(r)) })).filter(g => g.rows.length)
-    : [];
+  const groups = p.timed.length ? groupNames(p.statusGroups, shown, lang) : [];
   return `<div class="buses">${strip}</div>${groups.length ? groupHtml(groups, lang) : ''}`;
 }

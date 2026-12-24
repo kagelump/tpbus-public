@@ -400,6 +400,43 @@ describe('trip stages', () => {
       for (const [k, x] of [1760, 1720, 1690].entries()) back = tripFix(back, fix(x, t + (k + 1) * 10_000), NET);
       expect(maybePast(back, t + 31_000)).toBeNull();
     });
+    describe('put away before the ride', () => {
+      const legs = (s: TripState) =>
+        s.itinerary.legs.map(l => (l.kind === 'bus' ? { ...l, to: { ...l.to, ...at(1500) }, alighting: 3 } : l));
+      const waiting = (x: number) => {
+        const s = tripFix(tripTo(2150, x), fix(x, T0), NET);
+        return { ...s, itinerary: { ...s.itinerary, legs: legs(s) } } as TripState;
+      };
+      for (const from of [0, -200, -600])
+        it(`${-from} m from the boarding stop, and taken out beyond the get-off one: past it within 20 s`, () => {
+          const s = waiting(from);
+          expect(s.stage).toBe(from ? 'walk' : 'wait');
+          const on = go(s, 1650, 8, 20, { after: 8 * 60_000 });
+          expect(on.some(n => n.stage === 'getOff' && !n.past && !maybePast(n, n.last!.at))).toBe(false);
+          expect(on.at(-1)).toMatchObject({ stage: 'getOff', past: {} });
+        });
+      it('taken out during the ride: on it, not past', () => {
+        const on = go(waiting(-600), 700, 8, 20, { after: 125_000 }).at(-1)!;
+        expect(on.stage).toBe('ride');
+        expect(on.past ?? null).toBeNull();
+      });
+      it('a silence too short for the ride, or a rider not on its road or on foot: no ride', () => {
+        expect(go(waiting(-600), 1650, 8, 20, { after: 30_000 }).at(-1)!.stage).toBe('walk');
+        expect(go(waiting(-600), 1650, 1.3, 40, { after: 8 * 60_000 }).at(-1)!.stage).toBe('walk');
+        let s = waiting(-600);
+        for (let k = 0; k <= 20; k++) s = tripFix(s, { ...at(1650 + 8 * k, 600), at: T0 + 8 * 60_000 + k * 1000, accuracy: 8 }, NET);
+        expect(s.stage).toBe('walk');
+      });
+      it('cycling back to the boarding stop from farther down the route: no ride', () => {
+        const back = go(waiting(200), 600, -5, 119, { after: 200_000 });
+        expect(back.map(n => n.stage)).not.toContain('ride');
+        expect(back.at(-1)!.stage).toBe('wait');
+      });
+      it('back at the boarding stop after a silence: nothing was hidden', () => {
+        const back = go(go(waiting(0), 400, 1.2, 5, { after: 8 * 60_000 }).at(-1)!, 20, 0, 5, { after: 60_000 }).at(-1)!;
+        expect(back.unseen).toBe(false);
+      });
+    });
     it('a bus that came by the stop before the end of the ride, then a long light: still on it', () => {
       const drivenBy = { ...go(riding(), 0, 8, 75).at(-1)!, atPole: true, atGetOff: true };
       expect(go(drivenBy, 600, 0, 120, { noise: 1 }).at(-1)!.stage).toBe('ride');

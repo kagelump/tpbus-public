@@ -161,6 +161,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
         n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
       }${alertHtml(alert, lang)}`;
     case 'wait':
+      if (n.title) return `<b class="tp-title">${esc(n.title)}</b>`;
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
       return `${departHtml(n.depart)}<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
     case 'ride':
