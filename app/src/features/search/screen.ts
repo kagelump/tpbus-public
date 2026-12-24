@@ -83,7 +83,11 @@ export interface SearchScreenDeps {
   stopSession: { readonly place: unknown };
   /** features/route's RouteScreenController, by shape: a route hit opens its route. */
   routeScreen: {
-    open(routeId: string, requested: undefined, entry: { source: 'search'; badge: { name: string; nameEn?: string } }): unknown;
+    open(
+      routeId: string,
+      requested: undefined,
+      entry: { source: 'search'; near: { lat: number; lon: number } | null; badge: { name: string; nameEn?: string } },
+    ): unknown;
   };
   /** features/stop's screen and sheet, by shape: a stop hit opens its stop on its nearest side. */
   stopScreen: { selectPlace(placeId: string): void };
@@ -277,16 +281,20 @@ export class SearchScreenController {
     const d = this.d;
     const cat = d.routeKeyCatalog();
     if (!cat) return EMPTY_CONTEXT;
-    const f = d.userFix(),
-      loc = d.locationService.state.get();
-    // A fix the running watch delivered is current however old: a phone standing still sends no new ones.
-    const live = !!f && loc.watching && !!loc.fix && loc.fix.source !== 'saved';
-    const usable = keypadFixUsable(f, Date.now(), live, HOME_COARSE_M);
+    const at = this.riderAt();
     // As far as a walking time is shown: the same distances rank nearby keys (within NEARBY_MAX_M only) and give routes their walk.
-    const distM = usable && f ? routeDistances(d.catIndex(), f, WALK_MAX_STRAIGHT_M) : new Map<string, number>();
+    const distM = at ? routeDistances(d.catIndex(), at, WALK_MAX_STRAIGHT_M) : new Map<string, number>();
     const saved = new Set<string>();
     for (const lid of d.homeStore.favorites()) for (const v of d.catIndex().visitsByLocation[lid] ?? []) saved.add(v.routeId);
-    return { at: usable && f ? { lat: f.lat, lon: f.lon } : null, distM, emptyTrunks: emptyStateTrunks(cat, usable ? distM : null, saved) };
+    return { at, distM, emptyTrunks: emptyStateTrunks(cat, at ? distM : null, saved) };
+  }
+  /** Where the rider is, from a usable fix (recent, not coarse). */
+  private riderAt(): { lat: number; lon: number } | null {
+    const f = this.d.userFix(),
+      loc = this.d.locationService.state.get();
+    // A fix the running watch delivered is current however old: a phone standing still sends no new ones.
+    const live = !!f && loc.watching && !!loc.fix && loc.fix.source !== 'saved';
+    return f && keypadFixUsable(f, Date.now(), live, HOME_COARSE_M) ? { lat: f.lat, lon: f.lon } : null;
   }
   /** Minutes on foot to a search hit from where the search session opened (never while riding: that fix is the moving bus). */
   walkMinutes(h: SearchHit): number | null {
@@ -446,9 +454,10 @@ export class SearchScreenController {
     if (h.kind === 'route' && document.activeElement === qi) qi.blur(); // the full-screen panel goes too: search is no longer in use
     // a result picked while riding suspends the ride, back on the route camera (Back then returns to the route and, if the same bus is
     // still the next one to the stop, to the ride; a route result opens another route, which ends it)
+    const near = h.kind === 'route' && !d.follow.riding ? this.riderAt() : null; // riding: that fix is the moving bus
     if (d.follow.riding) d.follow.suspend();
     if (h.kind === 'route') {
-      d.routeScreen.open(h.routeId, undefined, { source: 'search', badge: { name: h.routeName, nameEn: h.routeNameEn } });
+      d.routeScreen.open(h.routeId, undefined, { source: 'search', near, badge: { name: h.routeName, nameEn: h.routeNameEn } });
       return;
     }
     d.syncCurrentFrame(); // capture query + result scroll before hiding the list

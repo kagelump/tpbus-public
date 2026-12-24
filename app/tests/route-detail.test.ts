@@ -990,3 +990,17 @@ describe("route detail: today's timetable", () => {
     expect(renderRouteSheetHtml(buildRouteDetail(kl, 'kl:R1')!, { direction: 0 }, null, 'en')).not.toContain('data-route-timetable');
   });
 });
+
+describe('route detail: the stop nearest to the rider', () => {
+  const html = (state: object, lang: 'zh-Hant' | 'en' = 'zh-Hant') =>
+    renderRouteSheetHtml(buildRouteDetail(index(), 'tpe:R1')!, { direction: 0, ...state }, null, lang);
+  it('is tagged and spoken, in the list and at peek, and never passes for the stop the route was opened from', () => {
+    const zh = html({ nearestOccurrence: 1, selectedOccurrence: 1 });
+    expect(zh.match(/<span class="rd-tag near-tag">離你最近<\/span>/g)).toHaveLength(1);
+    expect(zh).toContain('離你最近 · 已選取');
+    expect(zh).not.toContain('你的站牌');
+    expect(html({ nearestOccurrence: 1 }, 'en')).toMatch(/Stop 2, [^<]*, nearest to you/);
+    // The rider's own stop keeps its tag alone.
+    expect(html({ nearestOccurrence: 1, contextOccurrence: 1 })).not.toContain('離你最近');
+  });
+});

@@ -150,7 +150,69 @@ async function exitLeavesNoRoute(how) {
   }
 }
 
+/** A route picked from search with the rider's position known opens at their nearest stop, in the direction whose stop is nearer. */
+async function searchOpensNearest() {
+  const at = { latitude: 25.0333, longitude: 121.5495 }; // beside 信義敦化路口, on ROUTE
+  const context = await browser.newContext({
+    viewport: PHONE,
+    hasTouch: true,
+    isMobile: true,
+    locale: 'zh-TW',
+    reducedMotion: 'reduce',
+    geolocation: { ...at, accuracy: 10 },
+    permissions: ['geolocation'],
+  });
+  await stubLiveFeeds(context);
+  const page = await context.newPage();
+  page.on('pageerror', e => errors.push(String(e)));
+  try {
+    await page.goto(baseUrl());
+    await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 60000 });
+    await page.waitForFunction(() => window.__tpbus.homeState?.origin?.source === 'you', null, { timeout: 30000 });
+    const want = await page.evaluate(
+      ({ routeId, at }) => {
+        const m = s => Math.hypot((s.location.lat - at.latitude) * 111195, (s.location.lon - at.longitude) * 100779);
+        return window.__tpbus.buildRouteDetail(routeId).directions.map(d => {
+          const best = d.stops.filter(s => s.location && !s.passBy).sort((a, b) => m(a) - m(b))[0];
+          return { occurrence: best.occurrence, name: best.name, m: m(best) };
+        });
+      },
+      { routeId: ROUTE, at },
+    );
+    const name = await page.evaluate(id => window.__tpbus.buildRouteDetail(id).name, ROUTE);
+    await page.locator('#q').fill(name);
+    await page.locator(`#results [data-focus-key^="search:${ROUTE}:"]`).first().click();
+    await waitRouteSettled(page, 'half');
+    const f = await routeFrame(page);
+    const first = Math.abs(want[0].m - want[1].m) <= 50 ? 0 : want[0].m < want[1].m ? 0 : 1;
+    assert.equal(f.direction, first, JSON.stringify(want));
+    const check = async direction => {
+      const f = await routeFrame(page);
+      assert.deepEqual([f.direction, f.selectedOccurrence, f.contextLocationId], [direction, want[direction].occurrence, null]);
+      const tag = page.locator('#route-sheet .near-tag');
+      assert.equal(await tag.count(), 1);
+      assert.equal(await tag.textContent(), '離你最近');
+      const seen = await page.locator(row(want[direction].occurrence)).evaluate(el => {
+        const r = el.getBoundingClientRect(),
+          l = el.closest('.rd-stops').getBoundingClientRect();
+        return r.top >= l.top - 1 && r.bottom <= l.bottom + 1;
+      });
+      assert.ok(seen, 'the nearest stop’s row is out of view');
+      assert.equal(await page.locator('#route-sheet .ctx-tag').count(), 0);
+    };
+    await check(first);
+    await page.locator('#route-sheet .rd-dir').click();
+    await page.waitForFunction(d => window.__tpbus.diagnostics.nav().current.direction === d, 1 - first);
+    await waitRouteSettled(page, 'half');
+    await check(1 - first);
+  } finally {
+    await context.close();
+  }
+}
+
 try {
+  await searchOpensNearest();
+  console.log('route from search: opens at the rider’s nearest stop in either direction: passed');
   await deepLinkAndBack();
   console.log('route link: opens with no stop of yours, leaves the address bar, Back walks out to the map and releases: passed');
   for (const how of ['back at half', 'back at peek', 'stop ✕']) {

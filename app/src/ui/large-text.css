@@ -55,6 +55,11 @@ html[data-text] .ms-disc:is(.is-small, .is-hit) {
   font-size: calc(10px * var(--grow-title));
 }
 
+/* ---- the get-off alert's bus badge: its box is drawn for the name at normal size (ui/journey-bar) */
+html[data-text] .jl .jl-bus text {
+  font-size: calc(var(--bus-px, 12px) / var(--text-scale));
+}
+
 /* ---- a home card's pill: as many letters of the route or the state as at normal size (their widths there are in em) */
 html[data-text] .he .r {
   max-width: calc(84px * var(--text-scale));

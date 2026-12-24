@@ -127,7 +127,7 @@ function harness(over: Partial<RouteScreenDeps> = {}) {
     routeFocusBand: () => ({}) as never,
     routeFocusPointFor: () => null,
     routeFocusVisibleFor: () => true,
-    searchOverlayState: () => ({ kind: 'search' }) as never,
+    searchOverlayState: () => ({ kind: 'search', camera: CAM }) as never,
     applyNavigationFrame: (frame: NavigationFrame, reason: 'navigate', detail: unknown, stage: boolean) => {
       log.push(`applyNavigationFrame:${reason}:${stage}`);
       router.show(frame, reason, { detail: detail as never, stageCardMotion: stage });
@@ -299,6 +299,43 @@ describe('features/route/screen: opening a route', () => {
       'camera.updateArrival',
       'ctl.schedule',
     ]);
+  });
+});
+
+describe('features/route/screen: a route from search opens near the rider', () => {
+  // Direction 0's C is at 0 m, direction 1's B2 at 510 m; the rider is given by metres east.
+  const at = (eastM: number) => ({ lat: 25, lon: 121.5 + eastM / 100_779 });
+  const frame = (router: Router) => router.nav.current as RouteFrame;
+
+  it('selects the nearest stop, and the direction switch lands on the other direction’s', () => {
+    const { screen, router } = harness();
+    screen.open('tpe:R1', undefined, { source: 'search', near: at(480) });
+    expect(frame(router)).toMatchObject({ direction: 0, selectedOccurrence: 1, selectedStopId: 'tpe:S0-1', near: at(480) });
+    expect(frame(router).contextLocationId).toBeNull();
+    screen.switchDirection(1);
+    expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 1, selectedStopId: 'tpe:S1-1' });
+    screen.switchDirection(0);
+    expect(frame(router)).toMatchObject({ direction: 0, selectedOccurrence: 1 });
+  });
+
+  it('opens the direction that leaves from the terminal the rider is at, over the stop open under the search', () => {
+    const { screen, router } = harness({ selLoc: () => 'A' });
+    screen.open('tpe:R1', undefined, { source: 'search', near: at(5) });
+    expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 0, contextLocationId: null });
+  });
+
+  it('opens as before with no position, no stop within 1 km, a named direction, or not from search', () => {
+    for (const [requested, entry] of [
+      [undefined, { source: 'search', near: null }],
+      [undefined, { source: 'search', near: at(9000) }],
+      [1, { source: 'search', near: at(480) }],
+      [undefined, { source: 'map', near: at(480) }],
+    ] as const) {
+      const { screen, router } = harness();
+      screen.open('tpe:R1', requested, entry);
+      expect(frame(router)).toMatchObject({ direction: requested ?? 0, selectedOccurrence: null });
+      expect(frame(router).near).toBeUndefined();
+    }
   });
 });
 

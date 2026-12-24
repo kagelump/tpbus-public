@@ -1,6 +1,6 @@
 import { distM } from './geo';
 import type { Direction, Id, Place, StaticIndex, StopLocation } from './types';
-import type { RouteDetail, RouteStopVisit } from './route-detail';
+import type { RouteDetail, RouteDirectionDetail, RouteStopVisit } from './route-detail';
 
 const MAX_NEARBY_M = 300;
 
@@ -90,3 +90,53 @@ export function selectionAcrossDirections(
   const selected = detail.directions[from.direction].stops.find(s => s.occurrence === from.occurrence)?.locationId ?? null;
   return matchContextAcrossDirections(index, places, selected, detail.directions[to].stops).occurrence;
 }
+
+/** How far away a stop still counts as the rider's nearest when a route is opened from search. */
+export const NEAREST_MAX_M = 1000;
+/** Two directions whose nearest stops are this close to each other in distance are equally near (two sides of one road). */
+const NEAREST_TIE_M = 50;
+
+type Point = { lat: number; lon: number };
+
+/** The listed stop of a direction nearest to `at`, within NEAREST_MAX_M; the first visit of a stop the bus passes twice. */
+function nearestStop(dir: RouteDirectionDetail, at: Point): { stop: RouteStopVisit; distanceM: number } | null {
+  let best: { stop: RouteStopVisit; distanceM: number } | null = null;
+  for (const stop of dir.available ? dir.stops : []) {
+    if (stop.passBy || !stop.location) continue;
+    const distanceM = distM(at.lat, at.lon, stop.location.lat, stop.location.lon);
+    if (distanceM <= NEAREST_MAX_M && (!best || distanceM < best.distanceM)) best = { stop, distanceM };
+  }
+  return best;
+}
+
+/** The rider's nearest stop on one direction of a route opened from search, as its occurrence; null when none is near or known. */
+export const nearestOccurrence = (detail: RouteDetail, direction: Direction, near: Point | null | undefined): number | null =>
+  (near && nearestStop(detail.directions[direction], near)?.stop.occurrence) ?? null;
+
+/**
+ * The direction a route opens in for a rider at `at`: the one whose nearest stop is nearer. When both are about as near, the first, unless
+ * its stop is only for getting off (the end of the line, a set-down stop) and the other's is not. Undefined when neither has a stop near.
+ */
+export function nearestDirection(detail: RouteDetail, at: Point): Direction | undefined {
+  const [a, b] = [nearestStop(detail.directions[0], at), nearestStop(detail.directions[1], at)];
+  if (!a || !b) return a ? 0 : b ? 1 : undefined;
+  if (Math.abs(a.distanceM - b.distanceM) > NEAREST_TIE_M) return a.distanceM < b.distanceM ? 0 : 1;
+  const boards = (dir: RouteDirectionDetail, stop: RouteStopVisit) =>
+    !stop.dropOffOnly && (!!dir.loop || dir.stops.some(s => !s.passBy && s.occurrence > stop.occurrence));
+  return !boards(detail.directions[0], a.stop) && boards(detail.directions[1], b.stop) ? 1 : 0;
+}
+
+/** How far the rider may go from where they opened the route before "nearest to you" is no longer said of the stop. */
+const NEAREST_LEFT_M = 300;
+
+/** `nearestOccurrence` as the sheet may still say it: null once the latest fix is clearly away (its accuracy allowed for) from where the
+ * route was opened. */
+export const nearestShown = (
+  detail: RouteDetail,
+  direction: Direction,
+  near: Point | null | undefined,
+  fix: (Point & { accuracy?: number | null }) | null,
+): number | null =>
+  near && fix && distM(near.lat, near.lon, fix.lat, fix.lon) - (fix.accuracy ?? 0) > NEAREST_LEFT_M
+    ? null
+    : nearestOccurrence(detail, direction, near);
