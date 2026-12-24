@@ -190,7 +190,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
         openRide: s => openPlanRide(s),
         pick: end => openPicker(end),
         swap: () => planScreen.swap(),
-        setDepartAt: ms => planScreen.setDepartAt(ms),
+        setDepartAt: (ms, arrive) => planScreen.setDepartAt(ms, arrive),
         locate: () => locate(() => planScreen.replan()),
         settings: () => openLocationSettings(),
         replan: () => planScreen.replan(),

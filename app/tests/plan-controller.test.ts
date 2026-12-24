@@ -1247,6 +1247,80 @@ describe('planSheetHtml', () => {
     expect(document.activeElement).toBe(others().querySelector('summary'));
     el.remove();
   });
+  it('plans to be there by a time: each card leads with when to leave, and no live times are asked for', async () => {
+    let asked = 0;
+    const c = controller({ arrivals: () => (asked++, Promise.reject(new Error('not asked'))) });
+    const by = T0 + 90 * 60_000; // 11:30
+    await c.start({ ...TRIP, departAt: by, arrive: true });
+    const v = c.view.get();
+    expect([v.status, v.trip.departAt, v.trip.arrive, asked]).toEqual(['ready', by, true, 0]);
+    expect(v.itineraries.length).toBeGreaterThan(0);
+    for (const it of v.itineraries) {
+      expect(it.arriveAt).toBeLessThanOrEqual(by);
+      expect(it.departAt).toBeGreaterThan(T0);
+    }
+    expect(v.rows[0]!.durationText).toMatch(/^1[01]:\d\d 出發 · 11:\d\d 到$/);
+    expect(v.rows[0]!.arriveText).toMatch(/^約 \d+ 分$/);
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('11:30 前抵達 ▾');
+    expect(planSheetHtml(v, 'en', UI)).toContain('Arrive by 11:30 ▾');
+    // Too long for a line in large text: it breaks between the two times only.
+    expect(planSheetHtml(v, 'en', UI)).toMatch(/is-open"><span>\d\d:\d\d 出發 ·<\/span> <span>\d\d:\d\d 到<\/span>/);
+    const open = v.itineraries.map(it => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, guess: true as const } : l)) }));
+    expect(planSheetHtml({ ...v, itineraries: open }, 'en', UI)).toContain('The wait is unknown, so you might not get there in time');
+    expect(planSheetHtml(v, 'en', UI)).toContain('Allows for the longest waits, so you may arrive early');
+    // Both ways round, the time is kept.
+    expect(c.swapped()).toMatchObject({ departAt: by, arrive: true });
+    // Too soon to be there.
+    await c.start({ ...TRIP, departAt: T0 + 60_000, arrive: true });
+    const none = planSheetHtml(c.view.get(), 'en', UI);
+    expect(none).toContain('No way to arrive by 10:01');
+    expect(none).toContain('Too soon: even leaving now may not get you there in time.');
+    expect(none).toContain('data-act="now"');
+  });
+  it('sets when to leave or when to be there in the time panel, keeping a time the rider chose between the two', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const el = document.createElement('div');
+    const set: unknown[][] = [];
+    const view = new PlanSheetView(
+      el,
+      { setDepartAt: (...a: unknown[]) => void set.push(a) } as Partial<PlanSheetActions> as PlanSheetActions,
+      {
+        maps: () => UI.maps,
+        now: () => T0,
+      },
+    );
+    view.render(c.view.get(), 'en');
+    const tap = (sel: string) => el.querySelector<HTMLElement>(sel)!.click();
+    tap('.pl-time-chip');
+    expect([...el.querySelectorAll('.pl-seg-btn')].map(b => b.textContent)).toEqual(['Leave now', 'Leave at', 'Arrive by']);
+    tap('[data-mode="by"]');
+    expect(el.querySelector('.pl-time-input')!.getAttribute('aria-label')).toBe('Arrival time');
+    tap('[data-shift="15"]');
+    expect(el.querySelector('[data-mode="by"]')!.getAttribute('aria-checked')).toBe('true');
+    const at = T0 + 90 * 60_000; // 15 minutes on, an hour for the trip, 15 more
+    tap('.pl-time-done');
+    tap('.pl-time-chip');
+    tap('[data-mode="by"]');
+    tap('[data-mode="at"]');
+    tap('.pl-time-done');
+    // The line above the cards keeps its element (it is read out as it changes), with the look of what it says now.
+    expect(el.querySelector('.pl-live-note')!.className).toBe('pl-live-note');
+    view.render({ ...c.view.get(), trip: { ...TRIP, departAt: at, arrive: true } }, 'en');
+    expect(el.querySelector('.pl-live-note')!.className).toBe('pl-live-note is-arrive');
+    view.render(c.view.get(), 'en');
+    // Chosen for arriving, then turned to leaving: it stays.
+    tap('.pl-time-chip');
+    tap('[data-mode="by"]');
+    tap('[data-shift="15"]');
+    tap('[data-mode="at"]');
+    tap('.pl-time-done');
+    expect(set).toEqual([
+      [at, true],
+      [T0 + 15 * 60_000, false], // a suggested time is suggested anew
+      [at, false],
+    ]);
+  });
   it('says MRT before the first train of the steps, and not before the next', async () => {
     const c = controller();
     await c.start(TRIP);

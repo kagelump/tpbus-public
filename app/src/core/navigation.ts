@@ -132,6 +132,8 @@ export interface PlanFrame {
   destination: PlanEndpoint | null;
   /** Leave at this time (epoch ms); null: now. */
   departAt: number | null;
+  /** `departAt` is when to be there by, not when to leave. */
+  arrive?: true;
   /** The option shown, by its key (features/plan `OptionRow.key`); null: the first. */
   selectedKey: string | null;
   /** The started trip (features/trip) this frame shows, by its number: the sheet follows it instead of listing options, while it runs. */

@@ -58,8 +58,8 @@ try {
   await ctx.setGeolocation({ latitude: ends.from.lat, longitude: ends.from.lon, accuracy: 10 });
   const screen = () => page.evaluate(() => window.__tpbus.screen);
   const planView = () => page.evaluate(() => window.__tpbus.planView);
-  const planned = () =>
-    page.waitForFunction(() => window.__tpbus.planView?.status === 'live' && document.querySelector('#plan-sheet .pl-option'), null, {
+  const planned = (status = 'live') =>
+    page.waitForFunction(s => window.__tpbus.planView?.status === s && document.querySelector('#plan-sheet .pl-option'), status, {
       timeout: 60000,
     });
   const title = () => page.locator('#pl-title').textContent();
@@ -319,7 +319,7 @@ try {
 
   // ---- A leave time typed, then one press on Done: the field's own redraw must not replace the button under the finger.
   await page.locator('#plan-sheet .pl-time-chip').click();
-  await page.locator('#plan-sheet .pl-seg-btn:not([data-mode="now"])').click();
+  await page.locator('#plan-sheet .pl-seg-btn[data-mode="at"]').click();
   const time = page.locator('#plan-sheet .pl-time-input');
   await time.fill('18:15');
   // Left by keyboard: the redraw keeps the focus on the control it moved to.
@@ -331,6 +331,19 @@ try {
   await page.waitForFunction(() => !document.querySelector('#plan-sheet .pl-time-done'), null, { timeout: 5000 });
   const leave = await page.evaluate(() => new Date(window.__tpbus.planView.trip.departAt + 8 * 3600_000).toISOString().slice(11, 16));
   assert.equal(leave, '18:45', 'the typed time is the one planned for');
+
+  // ---- The same time as when to be there by: each option says when to leave, and is there in time.
+  await page.locator('#plan-sheet .pl-time-chip').click();
+  await page.locator('#plan-sheet .pl-seg-btn[data-mode="by"]').click();
+  await page.locator('#plan-sheet .pl-time-done').click();
+  await planned('ready');
+  assert.match(await page.locator('#plan-sheet .pl-time-chip').textContent(), /^Arrive by 18:45/);
+  const by = await page.evaluate(() => {
+    const v = window.__tpbus.planView;
+    return { by: v.trip.departAt, options: v.itineraries.map(it => [it.departAt, it.arriveAt]) };
+  });
+  assert.ok(by.options.length && by.options.every(([, there]) => there <= by.by), `every option is in time (${JSON.stringify(by)})`);
+  assert.match(await options.first().locator('.pl-dur').textContent(), /^Leave 1[78]:\d\d · arrive 18:\d\d$/);
 
   await page.locator('#plan-sheet .pl-close').click();
   await page.waitForFunction(() => window.__tpbus.screen === 'map', null, { timeout: 15000 });

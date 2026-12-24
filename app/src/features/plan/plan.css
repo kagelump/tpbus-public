@@ -148,6 +148,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-when {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -180,6 +181,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   text-align: right;
 }
+:is(#plan-sheet, #trip-sheet) .pl-live-note.is-arrive {
+  flex-basis: 100%;
+  text-align: start;
+}
 :is(#plan-sheet, #trip-sheet) .pl-time-panel {
   display: flex;
   flex-direction: column;
@@ -191,12 +196,15 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-seg {
   display: flex;
+  flex-wrap: wrap;
   border: 1px solid #146d50;
   border-radius: 10px;
   overflow: hidden;
 }
 :is(#plan-sheet, #trip-sheet) .pl-seg-btn {
-  flex: 1;
+  flex: 1 0 auto;
+  padding: 0 6px;
+  word-break: keep-all;
   min-height: 40px;
   border: 0;
   background: transparent;
@@ -233,6 +241,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 }
 :is(#plan-sheet, #trip-sheet) .pl-clock {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
