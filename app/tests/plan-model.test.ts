@@ -339,6 +339,14 @@ describe('optionRow', () => {
       ]);
       expect(shown(run, far(at(43, 15, change()), 100))[0]!.itinerary).toBe(run);
     });
+    it('is never hidden, as similar, behind one they may miss', () => {
+      const run = far(tight(at(42, 5, trip('live'))), 300);
+      const safe = far(at(43, 5, change()), 300);
+      expect(shown(run, safe).map(o => [o.itinerary, o.row.best])).toEqual([
+        [safe, true],
+        [run, undefined],
+      ]);
+    });
     it('goes by walking when they may miss every one, and is not called the best then', () => {
       const long = far(tight(at(29, 20, trip('live'))), 1200);
       const short = far(tight(at(30, 11, trip('live'))), 100);

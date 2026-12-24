@@ -388,7 +388,9 @@ export function presentPlan(
         Math.abs(k.arriveAt - it.arriveAt) <= SIMILAR_S * 1000 &&
         k.transfers <= it.transfers &&
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
-        !(allRail(it) && !allRail(k)),
+        !(allRail(it) && !allRail(k)) &&
+        // Nor one they can catch behind one they may miss.
+        !(mayMiss(k) && !mayMiss(it)),
     );
     if (!similar || showAll || it === always) kept.push(it);
   }

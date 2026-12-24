@@ -95,5 +95,10 @@ describe('a stop chosen by name', () => {
     // Pulls in at the pole, then a slow walk along the pavement, 150 m from the stop's point.
     for (let i = 0; i <= 14; i++) s = tripFix(s, { ...at(3400 + i * 4), at: T0 + i * 5000, accuracy: 10 }, NET);
     expect(s.stage).toBe('arrived');
+    // Off a little past the pole and briskly on their way: more than 80 m off by the time the walk shows they are off.
+    let on = riding;
+    for (let i = 0; i <= 3; i++) on = tripFix(on, { ...at(3250 + i * 60), at: T0 + i * 5000, accuracy: 10 }, NET);
+    for (let i = 1; i <= 14; i++) on = tripFix(on, { ...at(3430 + i * 7), at: T0 + 15_000 + i * 5000, accuracy: 10 }, NET);
+    expect(on.stage).toBe('arrived');
   });
 });

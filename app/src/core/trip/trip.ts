@@ -276,13 +276,13 @@ function nearestDoor(d: TripDestination, f: TripFix | null): { lat: number; lon:
 const endsOnTrain = (s: TripState): boolean =>
   !!s.destination.exits && s.bus === s.itinerary.legs.length - 1 && currentBus(s)?.kind === 'rail';
 /**
- * The trip ends where this bus stops: its destination is that stop, by whichever pole. Only while the rider is about there: one who
- * rode past it, or got off early, is walked to it.
+ * The trip ends where this bus stops: its destination is that stop, by whichever pole. Only when the rider got off about there: one
+ * who rode past it, or got off early, is walked to it. (Known to be off only after a while, they may have walked on since.)
  */
 const endsAtPole = (s: TripState, f: TripFix): boolean =>
   s.bus === s.itinerary.legs.length - 1 &&
   !!s.destination.poles?.some(p => p.id === currentBus(s)?.to.locationId) &&
-  s.destination.poles.some(p => near(f, p, TRIP.getOffM));
+  s.destination.poles.some(p => near(f, p, TRIP.getOffM) || (!!s.slow && near(s.slow.from, p, TRIP.getOffM)));
 /** At the current ride's get-off end: its stop or station, or its exit; any exit of the building there, for a station the trip ends at. */
 const atRideEnd = (s: TripState, b: RideLeg, f: TripFix, m: number): boolean =>
   near(f, b.to, m) ||
