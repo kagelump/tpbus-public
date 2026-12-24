@@ -153,6 +153,24 @@ describe('tripView', () => {
     expect(tripSheetHtml(tripView(riding, [], INDEX, 'en', { left: seen }), 'en')).toContain('<li class="is-more"></li>');
   });
 
+  it('riding a bus that nobody has named, its number opens the route at the next stop by the count shown', () => {
+    const legs = base.itinerary.legs.map(l => (l.kind === 'bus' && l.routeId === 'tpe:R1' ? { ...l, boarding: 2, alighting: 8 } : l));
+    const riding: TripState = { ...base, stage: 'ride', itinerary: { ...base.itinerary, legs }, onBus: unknownBus, reached: null };
+    // Row 6 is a point the bus only drives past: nobody gets off there, and it is not counted.
+    const rows = Array.from({ length: 9 }, (_, i) => ({ name: i === 6 ? '國道3號42Km(虛擬站不停靠)' : `S${i}` }));
+    const index = { ...INDEX, sequences: { 'tpe:R1:0': rows } } as unknown as StaticIndex;
+    const opens = (stops: number, over: Partial<TripState> = {}) => {
+      const left = { stops, stopsAbout: true, minutes: 9, minutesAbout: true };
+      const { now } = tripView({ ...riding, ...over }, [], index, 'en', { left, awaited: true });
+      if (now.kind !== 'ride') throw new Error(now.kind);
+      return now.badge?.open?.occurrence;
+    };
+    expect([5, 4, 3, 2, 1, 0].map(n => opens(n))).toEqual([3, 4, 5, 7, 8, 8]);
+    expect(opens(9)).toBe(3);
+    const onBus = { routeId: 'tpe:R1', direction: 0 as const, boarding: 2, alighting: 8, vehicle: null };
+    expect(opens(3, { onBus, reached: 4 })).toBe(5);
+  });
+
   it('an old time says its age, one on its way that it is, and a bus that left without the rider is named', () => {
     const rows: BusRow[] = [
       { ...ROWS[0]!, time: { kind: 'old', min: 15, ageMin: 5 } },

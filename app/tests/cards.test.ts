@@ -139,4 +139,60 @@ describe('the strip order hook (features/stop/tiles)', () => {
     expect(routes(html)).toEqual(['r2', 'r1', 'r3']);
     expect(html).toMatch(/No estimate<\/strong><span><em>[^<]*<\/em> 4<\/span>/);
   });
+
+  it('one number at both directions of a pole: the summary names the end, and leaves out what a better row says', () => {
+    const coach = (n: string, id: string, to: string, more: Partial<Arrival>) =>
+      a({
+        routeId: `hua:${id}`,
+        stopId: `s${id}`,
+        routeName: n,
+        routeNameEn: n,
+        destination: to,
+        destinationEn: to,
+        etaSeconds: null,
+        ...more,
+      });
+    const r: ArrivalsResult = {
+      provider: 'tpe',
+      simulated: false,
+      arrivals: [
+        coach('1139', '1', 'Hualien', { status: 'eta', etaSeconds: 420 }),
+        coach('1139', '2', 'Guangfu', { status: 'last_bus_gone' }),
+        coach('1139', '3', 'Hualien', { status: 'last_bus_gone' }), // a branch to the card's own end
+        coach('1128', '4', 'Hualien', { status: 'last_bus_gone' }),
+        coach('1128', '5', 'Hualien', { status: 'no_data' }),
+        coach('1132', '6', 'Hualien', { status: 'last_bus_gone' }),
+        coach('1132', '7', 'Taroko', { status: 'no_data' }),
+        coach('308', '8', 'Hualien', { status: 'last_bus_gone' }),
+        coach('308', '9', 'Airport', { status: 'last_bus_gone' }),
+      ],
+      sourceUpdatedAt: t0,
+      fetchedAt: t0,
+    };
+    const summary = (lang: 'en' | 'zh-Hant') =>
+      renderCardsHtml(presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang }), lang)
+        .split('class="group none">')[1]!
+        .replace(/<[^>]+>/g, '');
+    expect(summary('en')).toBe('No estimateLast bus gone 308, 1128, 1132 (to Hualien), 1139 (to Guangfu) · No data 1132 (to Taroko)');
+    expect(summary('zh-Hant')).toBe('無預估末班已過 308、1128、1132（往 Hualien）、1139（往 Guangfu） · 無資料 1132（往 Taroko）');
+  });
+
+  it('of two patterns to one end, a bus that may be coming hides neither behind "gone" nor behind "no data"; a stop left out always shows', () => {
+    const row = (n: string, id: string, more: Partial<Arrival>) => a({ routeId: `tpe:${id}`, stopId: `s${id}`, routeName: n, ...more });
+    const gone = { status: 'last_bus_gone', etaSeconds: null } as const;
+    const arrivals = [
+      row('1', '1', { etaSeconds: 600 }),
+      row('1', '2', { status: 'skipped', etaSeconds: null }),
+      row('307', '3', gone),
+      row('307', '4', { etaSeconds: 1, sourceUpdatedAt: t0 - 100_000 }), // its estimate has run out
+      row('5', '5', gone),
+      row('5', '6', { etaSeconds: 600, sourceUpdatedAt: t0 - 3_600_000 }),
+      row('6', '7', { ...gone, destination: '' }),
+      row('6', '8', { status: 'no_data', etaSeconds: null, destination: '' }),
+    ];
+    const r: ArrivalsResult = { provider: 'tpe', simulated: false, arrivals, sourceUpdatedAt: t0, fetchedAt: t0 };
+    const html = renderCardsHtml(presentLocation({ result: r, locationId: 'L1', now: t0 + 1000, lang: 'en' }), 'en');
+    const text = html.split('class="group none">')[1]!.replace(/<[^>]+>/g, '');
+    expect(text).toBe('No estimateSkipped (traffic control) 1 · Last bus gone 6 · No data 6 · Updating 307 · Data too old 5');
+  });
 });

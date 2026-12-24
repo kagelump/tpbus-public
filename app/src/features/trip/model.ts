@@ -133,7 +133,18 @@ export type TripNow =
       train?: TrainView;
       exit?: string;
     }
-  | { kind: 'wait'; place: string; side?: string; note?: string; depart?: DepartView; rows: RowView[]; train?: TrainView; exit?: string }
+  /** `title`: "Checking where you are…", in place of the rest. */
+  | {
+      kind: 'wait';
+      title?: string;
+      place: string;
+      side?: string;
+      note?: string;
+      depart?: DepartView;
+      rows: RowView[];
+      train?: TrainView;
+      exit?: string;
+    }
   | {
       kind: 'ride' | 'getOff';
       /** The bus's route: named by the feed, or the one waited for where no other can have been boarded; else null. */
@@ -220,6 +231,8 @@ export interface TripViewContext {
   awaited?: boolean;
   /** The bus that was at the stop has just left without the rider. */
   busLeft?: boolean;
+  /** Before boarding, just unlocked away from the stop: a bus may have taken the rider, and the walk or wait there may be over. */
+  checking?: boolean;
   /** The side of the road of the stop the rider goes to or waits at. */
   side?: string | null;
   /** When the last bus was due, where only its time says that it has gone (epoch ms). */
@@ -456,6 +469,9 @@ export function tripView(
   const arrive =
     s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : open || s.past || unsettled ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
+  const checking = tr(lang, '正在確認位置…', 'Checking where you are…');
+  if (ctx.checking)
+    return { place: s.destination.name, arrive: '', steps: [], now: { kind: 'wait', title: checking, place: '', rows: [] } };
   const { missed } = ctx;
   const stopNotes = {
     ...(ctx.side ? { side: ctx.side } : {}),
@@ -620,7 +636,7 @@ export function tripView(
               ? {
                   label: routeName(index, leg.routeId, lang),
                   main: true,
-                  open: { ...routeOf(leg), occurrence: Math.min((s.reached ?? leg.boarding) + 1, leg.alighting), aboard: true },
+                  open: { ...routeOf(leg), occurrence: nextOccurrence(index, leg, s, left), aboard: true },
                 }
               : null,
           ...(train ? { train } : {}),
@@ -635,7 +651,7 @@ export function tripView(
           ...(leg && past
             ? pastWords(past, endName(index, leg.to, lang), nextStop(index, s, lang), away ?? 0, lang)
             : unsettled === 'checking'
-              ? { title: tr(lang, '正在確認位置…', 'Checking where you are…') }
+              ? { title: checking }
               : leg && unsettled
                 ? maybeWords(endName(index, leg.to, lang), !!s.beyond?.end, lang)
                 : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
@@ -690,6 +706,16 @@ function lateShortText({ ride, gone, unseen }: Missed, lang: Lang): string {
   const [zh, en] = ride.kind === 'rail' ? ['後段末班車', 'train'] : ['後段末班公車', 'bus'];
   if (!gone) return tr(lang, `可能趕不上${zh}`, `You might miss the last ${en}`);
   return unseen ? tr(lang, `${zh}可能已過`, `A last ${en} may have left`) : tr(lang, `${zh}已過`, `A last ${en} has left`);
+}
+
+/** The rider's next stop on their bus: by the stops left that the trip shows, which move on also while nobody has named the bus. */
+function nextOccurrence(index: Partial<Pick<StaticIndex, 'sequences'>>, leg: RideLeg, s: TripState, left: number | null): number {
+  if (left === null) return Math.min((s.reached ?? leg.boarding) + 1, leg.alighting);
+  const visits = index.sequences?.[`${leg.routeId}:${leg.direction}`];
+  const after = (pos: number) => leg.alighting - pos - passBysBetween(visits, pos, leg.alighting);
+  let next = leg.alighting;
+  while (next - 1 > leg.boarding && after(next - 1) < left) next--;
+  return next;
 }
 
 /** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */
