@@ -314,7 +314,7 @@ function timePanelHtml({ departAt: draft, arrive }: TimeDraft, lang: Lang, ui: P
     : '';
   return `<div class="pl-time-panel" role="group" aria-label="${name}">
 <div class="pl-seg" role="radiogroup">${mode('now', !chosen, tr(lang, '現在出發', 'Leave now'))}${mode('at', chosen && !arrive, tr(lang, '出發時間', 'Leave at'))}${mode('by', chosen && !!arrive, tr(lang, '抵達時間', 'Arrive by'))}</div>
-${days}<button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>`;
+${days}</div>`;
 }
 
 function noticeHtml(v: PlanView, lang: Lang): string {
@@ -532,7 +532,7 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll
-      ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個相近選項`, `${v.hidden} similar ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
+      ? `<button type="button" class="pl-more">${tr(lang, `另有 ${v.hidden} 個選項`, `${v.hidden} more ${v.hidden === 1 ? 'option' : 'options'}`)}</button>`
       : ''
   }${detailHtml(v, lang, ui)}`;
 }
@@ -542,7 +542,8 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
   const destName = v.to?.name ?? (v.trip.to && v.trip.to.kind !== 'you' ? v.trip.to.name : '');
   const canSwap = !!v.trip.from && !!v.trip.to;
   const leaveAt = v.trip.departAt !== null;
-  // The head (從 / 到, ✕, swap) stays put; the time chip, notices and options scroll; Start is pinned below them.
+  // The head (從 / 到, ✕, swap) stays put; the time chip, notices and options scroll; Start is pinned below them, or 完成 in its
+  // place while the time is being set: Start would take the trip planned for the old time.
   return `<div class="pl-panel">
 <h2 id="pl-title" class="pl-sr">${esc(destName ? tr(lang, `到 ${destName} 的路線`, `Routes to ${destName}`) : tr(lang, '規劃路線', 'Plan a trip'))}</h2>
 <div class="pl-head"><div class="pl-ends">${endRowHtml('from', v, lang)}${endRowHtml('to', v, lang)}</div>
@@ -554,8 +555,8 @@ export function planSheetHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string 
 ${ui.timePanel ? timePanelHtml(ui.timePanel, lang, ui) : ''}
 ${noticeHtml(v, lang)}
 <p class="pl-lastway" role="status">${esc(v.rows.length && (v.status === 'ready' || v.status === 'live') ? lastWayText(v, lang) : '')}</p>
-${bodyHtml(v, lang, ui)}
-</div>${actionHtml(v, lang, ui)}
+${ui.timePanel ? `<div class="pl-stale" inert>${bodyHtml(v, lang, ui)}</div>` : bodyHtml(v, lang, ui)}
+</div>${ui.timePanel ? `<div class="pl-foot"><button type="button" class="pl-time-done">${tr(lang, '完成', 'Done')}</button></div>` : actionHtml(v, lang, ui)}
 </div>`;
 }
 
@@ -580,11 +581,16 @@ export interface PlanSheetActions {
   start(step: Extract<PlanStep, { kind: 'ride' }>): void;
 }
 
+/** How long Start ignores taps when it takes the place of 完成 (Done). */
+const START_AFTER_DONE_MS = 1000;
+
 export class PlanSheetView {
   private steps: PlanStep[] = [];
   private v: PlanView | null = null;
   private lang: Lang = 'zh-Hant';
   private timePanel: TimeDraft | null = null;
+  /** Since 完成 (Done): when Start counts again. Start takes its place, and a second tap there must not start a trip. */
+  private startFrom: number | null = null;
   /** A render was skipped while the time field had focus. */
   private held = false;
   constructor(
@@ -640,7 +646,8 @@ export class PlanSheetView {
       const chosen = (this.timePanel.set ? this.timePanel.departAt : null) ?? this.v?.trip.departAt;
       const at = chosen ?? defaultLeaveAt(now) + (arrive ? 3600_000 : 0);
       this.timePanel = mode === 'now' ? { departAt: null } : { departAt: at, arrive, set: this.timePanel.set };
-      return this.rerender();
+      this.rerender();
+      return this.showClock();
     }
     const day = t.closest<HTMLElement>('.pl-day');
     if (day && this.timePanel?.departAt != null) {
@@ -652,6 +659,7 @@ export class PlanSheetView {
     if (t.closest('.pl-time-done')) {
       const draft = this.timePanel;
       this.timePanel = null;
+      this.startFrom = performance.now() + START_AFTER_DONE_MS;
       a.setDepartAt(draft?.departAt ?? null, !!draft?.arrive);
       this.focus('.pl-time-chip');
       return;
@@ -669,6 +677,8 @@ export class PlanSheetView {
     }
     const start = t.closest<HTMLElement>('.pl-start');
     if (start?.dataset.step) {
+      if (this.startFrom !== null && performance.now() < this.startFrom) return;
+      this.startFrom = null;
       const s = this.steps[Number(start.dataset.step)];
       if (s?.kind === 'ride') a.start(s);
       return;
@@ -687,6 +697,15 @@ export class PlanSheetView {
     this.timePanel = open ? { departAt: this.v?.trip.departAt ?? null, arrive: !!this.v?.trip.arrive } : null;
     this.rerender();
     this.focus(open ? '.pl-seg-btn[aria-checked="true"]' : '.pl-time-chip');
+  }
+
+  /** At large text the panel is taller than the list's room: the time itself comes into sight. */
+  private showClock() {
+    const list = this.el.querySelector<HTMLElement>('.pl-scroll');
+    const clock = this.el.querySelector<HTMLElement>('.pl-clock');
+    if (!list || !clock) return;
+    const below = clock.getBoundingClientRect().bottom + 8 - list.getBoundingClientRect().bottom;
+    if (below > 0) list.scrollTop += below;
   }
 
   private setDraft(ms: number | null) {
@@ -721,6 +740,7 @@ export class PlanSheetView {
     const regions = ['.pl-live-note', '.pl-lastway'].map(q => [q, this.el.querySelector<HTMLElement>(q)] as const);
     const scroll = this.el.querySelector<HTMLElement>('.pl-scroll')?.scrollTop ?? 0;
     const reopen = openOthers(this.el);
+    const started = !!this.el.querySelector('.pl-start');
     this.el.innerHTML = planSheetHtml(v, lang, { timePanel: this.timePanel, maps: this.env.maps(), now: this.env.now() });
     for (const [q, kept] of regions) {
       const fresh = this.el.querySelector<HTMLElement>(q);
@@ -735,6 +755,8 @@ export class PlanSheetView {
     reopen();
     if (panel && scroll) panel.scrollTop = scroll;
     if (restore) this.focus(restore);
+    // The new time's trips came in: their Start is as new under the finger as the first.
+    if (this.startFrom !== null && !started && this.el.querySelector('.pl-start')) this.startFrom = performance.now() + START_AFTER_DONE_MS;
   }
 
   /** Close the time panel without applying it (the sheet left). */

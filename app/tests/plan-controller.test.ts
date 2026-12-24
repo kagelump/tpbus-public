@@ -1398,6 +1398,35 @@ describe('planSheetHtml', () => {
     expect(none).toContain('Too soon: even leaving now may not get you there in time.');
     expect(none).toContain('data-act="now"');
   });
+  it('does not start a trip on a second tap on Done, whose place Start takes', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const el = document.createElement('div');
+    const start = vi.fn();
+    const view = new PlanSheetView(el, { start, setDepartAt: () => {} } as Partial<PlanSheetActions> as PlanSheetActions, {
+      maps: () => UI.maps,
+      now: () => T0,
+    });
+    const tap = (sel: string) => el.querySelector<HTMLElement>(sel)?.click();
+    const ready = c.view.get();
+    view.render(ready, 'en');
+    tap('.pl-time-chip');
+    expect(el.querySelector('.pl-stale')!.hasAttribute('inert')).toBe(true); // the old time's options
+    tap('.pl-time-done');
+    view.render(ready, 'en');
+    tap('.pl-start');
+    vi.advanceTimersByTime(1500);
+    view.render({ ...ready, status: 'loading' }, 'en');
+    view.render(ready, 'en'); // the new time's trips
+    tap('.pl-start');
+    expect(start).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1100);
+    tap('.pl-start');
+    expect(start).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it('sets when to leave or when to be there in the time panel, keeping a time the rider chose between the two', async () => {
     const c = controller();
     await c.start(TRIP);
@@ -1415,6 +1444,8 @@ describe('planSheetHtml', () => {
     const tap = (sel: string) => el.querySelector<HTMLElement>(sel)!.click();
     tap('.pl-time-chip');
     expect([...el.querySelectorAll('.pl-seg-btn')].map(b => b.textContent)).toEqual(['Leave now', 'Leave at', 'Arrive by']);
+    // Done takes Start's place at the sheet's bottom, in sight whatever the panel's height.
+    expect([...el.querySelectorAll('.pl-foot button')].map(b => b.className)).toEqual(['pl-time-done']);
     tap('[data-mode="by"]');
     expect(el.querySelector('.pl-time-input')!.getAttribute('aria-label')).toBe('Arrival time');
     tap('[data-shift="15"]');
@@ -1500,8 +1531,8 @@ describe('planSheetHtml', () => {
   });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
-    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個相近選項');
-    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('相近選項');
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個選項');
+    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('另有');
   });
   it('escapes the place name', () => {
     expect(planSheetHtml({ ...base, to: { ...base.to!, name: '<b>x</b>' } }, 'en', UI)).toContain('&lt;b&gt;x&lt;/b&gt;');
