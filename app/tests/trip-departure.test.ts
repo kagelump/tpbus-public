@@ -228,6 +228,14 @@ describe('the trip’s own bus, before boarding', () => {
       expect(words.slice(1).join()).not.toMatch(/21:30|should/);
     }
   });
+  it('nor a later one, when the site had it early', async () => {
+    for (const gone of [5, 7.5]) {
+      const site = (m: number) => (m >= gone ? undefined : 7);
+      const { words } = await trip({ from: () => 150, site, until: 10 });
+      expect(words.join()).toMatch(/21:26/);
+      expect(words.join()).not.toMatch(/21:27|21:30/);
+    }
+  });
   it('while another bus’s time cannot be read, its own goes on', async () => {
     const watch = new DepartureWatch();
     const leg = { kind: 'bus', routeId: 'A', direction: 0, from: { locationId: 'S', ...at(0) } } as unknown as RideLeg;

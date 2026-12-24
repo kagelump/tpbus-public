@@ -192,7 +192,12 @@ export class DepartureWatch {
       else if (at > was.at + DEPARTURE.sameMs) was.next = { at, ...last };
     }
     // Nor does the timetable know better than the bus's own site.
-    else if (was.site && !row.site && at <= was.at + MINUTE) return;
+    else if (
+      was.site &&
+      !row.site &&
+      (at <= was.at + MINUTE || (at <= was.at + DEPARTURE.sameMs && (!was.next || at < was.next.at - MINUTE)))
+    )
+      return;
     // The timetable's own next one, or the same as its site has it, some minutes off.
     else if (at <= was.at + MINUTE || (at <= was.at + DEPARTURE.sameMs && (!was.next || at < was.next.at - MINUTE))) {
       this.bus = { ...row, ...(at <= was.at + MINUTE && was.goneAt !== undefined ? { goneAt: was.goneAt } : {}) };
