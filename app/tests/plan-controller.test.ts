@@ -76,6 +76,19 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
   });
 }
 
+describe('a public holiday', () => {
+  it('is said of a plan by frequencies, and not the day before', async () => {
+    const on = async (t: number) => {
+      const c = controller({ online: () => false }, { now: t });
+      await c.start(TRIP);
+      expect(c.view.get().rows.length).toBeGreaterThan(0);
+      return c.view.get().holidayUnsure;
+    };
+    expect(await on(Date.UTC(2026, 11, 25, 2, 0))).toBe(true);
+    expect(await on(Date.UTC(2026, 11, 24, 2, 0))).toBe(false);
+  });
+});
+
 describe('the last way there', () => {
   /** Leaving at `T0` + `min`, with the route's last bus 25 minutes after `T0`. */
   const ending = (clock: { now: number }) => {
@@ -1118,6 +1131,7 @@ describe('planSheetHtml', () => {
     fareSummary: null,
     withMetro: false,
     gaps: { metro: null, busOnly: false },
+    holidayUnsure: false,
     lastStart: null,
   };
   it('says above the options that they may be the last ways there, and when to leave', () => {
@@ -1129,6 +1143,15 @@ describe('planSheetHtml', () => {
     expect(html(false, 'en')).toContain('Maybe the last way there tonight. Leave by 23:49.');
     expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這可能是今天最後的走法，請在 15:49 前出發。');
     expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
+  });
+  it('says above the options that buses may differ on a public holiday', () => {
+    const v = { ...base, status: 'ready' as const, rows: [ROW], holidayUnsure: true };
+    expect(planSheetHtml(v, 'en', UI)).toMatch(/Public holiday: some buses may run less often or not at all\.<\/p><ol class="pl-options"/);
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('國定假日，部分公車可能減班或停駛。');
+    expect(planSheetHtml({ ...v, holidayUnsure: false }, 'en', UI)).not.toContain('holiday');
+    const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
+    const night = planSheetHtml({ ...v, rows: [], plan: { itineraries: [], empty: 'noRoute' }, first }, 'en', UI);
+    expect(night).toContain('Public holiday');
   });
   it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
     const gaps = { metro: 'khh' as const, busOnly: true };

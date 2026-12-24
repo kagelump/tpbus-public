@@ -88,6 +88,14 @@ const LINE: Def['stops'] = [
 ];
 
 describe('withDepartures', () => {
+  it('marks departures listed for the date itself, not those by its weekday', () => {
+    const idx = index({ A: { stops: LINE, loop: true, service: [window('06:00', '08:00')], branches: { 1: 'A' } } });
+    const of = (source: 'weekly' | 'date' | 'operator-plan') => {
+      const days: CityDays = { ntpc: new Map([[1, [{ source, items: leaves('06:00', '08:00') }]]]) };
+      return withDepartures(buildTransitNetwork(idx), idx, days, taipeiServiceDay(taipei('10:00'))).patterns[0]!.departures!.forDate;
+    };
+    expect([of('weekly'), of('date'), of('operator-plan')]).toEqual([undefined, true, true]);
+  });
   it('reads the direction from the first and last departures the route publishes for it', () => {
     const net = network(
       { F137: { stops: LINE, service: [window('08:00', '13:50'), window('09:40', '15:10')], branches: { 1: 'F137', 2: 'F137' } } },
