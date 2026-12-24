@@ -491,6 +491,15 @@ export const android = {
       .filter(l => l.includes(APP_ID) || /android\.(title|text)=/.test(l))
       .join('\n');
   },
+  /** How often the app's newest get-off alert sounded or vibrated, by the system's event log: "notification_alert: [key,buzz,beep,...]". */
+  alerts(dev) {
+    const seen = [
+      ...adb(dev.id, ['logcat', '-b', 'events', '-d', '-s', 'notification_alert']).matchAll(
+        /notification_alert\s*(?:\(\s*\d+\))?:\s*\[(\d+\|org\.hinoka\.tpbus\|1422\|[^,]+),(\d),(\d)/g,
+      ),
+    ].filter(([, , buzz, beep]) => buzz === '1' || beep === '1');
+    return seen.filter(([, key]) => key === seen.at(-1)[1]).length;
+  },
   logs(dev, file) {
     adb(dev.id, ['logcat', '-c']);
     return logSink(() => spawn(adbPath(), ['-s', dev.id, 'logcat', '-v', 'time'], { stdio: ['ignore', 'pipe', 'pipe'] }), file);

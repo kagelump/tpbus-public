@@ -1,13 +1,21 @@
 import UIKit
 import Capacitor
 
+/// Tells the get-off reminder of any touch: the rider is awake, so its alert need not come again.
+private final class TouchWindow: UIWindow {
+    override func sendEvent(_ event: UIEvent) {
+        if event.type == .touches { RideReminderRuntime.shared.noteTouch() }
+        super.sendEvent(event)
+    }
+}
+
 class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
 
-        window = UIWindow(windowScene: windowScene)
+        window = TouchWindow(windowScene: windowScene)
         window?.rootViewController = MainViewController() // Capacitor's bridge, with the get-off reminder and the native map (NativeMap/)
         window?.makeKeyAndVisible()
 

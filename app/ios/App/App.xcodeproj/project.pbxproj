@@ -23,6 +23,7 @@
         202612040000000000000003 /* RideReminderPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202612040000000000000004 /* RideReminderPolicy.swift */; };
         202611280000000000000002 /* matcher.c in Sources */ = {isa = PBXBuildFile; fileRef = 202611280000000000000004 /* matcher.c */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
+		202612240000000000000001 /* ride-alert.wav in Resources */ = {isa = PBXBuildFile; fileRef = 202612240000000000000002 /* ride-alert.wav */; };
 		5C7A0C0A2F00000000000001 /* stop-catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = 5C7A0C0A2F00000000000002 /* stop-catalog.json */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
@@ -91,6 +92,7 @@
         202611280000000000000006 /* RideReminder.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RideReminder.entitlements; sourceTree = "<group>"; };
 		5A1B2C3D4E5F60718293A4B5 /* InfoPlist.strings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
+		202612240000000000000002 /* ride-alert.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ride-alert.wav"; sourceTree = "<group>"; };
 		5C7A0C0A2F00000000000002 /* stop-catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "stop-catalog.json"; sourceTree = "<group>"; };
 		36E6951BFA61AEF3B3EBCF69 /* InfoPlist.strings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
@@ -186,6 +188,7 @@
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
 				504EC3131FED79650016851F /* Info.plist */,
 				2FAD9762203C412B000D30F8 /* config.xml */,
+				202612240000000000000002 /* ride-alert.wav */,
 				5C7A0C0A2F00000000000002 /* stop-catalog.json */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				BA739CDE9CB94D3F9296E1B3 /* SceneDelegate.swift */,
@@ -332,6 +335,7 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				202612240000000000000001 /* ride-alert.wav in Resources */,
 				5C7A0C0A2F00000000000001 /* stop-catalog.json in Resources */,
 				E400EB324E34B534192E3D76 /* PrivacyInfo.xcprivacy in Resources */,
 				87F3FEE0C6CECDED903CC9FC /* InfoPlist.strings in Resources */,

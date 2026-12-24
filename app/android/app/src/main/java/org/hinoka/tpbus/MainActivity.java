@@ -48,6 +48,12 @@ public class MainActivity extends BridgeActivity {
         return (rendererTouchRouter != null && rendererTouchRouter.test(event)) || super.dispatchTouchEvent(event);
     }
 
+    /** Any touch or key: the rider is awake, so the get-off alert need not come again. */
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        RideReminderService.noteTouch();
+    }
+
     @Override public void onCreate(Bundle state) {
         holdPhoneInPortrait();
         registerPlugin(RideReminderPlugin.class);

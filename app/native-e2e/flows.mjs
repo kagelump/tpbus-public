@@ -384,10 +384,13 @@ export const FLOWS = [
       { drive: ROUTE_22_TO_HSNU, speed: 8 },
       'reminder-alert.yaml',
       { notifications: posted => (ALERT_TITLE.test(posted) ? undefined : 'no alert notification posted (dumpsys notification)') },
+      // It comes twice more: nobody touches the app, and the ride ends short of the stop.
+      { alerts: 3 },
       'reminder-dismiss.yaml',
       { notifications: posted => (ALERT_TITLE.test(posted) ? 'the alert notification is still there after Dismiss' : undefined) },
     ],
-    covers: 'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, Dismiss',
+    covers:
+      'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, its two repeats (Android counts them), Dismiss',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted', notifications: 'granted' },
     at: XINYI_DUNHUA,
@@ -491,6 +494,7 @@ export const FLOWS = [
       'webview-reset.yaml',
       { drive: ROUTE_22_TO_HSNU, speed: 8 },
       'reminder-alert.yaml',
+      { waitMs: 26_000 }, // the alert's repeats, whose banners cover the bar
       'reminder-dismiss.yaml',
     ],
     covers: 'reminder on, the WebView process killed (memory pressure): page back, map drawn, journey reattached, the alert still comes',

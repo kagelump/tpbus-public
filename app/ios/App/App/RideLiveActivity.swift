@@ -43,7 +43,8 @@ final class RideLiveActivity {
     func alert(session: UUID, state: RideLiveActivityContent, title: String, body: String, done: @escaping (Bool) -> Void) {
         alerting?.done(false)
         let content = ActivityContent(state: state, staleDate: nil, relevanceScore: 100)
-        alerting = (session, content, AlertConfiguration(title: "\(title)", body: "\(body)", sound: .default), done)
+        alerting = (session, content, AlertConfiguration(title: "\(title)", body: "\(body)",
+                                                             sound: .named(RideReminderPolicy.alertSound)), done)
         if let latest, latest.attributes.session == session { self.latest = Presentation(attributes: latest.attributes, content: content) }
         reconcile()
     }

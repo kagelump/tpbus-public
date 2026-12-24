@@ -220,6 +220,30 @@ enum RideReminderPolicy {
         alertVia != "notification" && !appActive
     }
 
+    /// The alert comes again this long after it first did, unless the rider has seen it or the bus has passed the stop.
+    static let alertRepeatsMs: [Double] = [8_000, 16_000]
+    /// The alert's sound, in the app's bundle (scripts/build-alert-sound.mjs): 4 s, as the system's own is over in 1.
+    static let alertSound = "ride-alert.wav"
+
+    private static let alertPrefix = "tpbus.ride."
+
+    /// The identifiers of a session's notifications: the alert's (or that of its ending without one), then one for each repeat.
+    static func notificationIds(session: String) -> [String] {
+        [alertPrefix + session] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).\($0 + 2)" }
+    }
+
+    /// The session one of those identifiers belongs to, or nil for a notification that is not the ride's.
+    static func session(ofNotification id: String) -> String? {
+        guard id.hasPrefix(alertPrefix) else { return nil }
+        return String(id.dropFirst(alertPrefix.count).prefix { $0 != "." })
+    }
+
+    /// A fix less accurate than this does not say that the bus has passed the stop.
+    static let passedAccuracyM: Double = 35
+
+    /// Whether the bus has passed the stop, `awayM` metres from it now and `nearestM` at the nearest before: it was there, and is leaving.
+    static func passedStop(nearestM: Double, awayM: Double) -> Bool { nearestM <= 60 && awayM >= nearestM + 40 }
+
     struct Text: Equatable {
         var title: String
         var body: String

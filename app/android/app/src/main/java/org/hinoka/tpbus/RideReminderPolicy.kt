@@ -180,6 +180,21 @@ internal object RideReminderPolicy {
         return Text(title, body)
     }
 
+    /**
+     * How the alert vibrates (off, on, off, ... in ms): three long pulses, 3 s in all. One short buzz, the phone's default, did not wake a
+     * sleeping rider.
+     */
+    val ALERT_VIBRATION = longArrayOf(0, 800, 300, 800, 300, 800)
+
+    /** The alert comes again this long after it first did, unless the rider has seen it or the bus has passed the stop. */
+    val ALERT_REPEATS_MS = listOf(8_000L, 16_000L)
+
+    /** A fix less accurate than this does not say that the bus has passed the stop. */
+    const val PASSED_ACCURACY_M = 35f
+
+    /** Whether the bus has passed the stop, `awayM` metres from it now and `nearestM` at the nearest before: it was there, and is leaving. */
+    fun passedStop(nearestM: Double, awayM: Double) = nearestM <= 60 && awayM >= nearestM + 40
+
     /** The status's `alert` value for an alert. */
     fun alertKind(next: Boolean) = if (next) "next" else "qualified"
 
