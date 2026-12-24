@@ -350,6 +350,7 @@ try {
   await geo(visitor, 'resolve', { latitude: zuoying.lat, longitude: zuoying.lon });
   await visitor.waitForFunction(() => window.__tpbus.location.mode === 'centered', null, { timeout: 15000 });
   assert.ok(metres(at(await settled(visitor)), zuoying) < 3, 'one ◎ takes the map to another city');
+  assert.match(await visitor.locator('#a11ystatus').innerText(), /地圖已移到你的位置|Map moved to your location/);
   await visitor.close();
 
   // ---- ◎ in a route without permission: the OS prompt is asked; a refusal is a short toast and the route stays.

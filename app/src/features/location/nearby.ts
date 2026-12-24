@@ -31,6 +31,8 @@ export interface NearbyDeps {
   request(purpose: 'nearby' | 'locate'): Promise<DeviceFix>;
   /** The nearby stops around `origin` within `radiusM` (core/nearby over the current catalog). */
   find(origin: LatLon, radiusM: number): NearbyResult;
+  /** Whether the stops around `at` are still being loaded. */
+  loading(at: LatLon): boolean;
   /** Before the stop data has loaded, run `retry` once it has and say true. */
   afterData(retry: () => void): boolean;
   /** Whether the route screen is mounted (◎ then only moves the map, `locateInRoute`). */
@@ -188,13 +190,14 @@ export class NearbyController {
     // No card and no toast either way: the dot and the home sheet are the answer (the sheet says when nothing is near). Screen readers
     // hear the same short line. An approximate fix is the exception: the card says why the map shows an area, with the way to Settings.
     this.showHint(this.areaNow ? this.errorView('approximate', 0) : null);
-    // Far from every stop loaded so far says nothing about the stops here: they may be on their way.
-    const far = here && result.status === 'outside';
-    const { lang } = this.deps;
-    if (!this.areaNow)
-      this.deps.announce(
-        far ? tr(lang(), '地圖已移到你的位置', 'Map moved to your location') : nearbyHint({ kind: 'results', result }, lang()).text,
-      );
+    if (this.areaNow) return;
+    const lang = this.deps.lang();
+    const found = nearbyHint({ kind: 'results', result }, lang).text;
+    if (result.status === 'ok' || !here) this.deps.announce(found);
+    // The stops here may still be on their way: then those loaded so far say nothing about how near one is.
+    else if (this.deps.loading(origin))
+      this.deps.announce(tr(lang, '地圖已移到你的位置，正在載入站牌資料', 'Map moved to your location. Loading stops…'));
+    else this.deps.announce(tr(lang, `地圖已移到你的位置。${found}`, `Map moved to your location. ${found}`));
   }
 
   /** Relocalize a successful nearby announcement without moving the map or requesting another fix. */
