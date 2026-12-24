@@ -39,9 +39,9 @@ export interface PlanDoorsDeps {
   placeOf(placeId: string): Place | undefined;
   /** What is over the map goes first (the menu, search, a closing sheet). */
   closeTransient(): void;
-  open(to: PlanEndpoint | null, from: PlanEndpoint): void;
-  /** Search for the destination, over the planner just opened. */
-  pickTo(): void;
+  open(to: PlanEndpoint, from: PlanEndpoint): void;
+  /** Open the planner with a start, and the search for the destination over it. */
+  openFrom(from: PlanEndpoint): void;
   /** The stop card's button. */
   button: HTMLElement;
 }
@@ -66,8 +66,7 @@ export class PlanDoors {
     const at = this.known(); // before anything closes
     d.closeTransient();
     if (at && !isHere(at.points, d.here())) return d.open(at.end, { kind: 'you' });
-    d.open(null, at?.end ?? { kind: 'you' });
-    d.pickTo();
+    d.openFrom(at?.end ?? { kind: 'you' });
   }
 
   /** A stop row's directions button in search. */

@@ -33,8 +33,8 @@ function setup(over: Partial<PlanDoorsDeps> = {}) {
     pin: () => null,
     placeOf: id => (id === STOP.id ? STOP : undefined),
     closeTransient: () => log.push('close'),
-    open: (to: PlanEndpoint | null, from: PlanEndpoint) => log.push({ to, from }),
-    pickTo: () => log.push('pick'),
+    open: (to: PlanEndpoint, from: PlanEndpoint) => log.push({ to, from }),
+    openFrom: (from: PlanEndpoint) => log.push({ from, pick: 'to' }),
     button,
     ...over,
   };
@@ -59,7 +59,7 @@ describe('the ways into the planner', () => {
     const { doors, log, button } = setup({ stop: () => STOP, here: () => at(25.034) });
     expect(button.textContent).toBe('從這裡出發');
     doors.plan();
-    expect(log).toEqual(['close', { to: null, from: END }, 'pick']);
+    expect(log).toEqual(['close', { from: END, pick: 'to' }]);
   });
   it('takes an open station or pin over the stop under it, read before anything closes', () => {
     let station: PlanPoint | null = STATION;
@@ -70,7 +70,7 @@ describe('the ways into the planner', () => {
   it('asks where to from the rider when nothing is open', () => {
     const { doors, log } = setup();
     doors.plan();
-    expect(log).toEqual(['close', { to: null, from: YOU }, 'pick']);
+    expect(log).toEqual(['close', { from: YOU, pick: 'to' }]);
   });
   it('says the other end once the rider reaches the stop, in the language in use', () => {
     let here = at(25.05);
