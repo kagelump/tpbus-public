@@ -111,7 +111,11 @@ export class StopSheetView {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-board-place]')?.dataset.boardPlace;
       if (id) a.openPlace(id);
     });
-    $('stoprefresh').addEventListener('click', () => a.refreshStop());
+    $('stoprefresh').addEventListener('click', () => {
+      a.refreshStop();
+      // Its answer may sort the cards again (features/stop/tiles).
+      if (this.tiles && d.stopSession.arrivals.refresh?.phase === 'loading') this.tiles.asked = true;
+    });
     $('closeplace').addEventListener('click', () => a.closePlace());
     // Once the chunk is in, the cards are painted again through it (the placeholders take over from the loading line).
     void import('./tiles')
@@ -418,6 +422,7 @@ export class StopSheetView {
       age.text ? tr(d.uiLang(), `${refreshLabel}（${age.text}）`, `${refreshLabel} (${age.text})`) : refreshLabel,
     );
     const tiles = this.tiles;
+    if (tiles && stopRefresh?.phase === 'error') tiles.asked = false; // ↻ brought no answer: a later poll's does not sort
     let patched: boolean;
     if (result) {
       patched = patchHtml(

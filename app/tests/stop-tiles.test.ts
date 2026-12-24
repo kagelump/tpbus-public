@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { HOLD_MS, StopTiles, placeholdersHtml, tileOrder } from '../src/features/stop/tiles';
+import { AWAY_MS, HOLD_MS, READ_MS, StopTiles, placeholdersHtml, tileOrder } from '../src/features/stop/tiles';
 import type { PresentRow, Presentation } from '../src/core/present';
 import type { Arrival, ArrivalsResult, Route, RouteVisit } from '../src/core/types';
 
@@ -55,7 +55,9 @@ describe('StopTiles (features/stop/tiles)', () => {
     const press = () => cards.dispatchEvent(new Event('pointerdown'));
     // A tap: down and up at once.
     const touch = () => (press(), document.dispatchEvent(new Event('pointerup')));
-    return { cards, repaint, tiles, show, at: (t: number) => (now = t), touch, press };
+    /** ↻, with the answer it brings. */
+    const refreshed = (side: string, r: ArrivalsResult, rows: PresentRow[]) => ((tiles.asked = true), show(side, r, rows));
+    return { cards, repaint, tiles, show, refreshed, at: (t: number) => (now = t), touch, press };
   };
 
   it('fills times in place in route number order while a source is outstanding, then sorts by soonest once', () => {
@@ -74,22 +76,22 @@ describe('StopTiles (features/stop/tiles)', () => {
     expect(show('A|a', full, [row('308', 4), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
   });
 
-  it('sorts again only on a new answer, never within HOLD_MS of a touch: the sort waits and repaints then', () => {
+  it('sorts again only with an answer, never within HOLD_MS of a touch: the sort waits and repaints then', () => {
     vi.useFakeTimers();
     try {
-      const { show, touch, at, repaint } = setup();
+      const { show, refreshed, touch, at, repaint } = setup();
       const first = result();
       expect(show('A|a', first, [row('1', 5), row('2', 3)])).toEqual(['2', '1']);
       // The countdown moves 1 ahead of 2; with no new answer nothing moves.
       expect(show('A|a', first, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
-      // A refresh brings a new answer, away from any touch: sorted.
+      // Another answer before the times could be read, away from any touch: sorted.
       expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
-      // A finger comes down, and a new answer lands 100 ms later: held, and painted again once the hold is over.
+      // A finger comes down, and ↻'s answer lands 100 ms later: held, and painted again once the hold is over.
       at(20_000);
       touch();
       at(20_100);
       const next = result();
-      expect(show('A|a', next, [row('1', 4), row('2', 2)])).toEqual(['1', '2']);
+      expect(refreshed('A|a', next, [row('1', 4), row('2', 2)])).toEqual(['1', '2']);
       expect(repaint).not.toHaveBeenCalled();
       vi.advanceTimersByTime(HOLD_MS - 100);
       expect(repaint).toHaveBeenCalledTimes(1);
@@ -137,14 +139,14 @@ describe('StopTiles (features/stop/tiles)', () => {
   it('holds a sort while a finger stays on the cards or they scroll, and for HOLD_MS after', () => {
     vi.useFakeTimers();
     try {
-      const { cards, show, press, at, repaint } = setup();
+      const { cards, show, refreshed, press, at, repaint } = setup();
       expect(show('A|a', result(), [row('1', 5), row('2', 3)])).toEqual(['2', '1']);
-      // Down at 20 000 and still down a second later: a new answer waits.
+      // Down at 20 000 and still down a second later: ↻'s answer waits.
       at(20_000);
       press();
       at(21_000);
       const next = result();
-      expect(show('A|a', next, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+      expect(refreshed('A|a', next, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
       // It looks again after HOLD_MS (the repaint), and waits again while the finger stays.
       vi.advanceTimersByTime(HOLD_MS);
       expect(repaint).toHaveBeenCalledTimes(1);
@@ -163,7 +165,7 @@ describe('StopTiles (features/stop/tiles)', () => {
   });
 
   it('holds a sort while a finger that dragged the cards still rests on them, and lets go though its card is gone', () => {
-    const { cards, show, press, tiles, at } = setup();
+    const { cards, show, refreshed, press, tiles, at } = setup();
     const card = cards.appendChild(document.createElement('div'));
     const send = (el: Element, type: string, changed: number[], touches: number[]) => {
       const list = (ids: number[]) => ids.map(identifier => ({ identifier }));
@@ -183,7 +185,7 @@ describe('StopTiles (features/stop/tiles)', () => {
     at(21_000);
     const next = result();
     const rows = [row('1', 1), row('2', 3)];
-    expect(show('A|a', next, rows)).toEqual(['2', '1']);
+    expect(refreshed('A|a', next, rows)).toEqual(['2', '1']);
     // A second finger comes and goes: the first still holds.
     send(card, 'touchstart', [8], [7, 8]);
     send(card, 'touchend', [8], [7]);
@@ -211,7 +213,7 @@ describe('StopTiles (features/stop/tiles)', () => {
     end(inner, 2, [1]);
     at(22_500);
     const back = result();
-    expect(show('A|a', back, [row('1', 4), row('2', 3)])).toEqual(['1', '2']);
+    expect(refreshed('A|a', back, [row('1', 4), row('2', 3)])).toEqual(['1', '2']);
     end(outer, 1, []);
     at(22_500 + HOLD_MS);
     expect(show('A|a', back, [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
@@ -221,28 +223,109 @@ describe('StopTiles (features/stop/tiles)', () => {
     outer.remove();
     end(inner, 3, []);
     at(22_900);
-    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
-    at(22_800 + HOLD_MS);
-    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
+    const last = result();
+    expect(refreshed('A|a', last, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+    at(22_900 + HOLD_MS);
+    expect(show('A|a', last, [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
     // An end that never came holds only until the next touch.
     const other = cards.appendChild(document.createElement('div'));
     send(other, 'touchstart', [9], [9]);
     send(other, 'touchstart', [10], [10]);
     send(other, 'touchend', [10], []);
     at(24_000);
-    expect(show('A|a', result(), [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
+    expect(refreshed('A|a', result(), [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
     tiles.reset();
+  });
+
+  it('leaves the cards where they are once times have been up for READ_MS: a late source fills in, in place and after the rest', () => {
+    const { show, at } = setup();
+    const partial = result({ sourcePending: true });
+    expect(show('A|a', partial, [row('308', 9), row('1571', 13), row('12', null)])).toEqual(['12', '308', '1571']);
+    // The full answer comes after the times could be read: 1813 is soonest, and goes last; 12 keeps its card without a time.
+    at(10_000 + READ_MS);
+    const full = result();
+    expect(show('A|a', full, [row('308', 9), row('1571', 13), row('12', null), row('1813', 1)])).toEqual(['12', '308', '1571', '1813']);
+    // Ten minutes of polls: times change in place.
+    at(610_000);
+    expect(show('A|a', result(), [row('308', 20), row('1571', 2), row('12', 5), row('1813', 30)])).toEqual(['12', '308', '1571', '1813']);
+    // Another side starts over.
+    expect(show('A|b', result(), [row('9', 5), row('10', 1)])).toEqual(['10', '9']);
+  });
+
+  it('holds a partial answer too: another part read later adds no card before one already shown', () => {
+    const { show, at } = setup();
+    show('A|a', result({ sourcePending: true }), [row('308', 9), row('20', 3)]);
+    at(10_000 + READ_MS);
+    expect(show('A|a', result({ intercityPending: true }), [row('308', 9), row('20', 3), row('5', 1)])).toEqual(['20', '308', '5']);
+  });
+
+  it('times without an estimate are nothing to read: the first answer with times still sorts, however late', () => {
+    const { show, at } = setup();
+    expect(show('A|a', result({ sourcePending: true }), [row('308', null), row('12', null)])).toEqual(['12', '308']);
+    at(30_000);
+    expect(show('A|a', result(), [row('308', 1), row('12', 3)])).toEqual(['308', '12']);
+  });
+
+  it("sorts with ↻'s answer, once, and reads READ_MS from there", () => {
+    const { show, refreshed, at } = setup();
+    show('A|a', result(), [row('1', 5), row('2', 3)]);
+    at(60_000);
+    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+    expect(refreshed('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
+    // The rest of its answer a moment later sorts; what comes once it could be read does not.
+    at(60_000 + READ_MS - 1);
+    expect(show('A|a', result(), [row('1', 4), row('2', 3)])).toEqual(['2', '1']);
+    at(60_000 + READ_MS);
+    expect(show('A|a', result(), [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+  });
+
+  it('keeps the card of a bus that lost its time in its place after a sort, and takes it out with the next sort', () => {
+    const { show, refreshed, at } = setup();
+    show('A|a', result(), [row('1', 1), row('2', 3), row('3', null)]);
+    at(30_000);
+    // 3 was in the summary, not a card: it stays there.
+    expect(show('A|a', result(), [row('1', null), row('2', 2), row('3', null)])).toEqual(['1', '2']);
+    expect(refreshed('A|a', result(), [row('1', null), row('2', 2), row('3', null)])).toEqual(['2']);
+  });
+
+  it('sorts as the app comes back after AWAY_MS out of sight, not after a glance away', () => {
+    vi.useFakeTimers();
+    const state = vi.spyOn(document, 'visibilityState', 'get');
+    const away = (ms: number) => {
+      for (const s of ['hidden', 'visible'] as const) {
+        state.mockReturnValue(s);
+        document.dispatchEvent(new Event('visibilitychange'));
+        if (s === 'hidden') vi.advanceTimersByTime(ms);
+      }
+    };
+    try {
+      const { show, at, repaint } = setup();
+      const r = result();
+      show('A|a', r, [row('1', 5), row('2', 3)]);
+      at(60_000);
+      away(AWAY_MS - 1);
+      expect(repaint).not.toHaveBeenCalled();
+      expect(show('A|a', r, [row('1', 1), row('2', 3)])).toEqual(['2', '1']);
+      away(AWAY_MS);
+      expect(repaint).toHaveBeenCalledTimes(1);
+      expect(show('A|a', r, [row('1', 1), row('2', 3)])).toEqual(['1', '2']);
+      at(60_000 + READ_MS);
+      expect(show('A|a', result(), [row('1', 4), row('2', 3)])).toEqual(['1', '2']);
+    } finally {
+      state.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it('starts over in route number order when the same side is opened again (no answer between), and drops a held sort', () => {
     vi.useFakeTimers();
     try {
-      const { show, tiles, touch, at, repaint } = setup();
+      const { show, refreshed, tiles, touch, at, repaint } = setup();
       expect(show('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
       // A new answer held by a touch, then the stop is closed: the held sort never paints.
       at(20_000);
       touch();
-      show('A|a', result(), [row('308', 4), row('12', 3), row('5', 2)]);
+      refreshed('A|a', result(), [row('308', 4), row('12', 3), row('5', 2)]);
       tiles.reset();
       vi.advanceTimersByTime(HOLD_MS);
       expect(repaint).not.toHaveBeenCalled();
@@ -252,7 +335,7 @@ describe('StopTiles (features/stop/tiles)', () => {
       expect(show('A|a', partial, [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
       // The same through order() alone: a full answer, no answer, then a partial one.
       at(30_000);
-      expect(show('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
+      expect(refreshed('A|a', result(), [row('308', 1), row('12', 3), row('5', 2)])).toEqual(['308', '5', '12']);
       show('A|a', null, []);
       expect(show('A|a', result({ sourcePending: true }), [row('308', 1), row('12', null), row('5', 2)])).toEqual(['5', '12', '308']);
     } finally {
