@@ -52,7 +52,7 @@ export interface SignalHost {
 }
 
 /**
- * A tapped head as the signal card reads it (ui/map-card.ts `renderSignalCardHtml`): the GL map's `PickedLight` for a head, whose shape
+ * A tapped head as the signal card reads it (ui/signal-card.ts `renderSignalCardHtml`): the GL map's `PickedLight` for a head, whose shape
  * this keeps (tests/native-signal-pick.test.ts checks it). Its controller's every approach, the junction's stages, and the approach
  * the head stands for.
  */

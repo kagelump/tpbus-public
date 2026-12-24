@@ -36,7 +36,7 @@ import { demandPlace, LiveBuses } from './live-buses';
 import { connectionChanged as connectionChangedFor } from './connectivity';
 import { store } from '../core/store';
 import { palOf } from '../core/theme';
-import { search, startsWithQuery, type SearchIndex } from '../core/search';
+import { search, type SearchIndex } from '../core/search';
 import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, routeNameText, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
@@ -158,8 +158,7 @@ import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
 import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
-import { PLACES_BASE, TRUSTED_TIME_URL, WALK_BASE } from '../config';
-import { distM } from '../core/geo';
+import { PLACES_BASE, TRUSTED_TIME_URL } from '../config';
 import { GeoBundles } from '../services/geo-bundles';
 import { liveLog } from '../platform/log';
 import { liveGeoFetch } from '../platform/assets';
@@ -184,13 +183,11 @@ import { RecentsStore } from '../core/recents';
 import { visibleCentre } from '../core/zero-state';
 import { MapIntentStore } from '../presentation/map-intent';
 import { CameraDirector, EVERY_AXIS, cameraEase, sceneAnchor, sceneFit, sceneOpen } from '../presentation/camera-director';
-import type { Here, PlanController } from '../features/plan/controller';
+import type { Here } from '../features/plan/controller';
 import type { PlanDestination } from '../features/plan/model';
-import type { PlanScreen } from '../features/plan/screen';
-import type { TripController } from '../features/trip/controller';
-import type { PlanPicker } from '../features/plan/picker';
-import { PinCard } from '../features/plan/pin-card';
-import { planHere as hereFrom, waitForFix } from '../features/plan/here';
+import type { LoadedPlan } from './plan-wiring';
+import { mapPointName, wirePinDrop } from './pin-drop';
+import { planHere as hereFrom } from '../features/plan/here';
 import { placeEndpoint } from '../features/search/places';
 import { PlaceSource } from './place-source';
 import {
@@ -206,7 +203,6 @@ import {
 } from '../ui/focus';
 import {
   firstAvailableDirection,
-  frameKey,
   routeFocusIntent,
   searchOverlayForBack,
   type CameraSnapshot,
@@ -215,7 +211,6 @@ import {
   type NavigationFrame,
   type PlanEndpoint,
   type PlanFrame,
-  type PlanPoint,
   type RouteFrame,
   type SearchFrame,
 } from '../core/navigation';
@@ -2092,174 +2087,48 @@ export function bootstrap(env: AppEnv): void {
     const st = locationService.state.get();
     return hereFrom(userFix(), Date.now(), { supported: locationSupported(), watching: st.watching, permission: st.permission });
   }
-  /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
-  type LoadedPlan = {
-    controller: PlanController;
-    screen: PlanScreen;
-    picker: PlanPicker;
-    trip: TripController;
-    tripAlert: { owns: boolean };
-  };
+  /** The planner, loaded on its first use (app/plan-wiring): its classes, the router and the network stay out of the launch bundle. */
   let plan: LoadedPlan | null = null;
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
-    return (planLoading ??= import('../features/plan/feature').then(feature => {
-      const { PlanController, PlanScreen, PlanSheetView, PlanPicker, TripController, TripSheetView, mapsTarget } = feature;
-      const planController = new PlanController({
-        index: () => catIndex(),
-        lang: () => uiLang(),
-        now: () => Date.now(),
-        arrivals: ids => data.arrivals(ids),
-        here: planHere,
-        waitForFix: ms => waitForFix(locationService.state, planHere, ms),
-        online: () => navigator.onLine,
-        // Loaded with the first plan, each in its own chunk: the walking map (about 6.4 MB gzipped, shipped in the app), fares, ride times, today's departures. A failed load is tried again.
-        walks: () => import('./walk-load').then(m => m.loadWalkProvider(WALK_BASE, 'gzip')).catch(rethrow(failed('data', 'walk'))),
-        loadFares: () => import('./plan-fares').then(m => m.loadPlanFares(catIndex)),
-        metro: metroMap.network,
-        rideTimes: () => import('./ride-times-load').then(m => m.loadRideTimes()),
-        departures: q => import('./departures-load').then(m => m.load(q, FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null)),
-      });
-      // A tapped ride: the route at its boarding stop, so its live arrivals there show; Back returns to the plan. The boarding occurrence's own stop id: on a loop route the same location can come twice.
-      const openPlanRide = (s: { routeId: string; direction: Direction; boarding: number; fromLocationId: string }) => {
-        const visit = catIndex().sequences[`${s.routeId}:${s.direction}`]?.[s.boarding];
-        void routeScreen.open(s.routeId, s.direction, {
-          contextLocationId: s.fromLocationId,
-          // Undefined (any visit of the location) unless the occurrence checks out: a null stop id would match nothing.
-          ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
-        });
-      };
-      // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
-      const tripController = new TripController({
-        index: () => catIndex(),
-        network: () => planController.network(),
-        walks: () => planController.walks(),
-        lang: () => uiLang(),
-        now: () => Date.now(),
-        arrivals: ids => data.arrivals(ids),
-        fix: () => {
-          const f = locationService.state.get().fix;
-          return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };
-        },
-        onFix: fn =>
-          locationService.state.subscribe((now, prev) => {
-            const f = now.fix;
-            if (f && f !== prev.fix) fn({ lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM });
-          }),
-        after: (ms, fn) => {
-          const t = setTimeout(fn, ms);
-          return () => clearTimeout(t);
-        },
-        feedsChanged: () => syncJourneyFeed(),
-        here: planHere,
-        ended: () => plan?.screen.tripEnded(),
-      });
-      const tripAlert = feature.wireTripAlert(tripController, {
-        journey: () => journey,
-        network: () => planController.network(),
-        index: catIndex,
-      });
-      // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
-      const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
-      const locate = (then: () => void) => nearby.locateThen(then);
-      const planScreen = new PlanScreen({
-        controller: planController,
-        trip: tripController,
-        tripView: new TripSheetView(
-          $('trip-sheet'),
-          $('trip-pill'),
-          {
-            end: () => planScreen.endTrip(),
-            startNow: () => planScreen.startNow(),
-            location: d => (d ? openLocationSettings() : locate(() => {})),
-            alert: () => tripAlert.turnOn(),
-          },
-          sheetUi,
-        ),
-        view: new PlanSheetView(
-          $('plan-sheet'),
-          {
-            select: key => planScreen.select(key),
-            close: () => goBack(),
-            showAll: () => planController.showAll(),
-            openRide: s => openPlanRide(s),
-            pick: end => openPlanPicker(end),
-            swap: () => planScreen.swap(),
-            setDepartAt: ms => planScreen.setDepartAt(ms),
-            locate: () => locate(() => planScreen.replan()),
-            settings: () => openLocationSettings(),
-            replan: () => planScreen.replan(),
-            // Start: the trip, guided now (from your location, leaving now) or armed until the rider is in position.
-            start: () => void planScreen.startTrip(),
-          },
-          sheetUi,
-        ),
-        lang: () => uiLang(),
-        index: () => catIndex(),
-        shapes: source => geo.cityShapes(source),
-        writeLegs: legs => mapIntent.writePlan({ legs }),
-        showSheet: detent => showPlanSheet(detent),
-        frame: (points, detent, maxZoom) => {
-          const stops = points.map(
-            ([lon, lat], i) => ({ stopId: `plan:${i}`, location: { lon, lat }, terminal: true }) as unknown as routeMapCore.RouteMapStop,
-          );
-          const cam = routeMapCore.fitRouteCamera(stops, routeFitViewport(detent), { allowSingle: true, maxZoom });
-          // After the sheet's opening move: a fit requested during it would be cut short by it. No room for a fit: the map stays.
-          if (cam?.fits)
-            void planOpening.then(() => {
-              if (router.mounted === 'plan') void cameraDirector.request(sceneFit('route', cam, routeMap.ROUTE_FIT_DURATION_MS));
-            });
-        },
-        updateFrame: fn => router.update(f => (f.kind === 'plan' ? fn(f) : f)),
-        detent: () => (plan?.picker.open ? 'half' : detentOf(Math.max(0, ctl.settleMotion()?.to ?? ctl.p))), // half for the picker and the full sheet
-        back: () => goBack(),
-        openTrip: frame => {
-          pinCard.hide();
-          const under = router.nav.stack.at(-1);
-          if (under?.kind === 'plan' && under.trip === frame.trip) return goBack();
-          pushPlan({ ...frame, camera: snapshotCamera() });
-        },
-      });
-      const picker = new PlanPicker($('plan-picker'), {
-        lang: () => uiLang(),
-        stops: q =>
-          search(searchIndex(), q, 40, uiLang()).flatMap(h => {
-            const place = h.kind === 'place' && placeOf(h.placeId);
-            return place ? [{ place, starts: startsWithQuery(h) }] : [];
-          }),
-        metro: metroMap.network,
-        here: userFix,
-        places: {
-          get state() {
-            return placeSource.state;
-          },
-          ensure: () => placeSource.ensure(),
-          // More than it shows: a station's exits and same-named places fold under its row.
-          rows: q => placeSource.search(q, uiLang(), userFix(), 16),
-          refine: q => placeSource.refine(q, 16),
-          retry: () => placeSource.retry(),
-          district: (lat, lon) => placeSource.district(lat, lon, uiLang()),
-        },
-        storage: homeStorage,
-        pick: (end, e) => {
-          closePlanPicker();
-          planScreen.setEnd(end, e);
-        },
-        mapMode: on => {
-          $('plan-sheet').hidden = true;
-          ctl.settle(progressOf(on ? 'peek' : 'full'));
-        },
-        cancel: () => void closePlanPicker(),
-        center: () => {
-          const c = snapshotCamera().center;
-          return { lat: c[1], lon: c[0] };
-        },
-        nameAt: (lat, lon) => pointName(lat, lon),
-      });
-      plan = { controller: planController, screen: planScreen, picker, trip: tripController, tripAlert };
-      feature.wirePlanTelemetry(plan, usage, router.state);
-      return plan;
-    }));
+    return (planLoading ??= import('./plan-wiring').then(
+      m =>
+        (plan = m.wirePlan({
+          index: catIndex,
+          lang: uiLang,
+          here: planHere,
+          userFix,
+          data,
+          location: locationService,
+          nearby,
+          metro: metroMap.network,
+          walkFailed: rethrow(failed('data', 'walk')),
+          departureFeeds: FIXTURE_OFFLINE ? FIXTURE_FEEDS : alertsOn ? undefined : null,
+          geo,
+          journey: () => journey,
+          mapIntent,
+          router,
+          ctl,
+          camera: cameraDirector,
+          routeMap,
+          fitViewport: routeFitViewport,
+          detentOf,
+          snapshotCamera: () => snapshotCamera(),
+          searchIndex,
+          placeOf,
+          places: placeSource,
+          storage: homeStorage,
+          analytics: usage,
+          openRoute: (...a) => routeScreen.open(...a),
+          feedsChanged: syncJourneyFeed,
+          showSheet: showPlanSheet,
+          opening: () => planOpening,
+          push: pushPlan,
+          back: goBack,
+          hidePin: () => pinCard.hide(),
+          pointName: (lat, lon) => mapPointName(catMapPlaces(), uiLang(), lat, lon),
+        })),
+    ));
   }
   /** The planner sheet's opening camera move, while it runs. */
   let planOpening: Promise<unknown> = Promise.resolve();
@@ -2302,70 +2171,25 @@ export function bootstrap(env: AppEnv): void {
     const to: PlanEndpoint | null = !destination ? null : 'kind' in destination ? destination : { kind: 'place', ...destination };
     pushPlan({ kind: 'plan', origin, destination: to, departAt: null, selectedKey: null, detent: 'half', camera: snapshotCamera() });
   }
-  /** Choose one end of the planner's trip: the picker over the plan sheet, at full height. */
-  function openPlanPicker(end: 'from' | 'to') {
-    if (!plan || router.mounted !== 'plan') return;
-    const trip = plan.controller.view.get().trip;
-    const other = end === 'from' ? trip.to : trip.from;
-    $('plan-sheet').hidden = true;
-    plan.picker.show(end, other?.kind !== 'you');
-    ctl.settle(progressOf('full'));
+  /** The planner with its destination picker open: 規劃路線 in the menu, and a dropped pin's 從這裡出發 (`origin`). */
+  function openPlanTo(origin?: PlanEndpoint) {
+    openPlan(null, origin);
+    void loadPlan().then(p => p.openPicker('to'));
   }
-  /** Back to the plan sheet from the picker (or its map pick), at half height. */
-  function closePlanPicker() {
-    if (!plan?.picker.open) return false;
-    const end = plan.picker.which;
-    plan.picker.hide();
-    $('plan-sheet').hidden = router.mounted !== 'plan';
-    ctl.settle(progressOf('half'));
-    // Back to the 從 / 到 row that opened the picker.
-    $('plan-sheet').querySelector<HTMLElement>(`.pl-end[data-end="${end}"]`)?.focus({ preventScroll: true });
-    return true;
-  }
-  // ── Long press on the map (trip setup design 2.4b): a dropped pin with 到這裡的路線 / 從這裡出發. On the free map and a stop only: not while
-  // riding, searching or planning (the planner's own map pick is 在地圖上選擇). The GL JS map sends it; the native maps do not yet.
-  const pinCard = new PinCard($('pin-card'), $('drop-pin'), {
-    lang: () => uiLang(),
-    haptic: () => haptic(),
-    announce: t => announce(t),
+  const pinCard = wirePinDrop({
+    lang: uiLang,
+    announce,
     routesTo: p => openPlan(p),
-    startFrom: p => {
-      openPlan(null, p);
-      void loadPlan().then(() => openPlanPicker('to'));
-    },
-  }); // The card belongs to the screen it was dropped on: any navigation (a stop tapped, a ride started, the plan) takes it away.
-  let pinFrameKey = `${router.nav.current.kind}:${frameKey(router.nav.current)}`;
-  router.state.subscribe(st => {
-    const k = `${st.nav.current.kind}:${frameKey(st.nav.current)}`;
-    if (k !== pinFrameKey) pinCard.hide();
-    pinFrameKey = k;
+    startFrom: p => openPlanTo(p),
+    router,
+    longPress: mapEvents.longPress,
+    freeMove: mapEvents.freeMove,
+    busy: () => follow.riding || searchScreen.searchCtl.engaged,
+    placeOf,
+    mapPlaces: catMapPlaces,
+    dropping: () => mapCard?.close(), // one card at a time: the pin's would cover it
+    dropped: () => syncBrowserBackArmed(), // the press may still be held: Back must know the card now
   });
-
-  mapEvents.longPress.on((coordinate, point, stop) => {
-    if (follow.riding || (router.mounted !== 'map' && router.mounted !== 'stop') || searchScreen.searchCtl.engaged) return;
-    const [lon, lat] = coordinate;
-    const place = stop ? placeOf(stop.placeId) : undefined;
-    const named = place ? { name: nameFor(uiLang(), place.name, place.nameEn), sub: tr(uiLang(), '站牌', 'Stop') } : pointName(lat, lon);
-    const at: PlanPoint = place
-      ? { kind: 'stop', name: named.name, lat: place.lat, lon: place.lon, locationId: place.id }
-      : { kind: 'pin', name: named.name, lat, lon };
-    const r = $('map').getBoundingClientRect();
-    mapCard?.close(); // one card at a time: the pin's would cover it
-    pinCard.show(at, { x: r.left + point.x, y: r.top + point.y }, named.sub, matchMedia('(prefers-reduced-motion: reduce)').matches);
-    syncBrowserBackArmed(); // the press may still be held: Back must know the card now
-  });
-  mapEvents.freeMove.on((_c, userInitiated = false) => void (userInitiated && pinCard.mapMoved()));
-  /** A map point's name for the planner: the nearest stop within 300 m ("… 附近"), else '' (shown as 地圖上的位置). */
-  function pointName(lat: number, lon: number): { name: string; sub: string } {
-    let best: { d: number; name: string } | null = null;
-    for (const p of catMapPlaces()) {
-      const d = distM(lat, lon, p.lat, p.lon);
-      if (d <= 300 && (!best || d < best.d)) best = { d, name: nameFor(uiLang(), p.name, p.nameEn) };
-    }
-    return best
-      ? { name: tr(uiLang(), `${best.name}附近`, `Near ${best.name}`), sub: tr(uiLang(), '地圖上的位置', 'Point on map') }
-      : { name: '', sub: '' };
-  }
   function syncScreenState() {
     router.mount(router.nav.current.kind);
     homeCtl.syncHome(); // typing a search pushes its frame without applying one: the zero-state sheet must still leave
@@ -2680,7 +2504,7 @@ export function bootstrap(env: AppEnv): void {
   /** Back reverses exactly one meaningful destination transition (‹ chip, Esc, Android/browser Back). */
   function goBack() {
     if (document.querySelector('dialog[open]')) return; // a modal dialog (starred stops, about) consumes its own Back/Escape
-    if (router.mounted === 'plan' && closePlanPicker()) return; // the planner's picker (or its map pick) is a Back target of its own
+    if (router.mounted === 'plan' && plan?.closePicker()) return; // the planner's picker (or its map pick) is a Back target of its own
     if (pinCard.hide()) return; // the dropped pin's card
     if (follow.riding) {
       follow.end(true); // Back leaves the ride first: the one transition the user made
@@ -4004,8 +3828,7 @@ export function bootstrap(env: AppEnv): void {
     setMenu(false);
     flushPendingClose();
     searchScreen.closeSearchForAction();
-    openPlan(null);
-    void loadPlan().then(() => openPlanPicker('to'));
+    openPlanTo();
   });
   let busesWanted = false;
   /** Predicted signal dots (experimental) ride along with the live-bus visualiser: the bundle loads only once it is switched on, independently of the bus ETA predictor. */
@@ -4091,7 +3914,7 @@ export function bootstrap(env: AppEnv): void {
       return open;
     });
     mapHost.signals?.setOnRefresh(() => {
-      if (mc.isOpen() && mc.kind === 'signal') {
+      if (mc.loading || (mc.isOpen() && mc.kind === 'signal')) {
         const p = mapHost.signals?.repick();
         if (p) mc.showSignal(p, uiLang());
         else mc.close();
@@ -4858,7 +4681,7 @@ export function bootstrap(env: AppEnv): void {
         mapReminderDestination = occurrence;
         mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
       },
-      open: (...ride) => (plan?.trip.active && plan.tripAlert.owns ? plan.screen.openTrip() : openJourneyRoute(...ride)),
+      open: (...ride) => void (plan?.openAlert() || openJourneyRoute(...ride)),
       debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1' ? (...args) => console.debug(...args) : undefined,
     });
     journey = runtime;

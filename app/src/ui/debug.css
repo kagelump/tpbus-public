@@ -90,3 +90,11 @@
 #dbg-panel.peek {
   opacity: 0.18;
 }
+#labs-debug {
+  padding-top: 8px;
+}
+#labs-debug .lab {
+  padding-left: 2px;
+  padding-right: 2px;
+  border-top: 1px solid #0000001a;
+}
