@@ -720,14 +720,25 @@ describe.skipIf(!hasCc)('the GPS alert, which knows only the place', () => {
     for (const metres of ['nan', 0, 299]) expect(readyAt(ride, metres).due).toEqual([]);
   });
   it('does not say "get ready" within 15 s of the alert, to a rider who walks, or to a bus on its way out', () => {
-    for (const speed of [6, 10, 14]) {
+    // At 14 m/s the alert itself is 400 m out, and 15 s more is beyond 600 m.
+    expect(readyAt(drive({ from: -1500, speed: 14, every: 1 }), 600, { gap: 900, within: 400 }).due).toEqual([]);
+    for (const speed of [6, 10]) {
       const ride = drive({ from: -1500, speed, every: 1 });
       const { due, said } = readyAt(ride, 600, { gap: 900, within: 400 });
+      expect(due.length).toBeGreaterThan(0);
       const alert = Math.abs(ride[said.findIndex(s => s.alert)]![1]);
       expect(Math.min(...due) - alert, `${speed} m/s`).toBeGreaterThanOrEqual(14 * speed);
     }
     expect(readyAt(drive({ from: -500, speed: 1.4 }), 600).due).toEqual([]);
     expect(readyAt(drive({ from: 140, to: 900 }), 600).due).toEqual([]);
+  });
+  it('keeps "get ready" for the bus that comes from the stop before, not one passing the other way', () => {
+    const out = drive({ from: -1500, to: 1500 }).map(([s, x]): Row => [s, -x, 15]);
+    const back = drive({ from: -1500 }).map(([s, x]): Row => [s + 400, x, 0]);
+    const ride = [...out, ...back];
+    const { due } = readyAt(ride, 600, { gap: 400 });
+    expect(due.length).toBeGreaterThan(0);
+    expect(readyAt(out, 600, { gap: 400 }).due).toEqual([]);
   });
   it('goes out farther away where the page says the bus has not been that near before', () => {
     expect(alertAt(drive({ speed: 14 }), { gap: 600, within: 400 })).toBeGreaterThan(350);

@@ -471,7 +471,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if let previous = ride { disarmSilentAlert(previous) }
         ride?.releaseMatcher()
         // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
-        if let previous = ride { notifications.removeDeliveredNotifications(withIdentifiers: previous.notificationIds) }
+        if let previous = ride {
+            notifications.removeDeliveredNotifications(withIdentifiers: previous.notificationIds)
+            clearReady(previous)
+        }
         ride = candidate
         resumePending = false
         candidate.startedAt = rideNow()
@@ -655,6 +658,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let text = RideReminderPolicy.readyText(chinese: session.zh, destination: session.status["destinationName"] as? String ?? "")
             let content = self.alertContent(session, text, settings)
             content.categoryIdentifier = rideReadyCategory
+            content.sound = .default // short, so that it is told from the alert's
             self.notifications.add(UNNotificationRequest(identifier: RideReminderPolicy.readyId(session: session.id), content: content, trigger: nil))
             session.trace?.write(["k": "ready", "at": rideNow()])
         }

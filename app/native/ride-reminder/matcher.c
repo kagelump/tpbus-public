@@ -403,7 +403,7 @@ static RideMatchResult proximity_result(RideMatcher *m, double x, double y, doub
     const double warning = fmin(within, fmax(NEAR_WARNING, m->ground_speed * NEAR_WARNING_S));
     const bool closing = m->closing_from - remaining >= fmax(NEAR_CLOSER, 2 * accuracy);
     /* The bus may still be at the stop before, or on its way there: this step says only that the destination is about a minute away. */
-    m->ready = closing && remaining <= fmin(m->ready_within, fmax(READY_WITHIN, m->ground_speed * READY_S)) &&
+    m->ready = closing && m->coming && remaining <= fmin(m->ready_within, fmax(READY_WITHIN, m->ground_speed * READY_S)) &&
                remaining >= warning + m->ground_speed * READY_AHEAD_S;
     if (m->coming && remaining >= MIN_ALERT_DISTANCE && remaining <= warning && closing) {
         RideMatchResult out = result(RIDE_APPROACHING, RIDE_VALID);

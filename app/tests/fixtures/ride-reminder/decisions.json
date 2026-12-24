@@ -380,9 +380,9 @@
     {
       "zh": false,
       "destination": "Taipei 101",
-      "expect": { "title": "Almost there: Taipei 101", "body": "About 1 minute to your stop. Get ready." }
+      "expect": { "title": "Almost there: Taipei 101", "body": "About 1–2 minutes to your stop. Get ready, and check the stop name." }
     },
-    { "zh": true, "destination": "台北101", "expect": { "title": "快到了：台北101", "body": "約 1 分鐘後到站，請準備下車" } }
+    { "zh": true, "destination": "台北101", "expect": { "title": "快到了：台北101", "body": "約 1～2 分鐘後到站，請準備下車，並留意站名" } }
   ],
   "alertRepeatsMs": [8000, 16000],
   "repeats": [

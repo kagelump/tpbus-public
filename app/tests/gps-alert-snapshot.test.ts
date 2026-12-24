@@ -6,7 +6,7 @@ import type { RouteDetail } from '../src/core/route-detail';
 
 const frame = new Frame(25, 121.5);
 /** Stops at metres east and north of the get-off stop, which is the last. */
-const snapshot = (stops: ([number, number] | null)[], road?: [number, number][], vertices: number[] = []) => {
+const snapshot = (stops: ([number, number] | null)[], road?: [number, number][], vertices: number[] = [], variants: string[] = []) => {
   const list = [...stops, [0, 0] as [number, number]].map((at, occurrence) => ({
     occurrence,
     seq: occurrence,
@@ -17,7 +17,7 @@ const snapshot = (stops: ([number, number] | null)[], road?: [number, number][],
   const detail = {
     routeId: 'tpe:1',
     name: '1',
-    variants: [],
+    variants,
     variantsEn: [],
     directions: [{ stops: list }, { stops: [] }],
   } as unknown as RouteDetail;
@@ -180,5 +180,27 @@ describe('how far out "get ready" may come', () => {
   });
   it('is not known where the stop before has no place', () => {
     expect(ready([[-900, 0], null])).toBeUndefined();
+  });
+  it('is cut where the road goes around the stop, however steady the distance', () => {
+    const arc = (radius: number, degrees: number) =>
+      Array.from({ length: degrees / 10 + 1 }, (_, i): [number, number] => {
+        const angle = ((180 + degrees - i * 10) * Math.PI) / 180;
+        return [radius * Math.cos(angle), radius * Math.sin(angle)];
+      });
+    const around = (radius: number, degrees: number) => {
+      const stops = arc(radius, degrees);
+      return ready(stops, [...stops, [0, 0]], [...stops.keys(), stops.length]);
+    };
+    expect(around(430, 270)).toBe(400);
+    expect(around(280, 180)).toBeUndefined();
+  });
+  it('needs the road, or a sure order of stops that all have a place', () => {
+    const stops: [number, number][] = [
+      [-1000, 0],
+      [-400, 0],
+    ];
+    expect(ready(stops, undefined, [], ['a', 'b'])).toBeUndefined();
+    expect(ready(stops, [...stops, [0, 0]], [0, 1, 2], ['a', 'b'])).toBe(600);
+    expect(ready([[-1500, 0], null, [-900, 0]])).toBeUndefined();
   });
 });

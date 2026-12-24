@@ -414,19 +414,22 @@ export function buildProximityRideSnapshot(
     return nearest;
   };
   /**
-   * How far out these lines, which end at the stop, come nearer only for good: outside this distance they may turn away and come back.
-   * A bend that comes back by less than 40 m does not count.
+   * How far out these lines, which end at the stop, lead to it by a fairly straight way: farther out they may turn away and come back
+   * (by 40 m or more), or go around it, and then the distance does not say how soon the bus is there.
    */
   const onlyApproach = (path: readonly RideCoordinate[] = []) => {
     let clear = Infinity;
     let farthest = 0;
-    const visit = (away: number) => {
-      if (away < farthest - 40 && farthest > 300) clear = Math.min(clear, away);
-      farthest = Math.max(farthest, away);
-    };
+    let way = 0;
     for (let i = path.length - 1; i >= 0; i--) {
-      visit(passing(path.slice(i, i + 2)));
-      visit(distance({ lon: path[i]![0], lat: path[i]![1] }));
+      const [lon, lat] = path[i]!;
+      const [nextLon, nextLat] = path[i + 1] ?? path[i]!;
+      const away = distance({ lon, lat });
+      const nearest = passing(path.slice(i, i + 2));
+      way += Math.hypot(frame.x(lon) - frame.x(nextLon), frame.y(lat) - frame.y(nextLat));
+      if (nearest < farthest - 40 && farthest > 300) clear = Math.min(clear, nearest);
+      if (way > 1.5 * away + 150) clear = Math.min(clear, away);
+      farthest = Math.max(farthest, away);
     }
     return clear;
   };
@@ -451,7 +454,12 @@ export function buildProximityRideSnapshot(
   // A stop before without a known place could be anywhere on the way: 130 m at most.
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
-  const ready = previous ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(roadTo(occurrence)) - 30) : 0;
+  // Without the road, the stops must say which way it comes: all of them known, in an order that is sure.
+  const lastRoad = roadTo(occurrence);
+  const wayKnown =
+    !!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail) && !detail.directions[direction].duplicateSeq);
+  const ready =
+    previous && wayKnown ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30) : 0;
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
