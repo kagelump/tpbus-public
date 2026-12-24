@@ -13,7 +13,7 @@ import { sideText } from '../../core/side-text';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
 import { patternKey } from '../../core/intercity';
 import type { WaitProvider } from '../../core/planner/timing';
-import type { TransitNetwork } from '../../core/planner/network';
+import { walkSeconds, type TransitNetwork } from '../../core/planner/network';
 import {
   ACCESS_MAX_M,
   plan,
@@ -27,7 +27,7 @@ import {
 } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busKey, busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
+import { busAt, busKey, busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
@@ -38,6 +38,7 @@ import {
   armTrip,
   currentBus,
   startTrip,
+  street,
   tripAboard,
   tripActivate,
   tripBoarded,
@@ -102,6 +103,8 @@ export const ARRIVED_CLOSE_MS = 60_000;
 
 /** The last bus has gone once no bus has been left to come for this long. */
 const NO_BUS_MS = 2 * 60_000;
+/** The share of a straight walk's usual time that a rider in a hurry takes. */
+const HURRY = 0.7;
 /** Said after this many: one odd answer is not enough. */
 const UNSERVED_POLLS = 3;
 /** Polls this far apart: the phone slept. Its first fixes then have this long to say where it is, before a trip ends by itself. */
@@ -409,8 +412,16 @@ export class TripController {
     const leg = s && currentBus(s);
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     const now = this.d.now();
+    // Walking, the coach that leaves long before the rider can be there is not theirs, however fast they go. From when they were last seen:
+    // a phone in a pocket walks on.
+    const last = leg && s?.stage === 'walk' ? s.last : null;
+    const on = last && street(leg!.from);
+    const walkMs = on ? walkSeconds(distM(last!.lat, last!.lon, on.lat, on.lon)) * HURRY * 1000 : 0;
+    const reachAt = last ? Math.max(now, last.at + walkMs - SAME_BUS_MS) : now;
     this.rows =
-      leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, this.came) : [];
+      leg && waiting && this.detector
+        ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, this.came, reachAt)
+        : [];
     for (const r of this.rows) if (r.time.kind === 'arriving') this.came.set(busKey(r), now);
     // The bus has gone on only by a newer word of it, not by the last one running out.
     const stopId = leg?.kind === 'bus' && this.d.index().sequences[patternKey(leg.routeId, leg.direction)]?.[leg.boarding]?.stopId;
@@ -574,13 +585,16 @@ export class TripController {
     const kept = again(false);
     const ride = kept?.legs.find(isRide);
     // The trip's own listed bus is still to come here, though too soon for a new plan to count on it, and the rider is at the stop or
-    // about in time for it: not on to its next, hours later.
+    // about in time for it: not on to its next, hours later. The same once its live time is out, where the next is a listed one.
+    const own = this.rows.find(r => r.routeId === leg.routeId && r.direction === leg.direction);
+    const ownAt = own ? busAt(own.time, now) : null;
     const due =
-      leg.wait === 'timetable' &&
       !!ride &&
+      (leg.wait === 'timetable' || (leg.wait === 'live' && ride.wait === 'timetable')) &&
       ride.departAt > leg.departAt + SAME_BUS_MS &&
       (s.stage === 'wait' || ride.readyAt <= leg.departAt + SAME_BUS_MS) &&
-      this.rows.some(r => r.routeId === leg.routeId && r.time.kind === 'listed' && Math.abs(r.time.at - leg.departAt) <= SAME_BUS_MS);
+      ownAt !== null &&
+      Math.abs(ownAt - leg.departAt) <= SAME_BUS_MS;
     if (kept && !due) this.state = tripReplan(s, kept);
     // Not from a live time, or the word of the feed that none is coming, to a guess at a stop whose times nobody has read.
     else if (kept || this.noneServed()) return this.sync();

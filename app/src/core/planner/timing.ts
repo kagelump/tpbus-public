@@ -332,6 +332,32 @@ export function listedNext(
   return { at: at + inS * 1000, ...(last || {}) };
 }
 
+/**
+ * The bus listed after the one at the stop at `busAt` (its live time, or a listed one). Live buses run minutes early and late, so that one is
+ * first found on the list: the nearest, by far. Null where that is not clear, where buses run by frequency, or with none left.
+ */
+export function listedAfter(pattern: Pattern, pos: number, busAt: number, now: number): { at: number; last?: true } | null {
+  const { timetable: t, departures: d } = pattern;
+  if (t ? t.tt.headways.length : !d || d.windows.length) return null;
+  const all = t
+    ? departuresAt(t.tt, t.seq[pos]!, busAt).map(x => x.at)
+    : Array.from(d!.leave, m => d!.dayAt + m * 60_000 + pattern.at[pos]! * 1000);
+  let own = Infinity,
+    off = Infinity,
+    other = Infinity;
+  for (const x of new Set(all)) {
+    const m = Math.abs(x - busAt);
+    if (m < off) [own, off, other] = [x, m, off];
+    else other = Math.min(other, m);
+  }
+  if (off > SAME_BUS_MIN * 60_000 || off * 2 >= other) return null;
+  // Past the found one: nothing else is early for it (half a minute allows for rounding).
+  const next = listedNext(pattern, pos, now, own - EARLY_AT_STOP_MS + 30_000);
+  if (!next || !('at' in next) || next.at <= Math.max(own, busAt) + 30_000) return null;
+  // Nor with one between them that is timed only at its first stops: when it comes here is not published.
+  return all.some(x => x > own + 30_000 && x < next.at - 30_000) ? null : next;
+}
+
 /** `listedNext` by a published timetable. */
 function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: number, cameAt: number): ReturnType<typeof listedNext> {
   const seq = t.seq[pos]!;
