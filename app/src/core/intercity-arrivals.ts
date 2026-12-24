@@ -180,7 +180,16 @@ export function intercityArrivals(
         }
         const at = liveClockAt(row, now);
         if (at !== null) {
-          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none', ...lastListed(at) });
+          out.push({
+            ...base,
+            status: 'eta',
+            etaSeconds: null,
+            tier: 'scheduled',
+            scheduledAt: at,
+            siteListed: true,
+            fallback: 'none',
+            ...lastListed(at),
+          });
           continue;
         }
         const status = (row.code !== null && LIVE_STATUS[row.code]) || 'no_data';

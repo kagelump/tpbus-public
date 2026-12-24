@@ -22,6 +22,8 @@ import {
   PlanSheetView,
   TripController,
   TripSheetView,
+  liveSites,
+  tripArrivals,
   mapsTarget,
   wirePlanTelemetry,
 } from '../features/plan/feature';
@@ -31,7 +33,9 @@ import { livePresence } from '../platform/presence';
 import { openLocationSettings } from '../platform/ride-reminder';
 import { sceneFit, type CameraDirector } from '../presentation/camera-director';
 import type { MapIntentStore } from '../presentation/map-intent';
+import type { ArrivalsService } from '../services/arrivals';
 import type { GeoBundles } from '../services/geo-bundles';
+import type { IntercityService } from '../services/intercity';
 import type { PageLocationService } from '../services/location';
 import type { Router } from '../shell/router';
 import type { SceneController } from '../ui/controller';
@@ -47,6 +51,10 @@ export interface PlanDeps {
   readonly userFix: () => UserFix | null;
   /** `arrivals` is read at each call (browser flows replace it). */
   readonly data: Pick<DataClient, 'arrivals'>;
+  /** The stop cards' arrivals, every city's live rows among them: the started trip's. */
+  readonly arrivals: Pick<ArrivalsService, 'fetch'>;
+  /** The other cities' and the coaches' live sites, for the planner to ask (features/plan/live-sites). */
+  readonly intercity: IntercityService;
   readonly location: Pick<PageLocationService, 'state'>;
   readonly nearby: Pick<NearbyController, 'locateThen'>;
   readonly metro: MetroMap['network'];
@@ -98,6 +106,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     lang: d.lang,
     now: () => Date.now(),
     arrivals: ids => d.data.arrivals(ids),
+    sites: liveSites(d.intercity, d.index),
     here: d.here,
     waitForFix: ms => waitForFix(d.location.state, d.here, ms),
     online: () => navigator.onLine,
@@ -124,7 +133,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     walks: () => planController.walks(),
     lang: d.lang,
     now: () => Date.now(),
-    arrivals: ids => d.data.arrivals(ids),
+    ...tripArrivals(d.intercity, d.index, ids => d.arrivals.fetch(ids)),
     fix: () => {
       const f = d.location.state.get().fix;
       return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };

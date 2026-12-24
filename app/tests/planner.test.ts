@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { distM } from '../src/core/geo';
 import { accessLocations, liveArrivals, liveWait, type LiveArrival } from '../src/core/planner/live';
 import { buildTransitNetwork, stopsNear, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
-import { candidateKey, plan, type BusLeg, type PlannerWalks, type WalkLeg } from '../src/core/planner/router';
+import { candidateKey, plan, unsure, type BusLeg, type PlannerWalks, type WalkLeg } from '../src/core/planner/router';
 import { headwayWait, parseHeadway, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
@@ -375,7 +375,61 @@ describe('headwayWait', () => {
   });
 });
 
+describe('a bus nobody can say the time of', () => {
+  const NONE: RouteService = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
+  // `direct` publishes nothing; `slow` publishes a headway and goes a long way round.
+  const net = buildTransitNetwork(
+    index(
+      { A: [0, 0], M: [1500, 15000], Z: [3000, 0] },
+      {
+        direct: { stops: ['A', 'Z'], service: { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null } },
+        slow: { stops: ['A', 'M', 'Z'], service: ALL_DAY },
+      },
+    ),
+  );
+  const its = plan(net, { from: at(-50, 0), to: at(3050, 0), departAt: WED_10 }).itineraries;
+  const by = (r: string) => its.find(it => buses(it.legs)[0]?.routeId === `tpe:${r}`)!;
+
+  it('is marked, and hides no option whose times are known', () => {
+    expect(buses(by('direct').legs)[0]).toMatchObject({ wait: 'unknown', guess: true });
+    expect(unsure(by('direct'))).toBe(true);
+    expect(by('direct').arriveAt).toBeLessThan(by('slow').arriveAt); // by the guess alone
+    expect(unsure(by('slow'))).toBe(false);
+  });
+  it('does drop one that is hours longer, however sure its times', () => {
+    const far = buildTransitNetwork(
+      index(
+        { A: [0, 0], M: [1500, 60_000], Z: [3000, 0] },
+        { direct: { stops: ['A', 'Z'], service: NONE }, slow: { stops: ['A', 'M', 'Z'] } },
+      ),
+    );
+    const got = plan(far, { from: at(-50, 0), to: at(3050, 0), departAt: WED_10 }).itineraries;
+    expect(got.filter(it => buses(it.legs).length).map(it => buses(it.legs)[0]!.routeId)).toEqual(['tpe:direct']);
+  });
+});
+
 describe('liveWait', () => {
+  it("takes a departure the live site lists as a timetable's, and one already gone as gone", () => {
+    const p = NET.patterns.find(x => x.routeId === 'tpe:R1') ?? NET.patterns[0]!;
+    const row = { routeId: p.routeId, stopId: p.stopIds[0]!, status: 'eta', etaSeconds: null, tier: 'scheduled' } as const;
+    const wait = (scheduledAt: number, site: boolean, last = false) =>
+      liveWait(
+        [{ ...row, scheduledAt, fallback: 'none', ...(site ? { siteListed: true } : {}), ...(last ? { last: true } : {}) } as never],
+        WED_10,
+        (_p, _pos, _at, ctx) => ({
+          waitS: ctx?.goneAt ? 1 : 2,
+          source: 'unknown',
+          guess: true,
+        }),
+      )(p, 0, WED_10);
+    expect(wait(WED_10 + 600_000, true)).toEqual({ waitS: 600, maxS: 600, source: 'timetable' });
+    expect(wait(WED_10 - 60_000, true)).toMatchObject({ waitS: 1, guess: true });
+    // The day's last: said so, and nothing to wait for once it has gone.
+    expect(wait(WED_10 + 600_000, true, true)).toMatchObject({ waitS: 600, last: true });
+    expect(wait(WED_10 - 60_000, true, true)).toBeNull();
+    expect(wait(WED_10 + 600_000, false)).toMatchObject({ waitS: 2, guess: true }); // the app's own timetable: already the fallback's
+    expect(wait(WED_10 + 4 * 3600_000, true)).toMatchObject({ waitS: 2 }); // too far off to plan with
+  });
   const h = NET.patterns.find(p => p.routeId === 'tpe:H')!;
   const row = (o: Partial<LiveArrival>): LiveArrival => ({
     routeId: 'tpe:H',

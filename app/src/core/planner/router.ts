@@ -167,6 +167,8 @@ export interface BusLeg {
   tight?: boolean;
   /** The bus is the day's last one there (core/last-bus). Only when that is sure. */
   last?: true;
+  /** Nothing says when this bus comes (`WaitEstimate.guess`): the wait only ranks the trip and is never shown, nor any time after it. */
+  guess?: true;
   /** Other routes from the same boarding stop to the same get-off stop ("也可搭"), by route id; absent when there are none. */
   alsoRoutes?: Id[];
 }
@@ -267,6 +269,7 @@ interface RideParent {
   headwayS?: number;
   tight?: boolean;
   last?: true;
+  guess?: true;
   lastAt?: number;
   /** The published trip ridden (`WaitEstimate.tripAt`). */
   tripAt?: readonly (number | null)[];
@@ -584,6 +587,14 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     const trains = raptor(net, req, wait, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks, p => !!p.rail);
     rides.push(...trains.itineraries);
   }
+  // In the same way a guessed wait may only look sooner than a bus whose time is known: the known ones are searched alone too.
+  if (rides.some(unsure)) {
+    const known: WaitProvider = (p, pos, readyAt, ctx) => {
+      const w = wait(p, pos, readyAt, ctx);
+      return w?.guess ? null : w;
+    };
+    rides.push(...raptor(net, req, known, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks).itineraries);
+  }
   itineraries.push(...paretoFront(rides));
   itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
   return { itineraries, ...beside };
@@ -594,9 +605,17 @@ const itineraryKey = (it: Itinerary) =>
 
 export { RAIL_KEEP_S };
 
+/** An itinerary with a bus nobody can say the time of (BusLeg.guess): how long it takes is not known. */
+export const unsure = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l => l.kind === 'bus' && !!l.guess);
+
+/** When an itinerary arrives if each guessed wait is as long as it is taken to get (`maxWaitS`). */
+export const latest = (it: Itinerary): number =>
+  it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
+
 /**
  * Options no other beats on arrival, changes and walking at once; duplicates dropped. Against an all-rail option, an option using a
- * bus with no fewer changes beats it only by arriving RAIL_KEEP_S sooner.
+ * bus with no fewer changes beats it only by arriving RAIL_KEEP_S sooner. One with a guessed wait beats one
+ * whose times are known only if it arrives sooner with its longest wait too: no 4-hour way round is shown for being sure of its times.
  */
 function paretoFront(its: Itinerary[]): Itinerary[] {
   const seen = new Set<string>();
@@ -607,15 +626,17 @@ function paretoFront(its: Itinerary[]): Itinerary[] {
     return true;
   });
   const rail = unique.map(allRail);
+  const guessed = unique.map(unsure);
   const beats = (i: number, j: number) => {
     const a = unique[i]!,
       b = unique[j]!;
+    const arriveAt = guessed[i] && !guessed[j] ? latest(a) : a.arriveAt;
     const margin = rail[j] && !rail[i] && a.transfers >= b.transfers ? RAIL_KEEP_S * 1000 : 0;
     return (
-      a.arriveAt + margin <= b.arriveAt &&
+      arriveAt + margin <= b.arriveAt &&
       a.transfers <= b.transfers &&
       a.walkS <= b.walkS + WALK_SAME_S &&
-      (a.arriveAt + margin < b.arriveAt || a.transfers < b.transfers || a.walkS + WALK_SAME_S < b.walkS)
+      (arriveAt + margin < b.arriveAt || a.transfers < b.transfers || a.walkS + WALK_SAME_S < b.walkS)
     );
   };
   return unique.filter((_, j) => !unique.some((_, i) => i !== j && beats(i, j)));
@@ -738,6 +759,7 @@ function raptor(
             headwayS: w.headwayS,
             tight: w.tight,
             last: w.last,
+            guess: w.guess,
             lastAt: w.lastAt,
             tripAt: w.tripAt,
           };
@@ -1019,6 +1041,7 @@ function rebuild(
         ...times,
         ...(ride.tight ? { tight: true } : {}),
         ...(ride.last ? { last: true as const } : {}),
+        ...(ride.guess ? { guess: true as const } : {}),
         ...alsoRoutes(net, ride.pattern, boardStop, stop, wait, ride.ready * 1000, round),
       });
     if (how.round < 0) {

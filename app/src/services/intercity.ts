@@ -76,6 +76,8 @@ export const MAX_PARALLEL = 4;
 export const FEED_LIMITS: Partial<Record<LiveFeed, { perMin: number; isAnswer: (body: unknown) => boolean }>> = {
   tb: { perMin: 30, isAnswer: isTbAnswer },
 };
+/** Of a limited feed's requests a minute, this many are kept for the stop cards: the planner (`ask`) leaves them. */
+export const CARDS_RESERVE = 10;
 export const FEED_HOLD_MS = 60_000,
   FEED_HOLD_MAX_MS = 600_000;
 
@@ -105,6 +107,8 @@ export class IntercityService {
   onFeedDown: (feed: LiveFeed | 'kl', error: unknown) => void = () => {};
   private readonly snaps = new KlSnapshots();
   private readonly paths = new Map<string, PathState>();
+  /** Counts `ask` calls: a new one ends the one before. */
+  private asks = 0;
   private readonly feeds = new Map<LiveFeed, FeedState>();
   private code: Promise<RowsCode> | null = null;
   constructor(private readonly d: IntercityDeps) {}
@@ -226,16 +230,80 @@ export class IntercityService {
     return s.inflight;
   }
 
-  private async refresh(paths: IntercityLivePath[]): Promise<void> {
+  /** `go`: asked before each download; false leaves that one out. */
+  private async refresh(paths: IntercityLivePath[], go: (p: IntercityLivePath) => boolean = () => true): Promise<void> {
     const t = this.d.transport;
     if (!t || !paths.length) return;
     // Least recently fetched first (never fetched before all), so a feed's request budget reaches every direction in turn.
     const last = (p: IntercityLivePath) => this.paths.get(liveKey(p))?.fetchedAt ?? -Infinity;
     const queue = paths.filter(p => IntercityService.reaches(t, p)).sort((a, b) => last(a) - last(b));
     const worker = async () => {
-      for (let p = queue.shift(); p !== undefined; p = queue.shift()) await this.download(p, t);
+      for (let p = queue.shift(); p !== undefined; p = queue.shift()) if (go(p)) await this.download(p, t);
     };
     await Promise.all(Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, worker));
+  }
+
+  /** Whether a rate-limited feed has more of this minute's requests left than the CARDS_RESERVE. */
+  private spare(p: IntercityLivePath): boolean {
+    const limit = p.feed ? FEED_LIMITS[p.feed] : undefined;
+    if (!limit) return true;
+    const now = this.d.clock.now();
+    return this.feedState(p.feed!).sent.filter(at => now - at < 60_000).length < limit.perMin - CARDS_RESERVE;
+  }
+
+  /** Whether this device can ask a live site about this pattern now. */
+  canAsk(index: StaticIndex, key: string): boolean {
+    const now = this.d.clock.now();
+    return (
+      this.d.mode() !== 'schedule' &&
+      (index.intercity?.live[key] ?? []).some(p => IntercityService.reaches(this.d.transport, p) && !this.held(p, now) && this.spare(p))
+    );
+  }
+
+  /**
+   * Ask about these patterns and wait for the answers, at most `ms` (one that lands later is kept for the next reader). What is not sent
+   * by then, or when the next `ask` begins, is not sent; nor what the stop cards need of a site's request budget. Never rejects.
+   */
+  async ask(index: StaticIndex, keys: readonly string[], ms: number): Promise<void> {
+    const mine = ++this.asks;
+    let late = false;
+    const go = (p: IntercityLivePath) => mine === this.asks && !late && this.spare(p);
+    const paths = new Map(keys.flatMap(k => index.intercity?.live[k] ?? []).map(p => [liveKey(p), p]));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([this.refresh([...paths.values()], go), new Promise<void>(r => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
+    late = true;
+  }
+
+  /** Ask what is due at these stops, pattern `first` before the rest, and wait for the answers, at most `ms`. Never rejects. */
+  async settle(index: StaticIndex, locationIds: readonly Id[], first: string, ms: number): Promise<void> {
+    if (this.d.mode() === 'schedule') return;
+    const own = this.refresh([...(index.intercity?.live[first] ?? [])]);
+    const all = Promise.all([own, this.refresh(this.pathsFor(index, locationIds))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([all, new Promise<void>(r => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * Whether the rows held for a pattern are older than the last try to read its site: an answer is on its way (`waiting`), or the try
+   * failed or could not be sent (`failed`). Null: they are from its site's latest answer, or it has no live site to ask.
+   */
+  unread(index: StaticIndex, key: string): 'waiting' | 'failed' | null {
+    if (this.d.mode() === 'schedule') return null;
+    const now = this.d.clock.now();
+    const paths = (index.intercity?.live[key] ?? []).filter(p => IntercityService.reaches(this.d.transport, p));
+    const states = paths.map(p => this.paths.get(liveKey(p)));
+    if (states.some(s => s?.inflight)) return 'waiting';
+    if (states.some(s => s?.failed || s?.capped) || paths.some(p => this.held(p, now))) return 'failed';
+    // Due, and still queued behind the others.
+    return states.some(s => !s || s.fetchedAt === null || now - s.fetchedAt > 2 * REUSE_MS) ? 'waiting' : null;
+  }
+
+  /** The rows at these stops from the answers already here, made by `build` (the caller, off the launch path, brings the code). Asks nothing. */
+  rowsHeld(index: StaticIndex, locationIds: readonly Id[], build: RowsCode['intercityArrivals']) {
+    if (!index.intercity || this.d.mode() === 'schedule') return [];
+    return build(index, locationIds, key => this.live(index, key), this.d.clock.now(), { mode: this.d.mode() });
   }
 
   /** The rider pressed Retry, or the device is back online: ask every failed direction at the next answer, as if for the first time (so

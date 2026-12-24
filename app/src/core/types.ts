@@ -195,6 +195,8 @@ export interface Arrival {
   tier?: EtaTier;
   /** `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. */
   scheduledAt?: number;
+  /** `scheduledAt` is the live site's own word for this bus, not the app's timetable. */
+  siteListed?: true;
   /** `scheduled` rows in a headway-only window: the published headway in minutes. */
   headway?: { min: number; max: number };
   /** `scheduled` intercity rows: why the timetable is shown instead of a live time. */
