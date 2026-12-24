@@ -2,7 +2,7 @@
 // The bell's reply (core/bell-reply, features/journey/bell-reply): one reason code per refused tap, one line in the rider's words for
 // each, and the reply placed under the tapped stop with the bell dimmed and pointing at it (features/journey/reminder-ui).
 import { describe, expect, it, vi } from 'vitest';
-import { bellReply, bellReplyRetries, bellReplyText, type BellReply } from '../src/core/bell-reply';
+import { bellReply, bellReplyRetries, bellReplyText, gpsOfferText, type BellReply } from '../src/core/bell-reply';
 import type { JourneyProblem } from '../src/core/journey-controller';
 import { stopKey } from '../src/core/journey-controller';
 import type { RideRouteSnapshot } from '../src/core/ride-reminder';
@@ -45,69 +45,42 @@ describe('bellReply', () => {
       expect(bellReply({ occurrence: 3, reason })).toBe('no-stop-data');
   });
 
-  it('has one line per reason in both languages, offering GPS only when a GPS alert is offered', () => {
-    const lines: [BellReply, boolean, string, string][] = [
+  it('has one line per reason in both languages', () => {
+    const lines: [BellReply, string, string][] = [
       [
         'no-stop-data',
-        true,
-        '這條路線的路線資料不完整，無法逐站追蹤，可改用 GPS 提醒。',
-        'This route’s map data is incomplete, so we can’t follow the bus stop by stop. Use a GPS alert instead.',
-      ],
-      [
-        'no-stop-data',
-        false,
         '這條路線的路線資料不完整，無法逐站追蹤。',
         'This route’s map data is incomplete, so we can’t follow the bus stop by stop.',
       ],
       [
         'stop-order-unchecked',
-        true,
-        '目前無法確認這條路線每班車的停靠順序，可改用 GPS 提醒。',
-        'We couldn’t confirm the stop order for every bus on this route just now. Use a GPS alert instead.',
+        '目前無法確認這條路線每班車的停靠順序。',
+        'We couldn’t confirm the stop order for every bus on this route just now.',
       ],
       [
         'stop-order-unconfirmed',
-        true,
-        '官方資料無法確認這條路線各班車的停靠順序，可改用 GPS 提醒。',
-        'Official data doesn’t confirm the stop order of this route’s buses. Use a GPS alert instead.',
-      ],
-      [
-        'stop-order-unconfirmed',
-        false,
         '官方資料無法確認這條路線各班車的停靠順序。',
         'Official data doesn’t confirm the stop order of this route’s buses.',
       ],
       [
         'services-split',
-        true,
-        '這條路線的車在這站之前會走不同的路，無法逐站追蹤，可改用 GPS 提醒。',
-        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop. Use a GPS alert instead.',
-      ],
-      [
-        'services-split',
-        false,
         '這條路線的車在這站之前會走不同的路，無法逐站追蹤。',
         'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop.',
       ],
-      ['destination-passed', false, '這站已經過了。', 'Your bus has already passed this stop.'],
-      ['no-location', false, '這站沒有位置資料，無法設定到站通知。', 'This stop has no location data, so an alert can’t be set here.'],
-      [
-        'invalid-destination',
-        false,
-        '這站無法設定到站通知，請選擇前方的站點。',
-        'An alert can’t be set for this stop. Choose a stop ahead.',
-      ],
+      ['destination-passed', '這站已經過了。', 'Your bus has already passed this stop.'],
+      ['no-location', '這站沒有位置資料，無法設定到站通知。', 'This stop has no location data, so an alert can’t be set here.'],
+      ['invalid-destination', '這站無法設定到站通知，請選擇前方的站點。', 'An alert can’t be set for this stop. Choose a stop ahead.'],
     ];
-    for (const [reply, gps, zh, en] of lines) {
-      expect(bellReplyText(reply, 'zh-Hant', gps)).toBe(zh);
-      expect(bellReplyText(reply, 'en', gps)).toBe(en);
+    for (const [reply, zh, en] of lines) {
+      expect(bellReplyText(reply, 'zh-Hant')).toBe(zh);
+      expect(bellReplyText(reply, 'en')).toBe(en);
     }
   });
 
   it('ends every Chinese line with a full stop', () => {
     const replies: BellReply[] = ['stop-order-unchecked', 'stop-order-unconfirmed', 'services-split', 'no-stop-data', 'no-location'];
     for (const reply of [...replies, 'invalid-destination', 'destination-passed', 'service-unavailable', undefined] as BellReply[])
-      for (const gps of [false, true]) expect(bellReplyText(reply, 'zh-Hant', gps)).toMatch(/。$/);
+      expect(bellReplyText(reply, 'zh-Hant')).toMatch(/。$/);
   });
 
   it('offers Retry only when the evidence failed for want of a connection', () => {
@@ -126,7 +99,11 @@ describe('replyMarkup', () => {
     const html = replyMarkup(problem({ draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never }), 'en');
     const box = document.createElement('div');
     box.innerHTML = html;
-    expect(box.querySelector('#rr-why-2')?.textContent).toBe(bellReplyText('stop-order-unchecked', 'en', true));
+    // The way on leads, then why, and what to check first.
+    expect(box.querySelector('#rr-why-2')?.textContent).toBe('This route uses a GPS alert: we’ll notify you near the stop');
+    expect(box.querySelector('.rr-note')?.textContent).toBe(
+      `${bellReplyText('stop-order-unchecked', 'en')} First check that your bus stops here, then tap Use a GPS alert to turn it on.`,
+    );
     expect([...box.querySelectorAll('button')].map(b => [b.dataset.rideAction, b.textContent])).toEqual([
       ['confirm', 'Use a GPS alert'],
       ['retry', 'Retry'],
@@ -136,7 +113,7 @@ describe('replyMarkup', () => {
   it('gives a lasting reason no Retry, and Retry the secondary look', () => {
     const box = document.createElement('div');
     box.innerHTML = replyMarkup(problem({ draft: proximity, plan: { verdict: { reason: 'service-incomplete' } } as never }), 'en');
-    expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('stop-order-unconfirmed', 'en', true));
+    expect(box.querySelector('.rr-note')?.textContent).toContain(bellReplyText('stop-order-unconfirmed', 'en'));
     expect([...box.querySelectorAll('button')].map(b => b.dataset.rideAction)).toEqual(['confirm']);
   });
 
@@ -161,8 +138,11 @@ describe('replyMarkup', () => {
   });
 });
 
+/** A GPS offer as it is said: nothing is on yet, so the step that turns it on is said too. */
+const OFFER = `${gpsOfferText('en')}. ${bellReplyText('stop-order-unchecked', 'en')} First check that your bus stops here, then tap Use a GPS alert to turn it on.`;
+
 describe('the reply under the tapped stop', () => {
-  it('sits in the tapped row, is scrolled into view, and the bell stays off, dimmed and described by it', async () => {
+  it('sits in the tapped row, is scrolled into view, and the bell stays off, described by it', async () => {
     const reveal = vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {});
     const key = stopKey({ routeId: 'tpe:R1', direction: 0, lang: 'en' }, 2);
     const scrollList = vi.fn((move: () => void) => move());
@@ -175,17 +155,18 @@ describe('the reply under the tapped stop', () => {
     );
     await settle('#rr-why-2');
     const why = row(2).querySelector<HTMLElement>('.rd-expand-actions > .rr-inline #rr-why-2')!;
-    expect(why.textContent).toBe(bellReplyText('stop-order-unchecked', 'en', true));
+    expect(why.textContent).toBe(gpsOfferText('en'));
     expect(scope.querySelectorAll('.rr-problem')).toHaveLength(1);
     const bell = row(2).querySelector<HTMLElement>('.rr-bell')!;
     expect(bell.getAttribute('aria-pressed')).toBe('false');
-    expect(bell.classList.contains('rr-off')).toBe(true);
-    expect(bell.getAttribute('aria-describedby')).toBe('rr-why-2');
+    expect(bell.classList.contains('rr-off')).toBe(false); // a GPS alert works here: nothing is refused
+    expect(row(2).querySelector('.rr-caption')).toBeNull();
+    expect(bell.getAttribute('aria-describedby')).toBe('rr-why-2 rr-why-2-more');
     expect(row(2).querySelector('[data-ride-action="confirm"]')?.textContent).toBe('Use a GPS alert');
     expect(reveal.mock.contexts.some(el => el === why.closest('.rr-inline'))).toBe(true);
     // The reveal is the app's own scroll (the route list's programmatic path), and the reply is said once painted.
     expect(scrollList).toHaveBeenCalled();
-    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(bellReplyText('stop-order-unchecked', 'en', true)));
+    await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(OFFER));
     expect(why.hasAttribute('role')).toBe(false);
     // The rows below the tapped one carry nothing.
     expect(row(3).querySelector('.rr-inline')).toBeNull();
@@ -199,7 +180,7 @@ describe('the reply under the tapped stop', () => {
     const problem = { key, occurrence: 2, draft: proximity, plan: { verdict: { reason: 'service-unavailable' } } as never };
     const { journeyState } = mount({ problem }, true, 2, { scrollList, announce });
     await settle('#rr-why-2');
-    const said = bellReplyText('stop-order-unchecked', 'en', true);
+    const said = OFFER;
     await vi.waitFor(() => expect(announce).toHaveBeenLastCalledWith(said));
     const spoken = () => announce.mock.calls.filter(c => c[0] === said).length;
     const once = spoken();
@@ -273,22 +254,22 @@ describe('a refusal fixed in Settings', () => {
   it('leads with what failed and names the switches each platform refuses on', () => {
     for (const reply of ['permission-location', 'permission-precise', 'location-disabled', 'permission-notification'] as BellReply[])
       for (const platform of ['ios', 'android', 'web']) {
-        expect(bellReplyText(reply, 'en', false, platform)).toMatch(
+        expect(bellReplyText(reply, 'en', platform)).toMatch(
           /^The alert isn’t on: [A-Z].*If the alert is still off when you come back, tap the bell again\.$/,
         );
-        expect(bellReplyText(reply, 'zh-Hant', false, platform)).toMatch(/^未開啟到站通知：.*。回來後若鈴鐺仍未開啟，再點一次。$/);
+        expect(bellReplyText(reply, 'zh-Hant', platform)).toMatch(/^未開啟到站通知：.*。回來後若鈴鐺仍未開啟，再點一次。$/);
       }
     // iOS refuses with notifications allowed when every alert style is off; Android when one of the ride's channels is off.
-    expect(bellReplyText('permission-notification', 'en', false, 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
-    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'ios')).toContain('「允許通知」');
-    expect(bellReplyText('permission-notification', 'en', false, 'android')).toContain('the Stop alerts and Ride tracking categories');
-    expect(bellReplyText('permission-notification', 'zh-Hant', false, 'android')).toContain('「到站通知」和「乘車追蹤」這兩個通知類別');
+    expect(bellReplyText('permission-notification', 'en', 'ios')).toContain('Allow Notifications and at least one of Lock Screen');
+    expect(bellReplyText('permission-notification', 'zh-Hant', 'ios')).toContain('「允許通知」');
+    expect(bellReplyText('permission-notification', 'en', 'android')).toContain('the Stop alerts and Ride tracking categories');
+    expect(bellReplyText('permission-notification', 'zh-Hant', 'android')).toContain('「到站通知」和「乘車追蹤」這兩個通知類別');
   });
 
   it('shows the platform line with Open Settings', () => {
     const box = document.createElement('div');
     box.innerHTML = replyMarkup({ key, occurrence: 2, reason: 'permission-notification' }, 'en', false, 'ios');
-    expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('permission-notification', 'en', false, 'ios'));
+    expect(box.querySelector('.rr-why')?.textContent).toBe(bellReplyText('permission-notification', 'en', 'ios'));
     expect(box.querySelector('.rr-why.rr-steps > b')?.textContent).toBe('The alert isn’t on: ');
     expect(box.querySelector('[data-ride-action="settings"]')?.textContent).toBe('Open Settings');
   });
