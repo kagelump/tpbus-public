@@ -223,8 +223,12 @@ describe('trip stages', () => {
     for (const x of [-20, 0, 0, 100, 200]) stageAt(x);
     expect([s.stage, s.onBus?.routeId]).toEqual(['ride', null]);
     // 500 m from the get-off stop P4 is 200 m short of P3.
-    expect([400, 600, 710, 800, 860].map(stageAt)).toEqual(['ride', 'ride', 'ride', 'ride', 'ride']);
+    const riding = s;
+    expect([400, 600, 710, 780, 830, 860].map(stageAt)).toEqual(['ride', 'ride', 'ride', 'ride', 'ride', 'ride']);
     expect([880, 960, 1100].map(stageAt)).toEqual(['getOff', 'getOff', 'getOff']);
+    // Few positions: the next one could be beyond both stops.
+    s = riding;
+    expect([600, 780].map(stageAt)).toEqual(['ride', 'getOff']);
   });
   it('...and where the next stop is far, comes 500 m before it', () => {
     const net = buildTransitNetwork(index({ P0: 0, P1: 300, P2: 2300, P3: 2600 }, { P: ['P0', 'P1', 'P2', 'P3'] }));

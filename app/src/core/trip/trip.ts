@@ -682,7 +682,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       }
       if (n.past) return { ...n, stage: 'getOff' };
       const toGo = stopsLeft(n, noStopsIn(net));
-      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM) && !stopBetween(net, b, f);
+      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM) && !stopBetween(net, b, f, s.last);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
       return n;
     }
@@ -691,7 +691,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
 }
 
 /** Whether the ride still has a stop to make before its last: the rider is not at that one yet, and no nearer the end than it is. */
-function stopBetween(net: TransitNetwork | null, b: RideLeg, f: TripFix): boolean {
+function stopBetween(net: TransitNetwork | null, b: RideLeg, f: TripFix, last: TripFix | null): boolean {
   const p = net ? patternOf(net, b.routeId, b.direction) : null;
   if (p === null || near(f, b.to, TRIP.getOffM)) return false;
   // Points a bus only drives past are no stops (-1).
@@ -700,7 +700,9 @@ function stopBetween(net: TransitNetwork | null, b: RideLeg, f: TripFix): boolea
     .at(-1);
   if (before === undefined) return false;
   const stop = { lat: net!.lat[before]!, lon: net!.lon[before]! };
-  return !near(f, stop, TRIP.atStopPassM) && distM(f.lat, f.lon, b.to.lat, b.to.lon) >= distM(stop.lat, stop.lon, b.to.lat, b.to.lon);
+  // Few or poor positions: it can be behind by the next one.
+  const at = Math.max(atStopRadius(f), last ? Math.min(TRIP.leftStopM, distM(last.lat, last.lon, f.lat, f.lon)) : 0);
+  return !near(f, stop, at) && distM(f.lat, f.lon, b.to.lat, b.to.lon) >= distM(stop.lat, stop.lon, b.to.lat, b.to.lon);
 }
 
 /** Standing where the trip goes after this ride: at the next boarding stop, or the place. */
