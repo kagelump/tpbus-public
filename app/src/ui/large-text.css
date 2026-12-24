@@ -409,6 +409,6 @@ html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
 html[data-text] #trip-sheet .tp-then::before {
   content: none;
 }
-html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time b {
+html[data-text='xl'] #trip-sheet .tp-row.is-first .tp-time:not(.is-every) b {
   font-size: calc(38px * var(--grow-title));
 }

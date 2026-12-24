@@ -33,12 +33,13 @@ import {
   busRows,
   lastSeen,
   noneServed,
-  noteGone,
+  noteWords,
   ranOut,
   rowsAsPlanned,
   tripCandidates,
   type Asked,
   type BusRow,
+  type FeedWord,
 } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
@@ -140,8 +141,12 @@ export class TripController {
   private unservedAt = 0;
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
-  /** When the feed last said of a route (`busKey`) that no more buses come. */
-  private readonly gone = new Map<string, number>();
+  /** The feed's last word on each route (`busKey`). */
+  private readonly words = new Map<string, FeedWord>();
+  /** When the trip came to this stop. */
+  private stopSince = 0;
+  /** The rows ran out while the last bus was overdue: it stays "late or gone" until the trip says more. */
+  private endedLate = false;
   /** When the last bus was due, while it is overdue. */
   private wasDue: number | null = null;
   private arrivals: LiveArrival[] = [];
@@ -406,7 +411,8 @@ export class TripController {
     if (key !== this.stopKey) {
       this.stopKey = key;
       this.came.clear();
-      this.gone.clear();
+      this.words.clear();
+      this.stopSince = this.d.now();
       this.wasDue = null;
       this.pace = 1;
       this.unservedPolls = 0;
@@ -439,10 +445,12 @@ export class TripController {
     const walkMs = on ? walkSeconds(distM(last!.lat, last!.lon, on.lat, on.lon)) * HURRY * 1000 : 0;
     const reachAt = last ? Math.max(now, last.at + walkMs - SAME_BUS_MS) : now;
     const cands = this.detector?.candidates ?? [];
-    noteGone(this.gone, this.d.network(), cands, this.arrivals, now);
+    noteWords(this.words, this.d.network(), cands, this.arrivals, now);
     const wasOverdue = this.rows.length > 0 && this.rows.every(r => r.overdue);
     this.rows =
-      leg && waiting && cands.length ? busRows(this.d.network(), cands, this.arrivals, now, this.asked, this.came, reachAt, this.gone) : [];
+      leg && waiting && cands.length
+        ? busRows(this.d.network(), cands, this.arrivals, now, this.asked, this.came, reachAt, this.words)
+        : [];
     if (leg && waiting && this.asked === 'waiting' && !this.arrivals.length) this.rows = rowsAsPlanned(this.rows, leg, now).slice();
     for (const r of this.rows) if (r.time.kind === 'arriving') this.came.set(busKey(r), now);
     // The bus has gone on only by a newer word of it, not by the last one running out.
@@ -455,6 +463,7 @@ export class TripController {
     if (late?.time.kind === 'listed') this.wasDue = late.time.at;
     if (leg?.kind === 'bus' && waiting && this.detector && !this.rows.length) {
       // Already said to be late or gone: nothing to wait for before the trip says more.
+      if (this.noBusAt === null) this.endedLate = wasOverdue;
       this.noBusAt ??= wasOverdue && !this.lastSeen(now) ? now - NO_BUS_MS : now;
     } else this.noBusAt = null;
   }
@@ -491,6 +500,7 @@ export class TripController {
             busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
             wasDue: this.wasDue,
+            late: this.noBusAt !== null && this.endedLate,
             notServed: !this.holding && (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
@@ -626,7 +636,7 @@ export class TripController {
       Math.abs(ownAt - leg.departAt) <= SAME_BUS_MS;
     if (kept && !due) this.state = tripReplan(s, kept);
     // Not from a live time, or the word of the feed that none is coming, to a guess at a stop whose times nobody has read.
-    else if (kept || this.noneServed()) return this.sync();
+    else if (kept || this.noneServed() || this.rows.some(r => r.overdue)) return this.sync();
     if (ride?.wait !== 'live' && !this.rows.some(r => r.time.kind === 'arriving')) {
       const moved = again(true);
       const far = !kept && distM(here.lat, here.lon, leg.from.lat, leg.from.lon) > ACCESS_MAX_M;
@@ -636,7 +646,7 @@ export class TripController {
   }
 
   private lastSeen(now: number): boolean {
-    return !!this.detector && lastSeen(this.d.network(), this.detector.candidates, now, this.came, this.gone);
+    return !!this.detector && lastSeen(this.d.network(), this.detector.candidates, now, this.came, this.words, this.stopSince);
   }
 
   /** When the feed said that no bus of the ride ahead is coming; 0 when it does not. */

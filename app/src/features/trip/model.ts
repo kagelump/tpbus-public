@@ -179,6 +179,8 @@ export interface TripViewContext {
   side?: string | null;
   /** When the last bus was due, where only its time says that it has gone (epoch ms). */
   wasDue?: number | null;
+  /** It was overdue when the rows ran out. */
+  late?: boolean;
   /** The feed says that no bus of this ride is coming. */
   notServed?: boolean;
 }
@@ -272,7 +274,7 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
     case 'updating':
       return tr(lang, `${name}，到站時間更新中`, `${name}, updating its time`);
     case 'listed':
-      if (t.was) return tr(lang, `${name}，原定約 ${taipeiClock(t.at)}`, `${name}, was due about ${taipeiClock(t.at)}`);
+      if (t.was) return tr(lang, `${name}，原定約 ${taipeiClock(t.at)}`, `${name}, due about ${taipeiClock(t.at)}`);
       return tr(lang, `${name}，時刻表約 ${taipeiClock(t.at)}`, `${name}, timetabled about ${taipeiClock(t.at)}`);
     case 'every':
       return tr(lang, `${name}，約每 ${t.min} 分一班`, `${name}, about every ${t.min} min`);
@@ -393,7 +395,7 @@ export function tripView(
     ? lateText(missed, endName(index, missed.ride.from, lang), lang)
     : ctx.notServed
       ? tr(lang, '要搭的公車目前不會來', 'Your bus isn’t coming now')
-      : rows.length && rows.every(r => r.overdue)
+      : (rows.length ? rows.every(r => r.overdue) : ctx.late)
         ? tr(lang, '末班公車可能誤點或已過站', 'Last bus may be late or gone')
         : null;
   const { alert } = ctx;
