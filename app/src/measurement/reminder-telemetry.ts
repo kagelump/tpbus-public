@@ -28,15 +28,7 @@ interface Sent {
 const ACTIVE = new Set(['acquiring', 'tracking', 'approaching', 'uncertain']);
 
 export function armedMode(mode: RideRouteSnapshot['mode'] | undefined | string): Props<'reminder_ride'>['mode'] {
-  return mode === undefined
-    ? 'road'
-    : mode === 'stop-sequence'
-      ? 'stop_sequence'
-      : mode === 'road-gaps'
-        ? 'road_gaps'
-        : mode === 'proximity'
-          ? 'proximity'
-          : 'unknown';
+  return mode === undefined ? 'road' : mode === 'stop-sequence' ? 'stop_sequence' : mode === 'proximity' ? 'proximity' : 'unknown';
 }
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0;
