@@ -71,8 +71,8 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     if (NOT_HERE.has(a.status)) return null;
     if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) {
       const w = fallback(pattern, pos, readyAt, ctx);
-      // The feed knows that the last one has still to leave.
-      return w?.closing && a.status === 'not_departed' ? { ...w, closing: { ...w.closing, gone: false } } : w;
+      // Overdue at its first stop, the feed knows that it has still to leave. Before then that says nothing of when the rider is at the stop.
+      return w?.closing && w.closing.at <= now && a.status === 'not_departed' ? { ...w, closing: { ...w.closing, gone: false } } : w;
     }
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {

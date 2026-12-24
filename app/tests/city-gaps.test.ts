@@ -7,7 +7,7 @@ import { buildTransitNetwork } from '../src/core/planner/network';
 import { liveWait } from '../src/core/planner/live';
 import { headwayWait } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex } from '../src/core/types';
-import { presentPlan, optionSteps } from '../src/features/plan/model';
+import { closingWords, presentPlan, optionSteps } from '../src/features/plan/model';
 import { renderSearchResultsHtml, searchResultsStatus } from '../src/ui/search';
 
 const loc = (id: string, lat: number, lon: number) => ({ id, lat, lon });
@@ -105,6 +105,10 @@ describe('a last bus that may have passed, with no timetable to go by', () => {
     const now = taipei('22:46');
     const row = { routeId: 'khh:92', stopId: 'khh:92:2', status: 'not_departed', etaSeconds: null, sourceUpdatedAt: now } as never;
     expect(liveWait([row], now)(one.net.patterns[0]!, 2, now)?.closing).toEqual({ at: taipei('22:45'), gone: false });
+    // Before 22:45 the same row says nothing of a rider who gets there after.
+    const early = taipei('22:38');
+    const still = { routeId: 'khh:92', stopId: 'khh:92:2', status: 'not_departed', etaSeconds: null, sourceUpdatedAt: early } as never;
+    expect(liveWait([still], early)(one.net.patterns[0]!, 2, taipei('22:49'))?.closing?.gone).toBe(true);
   });
   it('says nothing on a route that runs all night, and keeps the clock right past midnight', () => {
     expect(wait(net({ 90: { at, service: hours('00:01', '23:59') } }), '23:50')?.closing).toBeUndefined();
@@ -129,6 +133,12 @@ describe('a last bus that may have passed, with no timetable to go by', () => {
       s => s.kind === 'ride',
     );
     expect(step).toMatchObject({ closing: '92 末班 22:45 發車，可能已經過站' });
+  });
+  it('leaving before the rider is there, it may have passed by then', () => {
+    const l = { ...trip(net({ 92: closing() }), '22:46').itineraries[0]!.legs.find(x => x.kind === 'bus') } as BusLeg;
+    expect(closingWords(l, one.index, 'en', taipei('22:38'))).toBe(
+      "92's last bus leaves at 22:45. It may have passed by the time you get there.",
+    );
   });
   it('before it leaves its first stop, only that it is the last', () => {
     const [o] = presentPlan(plan(one.net, { from: lonOf(0), to: lonOf(8000), departAt: taipei('22:35') }), one.index, 'en').options;
