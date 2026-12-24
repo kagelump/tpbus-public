@@ -1,16 +1,19 @@
 // A started trip on another city's bus: its live site is asked on the page, apart from the city feeds (services/intercity), and a reading
 // counts only once that site has answered. The real service and controller, over a stubbed TaiwanBus site.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { IntercityLivePath } from '../src/core/intercity';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import { plan } from '../src/core/planner/router';
-import { tbPath } from '../src/core/tb-eta';
+import { tbPath } from '../src/core/live-feed-ids';
 import type { TripFix } from '../src/core/trip/trip';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { tripArrivals } from '../src/features/plan/live-sites';
 import { ARRIVALS_POLL_MS, TripController } from '../src/features/trip/controller';
 import type { PresenceEvent } from '../src/ports';
-import { IntercityService } from '../src/services/intercity';
+import { loadLiveFeedParser, IntercityService } from '../src/services/intercity';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const at = (x: number) => ({ lat: 25, lon: 121.5 + x / (111_195 * Math.cos((25 * Math.PI) / 180)) });
 const T0 = Date.UTC(2026, 11, 11, 3, 0);

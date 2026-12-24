@@ -1,14 +1,17 @@
 // Tainan's bus site (2384.tainan.gov.tw, feed `tn`): the Keelung eBus vendor API asked by route id and goback, its rows mapped onto a
 // pattern by stop id and sub-route (not by `seq`, which runs on across both directions there), its buses' positions read, and a
 // platform that cannot reach it showing the timetable, as for Keelung eBus.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseKlDirection } from '../src/core/kl-eta';
-import { byStop, IntercityService, type KlTransport } from '../src/services/intercity';
+import { loadLiveFeedParser, byStop, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
 import { plainLabel, shortRouteName } from '../src/core/short-name';
 import { disp } from '../src/ui/cards';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const T0 = Date.UTC(2026, 11, 12, 2, 0); // 10:00 Taipei, a Saturday
 

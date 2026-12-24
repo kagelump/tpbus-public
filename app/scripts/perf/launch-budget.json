@@ -1,7 +1,7 @@
 {
   "_comment": "Launch budgets (tpbus#148, #150, #159, tpbus-public#84). bundle: a production build's launch files (scripts/launch-budget.mjs --build, a presubmit step). warm: medians of `npm run perf:launch -- --budget` (headless Chromium, 4x CPU slowdown, ms since navigation); timing on shared runners is noisy, so that check is run by hand. Raise a limit only with the reason in the commit.",
   "bundle": {
-    "scriptBytes": 788000,
+    "scriptBytes": 782000,
     "styleBytes": 85000,
     "notAtLaunch": [
       "map-gl",
@@ -13,7 +13,9 @@
       "ed25519",
       "plan-wiring",
       "signal-card",
-      "intercity-arrivals"
+      "intercity-arrivals",
+      "live-feed-parse",
+      "report-code"
     ]
   },
   "warm": {

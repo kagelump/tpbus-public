@@ -40,7 +40,6 @@ import { search, type SearchIndex } from '../core/search';
 import { SteppedSearchIndex } from '../core/search-index-steps';
 import { type Lang, isLang, resolveLang, readLang, writeLang, tr, nameFor, routeNameText, htmlLang, reportButtonLabel } from '../core/i18n';
 import { LazyReportSheet, reportUnavailableText } from '../ui/report-sheet-lazy';
-import { createInstallationRevokeClient, createReportClient, createReportHandoffClient } from '../data/report-client';
 import { createFeedbackLink } from '../measurement/feedback-link';
 import { nativeOwnsBack } from '../adapters/system-back';
 import {
@@ -51,7 +50,6 @@ import {
   supportPlatform,
   supportPrivacyUrl,
 } from '../adapters/report-integrity';
-import { reportScreen, reportSnapshot } from '../core/report-snapshot';
 import { FleetService } from '../services/fleet';
 import { journeyGps, stopEtaNeed } from '../core/live-demand';
 import { LaunchView, NearbyController, NearbyHintView, YouDotPainter } from '../features/location';
@@ -3785,6 +3783,12 @@ export function bootstrap(env: AppEnv): void {
   }
   const reportEndpoint = supportEndpoint(import.meta.env.VITE_REPORT_ENDPOINT, import.meta.env.VITE_REPORT_CHANNEL);
   const reportPrivacy = supportPrivacyUrl(import.meta.env.VITE_REPORT_PRIVACY_URL);
+  const reportSite = reportEndpoint
+    ? { endpoint: reportEndpoint, beforeSend: () => assertReportChannel(import.meta.env.VITE_REPORT_CHANNEL, reportEndpoint) }
+    : undefined;
+  /** The report's code (app/report-code), in before its sheet is. */
+  let reportCode: typeof import('./report-code') | undefined;
+  const loadReportCode = () => import('./report-code').then(m => (reportCode = m));
   /**
    * Links reports to the installation ID only while sharing is on, as `sharing` decides for this build.
    */
@@ -3793,10 +3797,7 @@ export function bootstrap(env: AppEnv): void {
         storage: homeStorage,
         allowed: () => sharing.allows('feedback_link'),
         current: () => installationIdentity.current(),
-        revoke: createInstallationRevokeClient({
-          endpoint: reportEndpoint,
-          beforeSend: () => assertReportChannel(import.meta.env.VITE_REPORT_CHANNEL, reportEndpoint),
-        }),
+        revoke: async id => (await loadReportCode()).createInstallationRevokeClient(reportSite!)(id),
       })
     : undefined;
   if (feedbackLink) {
@@ -3806,54 +3807,49 @@ export function bootstrap(env: AppEnv): void {
   }
   const reportSheet =
     reportEndpoint && (reportPrivacy || import.meta.env.VITE_REPORT_CHANNEL === 'qa')
-      ? new LazyReportSheet({
-          lang: () => uiLang(),
-          snapshot: entry => {
-            const platform = supportPlatform();
-            const screen = reportScreen(entry, router.mounted);
-            const frame = screen === 'route' ? route : null;
-            const live = frame && routeArrivals.current(frame)?.arrivals;
-            const arrival = frame && frame.selectedOccurrence !== null ? live?.byOccurrence[frame.selectedOccurrence] : undefined;
-            return reportSnapshot(
-              {
-                platform,
-                bundle_version: __APP_VERSION__,
-                renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
-                route_id: frame?.routeId,
-                direction: frame?.direction,
-                stop_id: screen === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
-              },
-              arrival,
-              live ? live.sourceUpdatedAt : null,
-              Date.now(),
-            );
-          },
-          releaseInfo: reportReleaseInfo,
-          submit: (() => {
-            const send = createReportClient({
-              endpoint: reportEndpoint,
-              receiptHandoff: !!import.meta.env.VITE_REPORT_LINE_ACCOUNT,
-              token: reportIntegrityToken,
-              beforeSend: () => assertReportChannel(import.meta.env.VITE_REPORT_CHANNEL, reportEndpoint),
-            });
-            return async (input, key) => {
-              const saved = await send(input, key);
+      ? new LazyReportSheet(
+          {
+            lang: () => uiLang(),
+            snapshot: entry => {
+              const platform = supportPlatform();
+              const screen = reportCode!.reportScreen(entry, router.mounted);
+              const frame = screen === 'route' ? route : null;
+              const live = frame && routeArrivals.current(frame)?.arrivals;
+              const arrival = frame && frame.selectedOccurrence !== null ? live?.byOccurrence[frame.selectedOccurrence] : undefined;
+              return reportCode!.reportSnapshot(
+                {
+                  platform,
+                  bundle_version: __APP_VERSION__,
+                  renderer: mapKind === 'native' ? (platform === 'ios' ? 'ios_native' : 'android_native') : 'gl_js',
+                  route_id: frame?.routeId,
+                  direction: frame?.direction,
+                  stop_id: screen === 'stop' ? (stopSession.selLoc ?? undefined) : (frame?.selectedStopId ?? undefined),
+                },
+                arrival,
+                live ? live.sourceUpdatedAt : null,
+                Date.now(),
+              );
+            },
+            releaseInfo: reportReleaseInfo,
+            submit: async (input, key) => {
+              const { createReportClient } = await loadReportCode();
+              const receiptHandoff = !!import.meta.env.VITE_REPORT_LINE_ACCOUNT;
+              const saved = await createReportClient({ ...reportSite!, receiptHandoff, token: reportIntegrityToken })(input, key);
               if (input.installationId) void feedbackLink?.sent(input.installationId);
               return saved;
-            };
-          })(),
-          installationId: () => feedbackLink?.attach(),
-          mintLineHandoff: createReportHandoffClient({
-            endpoint: reportEndpoint,
-            beforeSend: () => assertReportChannel(import.meta.env.VITE_REPORT_CHANNEL, reportEndpoint),
-          }),
-          lineAccount: import.meta.env.VITE_REPORT_LINE_ACCOUNT,
-          privacyUrl: reportPrivacy,
-          closeMenu: () => setMenu(false),
-          onOpen: syncBrowserBackArmed,
-          focusMenu: () => focusQuietly(menuBtn),
-          loadFailed: () => toast(reportUnavailableText(uiLang())),
-        })
+            },
+            installationId: () => feedbackLink?.attach(),
+            mintLineHandoff: async (id, proof) => (await loadReportCode()).createReportHandoffClient(reportSite!)(id, proof),
+            lineAccount: import.meta.env.VITE_REPORT_LINE_ACCOUNT,
+            privacyUrl: reportPrivacy,
+            closeMenu: () => setMenu(false),
+            onOpen: syncBrowserBackArmed,
+            focusMenu: () => focusQuietly(menuBtn),
+            loadFailed: () => toast(reportUnavailableText(uiLang())),
+          },
+          document,
+          loadReportCode,
+        )
       : undefined;
   settingsMenu.mountMenu();
 

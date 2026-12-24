@@ -1,12 +1,16 @@
 // Taoyuan's bus site (tao.ibus.lhy.com.tw, feed `ty`): one `routeLive` answer per route direction, its `time` pairs read as countdowns,
 // clock times and statuses, its rows mapped onto a pattern by stop id (a loop passes its first stop twice), stale GPS fixes left off,
 // a failing site falling back to the timetable with Taoyuan named in the notice, and the city feeds untouched.
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
-import { parseTyDirection, tyCode, tyRouteId, tyServerTime, TY_SOON_S } from '../src/core/ty-eta';
-import { byStop, IntercityService, type KlTransport } from '../src/services/intercity';
+import { parseTyDirection, tyCode, tyServerTime, TY_SOON_S } from '../src/core/ty-eta';
+import { tyRouteId } from '../src/core/live-feed-ids';
+import { loadLiveFeedParser, byStop, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { Arrival, ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
+
+// The answers' parsers are a chunk of their own (core/live-feed-parse): in, so an answer is read as it lands.
+beforeAll(async () => void (await loadLiveFeedParser()));
 
 const T0 = Date.UTC(2026, 11, 13, 9, 24, 30); // 17:24:30 Taipei
 const SERVER = '2026-12-13T17:24:30';

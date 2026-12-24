@@ -15,12 +15,6 @@
 import type { KlBus, KlDirection, KlRow } from './kl-eta';
 import { clockTimeNear } from './intercity-schedule';
 
-/** The GraphQL request for one route's live rows and buses (`xno` is the TDX RouteID, a whole number). */
-export const tcQuery = (xno: number) => ({
-  query:
-    `{route(xno:${Math.trunc(xno)},lang:"zh"){estimateTimes{edges{node{sid goBack comeTime isOperationDay isSuspended ` +
-    `etas{etaTime busId}}}}buses{edges{goBack node{id lat lon dataTime}}}}}`,
-});
 /** A bus whose GPS fix is older than this when the answer arrives is left off. */
 export const TC_GPS_MAX_AGE_S = 120;
 

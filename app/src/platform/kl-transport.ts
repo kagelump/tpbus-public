@@ -12,10 +12,7 @@
 // `/__tc`).
 // TaiwanBus (feed `tb`; core/tb-eta) answers plain GETs with no key or cookie and no CORS headers (dev proxy `/__tb`).
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
-import { tyRouteId } from '../core/ty-eta';
-import { hcRouteId } from '../core/hc-eta';
-import { tcQuery } from '../core/tc-eta';
-import { tbKey } from '../core/tb-eta';
+import { hcRouteId, tbKey, tcQuery, tyRouteId } from '../core/live-feed-ids';
 import type { LiveFeed } from '../core/intercity';
 import type { KlTransport } from '../services/intercity';
 import { timeoutSignal } from './timeout-signal';

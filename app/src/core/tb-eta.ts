@@ -15,10 +15,6 @@
 import type { KlDirection, KlRow } from './kl-eta';
 import { TY_SOON_S } from './ty-eta';
 
-/** A TDX SubRouteID (6 characters of 0-9 and A-Z, which the bundle build checks) as a live direction's `path`, and back. */
-export const tbPath = (subRoute: string): number => parseInt(subRoute, 36);
-export const tbKey = (path: number): string => path.toString(36).toUpperCase().padStart(6, '0');
-
 const CLOCK = /^(\d{1,2}:\d{2})(發車)?$/;
 const MINUTES = /^(\d{1,3})\s*分/;
 
@@ -52,20 +48,6 @@ export function tbServerTime(v: unknown, receivedAt: number): number | null {
   const t = midnight + ((Number(m[1]) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000;
   const near = [t - day, t, t + day].reduce((a, b) => (Math.abs(b - receivedAt) < Math.abs(a - receivedAt) ? b : a));
   return Math.abs(near - receivedAt) <= TB_CLOCK_WINDOW_MS ? near : receivedAt;
-}
-
-/** Whether `body` is a `getRData` answer at all (JSON with a `data` list), as against a block or error page: a page means the site
- * turned this device away, which holds every TaiwanBus direction (services/intercity FEED_LIMITS). */
-export function isTbAnswer(body: unknown): boolean {
-  let b = body;
-  if (typeof b === 'string') {
-    try {
-      b = JSON.parse(b);
-    } catch {
-      return false;
-    }
-  }
-  return !!b && typeof b === 'object' && !Array.isArray(b) && Array.isArray((b as Record<string, unknown>).data);
 }
 
 const num = (v: unknown): number | null => {

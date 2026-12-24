@@ -12,19 +12,7 @@
 // The live direction's `path` is its SubRouteID read as a base-36 number (SubRouteIDs carry letters: `0008A1`), so it keeps the numeric
 // `path` every live direction has; `hcRouteId` turns it back into the site's id.
 import type { KlDirection, KlRow } from './kl-eta';
-import type { LiveFeed } from './intercity';
 import { tyCode } from './ty-eta';
-
-/** The site's id prefix of each Hsinchu feed. */
-const PREFIX: Partial<Record<LiveFeed, string>> = { hz: 'HSZ', hq: 'HSQ', yl: 'YUN' };
-/** A feed on this system (`hz`, `hq`, `yl`). */
-export const isHcFeed = (feed: LiveFeed | undefined): boolean => !!feed && feed in PREFIX;
-/** A TDX SubRouteID (`006101`, `0008A1`: these sites' SubRouteIDs are 6 characters of 0-9 and A-Z, which the bundle build checks) as a
- *  live direction's `path`. */
-export const hcPath = (subRoute: string): number => parseInt(subRoute, 36);
-/** The site's route id of a live direction: feed `hq`, path of `006101`, goback 0 → `HSQ006101_1`; path of `0008A2`, goback 1 → `…0008A2_2`. */
-export const hcRouteId = (feed: LiveFeed, path: number, goback: 0 | 1): string =>
-  `${PREFIX[feed] ?? ''}${path.toString(36).toUpperCase().padStart(6, '0')}_${goback + 1}`;
 
 const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;

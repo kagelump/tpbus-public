@@ -1,0 +1,91 @@
+/* Service notices (ui/service-alerts.ts, loaded with it): the stop sheet's strip and the route sheet's block, a disclosure with the newest
+   notice; and the marks on an arrival card (ui/cards) and a route row (ui/route-detail), drawn only once the notices are in. */
+.svc-alerts {
+  border-radius: 8px;
+  background: #fbeee0;
+  color: #6b3412;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.svc-alerts > summary {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 24px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.svc-alerts > summary::-webkit-details-marker {
+  display: none;
+}
+.svc-alerts > summary > :last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.svc-alerts[open] > summary > :last-child {
+  display: none;
+}
+.svc-icon,
+.alert-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #b4561a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  align-self: center;
+}
+.svc-label {
+  flex: none;
+  font-weight: 800;
+}
+.svc-alerts ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 6px 30px;
+  display: grid;
+  gap: 5px;
+}
+.svc-alerts li > b,
+.svc-alerts li > span {
+  display: block;
+}
+.svc-desc {
+  white-space: pre-line;
+}
+.svc-meta,
+.svc-source {
+  font-size: 11px;
+  color: #8a5a35;
+}
+.svc-source {
+  margin: 0;
+  padding: 0 10px 6px 30px;
+}
+.bus[data-alert] {
+  position: relative;
+}
+.bus .alert-mark {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 12px;
+  height: 12px;
+  font-size: 9px;
+}
+.rd-alerts {
+  flex: none;
+  margin: 2px 0 6px;
+}
+.rd-tag.alert-tag {
+  background: #fbeee0;
+  color: #6b3412;
+}

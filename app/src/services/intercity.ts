@@ -20,17 +20,26 @@
 // naming TDX's StopID, mapped the same way.
 import type { IntercityLive, IntercityLiveRow, IntercityMode } from '../core/intercity-arrivals';
 import { isScheduledId, liveKey, patternKey, type IntercityLivePath, type LiveFeed } from '../core/intercity';
-import { KlSnapshots, parseKlDirection } from '../core/kl-eta';
-import { parseTyDirection } from '../core/ty-eta';
-import { hcRouteId, isHcFeed, parseHcDirection } from '../core/hc-eta';
-import { parseTcDirection } from '../core/tc-eta';
-import { isTbAnswer, parseTbDirection } from '../core/tb-eta';
+import { KlSnapshots } from '../core/kl-snapshots';
+import { isTbAnswer } from '../core/live-feed-ids';
 import type { ArrivalScope, ArrivalsResult, Id, StaticIndex } from '../core/types';
 import type { Clock, Log } from '../ports';
 
 /** What builds the rows (the timetable, the live rows, the last bus): a chunk of its own, off the launch path. */
 type RowsCode = Pick<typeof import('../core/intercity-arrivals'), 'intercityArrivals'>;
 const importRows = (): Promise<RowsCode> => import('../core/intercity-arrivals');
+/** What reads the sites' answers: a chunk of its own, asked for with the first request; again after a failure. */
+type ParseCode = typeof import('../core/live-feed-parse');
+let parseCode: ParseCode | null = null;
+let parseLoading: Promise<ParseCode> | null = null;
+export const loadLiveFeedParser = (): Promise<ParseCode> =>
+  (parseLoading ??= import('../core/live-feed-parse').then(
+    m => (parseCode = m),
+    e => {
+      parseLoading = null;
+      throw e;
+    },
+  ));
 /** The city rows wait this long for that code; then they show, and the poller asks again soon for the rest (`intercityPending`). */
 export const ROWS_WAIT_MS = 2000;
 
@@ -88,7 +97,7 @@ interface FeedState {
   holdUntil: number;
 }
 
-/** An answer that names nothing for this direction (the site is up). */
+/** A failure that is not the site's: an answer that names nothing for this direction, or our own parser not loading. */
 class DirectionError extends Error {}
 
 interface PathState {
@@ -187,18 +196,14 @@ export class IntercityService {
     s.capped = false;
     const sentAt = now;
     const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
+    const loaded = loadLiveFeedParser().catch(e => {
+      throw new DirectionError(`parser: ${String(e)}`); // ours, not the site's: its feed is neither held nor reported down
+    });
+    loaded.catch(() => {}); // heard below, if the request itself succeeds
     s.inflight = ask
+      .then(answer => (parseCode ? answer : loaded.then(() => answer)))
       .then(({ body, receivedAt }) => {
-        const dir =
-          p.feed === 'ty'
-            ? parseTyDirection(body, path, p.subRoute)
-            : p.feed === 'tb'
-              ? parseTbDirection(body, path, p.subRoute, receivedAt)
-              : p.feed === 'tc'
-                ? parseTcDirection(body, path, p.goback ?? 0, p.subRoute, receivedAt)
-                : isHcFeed(p.feed)
-                  ? parseHcDirection(body, path, hcRouteId(p.feed!, path, p.goback ?? 0), p.subRoute, receivedAt)
-                  : parseKlDirection(body, path);
+        const dir = parseCode!.parseLiveDirection(p, body, receivedAt);
         if (!dir) {
           const msg = `${p.feed ?? 'Keelung eBus'} ${key}: unusable answer`;
           throw limit && !limit.isAnswer(body) ? new Error(msg) : new DirectionError(msg);
