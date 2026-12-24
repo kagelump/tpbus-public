@@ -195,8 +195,8 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-note {
   display: block;
   margin: 4px 0 0;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 600;
   color: #2b3238;
 }
 #trip-sheet .tp-rows {
@@ -272,6 +272,24 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   height: 18px;
   align-self: center;
   fill: currentColor;
+}
+/* An aged time is long: next to a long route name it takes its own line. */
+#trip-sheet .tp-row.is-old {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+#trip-sheet .tp-row.is-old .tp-badge {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+}
+#trip-sheet .tp-num {
+  white-space: nowrap;
+}
+#trip-sheet .tp-row.is-old .tp-time {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 /* The bus may leave before the rider gets there: said under its time. */
 #trip-sheet .tp-row:has(.tp-tight) {
@@ -491,8 +509,19 @@ body.is-trip #menubtn {
 /* Riding: the count and the ride time on one baseline. */
 #trip-sheet .tp-count {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   margin: 0;
+}
+#trip-sheet .tp-ridehead .tp-badge {
+  max-width: 80%;
+  white-space: normal;
+}
+html[data-text='xl'] #trip-sheet .tp-armed {
+  flex-wrap: wrap;
+}
+html[data-text='xl'] #trip-sheet .tp-armed .tp-status {
+  flex-basis: 100%;
 }
 /* The next train's direction: ink, not grey (it is what the rider changes by). */
 #trip-sheet .tp-next.is-train {

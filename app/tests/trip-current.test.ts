@@ -33,6 +33,13 @@ const indexOf = (service: object) =>
 /** No published frequency: with no live time, nothing is known. */
 const SILENT = indexOf({});
 const EVERY = indexOf({ service: { 0: { first: '00:00', last: '23:59', peakHeadway: '1818', offPeakHeadway: '1818', note: null } } });
+/** A second route, B, along the same stops. */
+const TWO = {
+  ...EVERY,
+  routes: { ...EVERY.routes, 'tpe:B': { ...EVERY.routes['tpe:A'], id: 'tpe:B', name: 'B' } },
+  sequences: { ...EVERY.sequences, 'tpe:B:0': visits.map(v => ({ ...v, routeId: 'tpe:B', stopId: `B:${v.seq}` })) },
+  visitsByLocation: Object.fromEntries(visits.map(v => [v.locationId, [v, { ...v, routeId: 'tpe:B', stopId: `B:${v.seq}` }]])),
+} as unknown as StaticIndex;
 const T0 = Date.UTC(2026, 11, 11, 3, 0);
 const MIN = 60_000;
 
@@ -74,11 +81,11 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
   c.start({ name: 'There', ...to }, plan(net, { from: at(0), to, departAt: now }).itineraries[0]!);
   await settle();
   /** `ms` later, the clock moving in steps of 10 s, with a fix at `x` metres along at each (null: none). */
-  const pass = async (ms: number, x: ((s: number) => number) | null) => {
+  const pass = async (ms: number, x: ((s: number) => number) | null, accuracy: (s: number) => number = () => 8) => {
     const from = now;
     while (now < from + ms) {
       now += 10_000;
-      if (x) onFix((fix = { ...at(x((now - from) / 1000)), at: now, accuracy: 8 }));
+      if (x) onFix((fix = { ...at(x((now - from) / 1000)), at: now, accuracy: accuracy((now - from) / 1000) }));
       const due = timers.filter(t => t.at <= now);
       timers = timers.filter(t => t.at > now);
       for (const t of due) t.fn();
@@ -163,7 +170,7 @@ describe('getting on', () => {
     expect(t.row()?.kind).toBe('arriving');
     expect(arrive(t) - due).toBeLessThan(MIN);
     const held = arrive(t);
-    await t.pass(20_000, s => 5 * s);
+    await t.pass(40_000, s => 5 * s);
     const v = t.c.view.get()!;
     if (v.now.kind !== 'ride') throw new Error(v.now.kind);
     expect(v.now.badge?.label).toBe('A');
@@ -184,11 +191,58 @@ describe('getting on', () => {
     await t.pass(4 * MIN, still);
     expect(t.c.view.get()!.now).not.toHaveProperty('note');
   });
+  it('a stray position along the road is not the ride', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    for (let i = 0; i < 6; i++) await t.pass(20_000, s => (s > 10 ? 130 : 0));
+    expect(t.c.trip!.stage).toBe('wait');
+    await t.pass(3 * MIN, still);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'wait', note: 'That bus has left' });
+  });
+  it('unlocked on the bus at a red light, it waits to see it move', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    const due = arrive(t);
+    t.show(false);
+    await t.pass(5 * MIN, null);
+    t.show(true);
+    await t.pass(50_000, () => 420);
+    expect(arrive(t)).toBe(due);
+    await t.pass(40_000, s => 420 + 6 * s);
+    expect(t.c.trip!.stage).toBe('ride');
+    expect(arrive(t)).toBe(due);
+  });
   it('walking off along the road is not riding', async () => {
     const t = await start(EVERY, feed);
     await t.pass(2 * MIN, still);
     await t.pass(2 * MIN, s => 1.3 * s);
     expect(t.c.trip!.stage).not.toBe('ride');
+  });
+  it('walking off along the road is not riding, though the positions jump about and get better', async () => {
+    for (let seed = 1; seed <= 40; seed++) {
+      let r = seed;
+      const noise = () => ((r = (r * 16807) % 2147483647) / 2147483647 - 0.5) * 16;
+      const t = await start(EVERY, feed);
+      await t.pass(2 * MIN, still);
+      await t.pass(
+        150_000,
+        s => 1.3 * s + noise(),
+        s => (s < 90 ? 25 : 8),
+      );
+      expect(t.c.trip!.stage, `seed ${seed}`).not.toBe('ride');
+    }
+  });
+  it('locked with two buses that would do: unlocked on board, it does not claim which', async () => {
+    const t = await start(TWO, feed);
+    await t.pass(2 * MIN, still);
+    expect(t.row()?.kind).toBe('arriving');
+    t.show(false);
+    await t.pass(5 * MIN, null);
+    t.show(true);
+    await t.pass(40_000, s => 1600 + 8 * s);
+    const { now } = t.c.view.get()!;
+    if (now.kind !== 'ride') throw new Error(now.kind);
+    expect(now.badge).toBeFalsy();
   });
   it('locked as it came: unlocked far along the road, the rider is on it; still at the stop, it has left', async () => {
     for (const [x, stage] of [
@@ -201,7 +255,7 @@ describe('getting on', () => {
       t.show(false);
       await t.pass(5 * MIN, null);
       t.show(true);
-      await t.pass(20_000, () => x);
+      await t.pass(40_000, s => x && x + 8 * s);
       expect(t.c.trip!.stage).toBe(stage);
       if (x) expect(arrive(t)).toBe(due);
       else expect(t.c.view.get()!.now).toMatchObject({ note: 'That bus has left' });

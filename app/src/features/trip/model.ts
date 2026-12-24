@@ -98,13 +98,15 @@ export type TripNow =
   | { kind: 'wait'; place: string; side?: string; note?: string; rows: RowView[]; train?: TrainView; exit?: string }
   | {
       kind: 'ride' | 'getOff';
-      /** The bus's route: the one waited for until the feed names it. */
+      /** The bus's route: named by the feed, or the one waited for where no other can have been boarded; else null. */
       badge: Badge | null;
       /** On a train: its disc and direction. */
       train?: TrainView;
       /** What is left of the ride: "9 分"; "約 9 分" by the clock (core/trip/ride-left). */
-      minutes?: string;
+      minutes: string;
       exit?: string;
+      /** The two in words, for a screen reader: "about 9 stops, about 18 min". */
+      spoken: string;
       /** "2 站", "約 9 站" by the clock or before the bus is named; null when not known. */
       stops: string | null;
       getOff: string;
@@ -159,6 +161,8 @@ export interface TripViewContext {
   missed?: Missed | null;
   /** On board: what is left of the ride (core/trip/ride-left). */
   left?: RideLeft | null;
+  /** On board: the bus is the one waited for, though the feed has not named it. */
+  awaited?: boolean;
   /** The bus that was at the stop has just left without the rider. */
   busLeft?: boolean;
   /** The side of the road of the stop the rider goes to or waits at. */
@@ -280,6 +284,18 @@ function mayMiss(s: TripState, leg: RideLeg | null, r: BusRow, now: number | und
 
 /** At most this many bus rows: the soonest. */
 export const MAX_ROWS = 3;
+/** Those, the trip's own bus always among them and first among equal times: what the sheet says of "that bus" is about it. */
+function shownRows(rows: readonly BusRow[], leg: RideLeg | null): BusRow[] {
+  const own = rows.find(r => r.routeId === leg?.routeId && r.direction === leg.direction);
+  if (!own) return rows.slice(0, MAX_ROWS);
+  const as = JSON.stringify(own.time);
+  const rest = rows.filter(r => r !== own);
+  const at = Math.min(
+    rows.findIndex(r => JSON.stringify(r.time) === as),
+    MAX_ROWS - 1,
+  );
+  return [...rest.slice(0, at), own, ...rest.slice(at)].slice(0, MAX_ROWS);
+}
 
 /** The trip sheet's view. `rows`: the buses at the current stop (core/trip/buses `busRows`), soonest first. */
 export function tripView(
@@ -291,7 +307,7 @@ export function tripView(
 ): TripView {
   const leg = currentBus(s);
   const rowViews = (): RowView[] =>
-    rows.slice(0, MAX_ROWS).map(r => {
+    shownRows(rows, leg).map(r => {
       const name = routeName(index, r.routeId, lang);
       const tight = mayMiss(s, leg, r, ctx.now);
       return {
@@ -435,6 +451,9 @@ export function tripView(
         minutes,
         minutesAbout,
       } = ctx.left ?? { stops: counted, stopsAbout: false, minutes: null, minutesAbout: true };
+      const stopsText = (n: number, about: boolean, en: string) =>
+        tr(lang, `${about ? '約 ' : ''}${n} 站`, `${about ? en : ''}${n} ${n === 1 ? 'stop' : 'stops'}`);
+      const minutesText = (n: number, about: boolean, en: string) => tr(lang, `${about ? '約 ' : ''}${n} 分`, `${about ? en : ''}${n} min`);
       const after = leg ? nextBus(s.itinerary, s.itinerary.legs.indexOf(leg) + 1) : -1;
       const afterLeg = after >= 0 ? s.itinerary.legs[after] : undefined;
       const train = leg && trainView(leg, lang);
@@ -444,14 +463,16 @@ export function tripView(
         ...pill,
         now: {
           kind: s.stage,
-          badge: leg && !train ? { label: routeName(index, leg.routeId, lang), main: true } : null,
+          badge:
+            leg && !train && (s.onBus?.routeId != null || ctx.awaited) ? { label: routeName(index, leg.routeId, lang), main: true } : null,
           ...(train ? { train } : {}),
           ...(train && leg?.to.exit ? { exit: leg.to.exit } : {}),
-          stops:
-            left !== null
-              ? tr(lang, `${stopsAbout ? '約 ' : ''}${left} 站`, `${stopsAbout ? '~' : ''}${left} ${left === 1 ? 'stop' : 'stops'}`)
-              : null,
-          minutes: tr(lang, `${minutesAbout ? '約 ' : ''}${minutes ?? rideMin} 分`, `${minutesAbout ? '~' : ''}${minutes ?? rideMin} min`),
+          stops: left !== null ? stopsText(left, stopsAbout, '~') : null,
+          minutes: minutesText(minutes ?? rideMin, minutesAbout, '~'),
+          spoken: [
+            ...(left !== null ? [stopsText(left, stopsAbout, 'about ')] : []),
+            minutesText(minutes ?? rideMin, minutesAbout, 'about '),
+          ].join(tr(lang, '，', ', ')),
           getOff: leg ? endName(index, leg.to, lang) : '',
           title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null,
           // Underground there is no fix to place the train, nor a bus by the clock: a static strip, no moving bead.

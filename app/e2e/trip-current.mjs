@@ -85,7 +85,7 @@ try {
         (window.__tpbus.index.visitsByLocation[id] ?? []).map(v => ({
           ...v,
           status: 'eta',
-          etaSeconds: feed.minutes * 60,
+          etaSeconds: (feed.minutes + (feed.own && v.routeId !== feed.own ? 6 : 0)) * 60, // the trip's own bus first
           sourceUpdatedAt: now,
         })),
       );
@@ -122,6 +122,7 @@ try {
       const l = tripState.itinerary.legs.find(l => l.kind === 'bus');
       return index.sequences[`${l.routeId}:${l.direction}`].slice(l.boarding, l.boarding + 2).map(v => index.locations[v.locationId]);
     });
+    await page.evaluate(() => void (window.__feed.own = window.__tpbus.tripState.itinerary.legs.find(l => l.kind === 'bus').routeId));
     await stand(board);
     await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'wait', null, { timeout: 15000 });
   };
@@ -175,8 +176,13 @@ try {
   await feed({ minutes: 20 });
   await poll();
   await later(20000);
-  const along = f => ({ lat: board.lat + (next.lat - board.lat) * f, lon: board.lon + (next.lon - board.lon) * f });
-  await stand(along(0.7));
+  // 105 and 140 m along: nearer than the plain "left at bus speed" rule asks for.
+  const m = Math.hypot((next.lat - board.lat) * 111195, (next.lon - board.lon) * 100800);
+  const along = d => ({ lat: board.lat + ((next.lat - board.lat) * d) / m, lon: board.lon + ((next.lon - board.lon) * d) / m });
+  await stand(along(105));
+  assert.equal(await page.evaluate(() => window.__tpbus.tripState.stage), 'wait', 'one place is not the ride yet');
+  await later(6000);
+  await stand(along(140));
   await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'ride', null, { timeout: 10000 });
   await says(zh ? /約 \d+ 站/ : /~\d+ stops/);
   assert.equal(await page.evaluate(() => window.__tpbus.tripState.itinerary.arriveAt), due, 'its times are kept');

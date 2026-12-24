@@ -78,6 +78,8 @@ const ROWS: BusRow[] = [
   { routeId: 'tpe:R2', direction: 1, boarding: 0, alighting: 5, time: { kind: 'none' } },
 ];
 
+const unknownBus = { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null };
+
 describe('tripView', () => {
   it('waiting: the stop and up to three buses, the planned one in its colour', () => {
     const v = tripView(base, ROWS, INDEX, 'zh-Hant');
@@ -92,7 +94,7 @@ describe('tripView', () => {
     ]);
   });
 
-  it('riding: stops left, get-off stop and the hint that a walk follows; before the bus is known, its route and no count without its times', () => {
+  it('riding: stops left, get-off stop and the hint that a walk follows; before the bus is known, its route only where it is surely the one waited for', () => {
     const riding: TripState = {
       ...base,
       stage: 'ride',
@@ -102,14 +104,22 @@ describe('tripView', () => {
     const v = tripView(riding, [], INDEX, 'en');
     if (v.now.kind !== 'ride') throw new Error(v.now.kind);
     expect([v.now.badge?.label, v.now.stops, v.now.getOff, v.now.next]).toEqual(['信義幹線', '2 stops', '信義敦化路口', { kind: 'walk' }]);
-    const unknown = tripView(
-      { ...riding, onBus: { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null } },
-      [],
-      INDEX,
-      'en',
-    );
+    const unknown = tripView({ ...riding, onBus: unknownBus }, [], INDEX, 'en');
     if (unknown.now.kind !== 'ride') throw new Error(unknown.now.kind);
-    expect([unknown.now.badge, unknown.now.stops, unknown.now.strip]).toEqual([{ label: '信義幹線', main: true }, null, []]);
+    expect([unknown.now.badge, unknown.now.stops, unknown.now.strip]).toEqual([null, null, []]);
+    const { now: awaited } = tripView({ ...riding, onBus: unknownBus }, [], INDEX, 'en', { awaited: true });
+    expect(awaited).toMatchObject({ kind: 'ride', badge: { label: '信義幹線' } });
+  });
+
+  it('the trip’s own bus is always listed, first among equal times', () => {
+    const row = (routeId: string, min: number): BusRow => ({ ...ROWS[1]!, routeId, time: { kind: 'live', min } });
+    const listed = (rows: BusRow[]) => {
+      const { now } = tripView(base, rows, INDEX, 'en');
+      return now.kind === 'wait' ? now.rows.map(r => `${r.badge.main ? 'own' : ''} ${r.timeText}`.trim()) : [];
+    };
+    const others = [row('tpe:R2', 5), row('tpe:R2', 5), row('tpe:R2', 5)];
+    expect(listed([...others, row('tpe:R1', 5)])).toEqual(['own 5 min', '5 min', '5 min']);
+    expect(listed([...others, row('tpe:R1', 9)])).toEqual(['5 min', '5 min', 'own 9 min']);
   });
 
   it('riding: what is left by the clock is marked so, and stops left out of the strip show', () => {
@@ -134,9 +144,9 @@ describe('tripView', () => {
       { ...ROWS[1]!, time: { kind: 'updating' } },
     ];
     const html = (lang: 'en' | 'zh-Hant') =>
-      tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound to B' }), lang);
+      tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound · next stop B' }), lang);
     const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    expect(text(html('en'))).toContain('Eastbound to B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
+    expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
     expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
     expect(html('en')).not.toContain('tp-live');
     expect(html('en')).toContain('aria-label="信義幹線, in 15 min as of 5 min ago"');
@@ -371,6 +381,37 @@ describe('armed trip (trip detail)', () => {
     sheet.querySelector<HTMLElement>('[data-act="settings"]')!.click();
     pill.querySelector<HTMLElement>('.tp-end')!.click();
     expect(calls).toEqual(['now', 'settings', 'end']);
+  });
+});
+
+describe('the get-off alert on the sheet', () => {
+  it('Turn on keeps the focus on its line, and a new word on it is said once on board', () => {
+    document.body.innerHTML = '<div id="sheet"></div><div id="pill"></div>';
+    const [sheet, pill] = ['sheet', 'pill'].map(id => document.getElementById(id)!) as [HTMLElement, HTMLElement];
+    let asked = 0;
+    const view = new TripSheetView(sheet, pill, { end: () => {}, alert: () => asked++ });
+    const ride = (stops: string, alert: TripView['alert']) =>
+      ({
+        place: 'Night Market',
+        arrive: '~19:20',
+        steps: [],
+        alert,
+        now: { kind: 'ride', badge: null, stops, minutes: '~9 min', spoken: '', getOff: 'Stop', title: null, strip: [], next: null },
+      }) as unknown as TripView;
+    const off = { on: false, text: 'Alert turned off', action: true as const };
+    const said = () => document.querySelector('[role="status"]')!.textContent;
+    view.render(ride('5 stops', off), 'en');
+    expect(said()).toBe('5 stops · Stop · Alert turned off');
+    const button = sheet.querySelector<HTMLElement>('[data-act="alert"]')!;
+    button.focus();
+    button.click();
+    expect(asked).toBe(1);
+    view.render(ride('4 stops', off), 'en');
+    expect(said()).toBe('4 stops · Stop');
+    expect(document.activeElement).toBe(sheet.querySelector('[data-act="alert"]'));
+    view.render(ride('4 stops', { on: true, text: 'We’ll alert you before your stop' }), 'en');
+    expect(said()).toBe('4 stops · Stop · We’ll alert you before your stop');
+    expect(document.activeElement).toBe(sheet.querySelector('.tp-alert'));
   });
 });
 
