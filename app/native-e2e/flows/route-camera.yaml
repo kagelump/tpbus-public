@@ -4,6 +4,7 @@
 # moves the camera must change the map, and each that returns to a frame must show the same map as before. A step retried here (the
 # CI simulator now and then drops a drag or a tap) acts again only while the screen still shows it did not take: a second drag at peek
 # would pan the map, and a second ◎ once located would tilt it.
+# It starts more than 1 km from route 22 (flows.mjs, AWAY_FROM_22): nearer, the route opens at your nearest stop, not whole.
 appId: org.hinoka.tpbus
 name: route-camera
 ---
@@ -12,7 +13,7 @@ name: route-camera
     env:
       LOCATION: granted
 - extendedWaitUntil:
-    visible: 'Xinyi & Dunhua Intersection, .*min walk.*'
+    visible: 'MRT Zhongshan Junior High School Sta., .*min walk.*'
     timeout: 90000
 # A pan of your own first: whether launch left ◎ centred on you depends on when the first fix came, and centred, ◎ switches to 3D
 # instead of moving the map to you. After a pan it is free on every renderer (core/location/locate-cycle afterGesture).
@@ -67,11 +68,11 @@ name: route-camera
             notVisible: 'Recenter on the next bus'
           commands:
             - setLocation:
-                latitude: 25.03352
-                longitude: 121.54873
+                latitude: 25.06092
+                longitude: 121.54403
             - setLocation:
-                latitude: 25.03356
-                longitude: 121.54869
+                latitude: 25.06096
+                longitude: 121.54399
             - tapOn: 'Show nearby stops'
       - extendedWaitUntil:
           visible: 'Recenter on the next bus'

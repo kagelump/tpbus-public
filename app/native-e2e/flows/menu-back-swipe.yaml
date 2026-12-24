@@ -11,7 +11,7 @@ name: menu-back-swipe
     commands:
       - tapOn: 'Menu'
       - extendedWaitUntil:
-          visible: 'Plan a trip'
+          visible: 'Starred stops'
           timeout: 10000
 - takeScreenshot: menu-open-left
 - swipe:
@@ -19,7 +19,7 @@ name: menu-back-swipe
     end: 60%, 45%
     duration: 300
 - extendedWaitUntil:
-    notVisible: 'Plan a trip'
+    notVisible: 'Starred stops'
     timeout: 10000
 - takeScreenshot: menu-back-left
 - assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'
@@ -29,7 +29,7 @@ name: menu-back-swipe
     commands:
       - tapOn: 'Menu'
       - extendedWaitUntil:
-          visible: 'Plan a trip'
+          visible: 'Starred stops'
           timeout: 10000
 - takeScreenshot: menu-open-right
 - swipe:
@@ -37,7 +37,7 @@ name: menu-back-swipe
     end: 40%, 60%
     duration: 300
 - extendedWaitUntil:
-    notVisible: 'Plan a trip'
+    notVisible: 'Starred stops'
     timeout: 10000
 - takeScreenshot: menu-back-right
 - assertVisible: 'Xinyi & Dunhua Intersection, .*min walk.*'

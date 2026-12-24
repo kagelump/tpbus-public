@@ -10,6 +10,8 @@ import { served } from './lib/replay.mjs';
 import { cutTimes, TIMES } from '../e2e/large-text-lib.mjs';
 
 export const XINYI_DUNHUA = [25.0335, 121.5487];
+/** MRT Zhongshan Junior High School: more than 1 km from every stop of route 22, so 22 opened from search opens whole, at its first stop. */
+export const AWAY_FROM_22 = [25.0609, 121.544];
 /**
  * A ride on route 22 westbound along Xinyi Rd: its own shape (public/geo/route-shapes.json, tpe:R10832:0, vertices 47-53), since the
  * native matcher only takes fixes within about 12 m of the shape and starting near the boarding stop. From 30 m before Xinyi & Dunhua,
@@ -321,7 +323,7 @@ export const FLOWS = [
       'the route camera: a route from search framed whole, a detent change reframes it (and back), ◎ moves the map to you, the recenter button moves it again',
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
-    at: XINYI_DUNHUA,
+    at: AWAY_FROM_22,
     after: cameraChecks([
       ['map-home', 'map-route-half', 'moved'],
       ['map-route-half', 'map-route-peek', 'moved'],
@@ -338,7 +340,7 @@ export const FLOWS = [
     covers: "a route stop selected, opened as a stop (the camera goes to it), and Back: the route's camera as it was left",
     platforms: ['ios', 'android'],
     permissions: { location: 'granted' },
-    at: XINYI_DUNHUA,
+    at: AWAY_FROM_22,
     // map-route → map-route-selected is not checked: a selected stop already in view may keep the camera or move to it (both seen on
     // android-native). The stop's own camera is checked against the route's frame from before the selection.
     after: cameraChecks([
