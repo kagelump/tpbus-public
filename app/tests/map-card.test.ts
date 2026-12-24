@@ -1,8 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { renderSignalCardHtml, renderChooserHtml, axisName, cardSignature, MapCard } from '../src/ui/map-card';
+import { beforeAll, describe, it, expect } from 'vitest';
+import { loadSignalCard, renderChooserHtml, MapCard } from '../src/ui/map-card';
+import { axisName, cardSignature, renderSignalCardHtml } from '../src/ui/signal-card';
 import type { PickedLight } from '../src/backends/gl-js/signal-layer';
 import type { LightDetail } from '../src/core/signals/detail';
 import { appCss } from './css';
+
+// The signal card's renderers are a chunk of their own (ui/signal-card): in, so a tap draws at once.
+beforeAll(async () => void (await loadSignalCard()));
 
 const det = (o: Partial<LightDetail> = {}): LightDetail => ({
   state: 'green',

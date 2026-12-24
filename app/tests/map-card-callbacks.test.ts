@@ -2,10 +2,13 @@
 // The callbacks bootstrap.ts wires onto the map card, on a real DOM element: choosing a stop (onChoose, which
 // also closes the card), ✕ (onClose), the card changing (onChange: its size moves where labels may go), and a signal card's countdown
 // reaching zero (onExpire: the owner re-picks the light and re-renders, or closes the card).
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MapCard } from '../src/ui/map-card';
+import { beforeAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadSignalCard, MapCard } from '../src/ui/map-card';
 import type { DirPick, PickedLight } from '../src/backends/gl-js/signal-layer';
 import type { LightDetail } from '../src/core/signals/detail';
+
+// The signal card's renderers are a chunk of their own (ui/signal-card): in, so a tap draws at once.
+beforeAll(async () => void (await loadSignalCard()));
 
 const det = (o: Partial<LightDetail> = {}): LightDetail => ({
   state: 'green',
