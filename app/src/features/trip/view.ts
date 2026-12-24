@@ -207,7 +207,7 @@ export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string
   // On board its minutes move all the time: TripSheetView says what counts there.
   const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
   return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang, v.alert)}${
-    v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
+    v.late ? `<div class="tp-late"><span>${v.overdue ? '' : ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
 

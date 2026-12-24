@@ -150,6 +150,8 @@ export interface TripView {
   arrive: string;
   /** The last train or bus of a ride ahead leaves before the rider gets there, at this pace, or has left; or the bus is not coming. */
   late?: string;
+  /** `late` is of a bus past its time: no running figure, for there is nothing to hurry for. */
+  overdue?: true;
   now: TripNow;
   /** The plan's step timeline under "now", until the first ride (empty while riding and after). */
   steps: PlanStep[];
@@ -387,12 +389,14 @@ export function tripView(
         ? tr(lang, '末班公車誤點，或已過站', 'The last bus is late, or already gone')
         : null;
   const { alert } = ctx;
+  const overdue = !missed && !ctx.notServed;
   const pill = late
     ? {
         ...(alert ? { alert } : {}),
         place: s.destination.name,
         arrive: '',
         late,
+        ...(overdue ? { overdue: true as const } : {}),
         // No arrival time holds: the last row is only where to.
         steps: steps.map(p => (p.kind === 'place' && p.role === 'destination' ? { ...p, time: null, aria: p.name } : p)),
       }
