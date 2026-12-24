@@ -88,7 +88,7 @@ export function journeyBarMarkup(view: JourneyView, lang: Lang, how?: string): s
   const route = view.big || view.line.alert ? '' : `<span class="jb-route">${esc(view.route)}</span>`;
   // Just after the bell goes on `how` says when the alert comes, and at more length.
   const when = how ? undefined : view.when;
-  // A GPS alert's row keeps room for its two lines while the position is lost, so the bar does not change height with it.
+  // A GPS alert's row keeps room for its two lines while the position is lost, so the bar mostly keeps its height.
   const gps = view.active && !how && view.line.ahead === 0;
   const name = how ? `${view.label} ${how}` : when ? `${view.label.replace(/\.$/, '')}, ${when}.` : view.label;
   const state = view.big

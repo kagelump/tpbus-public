@@ -91,7 +91,7 @@ describe('ReminderSession', () => {
       await session.connect();
       await session.start(config({ route: { ...route, ...(ready ? { getReadyWithinM: ready } : {}) } }));
       expect(session.status).not.toBeNull();
-      return session.alertSteps;
+      return session.alertPlan.steps;
     };
     expect(await steps({})).toBe('once');
     expect(await steps({ getReady: true }, 400)).toBe('once');

@@ -150,7 +150,7 @@ describe('when and how the alert comes', () => {
 
   it('says what the installed app’s alert does', async () => {
     const { journeyState, runtime } = await connected();
-    Object.assign(runtime.session, { alertSteps: 'ready-first' });
+    Object.assign(runtime.session, { alertPlan: { steps: 'ready-first' } });
     journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() }) });
     expect(how()).toBe('We’ll alert you about a minute before, then repeatedly just before the stop.');
     // The line says when, so the state above it does not; once the line goes, it does.

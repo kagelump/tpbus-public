@@ -181,9 +181,13 @@ describe('journeyView', () => {
     const location = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'en')!;
     expect(location.phase).toBe('location');
     expect(location.line.ahead).toBe(0);
-    expect(location).toMatchObject({ headline: 'GPS alert on', when: 'about 20 seconds before the stop' });
-    const early = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'zh-Hant', undefined, false, 'ready-first')!;
-    expect(early).toMatchObject({ headline: 'GPS 提醒已開啟', when: '約 1 分鐘前通知' });
+    // As far out as the ride lets the alert go: near a close stop before, and when that is not known, no 20 seconds are promised.
+    expect(location).toMatchObject({ headline: 'GPS alert on', when: 'less than 20 seconds before the stop' });
+    const within = (alertWithinM: number) => journeyView(tracking({ mode: 'proximity' }), { ...snapshot, alertWithinM }, NOW, 'en')!.when;
+    expect(within(60)).toBe('less than 20 seconds before the stop');
+    expect(within(160)).toBe('about 20 seconds before the stop');
+    const early = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'zh-Hant', undefined, false, { steps: 'ready-first' })!;
+    expect(early).toMatchObject({ headline: 'GPS 提醒已開啟', when: '到站前約 1 分鐘通知' });
     // On only while there is a position.
     const place = (over: Parameters<typeof tracking>[0]) => journeyView(tracking({ mode: 'proximity', ...over }), snapshot, NOW, 'en')!;
     expect(place({ state: 'acquiring' })).toMatchObject({ headline: 'Finding your position', line: { ahead: 0 } });
