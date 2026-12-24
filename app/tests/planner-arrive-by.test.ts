@@ -174,6 +174,10 @@ describe('a trip to be there by a time', () => {
     net.patterns[0]!.departures = { dayAt: taipei('00:00'), leave, outMin: leave.map(() => 0), windows: [] } as never;
     const p = await arrive(REQ, taipei('16:30'), taipei('08:00'), on(net));
     expect(p.itineraries[0]!.legs.find(l => l.kind === 'bus')!.departAt).toBe(taipei('11:00'));
+    // And says when the one it leaves for is the day's last.
+    const late = await arrive(REQ, taipei('19:00'), taipei('08:00'), on(net));
+    expect(late.itineraries[0]!.legs.find(l => l.kind === 'bus')).toMatchObject({ departAt: taipei('18:00'), last: true });
+    expect(p.itineraries[0]!.legs.find(l => l.kind === 'bus')).not.toHaveProperty('last');
   });
 
   it.each(['07:05', '09:10', '14:00', '17:10', '19:45', '23:30'])('leaves as late as trying every minute finds, for %s', async hhmm => {
