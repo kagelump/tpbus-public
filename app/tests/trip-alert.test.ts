@@ -153,6 +153,9 @@ describe('a trip’s get-off alert', () => {
     expect(t.sim.starts[0]).toMatchObject({ destinationOccurrence: 4, boardingOccurrence: 1, route: { routeId: 'tpe:A' } });
     expect(t.journey.state.get().owned).toBe('s1');
     expect(text(t)).toEqual({ on: true, text: 'We’ll alert you once, before your stop' });
+    // An installed app whose alert repeats says so, and "once" goes.
+    Object.defineProperty(t.journey.session, 'alertPlan', { configurable: true, value: { steps: 'repeated' } });
+    expect(t.alert.view(t.c.trip!, 'en')?.text).toBe('We’ll alert you before your stop');
     const v = t.c.view.get()!;
     expect(tripSheetHtml(v, 'en')).toContain('tp-bell');
     expect(tripAwayHtml(v, 'en')).toContain('🔔');
