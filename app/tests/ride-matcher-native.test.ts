@@ -939,6 +939,17 @@ describe.skipIf(!hasCc)('the C get-off matcher and the TypeScript reference agre
       expect(alert.x).toBeGreaterThan(2_400);
       expect(alert.x).toBeLessThan(2_760);
     });
+    it('is not held back by a GPS spike far back along the road just before GPS is lost', () => {
+      const line = stopsAt([0, 0], [400, 0], [800, 0], [20_000, 0]);
+      const fixes = follow([[30, 4], [10_000, 4]], 25); // prettier-ignore
+      const last = fixes.at(-1)![0];
+      const lost = [...fixes, [last + 2, 1_000, 4, 10] as Row];
+      const ask = Array.from({ length: 60 }, (_, i) => `silent ${EPOCH + (last + 10 * (i + 1)) * 1000}`);
+      const at = runC(ride({ line, destination: 3, fixes: lost }), ask).slice(lost.length).findIndex(r => r.alert); // prettier-ignore
+      // The bus needs 400 s for the 10 km left.
+      expect(at).toBeGreaterThan(5);
+      expect(10 * (at + 1)).toBeLessThan(390);
+    });
     it.each([-25, -15, 0, 25])('on a last leg that doubles back 20 m beside itself, alerts on the way back (%d m beside the road)', off => {
       const line: Line = { vertices: [[0, 0], [400, 0], [800, 0], [5_000, 0], [5_000, 20], [2_000, 20], [1_000, 20]], stops: [0, 1, 2, 5, 6] }; // prettier-ignore
       const fixes = follow([[30, off], [5_000, off], [5_000, 20 + off], [1_900, 20 + off]], 12); // prettier-ignore

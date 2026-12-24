@@ -687,7 +687,7 @@ RideMatchResult ride_matcher_fix(RideMatcher *m, double lon, double lat, double 
         return out;
     }
     const bool whole = m->legs && !m->stop_sequence && !m->gaps; /* the road is known all the way */
-    if (!m->stop_sequence && accuracy <= 24 && (out.reason == RIDE_OFF_ROUTE || (whole && out.reason != RIDE_STALE && !out.high_confidence))) {
+    if (!m->stop_sequence && accuracy <= 24 && (out.reason == RIDE_OFF_ROUTE || (whole && !m->spiked && out.reason != RIDE_STALE && !out.high_confidence))) {
         /* Not placed on the route, but well placed: the road to the destination is at least the straight line, or, beside a road known all the
            way, as long as that is. */
         double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320, left = from_stop(m, m->destination, x, y), lateral;
