@@ -6,7 +6,7 @@ import './places.css';
 import type { Analytics, AnalyticsEvent } from '../../analytics';
 import { search, startsWithQuery, type SearchHit, type SearchIndex, type SearchOptions } from '../../core/search';
 import { type Lang, tr } from '../../core/i18n';
-import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
+import { noPlacesRowHtml, renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey, composingIn, type Composing } from '../../ui/focus';
 import type { PlaceListHtml } from './place-list';
 import { MAX_PLACE_ROWS, namedPlace, placeNote, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
@@ -398,7 +398,7 @@ export class SearchController {
     const none = {
       q,
       loading: !!this.d.regionsLoading?.(),
-      noPlaces: placeState === 'ready' && !this.placeRows.length && !!this.d.noPlacesHere?.(),
+      noPlaces: placeState === 'ready' && !!this.d.noPlacesHere?.(),
     };
     /** Why places, or an address's house numbers, are missing from the list. */
     const problem = placeState === 'failed' || this.placeRows.some(r => r.numbers === 'failed') ? placeNote(lang, placeState!) : '';
@@ -420,7 +420,9 @@ export class SearchController {
       // stations, still that other cities are loading. That one line goes under the matches there are, so they do not move when it goes.
       const line =
         unread || (!none.loading && (this.placeRows.length || this.metroCount)) ? '' : renderSearchResultsHtml([], lang, undefined, none);
-      results.innerHTML = among.map(g => g.html).join('') + placeHtml + line + (list?.credit ?? '');
+      const matched = this.placeRows.length > 0 || this.metroCount > 0;
+      const far = none.noPlaces && matched && !none.loading ? noPlacesRowHtml(lang) : '';
+      results.innerHTML = among.map(g => g.html).join('') + far + placeHtml + line + (list?.credit ?? '');
     }
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(

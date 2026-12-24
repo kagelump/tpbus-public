@@ -68,7 +68,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     if (clock == null || now - clock > FRESHNESS.planEtaMs || clock - now > FRESHNESS.planEtaMs)
       return fallback(pattern, pos, readyAt, ctx);
     if (NOT_HERE.has(a.status)) return null;
-    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
+    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) {
+      const w = fallback(pattern, pos, readyAt, ctx);
+      // The feed knows that the last one has still to leave.
+      return w?.closing && a.status === 'not_departed' ? { ...w, closing: { ...w.closing, gone: false } } : w;
+    }
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
       if (a.last) return null; // the bus the rider misses is the last one

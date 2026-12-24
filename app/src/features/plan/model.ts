@@ -112,7 +112,7 @@ export interface OptionRow {
   fareText: string | null;
   /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
   seq: SeqItem[];
-  /** One of its buses may be the day's last and gone already (`closingWords`). */
+  /** One of its buses is its route's last by its hours, and may be gone (`closingWords`). */
   closingText?: string;
   /** The whole row as one sentence, for screen readers (the row itself is icons and numbers). */
   aria: string;
@@ -460,7 +460,7 @@ export function presentPlan(
         : time(a) - time(b),
   );
   // A last bus that may have passed goes below every way without one that arrives up to CLOSING_GAIN_S later.
-  for (const it of kept.filter(closes)) {
+  for (const it of kept.filter(closes).reverse()) {
     const after = kept.map(o => !closes(o) && time(o) - time(it) <= CLOSING_GAIN_S * 1000).lastIndexOf(true);
     const i = kept.indexOf(it);
     if (after > i) kept.splice(after, 0, ...kept.splice(i, 1));
@@ -609,9 +609,9 @@ export function optionRow(
   const buses = busesOf(it);
   // "Best" beside "might miss it", or beside a time nobody knows, would contradict itself. A listed bus they may miss takes no label at
   // all: the card says so in its place (view.ts optionHtml).
-  const closing = busesOf(it).find(l => l.kind === 'bus' && l.closingAt !== undefined);
-  const closingText = closing?.kind === 'bus' ? closingWords(closing, index, lang) : '';
-  if (open || closingText) best = false;
+  const closing = busesOf(it).find(l => l.kind === 'bus' && l.closing);
+  const closingText = closing?.kind === 'bus' ? closingWords(closing, index, lang, it.departAt) : '';
+  if (open || closes(it)) best = false;
   if (mayMiss(it)) {
     best = false;
     if (buses[0]!.wait === 'timetable') label = null;
@@ -667,12 +667,21 @@ export function optionRow(
   };
 }
 
-/** That a ride's bus may be the day's last and gone already: "92's last bus leaves at 22:45. It may have passed." '' for any other. */
-export function closingWords(l: BusLeg, index: Pick<StaticIndex, 'routes'>, lang: Lang): string {
-  if (l.closingAt === undefined) return '';
+/**
+ * That a ride's bus is the route's last by its hours, and may be gone: "92's last bus leaves at 22:45. It may have passed." '' for any other.
+ * `named`: false beside the route's own badge.
+ */
+export function closingWords(l: BusLeg, index: Pick<StaticIndex, 'routes'>, lang: Lang, now: number, named = true): string {
+  if (!l.closing) return '';
+  const at = taipeiClock(l.closing.at);
   const name = routeName(index, l.routeId, lang);
-  const at = taipeiClock(l.closingAt);
-  return tr(lang, `${name} 末班 ${at} 發車，可能已經過站`, `${name}'s last bus leaves at ${at}. It may have passed.`);
+  const gone = l.closing.gone || (now >= l.closing.at && !named);
+  const leaves = now >= l.closing.at ? 'was due to leave' : 'leaves';
+  return tr(
+    lang,
+    `${named ? `${name} ` : ''}末班 ${at} 發車${gone ? '，可能已經過站' : ''}`,
+    `${named ? `${name}'s last` : 'Last'} bus ${leaves} at ${at}.${gone ? ' It may have passed.' : ''}`,
+  );
 }
 
 /**
@@ -810,7 +819,7 @@ export type PlanStep =
       note?: string;
       /** The departures after this one (`laterText`); not in `aria`. */
       later?: string;
-      /** Its bus may be the day's last and gone already (`closingWords`); not in `aria`. */
+      /** Its bus is its route's last by its hours, and may be gone (`closingWords`); not in `aria`. */
       closing?: string;
       aria: string;
     };
@@ -956,7 +965,7 @@ export function optionSteps(
     // Nor under the day's last bus.
     const after = l.kind === 'bus' && ride.when && !l.last && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
     const later = after ? laterText(after, lang) : '';
-    const closing = l.kind === 'bus' ? closingWords(l, index, lang) : '';
+    const closing = l.kind === 'bus' ? closingWords(l, index, lang, it.departAt) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',

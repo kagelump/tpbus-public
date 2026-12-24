@@ -393,6 +393,13 @@ const metroMayRun = (at: number): boolean => {
   return min >= METRO_DAY_MIN[0] || min < METRO_DAY_MIN[1] - 24 * 60;
 };
 
+/** Above the options: that only buses were looked at, but where one end has a metro the app knows, only which one is missing. */
+const gapText = ({ metro, busOnly }: PlanView['gaps'], lang: Lang): string => {
+  if (!metro) return '';
+  const text = tr(lang, ...METRO_GAP_TEXT[metro].plan);
+  return busOnly ? text : text.replace(/^只查公車。|^Buses only\. /, '');
+};
+
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
     switch (v.problem) {
@@ -502,8 +509,8 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           true,
         );
   }
-  const lacks = v.gaps.metro;
-  return `${lacks ? `<p class="pl-gap">${esc(tr(lang, ...METRO_GAP_TEXT[lacks].plan))}</p>` : ''}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  const gap = gapText(v.gaps, lang);
+  return `${gap && `<p class="pl-gap">${esc(gap)}</p>`}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll

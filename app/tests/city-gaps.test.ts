@@ -1,8 +1,10 @@
 // core/city-gaps: which city a place is in, and what the app leaves out there; and how the plan sheet and search say it.
 import { describe, expect, it } from 'vitest';
 import { cityAt, noPlacesIn, planGaps } from '../src/core/city-gaps';
+import { leaveAt } from '../src/core/planner/arrive-by';
 import { plan, type BusLeg } from '../src/core/planner/router';
 import { buildTransitNetwork } from '../src/core/planner/network';
+import { liveWait } from '../src/core/planner/live';
 import { headwayWait } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex } from '../src/core/types';
 import { presentPlan, optionSteps } from '../src/features/plan/model';
@@ -90,46 +92,63 @@ describe('a last bus that may have passed, with no timetable to go by', () => {
   const one = net({ 92: { at, service: hours('05:40', '22:45') } });
   const wait = (n: typeof one, hhmm: string, pos = 0, ctx = {}) => headwayWait(n.net.patterns[0]!, pos, taipei(hhmm), ctx);
 
-  it('is told from 15 minutes before it is due at the stop, by when it leaves its first stop', () => {
-    expect(wait(one, '22:20')?.closingAt).toBeUndefined();
-    expect(wait(one, '22:30')?.closingAt).toBe(taipei('22:45'));
-    // Further along it is due later: at 22:30 it cannot have passed there.
-    const ride = one.net.patterns[0]!.at[3]! / 60;
+  it('is told from 15 minutes before it is due at the stop, and as maybe gone only once it has left its first stop', () => {
+    expect(wait(one, '22:20')?.closing).toBeUndefined();
+    expect(wait(one, '22:35')?.closing).toEqual({ at: taipei('22:45'), gone: false });
+    // Further along it is due later.
+    const ride = one.net.patterns[0]!.at[2]! / 60;
     expect(ride).toBeGreaterThan(10);
-    expect(wait(one, '22:30', 3)?.closingAt).toBeUndefined();
-    expect(wait(one, '22:45', 3, { lastChance: true })?.closingAt).toBe(ride <= 15 ? taipei('22:45') : undefined);
+    expect(wait(one, '22:30', 2)?.closing).toBeUndefined();
+    expect(wait(one, '22:46', 2)?.closing).toEqual({ at: taipei('22:45'), gone: true });
+  });
+  it('is not gone while the feed says that it has still to leave', () => {
+    const now = taipei('22:46');
+    const row = { routeId: 'khh:92', stopId: 'khh:92:2', status: 'not_departed', etaSeconds: null, sourceUpdatedAt: now } as never;
+    expect(liveWait([row], now)(one.net.patterns[0]!, 2, now)?.closing).toEqual({ at: taipei('22:45'), gone: false });
   });
   it('says nothing on a route that runs all night, and keeps the clock right past midnight', () => {
-    expect(wait(net({ 90: { at, service: hours('00:01', '23:59') } }), '23:50')?.closingAt).toBeUndefined();
-    expect(wait(net({ 88: { at, service: hours('05:40', '00:20') } }), '00:10')?.closingAt).toBe(taipei('00:20'));
+    expect(wait(net({ 90: { at, service: hours('00:01', '23:59') } }), '23:50')?.closing).toBeUndefined();
+    expect(wait(net({ 88: { at, service: hours('05:40', '00:20') } }), '00:10')?.closing?.at).toBe(taipei('00:20'));
   });
 
-  const trip = (n: typeof one, hhmm: string) =>
-    plan(n.net, { from: { lat: 22.6, lon: 120.3 }, to: { lat: 22.6, lon: 120.3 + 8000 / 102_600 }, departAt: taipei(hhmm) });
+  // From the stop 4 km along to one 8 km on: the bus is there about a quarter of an hour after it leaves its first stop.
+  const far = [...at, 12_000];
+  const lonOf = (x: number) => ({ lat: 22.6, lon: 120.3 + x / 102_600 });
+  const trip = (n: typeof one, hhmm: string) => plan(n.net, { from: lonOf(4000), to: lonOf(12_000), departAt: taipei(hhmm) });
+  const closing = (first = '05:40') => ({ at: far, service: hours(first, '22:45') });
+  const routes = (rows: { itinerary: { legs: readonly { kind: string }[] } }[]) =>
+    rows.map(o => (o.itinerary.legs.find(l => l.kind === 'bus') as BusLeg | undefined)?.routeId);
+
   it('its card and its step say so, and it is never "Best"', () => {
-    const p = trip(one, '22:35');
-    const [o] = presentPlan(p, one.index, 'en').options;
-    expect(o!.row.closingText).toBe("92's last bus leaves at 22:45. It may have passed.");
-    expect(o!.row.aria).toContain("92's last bus leaves at 22:45");
+    const n = net({ 92: closing() });
+    const [o] = presentPlan(trip(n, '22:46'), n.index, 'en').options;
+    expect(o!.row.closingText).toBe("92's last bus was due to leave at 22:45. It may have passed.");
+    expect(o!.row.aria).toContain('It may have passed.');
     expect(o!.row.best).toBeUndefined();
-    const step = optionSteps(o!.itinerary, one.index, 'zh-Hant', { origin: '', originYou: true, destination: '' }).find(
+    const step = optionSteps(o!.itinerary, n.index, 'zh-Hant', { origin: '', originYou: true, destination: '' }).find(
       s => s.kind === 'ride',
     );
     expect(step).toMatchObject({ closing: '92 末班 22:45 發車，可能已經過站' });
   });
+  it('before it leaves its first stop, only that it is the last', () => {
+    const [o] = presentPlan(plan(one.net, { from: lonOf(0), to: lonOf(8000), departAt: taipei('22:35') }), one.index, 'en').options;
+    expect(o!.row.closingText).toBe("92's last bus leaves at 22:45.");
+  });
   it('goes below a way without one that arrives up to half an hour later, which it does not hide', () => {
-    const both = net({
-      92: { at, service: hours('05:40', '22:45') },
-      // From a stop 300 m off, a longer way: its last one is due in 17 minutes or more, so it cannot have passed.
-      slow: { at: [-300, -1500, 8100], service: hours('05:40', '22:56') },
-    });
-    const rows = presentPlan(trip(both, '22:35'), both.index, 'en').options;
-    const routes = rows.map(o => (o.itinerary.legs.find(l => l.kind === 'bus') as BusLeg | undefined)?.routeId);
-    expect(routes).toEqual(['khh:slow', 'khh:92']);
+    // From a stop 300 m off, a longer way, with its last bus still far off.
+    const both = net({ 92: closing(), slow: { at: [3700, 2500, 12_100], service: hours('05:40', '23:07') } });
+    const rows = presentPlan(trip(both, '22:46'), both.index, 'en').options;
+    expect(routes(rows)).toEqual(['khh:slow', 'khh:92']);
     expect(rows.map(o => !!o.row.closingText)).toEqual([false, true]);
   });
-  it('is not said where another route that runs on does the same ride', () => {
-    const both = net({ 92: { at, service: hours('05:40', '22:45') }, 93: { at, service: hours('05:40', '23:59') } });
-    expect(presentPlan(trip(both, '22:35'), both.index, 'en').options.some(o => o.row.closingText)).toBe(false);
+  it('is not said where another route that runs on does the same ride, but is where that one closes too', () => {
+    const both = net({ 92: closing(), 93: { at: far, service: hours('05:40', '23:59') } });
+    expect(presentPlan(trip(both, '22:46'), both.index, 'en').options.some(o => o.row.closingText)).toBe(false);
+    const two = net({ 92: closing(), 93: closing('06:00') });
+    const p = trip(two, '22:46');
+    expect(presentPlan(p, two.index, 'en').options[0]!.row.closingText).toContain('may have passed');
+    // The same with a time to be there by.
+    const again = leaveAt(p.itineraries[0]!, taipei('22:46'), two.net, headwayWait)!;
+    expect(again.legs.find(l => l.kind === 'bus')).toMatchObject({ closing: { at: taipei('22:45'), gone: true } });
   });
 });

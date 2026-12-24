@@ -1100,6 +1100,10 @@ describe('planSheetHtml', () => {
     const some = planSheetHtml({ ...ready, rows: [row] }, 'zh-Hant', UI);
     expect(some).toMatch(/只查公車。高雄捷運和輕軌還沒加入搭巴啦！<\/p><ol class="pl-options"/);
     expect(some).toContain('可能已經過站</span></button>');
+    // From or to a city whose metro was looked at too, only what is missing.
+    const mixed = planSheetHtml({ ...ready, gaps: { metro: 'khh', busOnly: false }, rows: [row] }, 'en', UI);
+    expect(mixed).toMatch(/<p class="pl-gap">Kaohsiung's MRT/);
+    expect(mixed).not.toContain('Buses only');
     const empty: PlanView = { ...ready, plan: { itineraries: [], empty: 'noRoute' } };
     expect(planSheetHtml(empty, 'en', at('23:33'))).toMatch(/No bus route found.*The Kaohsiung MRT may still be running/s);
     // In the small hours no metro runs.

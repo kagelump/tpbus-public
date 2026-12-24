@@ -21,19 +21,19 @@ export function searchHitLabel(h: SearchHit, lang: Lang = DEFAULT_LANG, walkMin:
 export interface NoResults {
   q: string;
   loading?: boolean;
-  /** Places and addresses cannot be searched where the map is, and none matched elsewhere (core/city-gaps). */
+  /** Places and addresses cannot be searched where the map is, though ones elsewhere may match (core/city-gaps). */
   noPlaces?: boolean;
 }
+/** Where places can be searched, and the next thing to try (the planner's place picker). */
+export const placesOnlyIn = (lang: Lang) =>
+  tr(lang, '地點和地址目前只能搜尋台北市、新北市。', 'Places and addresses can be searched only in Taipei and New Taipei so far. ');
 /** Under some results, where places cannot be searched. */
-const noPlacesLine = (lang: Lang) => tr(lang, '這裡還不能搜尋地點和地址', "Places and addresses can't be searched here yet");
+export const noPlacesLine = (lang: Lang) => tr(lang, '這裡還不能搜尋地點和地址', "Places and addresses can't be searched here yet");
+export const noPlacesRowHtml = (lang: Lang) => `<li class="none">${esc(noPlacesLine(lang))}</li>`;
 /** Under none: what to try instead. */
 const tryLine = ({ noPlaces }: NoResults, lang: Lang) =>
   noPlaces
-    ? tr(
-        lang,
-        '地點和地址目前只能搜尋台北市、新北市。請試試站名，或在地圖上長按選位置。',
-        'Places and addresses can be searched only in Taipei and New Taipei so far. Try a stop name, or press and hold the map to pick a spot.',
-      )
+    ? placesOnlyIn(lang) + tr(lang, '請試試站名，或在地圖上長按選位置。', 'Try a stop name, or press and hold the map to pick a spot.')
     : tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.');
 const noResultsLine = ({ q, loading }: NoResults, lang: Lang) =>
   loading ? tr(lang, '其他縣市的路線還在載入…', 'Other cities are still loading…') : tr(lang, `找不到「${q}」`, `No results for "${q}"`);

@@ -18,23 +18,40 @@ const CITY_STOP_M = 3000;
 
 type LatLon = { lat: number; lon: number };
 
+type Locations = Readonly<Record<string, Pick<StopLocation, 'id' | 'lat' | 'lon'>>>;
+/** The city bus stops of an index, kept while it is: every map move asks, over tens of thousands of stops. */
+const cityStops = new WeakMap<Locations, { lat: Float64Array; lon: Float64Array; city: string[] }>();
+function stopsOf(locations: Locations) {
+  const had = cityStops.get(locations);
+  if (had) return had;
+  const lat: number[] = [];
+  const lon: number[] = [];
+  const city: string[] = [];
+  for (const id in locations) {
+    const source = id.slice(0, id.indexOf(':'));
+    if (COACH_SOURCES.has(source)) continue;
+    lat.push(locations[id]!.lat);
+    lon.push(locations[id]!.lon);
+    city.push(source);
+  }
+  const stops = { lat: Float64Array.from(lat), lon: Float64Array.from(lon), city };
+  cityStops.set(locations, stops);
+  return stops;
+}
+
 /** The city of a place, by the source of the nearest city bus stop loaded; null with none near. */
-export function cityAt(locations: Readonly<Record<string, Pick<StopLocation, 'id' | 'lat' | 'lon'>>>, at: LatLon): string | null {
+export function cityAt(locations: Locations, at: LatLon): string | null {
+  const { lat, lon, city } = stopsOf(locations);
   const dLat = CITY_STOP_M / 110_000;
   const dLon = dLat / Math.cos((at.lat * Math.PI) / 180);
   let best = CITY_STOP_M;
-  let city: string | null = null;
-  for (const id in locations) {
-    const l = locations[id]!;
-    if (Math.abs(l.lat - at.lat) > dLat || Math.abs(l.lon - at.lon) > dLon) continue;
-    const m = distM(at.lat, at.lon, l.lat, l.lon);
-    if (m >= best) continue;
-    const source = id.slice(0, id.indexOf(':'));
-    if (COACH_SOURCES.has(source)) continue;
-    best = m;
-    city = source;
+  let found: string | null = null;
+  for (let i = 0; i < lat.length; i++) {
+    if (Math.abs(lat[i]! - at.lat) > dLat || Math.abs(lon[i]! - at.lon) > dLon) continue;
+    const m = distM(at.lat, at.lon, lat[i]!, lon[i]!);
+    if (m < best) [best, found] = [m, city[i]!];
   }
-  return city;
+  return found;
 }
 
 /** Whether places and addresses cannot be searched in a city; false where the city is not known. */

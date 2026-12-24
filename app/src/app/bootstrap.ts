@@ -2142,6 +2142,7 @@ export function bootstrap(env: AppEnv): void {
           detentOf,
           snapshotCamera: () => snapshotCamera(),
           searchIndex,
+          noPlacesHere: () => (syncPlacesHere(), noPlacesHere),
           placeOf,
           places: placeSource,
           storage: homeStorage,

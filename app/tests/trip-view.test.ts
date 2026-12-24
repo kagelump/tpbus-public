@@ -296,6 +296,22 @@ describe('armed trip (trip detail)', () => {
     expect(html.match(/class="last-bus"/g)).toHaveLength(1);
     expect(html).toMatch(/aria-label="[^"]*, last bus"/);
   });
+  it("the last bus by its hours: said under the trip's own row while that has no time, and then not again on the timeline", () => {
+    const closing = { at: T - 60_000, gone: false };
+    const itinerary: Itinerary = { ...IT, legs: IT.legs.map(l => (l.kind === 'bus' ? { ...l, closing } : l)) };
+    const steps = STEPS.map(s => (s.kind === 'ride' ? { ...s, closing: 'step says so' } : s)) as PlanStep[];
+    const html = (time: BusRow['time'], now = T) =>
+      tripSheetHtml(tripView({ ...base, itinerary }, [{ ...ROWS[0]!, time }, ROWS[2]!], INDEX, 'en', { now, steps }), 'en', UI);
+    const gone = html({ kind: 'none' });
+    expect(gone.match(/is-closing" aria-hidden="true">Last bus was due to leave at \d\d:\d\d\. It may have passed\.</g)).toHaveLength(1);
+    expect(gone).toMatch(/aria-label="[^"]*It may have passed\./);
+    expect(gone).not.toContain('step says so');
+    const before = html({ kind: 'every', min: 12 }, T - 120_000);
+    expect(before).toMatch(/Last bus leaves at \d\d:\d\d\.</);
+    expect(before).not.toContain('It may have passed');
+    // A live time: one is coming.
+    expect(html({ kind: 'live', min: 6 })).not.toMatch(/is-closing|step says so/);
+  });
   it('the first ride\'s times show once: in "now", not again on the timeline', () => {
     const steps: PlanStep[] = STEPS.map(s =>
       s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: { kind: 'live', min: 2 } } } : s,

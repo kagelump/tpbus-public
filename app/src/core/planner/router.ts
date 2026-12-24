@@ -14,7 +14,7 @@ import { isSecondBuilding } from '../metro';
 import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
 import { SAME_STATION_M, stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
-import { headwayWait, type WaitProvider, type WaitSource } from './timing';
+import { headwayWait, type Closing, type WaitProvider, type WaitSource } from './timing';
 import { allRail, RAIL_KEEP_S, railPath } from './rail';
 
 type RailExitPoint = { label: string; lat: number; lon: number; station?: string };
@@ -171,11 +171,8 @@ export interface BusLeg {
   last?: true;
   /** Nothing says when this bus comes (`WaitEstimate.guess`): the wait only ranks the trip and is never shown, nor any time after it. */
   guess?: true;
-  /**
-   * The bus may be the day's last, and may have passed already (`WaitEstimate.closingAt`: when it leaves its first stop), with no other route
-   * to take instead.
-   */
-  closingAt?: number;
+  /** The bus is the route's last by its published hours (`WaitEstimate.closing`), with no other route that runs on to take instead. */
+  closing?: Closing;
   /** Other routes from the same boarding stop to the same get-off stop ("也可搭"), by route id; absent when there are none. */
   alsoRoutes?: Id[];
 }
@@ -281,7 +278,7 @@ interface RideParent {
   tight?: boolean;
   last?: true;
   guess?: true;
-  closingAt?: number;
+  closing?: Closing;
   lastAt?: number;
   /** The published trip ridden (`WaitEstimate.tripAt`). */
   tripAt?: readonly (number | null)[];
@@ -625,7 +622,7 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
   if (rides.some(closes)) {
     const open: WaitProvider = (p, pos, readyAt, ctx) => {
       const w = wait(p, pos, readyAt, ctx);
-      return w?.closingAt === undefined ? w : null;
+      return w?.closing?.gone ? null : w;
     };
     rides.push(...raptor(net, req, open, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks).itineraries);
   }
@@ -642,8 +639,8 @@ export { RAIL_KEEP_S };
 /** An itinerary with a bus nobody can say the time of (BusLeg.guess): how long it takes is not known. */
 export const unsure = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l => l.kind === 'bus' && !!l.guess);
 
-/** An itinerary with a last bus that may have passed already (BusLeg.closingAt). */
-export const closes = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l => l.kind === 'bus' && l.closingAt !== undefined);
+/** An itinerary with a last bus that may have passed already (BusLeg.closing). */
+export const closes = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l => l.kind === 'bus' && !!l.closing?.gone);
 /** Such a one is shown below a way without one that arrives up to this much later, and never hides it. */
 export const CLOSING_GAIN_S = 30 * 60;
 
@@ -824,7 +821,7 @@ function raptor(
             tight: w.tight,
             last: w.last,
             guess: w.guess,
-            closingAt: w.closingAt,
+            closing: w.closing,
             lastAt: w.lastAt,
             tripAt: w.tripAt,
           };
@@ -943,11 +940,10 @@ function alsoRoutes(
   wait: WaitProvider,
   readyAt: number,
   rides: number,
-  closingAt?: number,
-): Pick<BusLeg, 'alsoRoutes' | 'closingAt'> {
+  closing?: Closing,
+): Pick<BusLeg, 'alsoRoutes' | 'closing'> {
   const own = net.patterns[ridden]!.routeId;
   const out: Id[] = [];
-  let closing = closingAt !== undefined;
   for (let e = net.patternsAt[board]!; e < net.patternsAt[board + 1]!; e++) {
     const pi = net.patternOf[e]!;
     if (pi === ridden) continue;
@@ -958,11 +954,27 @@ function alsoRoutes(
       if (p.stops[q] === alight) {
         const w = wait(p, pos, readyAt, { rides });
         if (w) out.push(p.routeId);
-        if (w && w.closingAt === undefined) closing = false;
+        if (w && !w.closing) closing = undefined;
         break;
       }
   }
-  return { ...(out.length ? { alsoRoutes: out } : {}), ...(closing ? { closingAt } : {}) };
+  return { ...(out.length ? { alsoRoutes: out } : {}), ...(closing ? { closing } : {}) };
+}
+
+/** `alsoRoutes` for a ride already chosen, from `readyAt` (core/planner/arrive-by). */
+export function othersFor(
+  net: TransitNetwork,
+  l: Pick<BusLeg, 'from' | 'to' | 'routeId' | 'direction'>,
+  wait: WaitProvider,
+  readyAt: number,
+  rides: number,
+  closing?: Closing,
+): Pick<BusLeg, 'alsoRoutes' | 'closing'> {
+  const [board, alight] = [net.indexOf.get(l.from.locationId), net.indexOf.get(l.to.locationId)];
+  const ridden = net.patterns.findIndex(p => p.routeId === l.routeId && p.direction === l.direction);
+  return board === undefined || alight === undefined || ridden < 0
+    ? {}
+    : alsoRoutes(net, ridden, board, alight, wait, readyAt, rides, closing);
 }
 
 const pick = (p: LatLon) => ({ lat: p.lat, lon: p.lon });
@@ -1119,7 +1131,7 @@ function rebuild(
         ...(ride.tight ? { tight: true } : {}),
         ...(ride.last ? { last: true as const } : {}),
         ...(ride.guess ? { guess: true as const } : {}),
-        ...alsoRoutes(net, ride.pattern, boardStop, stop, wait, ride.ready * 1000, round, ride.closingAt),
+        ...alsoRoutes(net, ride.pattern, boardStop, stop, wait, ride.ready * 1000, round, ride.closing),
       });
     if (how.round < 0) {
       legs.push({
