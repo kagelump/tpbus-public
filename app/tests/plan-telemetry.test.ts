@@ -137,7 +137,7 @@ describe('plan telemetry', () => {
     const screen = store({ mounted: 'plan' });
     const tripView = store<unknown>(null);
     let trip: TripState | null = null;
-    const plan = { showsTrip: false };
+    const plan = { showsTrip: false, tripId: 0 };
     const parts = {
       controller: { view: store(view({})) },
       trip: {
@@ -152,6 +152,7 @@ describe('plan telemetry', () => {
     wirePlanTelemetry(parts, { track: e => void events.push(e) }, screen);
     const start = () => {
       plan.showsTrip = true;
+      plan.tripId++;
       if (trip) tripView.set((trip = null));
       trip = tripState('walk');
       tripView.set({});
@@ -164,6 +165,12 @@ describe('plan telemetry', () => {
     screen.set({ mounted: 'map' });
     screen.set({ mounted: 'plan' });
     expect(sent()).toEqual([]);
+    // "Plan again", then back to the same trip: nothing was started.
+    plan.showsTrip = true;
+    tripView.set({});
+    expect(sent()).toEqual([['plan_ended', 'left']]);
+    plan.showsTrip = false;
+    tripView.set({});
     screen.set({ mounted: 'map' });
     expect(sent()).toEqual([['plan_ended', 'left']]);
     screen.set({ mounted: 'plan' });

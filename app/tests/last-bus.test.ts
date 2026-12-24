@@ -237,15 +237,36 @@ describe('a coach or another city’s arrivals', () => {
     const words = (time: string, codes: (number | null)[], feed?: string) =>
       rowsAt(time, codes, tt({ trips }), undefined, feed).map(a => etaLabel(a, null, taipei(time), 'en').text);
     expect(words('22:01', none)[0]).toBe('Due soon');
-    expect(words('22:03', none)[0]).toBe('Last bus overdue');
-    expect(words('22:30', none)).toEqual(['Last bus overdue', 'Last bus overdue', 'Last bus overdue', 'Due soon']);
+    expect(words('22:02', none)[0]).toBe('Last bus late/gone');
+    expect(words('22:30', none)).toEqual(['Last bus late/gone', 'Last bus late/gone', 'Last bus late/gone', 'Due soon']);
     expect(words('22:31', none)[0]).toBe('Last bus gone');
     // The site's own word that it has gone is one; Taichung's "none on its way" is not: its last bus may still have to set out.
     expect(words('22:20', [-3, -3, 60, 120], 'tb').slice(0, 2)).toEqual(['Last bus gone', 'Last bus gone']);
     expect(words('22:20', [null, -3, 60, 120], 'tb')[0]).toBe('Last bus gone');
-    expect(words('22:20', [-1, -1, 60, 120])[0]).toBe('Last bus overdue');
+    expect(words('22:20', [-1, -1, 60, 120])[0]).toBe('Last bus late/gone');
     // Between two trips the next one is what counts.
     expect(rowsAt('20:05', none, tt({ trips }))[0]).toMatchObject({ scheduledAt: taipei('22:00') });
+  });
+  it('do not say that a last bus has gone while Taichung’s site has lost it (its 33 at 22:22 on 2026-12-24)', () => {
+    // Timed at the first stop only, as most are. The bus passed there at 22:02, and for six minutes the site had no word of it.
+    const listed = tt({ trips: [{ ...trips[1]!, at: [22 * 60, null, null, null] }] });
+    const said = (time: string, codes: (number | null)[], feed?: string) =>
+      rowsAt(time, codes, listed, hours('05:45', '22:00'), feed).map(a => etaLabel(a, taipei(time), taipei(time), 'en').text);
+    expect(said('22:22', [-1, -1, -1, -1])).toEqual(Array(4).fill('Last bus late/gone'));
+    // The first stop's own time and half an hour, and a minute and a half more for each stop on the way.
+    expect(said('22:32', [-1, -1, -1, -1])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus late/gone', 'Last bus late/gone']);
+    expect(said('22:35', [-1, -1, -1, -1])).toEqual(Array(4).fill('Last bus gone'));
+    expect(said('22:22', [-3, -3, -3, -3], 'tb')).toEqual(Array(4).fill('Last bus gone'));
+  });
+  it('say nothing of a last trip that is timed only at its first stops, but not that it has gone', () => {
+    const cut = [trips[0]!, { ...trips[1]!, at: [22 * 60, null, null, null] }];
+    const said = (time: string) => etaLabel(rowsAt(time, [null, null, null, null], tt({ trips: cut }))[1]!, null, taipei(time), 'en').text;
+    expect(['21:30', '22:12', '22:39', '22:41'].map(said)).toEqual([
+      'No data',
+      'Last bus late/gone',
+      'Last bus late/gone',
+      'Last bus gone',
+    ]);
   });
   it('keep it past midnight as well, when the next one listed is the morning’s', () => {
     const day = taipeiDayNumber(taipei('12:00'));
@@ -253,9 +274,9 @@ describe('a coach or another city’s arrivals', () => {
       { at: onDay(day, 23 * 60 + 50), day },
       { at: onDay(day + 1, 6 * 60), day: day + 1 },
     ];
-    expect(lastMayCome(listed, taipei('00:05', '2026-12-23'))).toBe(taipei('23:50'));
-    expect(lastMayCome(listed, taipei('00:21', '2026-12-23'))).toBeNull();
-    expect(lastMayCome(listed, taipei('23:49'))).toBeNull();
+    expect(lastMayCome(listed, taipei('00:05', '2026-12-23'))).toBe(true);
+    expect(lastMayCome(listed, taipei('00:21', '2026-12-23'))).toBe(false);
+    expect(lastMayCome(listed, taipei('23:49'))).toBe(false);
   });
 });
 

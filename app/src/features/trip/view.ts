@@ -228,10 +228,14 @@ export function tripPillHtml(v: TripView, lang: Lang): string {
 }
 
 /** Over another screen, the pill is one button back to the trip: where to and when, or what the trip has to say now. */
-export function tripAwayHtml(v: TripView, lang: Lang): string {
+export function tripAwayHtml(v: TripView, lang: Lang, overPlan = false): string {
   const msg = tripMessage(v);
+  // Over a plan, its warning would read as the plan's.
+  const said = msg && overPlan ? tr(lang, `原行程：${msg}`, `Your trip: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}`) : msg;
   const label = msg
-    ? tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
+    ? overPlan
+      ? tr(lang, `${said}。回到行程，${v.place}`, `${said}. Back to trip, ${v.place}`)
+      : tr(lang, `回到行程：${v.place}，${msg}`, `Back to trip: ${v.place}, ${msg}`)
     : !v.arrive
       ? tr(lang, `回到行程：${v.place}`, `Back to trip: ${v.place}`)
       : tr(
@@ -241,8 +245,8 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
         );
   const bell = v.alert?.on ? tr(lang, '，下車提醒已開啟', ', get-off alert on') : '';
   return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label + bell)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
-    msg
-      ? `<span class="tp-msg">${esc(msg)}</span>`
+    said
+      ? `<span class="tp-msg">${esc(said)}</span>`
       : `<b>${esc(v.place)}</b>${v.arrive ? `<span class="tp-eta">${esc(v.arrive)}</span>` : ''}`
   }<span class="tp-go" aria-hidden="true">›</span></button>`;
 }
@@ -312,13 +316,13 @@ export class TripSheetView {
     this.news = news;
     this.alertSaid = alert;
   }
-  /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. */
-  away(v: TripView | null, lang: Lang, focus = false): void {
+  /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. `overPlan`: that screen is a plan. */
+  away(v: TripView | null, lang: Lang, focus = false, overPlan = false): void {
     const first = !this.isAway;
     this.isAway = !!v;
     this.pill.classList.toggle('is-away', !!v);
     this.pill.hidden = !v;
-    const html = v ? tripAwayHtml(v, lang) : '';
+    const html = v ? tripAwayHtml(v, lang, overPlan) : '';
     if (html !== this.pillHtml) {
       const had = this.pill.contains(document.activeElement);
       this.pill.innerHTML = this.pillHtml = html;

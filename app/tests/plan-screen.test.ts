@@ -139,6 +139,7 @@ describe('a started trip while another screen shows', () => {
       detent: () => 'half',
       back: () => void log.push('back'),
       openTrip: (f: PlanFrame) => void log.push(`open ${f.trip}`),
+      dropTrip: () => {},
       openPlan: (f: PlanFrame) => (log.push('over'), screen.apply((frame = f))),
     } as unknown as PlanScreenDeps);
     const take = () => log.splice(0);

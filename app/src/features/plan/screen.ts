@@ -38,6 +38,8 @@ export interface PlanScreenDeps {
    * the height it is passing through leaves the trip under the sheet). Half for the full sheet, which leaves no map to fit in.
    */
   detent(): Detent;
+  /** Take a replaced trip's screens out of the history. */
+  dropTrip(trip: number): void;
   /** Back out of the planner. */
   back(): void;
   /** Show the running trip again: back to it where it is just beneath, else `frame` over what is on screen (Back returns there). */
@@ -70,6 +72,11 @@ export class PlanScreen {
     if (this.d.trip.active && !this.showsTrip && this.started?.frame) this.d.openTrip(this.started.frame);
   }
 
+  /** The number of the last trip started. */
+  get tripId(): number {
+    return this.started?.id ?? 0;
+  }
+
   /** The sheet follows the started trip (not a plan). */
   get showsTrip(): boolean {
     return this.showing === 'trip';
@@ -88,7 +95,7 @@ export class PlanScreen {
     d.view.hidden = false;
     d.showSheet(frame.detent);
     const plan = d.controller.view.subscribe(v => this.render(v));
-    const pill = this.pillAway();
+    const pill = this.pillAway(false, true);
     this.unsub = () => (plan(), pill?.());
     void d.controller.start(tripOf(frame), frame.selectedKey);
     this.render(d.controller.view.get());
@@ -157,6 +164,7 @@ export class PlanScreen {
     const now = v.from?.you && v.trip.departAt === null;
     const it = sel.itinerary;
     this.unsub?.();
+    if (this.started) d.dropTrip(this.started.id);
     const started = (this.started = { id: (this.started?.id ?? 0) + 1, plan: v, frame: null as PlanFrame | null });
     this.showing = 'trip';
     const to = v.trip.to;
@@ -304,12 +312,12 @@ export class PlanScreen {
     this.unsub = this.pillAway(focused);
   }
 
-  /** The running trip's pill over another screen or plan, kept up to date until the function it gives is called; null with no trip. */
-  private pillAway(focused = false): (() => void) | null {
+  /** The running trip's pill over another screen, or over a plan, kept up to date until the function it gives is called; null with no trip. */
+  private pillAway(focused = false, overPlan = false): (() => void) | null {
     const d = this.d;
     if (!d.trip.active) return null;
-    const stop = d.trip.view.subscribe(v => d.tripView.away(v, d.lang()));
-    d.tripView.away(d.trip.view.get(), d.lang(), focused);
+    const stop = d.trip.view.subscribe(v => d.tripView.away(v, d.lang(), false, overPlan));
+    d.tripView.away(d.trip.view.get(), d.lang(), focused, overPlan);
     return stop;
   }
 

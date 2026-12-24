@@ -8,6 +8,7 @@
 import {
   back,
   closeToMap,
+  dropTrip,
   initialNavigation,
   pushFrame,
   replaceCurrent,
@@ -112,6 +113,10 @@ export class Router {
   }
   replace(frame: NavigationFrame): void {
     this.setNav(replaceCurrent(this.nav, frame));
+  }
+  /** The screens of a trip that another one replaced leave the history. */
+  dropTrip(trip: number): void {
+    this.setNav(dropTrip(this.nav, trip));
   }
   /** In place, no history (scroll, detent, camera, selection). */
   update(fn: (frame: NavigationFrame) => NavigationFrame): void {

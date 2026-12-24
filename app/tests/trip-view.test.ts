@@ -87,6 +87,11 @@ describe('tripView', () => {
     expect(v.arrive).toBe('');
     expect(tripAwayHtml(v, 'zh-Hant')).toContain('aria-label="回到行程：士林夜市"');
     expect(tripAwayHtml(v, 'en')).not.toContain('tp-eta');
+    // Over a plan, a warning says whose it is.
+    const late = { ...v, late: 'You might miss the last train' };
+    expect(tripAwayHtml(late, 'en')).toContain('>You might miss the last train<');
+    expect(tripAwayHtml(late, 'en', true)).toContain('>Your trip: you might miss the last train<');
+    expect(tripAwayHtml(late, 'en', true)).toContain('aria-label="Your trip: you might miss the last train. Back to trip, ');
     // On board too: the planned arrival still counts the guess.
     for (const stage of ['ride', 'getOff', 'finalWalk'] as const)
       expect(tripView({ ...base, itinerary, stage }, [], INDEX, 'zh-Hant').arrive).toBe('');

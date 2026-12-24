@@ -20,6 +20,7 @@ export type RouteArrival = Pick<
   | 'fallback'
   | 'routeServedToday'
   | 'last'
+  | 'inferred'
 >;
 export interface RouteArrivals {
   sourceUpdatedAt: number | null;
@@ -103,6 +104,7 @@ export function matchRouteArrivals(request: RouteArrivalRequest, result: Arrival
       ...(a.fallback !== undefined ? { fallback: a.fallback } : {}),
       ...(a.routeServedToday ? { routeServedToday: true as const } : {}),
       ...(a.last ? { last: true as const } : {}),
+      ...(a.inferred ? { inferred: true as const } : {}),
     };
   }
   return {

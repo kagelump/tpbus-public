@@ -199,12 +199,25 @@ try {
   await at(far, 29);
   await pill.click();
   await onScreen('plan');
-  await page.locator('#trip-sheet [data-act="again"]').click({ timeout: 45000 });
+  const atTrip = await depth();
+  await page.locator('#trip-sheet [data-act="again"]').focus({ timeout: 45000 });
+  await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.__tpbus.planView?.trip.to?.station === 'A12');
   assert.equal(await tripTo(), S.A12.name, 'Plan again must not end a trip that may still go');
   await pill.waitFor();
   if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-  await pill.click();
+  assert.match(await pill.textContent(), /Your trip: you might miss the last train/);
+  await page.waitForFunction(() => document.activeElement?.matches('#plan-sheet .pl-end[data-end="from"]')); // not lost with the button
+  // Back, ✕ and the pill all return to the trip, with no history piling up.
+  for (const way of [browserBack, () => page.locator('#plan-sheet .pl-close').click(), () => pill.click()]) {
+    await way();
+    await page.locator('#trip-sheet .tp-panel').waitFor();
+    assert.equal(await depth(), atTrip);
+    await page.locator('#trip-sheet [data-act="again"]').click();
+    await pill.waitFor();
+    assert.equal(await depth(), atTrip + 1);
+  }
+  await browserBack();
   await page.locator('#trip-sheet .tp-panel').waitFor();
   await browserBack();
   await onScreen('stop');
