@@ -56,6 +56,10 @@
 #define NEAR_WARNING_MAX 400 /* and never farther than this. */
 #define NEAR_WARNING_MIN 20 /* Where the bus comes near on its way to the stop before, not until this near, or until it has left that stop. */
 #define NEAR_WARNING_S 30 /* Between the two: this many seconds at the bus's speed. */
+#define READY_WITHIN 300 /* "Get ready" goes out this far from the destination, or farther where the bus is fast, */
+#define READY_WITHIN_MAX 600 /* and never farther than this. */
+#define READY_S 60 /* Between the two: this many seconds at the bus's speed. */
+#define READY_AHEAD_S 15 /* Not when the alert itself is nearer than this many seconds. */
 #define NEAR_FAR 130 /* Someone never seen this far from the destination is already there: no alert. */
 #define NEAR_CLOSER 30 /* The bus must have come this much nearer since it last turned away. */
 #define NEAR_STEP 15 /* Movement is counted in steps of this many metres, or the fix's accuracy if that is more. */
@@ -97,6 +101,8 @@ struct RideMatcher {
        distances from the destination, `warn_within` the farthest out the alert may go. */
     bool has_approach, seen_approach, left_approach, passes_first, coming;
     double approach_near, approach_far, farthest, nearest, warn_within;
+    double ready_within; /* 0: no "get ready" on this ride */
+    bool ready;
     int ride_steps;
     /* Stop order only. leg_cost[k]: the leg from stop k to stop k + 1. `leg_*` is where movement was last counted, `from_*` where it was before that, `ride_*` where the
        present measure of riding began. */
@@ -210,6 +216,12 @@ RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_l
 void ride_matcher_warn_within(RideMatcher *m, double metres) {
     if (isfinite(metres)) m->warn_within = fmin(NEAR_WARNING_MAX, fmax(NEAR_WARNING_MIN, metres));
 }
+
+void ride_matcher_ready_within(RideMatcher *m, double metres) {
+    m->ready_within = metres >= READY_WITHIN ? fmin(READY_WITHIN_MAX, metres) : 0;
+}
+
+bool ride_matcher_ready(const RideMatcher *m) { return m->ready; }
 
 static const Hypothesis *unique(const RideMatcher *m) {
     const Hypothesis *best = NULL;
@@ -389,8 +401,11 @@ static RideMatchResult proximity_result(RideMatcher *m, double x, double y, doub
     /* Seen at the stop before and gone from it: 130 m is safe, however near the bus came earlier. */
     const double within = last_leg ? fmax(NEAR_WARNING, m->warn_within) : m->warn_within;
     const double warning = fmin(within, fmax(NEAR_WARNING, m->ground_speed * NEAR_WARNING_S));
-    if (m->coming && remaining >= MIN_ALERT_DISTANCE && remaining <= warning &&
-        m->closing_from - remaining >= fmax(NEAR_CLOSER, 2 * accuracy)) {
+    const bool closing = m->closing_from - remaining >= fmax(NEAR_CLOSER, 2 * accuracy);
+    /* The bus may still be at the stop before, or on its way there: this step says only that the destination is about a minute away. */
+    m->ready = closing && remaining <= fmin(m->ready_within, fmax(READY_WITHIN, m->ground_speed * READY_S)) &&
+               remaining >= warning + m->ground_speed * READY_AHEAD_S;
+    if (m->coming && remaining >= MIN_ALERT_DISTANCE && remaining <= warning && closing) {
         RideMatchResult out = result(RIDE_APPROACHING, RIDE_VALID);
         out.alert = RIDE_QUALIFIED;
         return out;
@@ -593,6 +608,7 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
     if (timestamp - m->last_match > MAX_GAP_MS) m->hypothesis_count = m->misses = 0;
     m->last_fix = timestamp;
     m->seconds_left = -1;
+    m->ready = false;
     if (!coordinate(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > 45) {
         if (!m->proximity) lose(m);
         return result(RIDE_UNCERTAIN, RIDE_INACCURATE);

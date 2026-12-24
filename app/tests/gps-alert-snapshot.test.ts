@@ -6,7 +6,7 @@ import type { RouteDetail } from '../src/core/route-detail';
 
 const frame = new Frame(25, 121.5);
 /** Stops at metres east and north of the get-off stop, which is the last. */
-const within = (stops: ([number, number] | null)[], road?: [number, number][], vertices: number[] = []) => {
+const snapshot = (stops: ([number, number] | null)[], road?: [number, number][], vertices: number[] = []) => {
   const list = [...stops, [0, 0] as [number, number]].map((at, occurrence) => ({
     occurrence,
     seq: occurrence,
@@ -28,7 +28,15 @@ const within = (stops: ([number, number] | null)[], road?: [number, number][], v
       stops: vertices.map((vertex, occurrence) => ({ occurrence, vertex })),
     } as unknown as RideRouteSnapshot);
   const result = buildProximityRideSnapshot(detail, 0, stops.length, shape);
-  return 'snapshot' in result ? result.snapshot.alertWithinM : result.reason;
+  return 'snapshot' in result ? result.snapshot : result.reason;
+};
+const within = (...args: Parameters<typeof snapshot>) => {
+  const result = snapshot(...args);
+  return typeof result === 'string' ? result : result.alertWithinM;
+};
+const ready = (...args: Parameters<typeof snapshot>) => {
+  const result = snapshot(...args);
+  return typeof result === 'string' ? result : result.getReadyWithinM;
 };
 
 describe('how far out the GPS alert may go', () => {
@@ -103,5 +111,74 @@ describe('how far out the GPS alert may go', () => {
         [0, 2, 3, 4],
       ),
     ).toBe('early-pass');
+  });
+});
+
+describe('how far out "get ready" may come', () => {
+  it('is 600 m, however near the stop before', () => {
+    expect(
+      ready([
+        [-2000, 0],
+        [-900, 0],
+      ]),
+    ).toBe(600);
+    expect(
+      ready([
+        [-900, 0],
+        [-40, 0],
+      ]),
+    ).toBe(600);
+    expect(ready([[-200, 0]])).toBe(600);
+  });
+  it('is short of an earlier pass, and there is none where that is within 330 m', () => {
+    expect(
+      ready([
+        [-450, 800],
+        [-450, -800],
+        [-900, -800],
+      ]),
+    ).toBe(420);
+    expect(
+      ready([
+        [-250, 800],
+        [-250, -800],
+        [-900, -800],
+      ]),
+    ).toBeUndefined();
+    const stops: [number, number][] = [
+      [-900, 800],
+      [-900, -800],
+      [-600, -800],
+    ];
+    const road = (x: number): [number, number][] => [
+      [-900, 800],
+      [x, 0],
+      [-900, -800],
+      [-600, -800],
+      [0, 0],
+    ];
+    expect(ready(stops, road(-500), [0, 2, 3, 4])).toBe(470);
+    expect(ready(stops, road(-200), [0, 2, 3, 4])).toBeUndefined();
+  });
+  it('is not cut by a small bend on the way in, but by a turn away', () => {
+    expect(
+      ready([
+        [-900, 0],
+        [-400, 0],
+        [-430, 60],
+        [-200, 0],
+      ]),
+    ).toBe(600);
+    expect(
+      ready([
+        [-900, 0],
+        [-350, 0],
+        [-500, 300],
+        [-200, 0],
+      ]),
+    ).toBe(320);
+  });
+  it('is not known where the stop before has no place', () => {
+    expect(ready([[-900, 0], null])).toBeUndefined();
   });
 });

@@ -5,6 +5,8 @@
      passby <stop>                                 -> "ok"
      proximity <lon> <lat> <fromLon> <fromLat>     -> "ok" or "refused"
      within <metres>                               -> "ok"
+     readywithin <metres>                          -> "ok"
+     ready                                         -> "1" or "0": whether "get ready" is due as of the latest fix
      fix <lon> <lat> <accuracy> <timestamp> <now> <speed|nan> <bearing|nan>
                                                    -> "state reason alert lastPassed next remaining highConfidence"
      silent <now>                                  -> as `fix`: the alert that goes out without another good fix, once its time has come
@@ -53,6 +55,14 @@ int main(void) {
             if (scanf("%lf", &metres) != 1 || !m) return 2;
             ride_matcher_warn_within(m, metres);
             puts("ok");
+        } else if (!strcmp(cmd, "readywithin")) {
+            double metres;
+            if (scanf("%lf", &metres) != 1 || !m) return 2;
+            ride_matcher_ready_within(m, metres);
+            puts("ok");
+        } else if (!strcmp(cmd, "ready")) {
+            if (!m) return 2;
+            puts(ride_matcher_ready(m) ? "1" : "0");
         } else if (!strcmp(cmd, "fix")) {
             double lon, lat, accuracy, timestamp, now, speed, bearing;
             if (scanf("%lf %lf %lf %lf %lf %lf %lf", &lon, &lat, &accuracy, &timestamp, &now, &speed, &bearing) != 7 || !m) return 2;

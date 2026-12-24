@@ -180,6 +180,17 @@ internal object RideReminderPolicy {
         return Text(title, body)
     }
 
+    /** The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before. */
+    fun readyText(zh: Boolean, destination: String) =
+        if (zh) Text("快到了：$destination", "約 1 分鐘後到站，請準備下車")
+        else Text("Almost there: $destination", "About 1 minute to your stop. Get ready.")
+
+    /** How it vibrates: one long pulse. */
+    val READY_VIBRATION = longArrayOf(0, 800)
+
+    /** How long its notification stays when neither the alert nor the ride's end takes it away. */
+    const val READY_NOTICE_MS = 5 * 60_000L
+
     /**
      * How the alert vibrates (off, on, off, ... in ms): three long pulses, 3 s in all. One short buzz, the phone's default, did not wake a
      * sleeping rider.

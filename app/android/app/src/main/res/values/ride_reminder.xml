@@ -1,4 +1,5 @@
 <resources>
     <string name="ride_tracking_channel">Ride tracking</string>
     <string name="ride_alert_channel">Stop alerts</string>
+    <string name="ride_ready_channel">Get ready alerts</string>
 </resources>

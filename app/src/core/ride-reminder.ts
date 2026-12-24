@@ -30,6 +30,8 @@ export interface RideRouteSnapshot {
   proximityOccurrence?: number;
   /** Location only: how far out, in metres, the alert may go (20 to 400; older apps ignore it and use at most 130). */
   alertWithinM?: number;
+  /** Location only: how far out, in metres, the early "Get ready" step may go. Absent where this ride gets none. */
+  getReadyWithinM?: number;
   prefixBounded?: true;
   routeId: string;
   direction: Direction;
@@ -166,6 +168,10 @@ interface RideCapabilities {
   backgroundTracking: boolean;
   stopSequence?: boolean;
   proximity?: boolean;
+  /** Every get-off alert is strong and repeats. Absent: one ordinary notification. */
+  repeatedAlert?: boolean;
+  /** A GPS alert can have an early "Get ready" step (`RideRouteSnapshot.getReadyWithinM`). Only with `repeatedAlert`. */
+  getReady?: boolean;
 }
 
 export interface RideReminderBridge {
@@ -407,6 +413,23 @@ export function buildProximityRideSnapshot(
     });
     return nearest;
   };
+  /**
+   * How far out these lines, which end at the stop, come nearer only for good: outside this distance they may turn away and come back.
+   * A bend that comes back by less than 40 m does not count.
+   */
+  const onlyApproach = (path: readonly RideCoordinate[] = []) => {
+    let clear = Infinity;
+    let farthest = 0;
+    const visit = (away: number) => {
+      if (away < farthest - 40 && farthest > 300) clear = Math.min(clear, away);
+      farthest = Math.max(farthest, away);
+    };
+    for (let i = path.length - 1; i >= 0; i--) {
+      visit(passing(path.slice(i, i + 2)));
+      visit(distance({ lon: path[i]![0], lat: path[i]![1] }));
+    }
+    return clear;
+  };
   /** The road as far as an earlier stop; none when the road does not have it. */
   const roadTo = (stop: number) => road?.coordinates.slice(0, (road.stops[stop]?.vertex ?? -1) + 1);
   // GPS alone cannot distinguish a second occurrence or a different platform at the same place.
@@ -427,11 +450,14 @@ export function buildProximityRideSnapshot(
   const before = stops.slice(0, occurrence).flatMap(({ location: l }) => (l ? [[l.lon, l.lat] as const] : []));
   // A stop before without a known place could be anywhere on the way: 130 m at most.
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
+  // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
+  const ready = previous ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(roadTo(occurrence)) - 30) : 0;
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
       mode: 'proximity',
       alertWithinM: Math.round(Math.min(400, Math.max(approach ? 20 : 60, nearest - 30))),
+      ...(ready >= 300 && { getReadyWithinM: Math.round(ready) }),
       proximityOccurrence: occurrence,
       routeId: detail.routeId,
       direction,

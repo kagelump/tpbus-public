@@ -62,6 +62,8 @@ internal object RideMatcher {
     external fun createProximity(lon: Double, lat: Double, fromLon: Double, fromLat: Double): Long
     /** How far out a location-only alert may go, in metres. */
     external fun warnWithin(handle: Long, metres: Double)
+    external fun readyWithin(handle: Long, metres: Double)
+    external fun ready(handle: Long): Boolean
     external fun destroy(handle: Long)
     external fun change(handle: Long, destination: Int, now: Double): Boolean
     external fun fix(handle: Long, lon: Double, lat: Double, accuracy: Double, at: Double, now: Double, speed: Double, heading: Double): DoubleArray
@@ -86,6 +88,8 @@ private const val OLD_TRACKING = "ride_reminder_tracking"
  */
 private const val ALERT = "ride_reminder_get_off"
 private const val OLD_ALERT = "ride_reminder_alert"
+/** The early "get ready" step of a GPS alert: a channel of its own, as it vibrates once. */
+private const val READY = "ride_reminder_get_ready"
 private const val EXTRA_SESSION = "org.hinoka.tpbus.RIDE_SESSION"
 private const val ACTION_STOP = "org.hinoka.tpbus.RIDE_STOP"
 private const val ACTION_WATCH = "org.hinoka.tpbus.RIDE_WATCH"
@@ -93,6 +97,7 @@ private const val ACTION_SEEN = "org.hinoka.tpbus.RIDE_SEEN"
 private const val ACTION_OPEN = "org.hinoka.tpbus.RIDE_OPEN"
 private const val FOREGROUND_ID = 1421
 private const val ALERT_ID = 1422
+private const val READY_ID = 1423
 /** The journey's brown (the iOS card's and the journey bar's): the stop line and its stops. The get-off stop is the end icon. */
 private const val RIDE_COLOR = 0xFF9E5426.toInt()
 /** Inside the bus and the get-off ring (the iOS card's light fill). */
@@ -182,7 +187,11 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
             val handle = if (proximity) {
                 if (route.exactInt("proximityOccurrence") != destination || config.has("boardingOccurrence") || points.length() > 2) return null
                 RideMatcher.createProximity(coordinates[0], coordinates[1], coordinates.getOrElse(2) { Double.NaN }, coordinates.getOrElse(3) { Double.NaN })
-                    .also { if (it != 0L) RideMatcher.warnWithin(it, route.optDouble("alertWithinM")) }
+                    .also {
+                        if (it == 0L) return@also
+                        RideMatcher.warnWithin(it, route.optDouble("alertWithinM"))
+                        RideMatcher.readyWithin(it, route.optDouble("getReadyWithinM"))
+                    }
             } else {
                 val vertices = IntArray(stops.length())
                 val metres = DoubleArray(stops.length())
@@ -305,12 +314,16 @@ private object RideRuntime {
         ride.trace = null
         clearProgress(ride)
         ride.free()
+        clearReady(ride)
         persist(ride)
         endWatch()
         service?.endTracking()
         listener?.invoke(ride.status)
         if (RideReminderPolicy.announcesEnd(state, why, announce, inForeground())) announceEnd(ride, state == "missed")
     }
+
+    /** "Get ready" is over: the alert has come, or the ride has ended. */
+    fun clearReady(ride: Ride) { runCatching { notificationManager(app).cancel(ride.id, READY_ID) } }
 
     internal fun inForeground(): Boolean {
         val info = ActivityManager.RunningAppProcessInfo()
@@ -378,18 +391,23 @@ private fun ensureChannels(context: Context) {
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         ))
-        fun alerts(sound: Boolean) = manager.createNotificationChannel(NotificationChannel(
-            ALERT, context.getString(R.string.ride_alert_channel), chosen?.importance ?: NotificationManager.IMPORTANCE_HIGH,
+        fun alerts(id: String, name: Int, vibration: LongArray, sound: Boolean) = manager.createNotificationChannel(NotificationChannel(
+            id, context.getString(name), chosen?.importance ?: NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            vibrationPattern = RideReminderPolicy.ALERT_VIBRATION // also turns vibration on
+            vibrationPattern = vibration // also turns vibration on
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             if (chosen != null) {
                 enableVibration(chosen.shouldVibrate())
                 if (sound) setSound(chosen.sound, chosen.audioAttributes)
             }
         })
-        // Newer Android refuses a sound file this app may not read, such as one of the rider's own: then the phone's usual sound.
-        runCatching { alerts(sound = true) }.onFailure { alerts(sound = false) }
+        for ((id, name, vibration) in listOf(
+            Triple(ALERT, R.string.ride_alert_channel, RideReminderPolicy.ALERT_VIBRATION),
+            Triple(READY, R.string.ride_ready_channel, RideReminderPolicy.READY_VIBRATION),
+        )) {
+            // Newer Android refuses a sound file this app may not read, such as one of the rider's own: then the phone's usual sound.
+            runCatching { alerts(id, name, vibration, sound = true) }.onFailure { alerts(id, name, vibration, sound = false) }
+        }
         manager.deleteNotificationChannel(OLD_ALERT)
     }
 }
@@ -454,7 +472,7 @@ class RideReminderPlugin : Plugin() {
 
     @PluginMethod
     fun getCapabilities(call: PluginCall) = call.resolve(JSObject().put("version", 1).put("backgroundTracking", true)
-        .put("stopSequence", true).put("proximity", true).put("repeatedAlert", true))
+        .put("stopSequence", true).put("proximity", true).put("repeatedAlert", true).put("getReady", true))
 
     @PluginMethod
     fun getStatus(call: PluginCall) = ui {
@@ -730,7 +748,10 @@ class RideReminderService : Service() {
         }
         previous?.free()
         // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
-        RideRuntime.current?.let { runCatching { notificationManager(this).cancel(it.id, ALERT_ID) } }
+        RideRuntime.current?.let {
+            runCatching { notificationManager(this).cancel(it.id, ALERT_ID) }
+            RideRuntime.clearReady(it)
+        }
         RideRuntime.current = candidate
         owner = candidate.id
         candidate.startedAt = nowMs()
@@ -1028,9 +1049,25 @@ class RideReminderService : Service() {
             RideRuntime.terminal(ride, "failed", "permission-location")
             return
         }
+        val ready = RideMatcher.ready(ride.handle) && !ride.status.optBoolean("getReady")
+        if (ready) ride.status.put("getReady", true) // saved below or not, it is given once: no ride goes on in a new process
         RideRuntime.publish(ride, old)
         showProgress()
         armSilentAlert(ride)
+        if (ready) getReady(ride)
+    }
+
+    /** The early step of a GPS alert, about a minute out: once, and gone when the alert comes or the ride ends. */
+    private fun getReady(ride: Ride) {
+        val (title, body) = RideReminderPolicy.readyText(ride.zh, ride.status.optString("destinationName"))
+        val n = NotificationCompat.Builder(this, READY).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+            .setContentTitle(title).setContentText(body).setSubText(ride.route.optString("routeName"))
+            .setContentIntent(tap(ride)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND).setVibrate(RideReminderPolicy.READY_VIBRATION) // before Android 8
+            .setTimeoutAfter(RideReminderPolicy.READY_NOTICE_MS).build()
+        val sent = runCatching { notificationManager(this).notify(ride.id, READY_ID, n) }.isSuccess
+        ride.trace?.write(JSONObject().put("k", "ready").put("at", nowMs()).put("posted", sent))
     }
 
     /**

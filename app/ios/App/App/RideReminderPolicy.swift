@@ -241,6 +241,9 @@ enum RideReminderPolicy {
         [alertPrefix + session] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).\($0 + 2)" }
     }
 
+    /// The identifier of the notification that gives a GPS alert's early "get ready" step.
+    static func readyId(session: String) -> String { "\(alertPrefix)\(session).ready" }
+
     /// The session one of those identifiers belongs to, or nil for a notification that is not the ride's.
     static func session(ofNotification id: String) -> String? {
         guard id.hasPrefix(alertPrefix) else { return nil }
@@ -256,6 +259,12 @@ enum RideReminderPolicy {
     struct Text: Equatable {
         var title: String
         var body: String
+    }
+
+    /// The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.
+    static func readyText(chinese zh: Bool, destination: String) -> Text {
+        zh ? .init(title: "快到了：\(destination)", body: "約 1 分鐘後到站，請準備下車")
+            : .init(title: "Almost there: \(destination)", body: "About 1 minute to your stop. Get ready.")
     }
 
     static func alertText(_ kind: AlertKind, proximity: Bool, chinese zh: Bool, destination: String) -> Text {
