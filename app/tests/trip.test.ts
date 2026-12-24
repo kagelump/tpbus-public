@@ -365,6 +365,15 @@ describe('trip stages', () => {
       expect([maybePast(stray, t), maybePast(stray, t + 21_000)]).toEqual([true, false]);
       expect(maybePast(tripFix(stray, fix(1000, t + 5000, 50), NET), t + 5000)).toBe(false);
     });
+    it('a bus that came by the stop before the end of the ride, then a long light: still on it', () => {
+      const drivenBy = { ...go(riding(), 0, 8, 75).at(-1)!, atPole: true, atGetOff: true };
+      expect(go(drivenBy, 600, 0, 120, { noise: 1 }).at(-1)!.stage).toBe('ride');
+    });
+    it('a light just past the stop: not off for a minute', () => {
+      const at70 = go(go(toStop(), 1500, 0, 5).at(-1)!, 1500, 8, 9).at(-1)!;
+      expect(go(at70, 1572, 0, 70).at(-1)!.stage).toBe('getOff');
+      expect(go(at70, 1572, 0, 110).at(-1)!.stage).toBe('finalWalk');
+    });
     it('another bus than the one it was judged by: judged anew', () => {
       const sure = go(toStop(), 1488, 8, 40).at(-1)!;
       expect(sure.past?.sure).toBe(true);

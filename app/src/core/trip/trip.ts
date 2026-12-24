@@ -657,7 +657,11 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         const m = distM(slow.from.lat, slow.from.lon, f.lat, f.lon);
         const onFoot = b.kind === 'rail' || !!slow.walked;
         const stood = b.kind === 'rail' ? span : f.at - slow.stood!.at;
-        const there = !!n.past && whereTheyGo(n, f);
+        const there = whereTheyGo(n, f);
+        // Farther from the pole, a rider who stands may still be on the bus, at a light: for longer. Far off, it may have come by the stop
+        // before the ride's end.
+        const standing = b.kind === 'rail' || there || near(f, b.to, TRIP.offWalkedM) ? TRIP.offSlowMs : TRIP.strayMs;
+        const byStop = b.kind === 'rail' || (!n.past && near(f, b.to, PAST.beyondM));
         const strode = slow.stride && f.at - slow.stride.at;
         const steady =
           b.kind === 'rail' ||
@@ -667,8 +671,8 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         // Off the bus at the stop: slow for a while, having been where the bus stops or having walked on (a bus held at a light
         // short of the stop is neither, nor one past it). Or off somewhere else: walking for longer, well away from where it slowed.
         const off =
-          (n.atPole && stood >= TRIP.offSlowMs && (!n.past || there)) ||
-          (there && stood >= TRIP.strayMs) ||
+          (n.atPole && stood >= standing && (byStop || there)) ||
+          (!!n.past && there && stood >= TRIP.strayMs) ||
           (m >= TRIP.offWalkedM && onFoot);
         if ((n.atGetOff || n.past) && span >= TRIP.offSlowMs && off) return alight(n, f);
         if (span >= TRIP.strayMs && m >= TRIP.strayM && steady) return alight(n, f);
