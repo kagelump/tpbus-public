@@ -46,7 +46,7 @@ import { WalkNow } from '../../core/trip/walk-now';
 import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { PlanDestination } from '../plan/model';
-import { SAME_BUS_MS, tripView, type TripView } from './model';
+import { SAME_BUS_MS, tripView, type TripAlertView, type TripView } from './model';
 
 /** An armed start: where the plan starts, when it leaves (null: now). */
 export interface ArmOptions {
@@ -124,8 +124,14 @@ export class TripController {
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
   private planned: Itinerary | null = null;
   private walkNow = new WalkNow();
+  /** The get-off alert the trip sets for its rides (features/trip/alert), when wired. */
+  alert?: { view(s: TripState, lang: Lang): TripAlertView | null; follow(s: TripState): TripState };
 
   constructor(private readonly d: TripControllerDeps) {}
+
+  get lang(): Lang {
+    return this.d.lang();
+  }
 
   get active(): boolean {
     return this.state !== null;
@@ -250,8 +256,14 @@ export class TripController {
     if (this.feeds().join() !== before) this.d.feedsChanged?.();
   }
 
-  private set(next: TripState): void {
+  /** The alert's words or its place on the route changed. */
+  alertChanged(): void {
+    if (this.state) this.set(this.state);
+  }
+
+  private set(to: TripState): void {
     const prev = this.state;
+    const next = this.alert?.follow(to) ?? to;
     this.state = next;
     if (prev?.stage !== next.stage && next.stage === 'arrived') {
       this.cancelClose = this.d.after(ARRIVED_CLOSE_MS, () => {
@@ -318,6 +330,7 @@ export class TripController {
             notServed: (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
+            alert: this.alert?.view(s!, lang) ?? null,
           })
         : null,
     );

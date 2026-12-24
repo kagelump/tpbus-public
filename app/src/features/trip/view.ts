@@ -8,7 +8,16 @@ import { tierMark } from '../../ui/icons';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { planStepsHtml, type PlanSheetUi } from '../plan/view';
-import { tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
+import {
+  tripMessage,
+  type Badge,
+  type RowView,
+  type StripDot,
+  type TrainView,
+  type TripAlertView,
+  type TripNow,
+  type TripView,
+} from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
 const badge = (b: Badge, big = false) =>
@@ -66,7 +75,16 @@ function stripHtml(dots: readonly StripDot[], lang: Lang, colour?: string): stri
 const againHtml = (lang: Lang) =>
   `<button type="button" class="tp-now tp-again" data-act="again">${esc(tr(lang, '重新規劃', 'Plan again'))}</button>`;
 
-function nowHtml(n: TripNow, lang: Lang): string {
+const BELL = '<span class="tp-bell" aria-hidden="true">🔔</span>';
+/** Whether an alert will come for this ride: the bell only when one is set. */
+const alertHtml = (a: TripAlertView | null | undefined, lang: Lang) =>
+  a?.text
+    ? `<p class="tp-alert${a.on ? ' is-on' : ''}">${a.on ? BELL : ''}<span>${esc(a.text)}</span>${
+        a.action ? `<button type="button" class="tp-now" data-act="alert">${esc(tr(lang, '開啟', 'Turn on'))}</button>` : ''
+      }</p>`
+    : '';
+
+function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
   switch (n.kind) {
     case 'armed': {
       // Trip detail: the status line in place of the instruction (location off: it turns location on), "Start now" for a rider whose
@@ -89,7 +107,7 @@ function nowHtml(n: TripNow, lang: Lang): string {
       }`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}`;
+      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -118,7 +136,7 @@ function nowHtml(n: TripNow, lang: Lang): string {
             ? `<p class="tp-count"><b class="tp-big">${esc(n.stops)}</b><span class="tp-every">${esc(n.minutes)}</span></p>`
             : `<b class="tp-big">${esc(n.stops)}</b>`
           : '';
-      return `${top}${main}<p class="tp-getoff"><span class="tp-bell" aria-hidden="true">🔔</span>${esc(n.getOff)}${exitRing(n.exit)}</p>${stripHtml(
+      return `${top}${main}<p class="tp-getoff">${alert?.on && !alert.text ? BELL : PIN}${esc(n.getOff)}${exitRing(n.exit)}</p>${alertHtml(alert, lang)}${stripHtml(
         n.strip,
         lang,
         n.train?.strip,
@@ -163,7 +181,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 /** The sheet's "now", and the trip's steps below it before the first ride. */
 export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string {
   // Only "now" is announced: the timeline below it is reading matter.
-  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang)}${
+  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang, v.alert)}${
     v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
@@ -185,7 +203,7 @@ export function tripAwayHtml(v: TripView, lang: Lang): string {
         `回到行程：${v.place}，${v.arrive.replace('~', '約 ')} 到`,
         `Back to trip: ${v.place}, arriving ${v.arrive.replace('~', 'about ')}`,
       );
-  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label)}"><span class="tp-flag" aria-hidden="true">${v.now.kind === 'getOff' ? '🔔' : '⚑'}</span>${
+  return `<button type="button" class="tp-dest${msg && v.now.kind !== 'arrived' ? ' is-warn' : ''}" aria-label="${esc(label)}"><span class="tp-flag" aria-hidden="true">${v.alert?.on ? '🔔' : '⚑'}</span>${
     msg ? `<span class="tp-msg">${esc(msg)}</span>` : `<b>${esc(v.place)}</b><span class="tp-eta">${esc(v.arrive)}</span>`
   }<span class="tp-go" aria-hidden="true">›</span></button>`;
 }
@@ -203,7 +221,7 @@ export class TripSheetView {
     private readonly sheet: HTMLElement,
     private readonly pill: HTMLElement,
     /** `location(denied)`: ask for location, or (not allowed) open the system settings. */
-    a: { end(): void; startNow?(): void; location?(denied: boolean): void },
+    a: { end(): void; startNow?(): void; location?(denied: boolean): void; alert?(): void },
     private readonly ui?: { maps(): PlanSheetUi['maps']; now(): number },
   ) {
     this.status = pill.ownerDocument.createElement('div');
@@ -218,6 +236,7 @@ export class TripSheetView {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       if (act === 'again') this.again();
       else if (act === 'now') a.startNow?.();
+      else if (act === 'alert') a.alert?.();
       else if (act === 'locate' || act === 'settings') a.location?.(act === 'settings');
     });
   }

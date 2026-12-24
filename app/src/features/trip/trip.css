@@ -310,6 +310,24 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   margin-right: 6px;
   font-size: 15px;
 }
+#trip-sheet .tp-alert {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.35;
+  color: #5b6670;
+}
+#trip-sheet .tp-alert.is-on {
+  color: #146d50;
+}
+#trip-sheet .tp-alert .tp-bell {
+  margin-right: 0;
+}
+#trip-sheet .tp-alert > span:not(.tp-bell) {
+  min-width: 0;
+}
 #trip-sheet .tp-strip {
   list-style: none;
   margin: 4px 0 0;

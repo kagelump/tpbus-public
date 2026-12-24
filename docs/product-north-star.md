@@ -75,7 +75,7 @@ These product flows are being workshopped separately and should not be frozen as
 
 1. **Zero-state launch and boarding-side disambiguation:** Replace "auto-open nearest favorite" and GPS `userview` auto-facing with a **zero-state bottom sheet of top stop candidates** (nearby stops, starred prioritized) plus clear cues so riders pick their intended boarding side without relying on precise urban GPS. v0.1 is shipped (carousel at peek, nearby list at mid, 附近 | 收藏 | 最近 at full; search stays in the top bar).
 2. **Stop Detail map presentation:** Compare fixed map, zoom/rotate only, pan/zoom/rotate, and inheriting the normal map view with clean framing (no special-cased 3D stop view).
-3. **End-to-end Active Journey (`Start` → `Stop`) CUJ:** Unify stop/route selection, Smart Follow, rider-GPS fallback, get-off alerts and Live Activity ([ride-reminder-design.md](../app/docs/ride-reminder-design.md)) into one cohesive journey flow.
+3. **End-to-end Active Journey (`Start` → `Stop`) CUJ:** Unify stop/route selection, Smart Follow, rider-GPS fallback, get-off alerts and Live Activity ([ride-reminder-design.md](../app/docs/ride-reminder-design.md)) into one cohesive journey flow. **Designed 2026-12-24** as one trip from search to getting off; its first build has a started trip set the get-off alert for its bus rides by itself ([ride-reminder-design.md](../app/docs/ride-reminder-design.md)). Alerts on the MRT, for a later bus set from a locked phone, and a reminder when it is time to leave need a store version and stay open.
 
 ## Superseded directions and complexity slated for removal
 

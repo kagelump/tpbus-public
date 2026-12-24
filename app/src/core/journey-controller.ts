@@ -116,6 +116,8 @@ export interface JourneyState {
   dismissed?: string;
   /** After the alert, the rider was clearly past or away from the get-off stop (core/ride-left): the bar says so once, until this time. */
   leftUntil?: number;
+  /** The session a trip set (features/trip/alert): the trip's screen and pill show it, the journey bar does not. */
+  owned?: string;
   /** The route view the rider is looking at, if any. */
   view: RouteKey | null;
   /** The stop whose bell is starting (the preflight, then the native start). */
@@ -135,6 +137,9 @@ export type JourneyEvent =
   /** The preflight answered (`plan`) or threw. */
   | { type: 'planned'; key: string; occurrence: number; plan: StopPlan }
   | { type: 'planFailed'; key: string; occurrence: number }
+  /** A trip sets the alert for its ride, whatever route view is open; a refusal is its promise's answer (`{ reason }`), no stop's problem. */
+  | { type: 'tripStart'; plan: StopPlan; route: RideRouteSnapshot }
+  | { type: 'own'; sessionId?: string }
   /** The rider confirmed the draft under the stop. */
   | { type: 'confirm' }
   /** The rider picked a service in the problem's selection. */
@@ -163,7 +168,7 @@ export type JourneyEffect =
   /** Run the preflight of `occurrence` on the current view (`fresh`: not from the cache). */
   | { type: 'plan'; key: string; occurrence: number; fresh: boolean }
   /** Start (or replace) the native session for `route`; `index` overrides the destination's snapshot index (a chosen service window). */
-  | { type: 'reminder.start'; key: string; plan: StopPlan; route: RideRouteSnapshot; index?: number }
+  | { type: 'reminder.start'; key: string; plan: StopPlan; route: RideRouteSnapshot; index?: number; own?: true }
   | { type: 'reminder.update'; index: number }
   | { type: 'reminder.stop'; sessionId: string }
   | { type: 'reminder.undo' }
@@ -396,6 +401,11 @@ export function reduceJourney(s: JourneyState, e: JourneyEvent, now: number): { 
         starting: s.starting === e.key ? undefined : s.starting,
         problem: { key: e.key, occurrence: e.occurrence, reason: 'start-failed' },
       });
+    case 'tripStart':
+      if (s.busy) return done(s);
+      return done({ ...s, busy: true }, [{ type: 'reminder.start', key: e.plan.key, plan: e.plan, route: e.route, own: true }]);
+    case 'own':
+      return done({ ...s, owned: e.sessionId });
     case 'confirm': {
       const problem = s.problem;
       if (!problem?.plan || !problem.draft || s.busy) return done(s);

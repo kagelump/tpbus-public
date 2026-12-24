@@ -208,6 +208,7 @@ export class JourneyRuntime {
       case 'reminder.start': {
         const { plan, route, index, key } = effect;
         let result: RideOperationResult | undefined;
+        const owned = this.store.get().owned;
         try {
           const previous = this.session.status && reminderActive(this.session.status) ? this.session.status : undefined;
           const config = reminderSessionConfig({
@@ -227,10 +228,17 @@ export class JourneyRuntime {
           });
           this.prepared = undefined;
           this.d.telemetry?.replacing(previous?.sessionId);
+          if (effect.own) void this.dispatch({ type: 'own', sessionId: config.sessionId }); // before its first status draws a bar
           result = await this.session.start(config); // a refusal is counted there
         } catch {
           result = { reason: 'start-failed' };
           this.d.telemetry?.startFailed(result.reason);
+        }
+        // A refusal is the trip's to say, not a route list's.
+        if (effect.own && !(result && 'status' in result)) {
+          void this.dispatch({ type: 'own', sessionId: owned });
+          void this.dispatch({ type: 'operated' });
+          return result ?? { reason: 'start-failed' };
         }
         return this.dispatch({
           type: 'started',

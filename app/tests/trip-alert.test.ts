@@ -1,0 +1,315 @@
+// features/trip/alert: a started trip sets the real get-off alert, on the real journey runtime over the simulated native one.
+import { describe, expect, it } from 'vitest';
+import { encodePattern } from '../src/core/geometry/roadshapes';
+import { buildTransitNetwork } from '../src/core/planner/network';
+import type { Itinerary, Leg, RideLeg } from '../src/core/planner/router';
+import { buildRouteDetail } from '../src/core/route-detail';
+import type { RideReason, RideServiceResult } from '../src/core/ride-reminder';
+import type { TripFix } from '../src/core/trip/trip';
+import type { ArrivalsResult, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import { MOVE_MS, RETRY_MS, TripAlert } from '../src/features/trip/alert';
+import { TripController } from '../src/features/trip/controller';
+import { tripAwayHtml, tripSheetHtml } from '../src/features/trip/view';
+import { JourneyRuntime } from '../src/services/journey';
+import { flushMicrotasks, MemorySyncKv, SimulatedRideReminder, VirtualClock } from '../src/sim';
+
+const LAT = 25,
+  LON = 121.5,
+  GAP = 400;
+const at = (x: number, y = 0) => ({ lat: LAT + y / 111_195, lon: LON + x / (111_195 * Math.cos((LAT * Math.PI) / 180)) });
+const IDS = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5'].map(s => `tpe:${s}`);
+const locations: Record<string, StopLocation> = {};
+IDS.forEach((id, i) => (locations[id] = { id, name: id.slice(4), address: '', bearing: '', ...at(i * GAP) }));
+const visits = (routeId: string): RouteVisit[] =>
+  IDS.map((locationId, i) => ({ routeId, direction: 0, stopId: `${routeId}:${i}`, seq: i + 1, locationId, name: locationId.slice(4) }));
+const routes = Object.fromEntries(
+  ['tpe:A', 'tpe:B'].map(id => [id, { id, name: id.slice(4), departure: '', destination: '', operator: '' }]),
+);
+const INDEX = {
+  version: 1,
+  builtAt: 0,
+  sourceUpdatedAt: '',
+  locations,
+  routes,
+  sequences: { 'tpe:A:0': visits('tpe:A'), 'tpe:B:0': visits('tpe:B') },
+  visitsByLocation: Object.fromEntries(IDS.map((id, i) => [id, [visits('tpe:A')[i]!, visits('tpe:B')[i]!]])),
+  stats: { visits: 0, droppedVisits: 0, syntheticLocations: 0 },
+} as unknown as StaticIndex;
+const NET = buildTransitNetwork(INDEX);
+const line = IDS.map((_, i) => [at(i * GAP).lon, LAT] as [number, number]);
+const road = encodePattern(line, [0, 1, 2, 3, 4, 5], IDS, [5, 5]);
+
+async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean; web?: boolean; road?: boolean } = {}) {
+  const clock = new VirtualClock();
+  const sim = new SimulatedRideReminder(() => clock.now());
+  let fix: TripFix | null = null;
+  const fixFns: ((f: TripFix) => void)[] = [];
+  let ids = 0;
+  const opened: string[] = [];
+  const journey = new JourneyRuntime({
+    bridge: sim,
+    clock,
+    scheduler: clock,
+    kv: new MemorySyncKv(),
+    language: () => 'en',
+    riderFix: () => fix && { lat: fix.lat, lon: fix.lon, at: fix.at, accuracy: fix.accuracy },
+    cityShapes: async () => (o.road === false ? null : ({ patterns: { 'tpe:A:0': road, 'tpe:B:0': road } } as never)),
+    serviceOrders: async (): Promise<RideServiceResult> => ({ reason: 'service-unavailable' }),
+    newId: () => `s${++ids}`,
+    open: id => void opened.push(id),
+  });
+  await journey.session.connect();
+  if (o.refuse) sim.refuseStart(o.refuse);
+  const c = new TripController({
+    index: () => INDEX,
+    network: () => NET,
+    lang: () => 'en',
+    now: () => clock.now(),
+    arrivals: () => Promise.reject(new Error('offline')) as Promise<ArrivalsResult>,
+    fix: () => fix,
+    onFix: fn => {
+      fixFns.push(fn);
+      return () => fixFns.splice(fixFns.indexOf(fn), 1);
+    },
+    after: (ms, fn) => clock.after(ms, fn),
+  });
+  let visible = !o.hidden;
+  const alert = new TripAlert({
+    journey: () => (o.web ? undefined : journey),
+    trip: () => c.trip,
+    network: () => NET,
+    detail: id => buildRouteDetail(INDEX, id, 'en'),
+    visible: () => visible,
+    now: () => clock.now(),
+    changed: () => c.alertChanged(),
+  });
+  c.alert = alert;
+  c.view.subscribe(() => alert.sync());
+  const now = clock.now();
+  const end = (i: number) => ({ ...at(i * GAP), locationId: IDS[i]! });
+  const times = { departAt: now, arriveAt: now + 600_000 };
+  const ride = {
+    ...times,
+    ...(o.rail
+      ? { kind: 'rail', line: 'R', colour: '#e3002c', toward: { zh: '淡水', en: 'Tamsui' }, path: [] }
+      : { kind: 'bus', direction: 0 }),
+    routeId: 'tpe:A',
+    direction: 0,
+    boarding: 1,
+    alighting: 4,
+    from: end(1),
+    to: end(4),
+    readyAt: now,
+    wait: 'headway',
+  } as unknown as RideLeg;
+  const it = { ...times, legs: [ride, { kind: 'walk', ...times, from: at(4 * GAP), to: at(4 * GAP, 900), straightM: 900 }] as Leg[] };
+  /** The rider at `x` metres along the road, seen by the trip and by the phone's own tracking alike. */
+  const move = async (x: number, sec = 3, y = 0) => {
+    clock.advance(sec * 1000);
+    fix = { ...at(x, y), at: clock.now(), accuracy: 8 };
+    sim.locate({ ...at(x, y), timestampMs: clock.now(), speedMps: 8 });
+    for (const f of fixFns.slice()) f(fix);
+    await flushMicrotasks();
+  };
+  const start = async () => {
+    c.start({ name: 'Place', ...at(4 * GAP, 900) }, it as unknown as Itinerary);
+    await flushMicrotasks();
+  };
+  const show = (v: boolean) => {
+    visible = v;
+    if (v) alert.resumed();
+    return flushMicrotasks();
+  };
+  return { c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
+}
+type T = Awaited<ReturnType<typeof setup>>;
+const text = (t: T) => t.c.view.get()?.alert;
+
+describe('a trip’s get-off alert', () => {
+  it('is set at the boarding stop, not before, from where the rider stands', async () => {
+    const t = await setup();
+    await t.move(0);
+    await t.start();
+    expect(t.c.trip!.stage).toBe('walk');
+    expect(t.sim.starts).toHaveLength(0);
+    await t.move(GAP - 5, 200);
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(t.sim.starts).toHaveLength(1);
+    expect(t.sim.starts[0]).toMatchObject({ destinationOccurrence: 4, boardingOccurrence: 1, route: { routeId: 'tpe:A' } });
+    expect(t.journey.state.get().owned).toBe('s1');
+    expect(text(t)).toEqual({ on: true, text: 'We’ll alert you before your stop' });
+    const v = t.c.view.get()!;
+    expect(tripSheetHtml(v, 'en')).toContain('tp-bell');
+    expect(tripAwayHtml(v, 'en')).toContain('🔔');
+    // Waiting there, a little up the road: still waiting.
+    for (let i = 0; i < 5; i++) await t.move(GAP + 25 + i);
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(t.sim.starts).toHaveLength(1);
+  });
+
+  it('gives the trip its count and "on board", then its alert; off the bus it is over, with no Undo', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 120; x += 24) await t.move(x);
+    expect(t.c.trip).toMatchObject({ stage: 'ride', onBus: { routeId: 'tpe:A', alighting: 4 }, reached: 1 });
+    for (let x = GAP + 144; x <= 2 * GAP + 72; x += 24) await t.move(x);
+    expect(t.state()!.remainingStops).toBe(2);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'ride', stops: '2 stops' });
+    for (let x = 2 * GAP + 96; x < 4 * GAP; x += 24) await t.move(x);
+    expect(t.state()!.state).toBe('alerted');
+    expect(t.c.view.get()).toMatchObject({ now: { kind: 'getOff' }, alert: { on: true, text: '' } });
+    for (let i = 0; i < 25; i++) await t.move(4 * GAP, 3, i * 3);
+    expect(t.c.trip!.stage).toBe('finalWalk');
+    expect(t.c.view.get()!.alert).toBeUndefined();
+    expect(t.journey.state.get()).toMatchObject({ dismissed: 's1', stage: 'idle' });
+    expect(t.journey.session.undo).toBeUndefined();
+  });
+
+  it('ends with the trip', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    t.c.end();
+    await flushMicrotasks();
+    expect(t.state()!.state).toBe('cancelled');
+    expect(t.journey.session.undo).toBeUndefined();
+    expect(t.journey.state.get()).toMatchObject({ owned: undefined, dismissed: 's1' });
+  });
+
+  it('ended while it starts, leaves none behind', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    const started = t.start();
+    t.c.end();
+    await started;
+    await flushMicrotasks();
+    expect(['cancelled', undefined]).toContain(t.state()?.state);
+    expect(t.journey.state.get().owned).toBeUndefined();
+  });
+
+  it('is not asked of a phone that is locked; it is set once the app shows', async () => {
+    const t = await setup({ hidden: true });
+    await t.move(GAP);
+    await t.start();
+    expect(t.sim.starts).toHaveLength(0);
+    expect(text(t)).toBeUndefined();
+    await t.show(true);
+    expect(t.sim.starts).toHaveLength(1);
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('refused, says so without a bell, asks once, and tries again after Settings', async () => {
+    const t = await setup({ refuse: 'permission-notification' });
+    await t.move(GAP);
+    await t.start();
+    expect(text(t)).toEqual({ on: false, text: 'Notifications are off, so no alert', action: true });
+    const v = t.c.view.get()!;
+    expect(tripSheetHtml(v, 'en')).toContain('data-act="alert"');
+    expect(tripSheetHtml(v, 'en') + tripAwayHtml(v, 'en')).not.toContain('🔔');
+    expect(t.journey.state.get()).toMatchObject({ problem: null, busy: false, owned: undefined });
+    await t.move(GAP, 60);
+    await t.show(false);
+    await t.show(true);
+    expect(t.sim.starts).toHaveLength(1);
+    t.alert.turnOn(); // the simulated Settings gives the permission
+    await t.show(false);
+    await t.show(true);
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('names the location when that is what is refused', async () => {
+    const t = await setup({ refuse: 'permission-precise' });
+    await t.move(GAP);
+    await t.start();
+    expect(text(t)?.text).toBe('Precise location is off, so no alert');
+  });
+
+  it('closed from the notification leaves the trip running, and can be turned on again', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    await t.sim.stop({ sessionId: 's1' });
+    await flushMicrotasks();
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(text(t)).toEqual({ on: false, text: 'Alert turned off', action: true });
+    await t.move(GAP, 90);
+    expect(t.sim.starts).toHaveLength(1);
+    t.alert.turnOn();
+    await flushMicrotasks();
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('gives way to an alert the rider sets on a route page, and does not end that one with the trip', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    t.journey.view({ detail: buildRouteDetail(INDEX, 'tpe:B', 'en')!, direction: 0, context: null });
+    await t.journey.bell(3);
+    await flushMicrotasks();
+    expect(text(t)?.text).toBe('Alert turned off');
+    t.c.end();
+    await flushMicrotasks();
+    expect(t.state()).toMatchObject({ sessionId: 's2', state: 'acquiring' });
+    expect(t.journey.state.get().owned).toBeUndefined();
+  });
+
+  it('follows the trip to another bus of the same ride, not at every change while waiting', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    t.c.trip!.itinerary.legs[0] = { ...(t.c.trip!.itinerary.legs[0] as RideLeg), routeId: 'tpe:B' };
+    await t.move(GAP, 5);
+    expect(t.sim.starts).toHaveLength(1);
+    await t.move(GAP, MOVE_MS / 1000);
+    expect(t.sim.starts.at(-1)).toMatchObject({ route: { routeId: 'tpe:B' }, replaceSessionId: 's1' });
+    expect(t.journey.state.get().owned).toBe('s2');
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('says that a lost alert stopped, and keeps the phone’s own notice', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    t.sim['end'](t.sim['session']!, 'failed', 'location-stale');
+    await flushMicrotasks();
+    expect(text(t)).toEqual({ on: false, text: 'The alert stopped. Watch the stop names.' });
+    expect(t.journey.state.get().owned).toBe('s1'); // no journey bar for it
+    expect(t.sim.cleared).toEqual([]);
+  });
+
+  it('says that a bus can have none', async () => {
+    const t = await setup({ road: false }); // no road, and this phone follows no stop order and has no GPS alert
+    await t.move(GAP);
+    await t.start();
+    expect(text(t)).toEqual({ on: false, text: 'No alert on this bus. Watch the stop names.' });
+    await t.move(GAP, RETRY_MS / 1000);
+    expect(t.sim.starts).toHaveLength(0);
+  });
+
+  it('sets none on the MRT, or in a browser, and says so', async () => {
+    const rail = await setup({ rail: true });
+    await rail.move(GAP);
+    await rail.start();
+    expect(text(rail)).toEqual({ on: false, text: 'No alert on the MRT. Watch the station names.' });
+    expect(rail.sim.starts).toHaveLength(0);
+    const web = await setup({ web: true });
+    await web.move(GAP);
+    await web.start();
+    expect(text(web)).toEqual({ on: false, text: 'Notifications are off, so no alert' });
+  });
+
+  it('is kept while a crawling bus looks like a walk far from the stop', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    expect(t.c.trip!.stage).toBe('finalWalk');
+    expect(['tracking', 'uncertain', 'approaching']).toContain(t.state()!.state);
+    expect(t.journey.state.get().owned).toBe('s1');
+    t.c.end();
+    await flushMicrotasks();
+    expect(t.state()!.state).toBe('cancelled');
+  });
+});

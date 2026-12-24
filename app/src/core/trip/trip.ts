@@ -377,7 +377,7 @@ function legAfterGap(net: TransitNetwork | null, bus: OnBus, reached: number | n
 /** Counts the positions strictly between two that are no stop: points the bus only drives past (core/pass-by). */
 type NoStops = (routeId: Id, direction: Direction, after: number, before: number) => number;
 /** `NoStops` from the network, where such a position has no stop (-1). */
-const noStopsIn =
+export const noStopsIn =
   (net: TransitNetwork | null): NoStops =>
   (routeId, direction, after, before) => {
     const p = net ? patternOf(net, routeId, direction) : null;

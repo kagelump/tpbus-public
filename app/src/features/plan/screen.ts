@@ -60,9 +60,12 @@ export class PlanScreen {
 
   constructor(private readonly d: PlanScreenDeps) {
     d.tripView.again = () => this.planFromHere();
-    d.tripView.open = () => {
-      if (d.trip.active && this.started?.frame) d.openTrip(this.started.frame);
-    };
+    d.tripView.open = () => this.openTrip();
+  }
+
+  /** Back to the running trip (its pill, a tap on its alert's notification). */
+  openTrip(): void {
+    if (this.d.trip.active && !this.showsTrip && this.started?.frame) this.d.openTrip(this.started.frame);
   }
 
   /** The sheet follows the started trip (not a plan). */

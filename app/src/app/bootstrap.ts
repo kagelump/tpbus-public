@@ -2093,7 +2093,13 @@ export function bootstrap(env: AppEnv): void {
     return hereFrom(userFix(), Date.now(), { supported: locationSupported(), watching: st.watching, permission: st.permission });
   }
   /** The planner, loaded on its first use (features/plan/feature): its classes, the router and the network stay out of the launch bundle. */
-  type LoadedPlan = { controller: PlanController; screen: PlanScreen; picker: PlanPicker; trip: TripController };
+  type LoadedPlan = {
+    controller: PlanController;
+    screen: PlanScreen;
+    picker: PlanPicker;
+    trip: TripController;
+    tripAlert: { owns: boolean };
+  };
   let plan: LoadedPlan | null = null;
   let planLoading: Promise<LoadedPlan> | null = null;
   function loadPlan(): Promise<LoadedPlan> {
@@ -2148,6 +2154,11 @@ export function bootstrap(env: AppEnv): void {
         here: planHere,
         ended: () => plan?.screen.tripEnded(),
       });
+      const tripAlert = feature.wireTripAlert(tripController, {
+        journey: () => journey,
+        network: () => planController.network(),
+        index: catIndex,
+      });
       // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
       const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
       const locate = (then: () => void) => nearby.locateThen(then);
@@ -2161,6 +2172,7 @@ export function bootstrap(env: AppEnv): void {
             end: () => planScreen.endTrip(),
             startNow: () => planScreen.startNow(),
             location: d => (d ? openLocationSettings() : locate(() => {})),
+            alert: () => tripAlert.turnOn(),
           },
           sheetUi,
         ),
@@ -2244,7 +2256,7 @@ export function bootstrap(env: AppEnv): void {
         },
         nameAt: (lat, lon) => pointName(lat, lon),
       });
-      plan = { controller: planController, screen: planScreen, picker, trip: tripController };
+      plan = { controller: planController, screen: planScreen, picker, trip: tripController, tripAlert };
       feature.wirePlanTelemetry(plan, usage, router.state);
       return plan;
     }));
@@ -4846,7 +4858,7 @@ export function bootstrap(env: AppEnv): void {
         mapReminderDestination = occurrence;
         mapIntent.writeRoute({ overlay: routeOverlayInput(detail, route.direction) });
       },
-      open: openJourneyRoute,
+      open: (...ride) => (plan?.trip.active && plan.tripAlert.owns ? plan.screen.openTrip() : openJourneyRoute(...ride)),
       debug: import.meta.env.DEV || import.meta.env.VITE_DEBUG === '1' ? (...args) => console.debug(...args) : undefined,
     });
     journey = runtime;
