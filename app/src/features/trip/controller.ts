@@ -403,7 +403,7 @@ export class TripController {
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now,
-            side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor.from.locationId, lang) : null,
+            side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,
             left: ride && rideLeft(this.d.network(), ride, shown, now),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,

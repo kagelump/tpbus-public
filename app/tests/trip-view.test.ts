@@ -144,9 +144,9 @@ describe('tripView', () => {
       { ...ROWS[1]!, time: { kind: 'updating' } },
     ];
     const html = (lang: 'en' | 'zh-Hant') =>
-      tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound to B' }), lang);
+      tripSheetHtml(tripView(base, rows, INDEX, lang, { busLeft: true, side: 'Eastbound · next stop B' }), lang);
     const text = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-    expect(text(html('en'))).toContain('Eastbound to B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
+    expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
     expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
     expect(html('en')).not.toContain('tp-live');
     expect(html('en')).toContain('aria-label="信義幹線, in 15 min as of 5 min ago"');
