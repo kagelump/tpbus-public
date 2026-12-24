@@ -5,7 +5,7 @@ import { buildTransitNetwork } from '../src/core/planner/network';
 import type { Itinerary, Leg, RideLeg } from '../src/core/planner/router';
 import { buildRouteDetail } from '../src/core/route-detail';
 import type { RideReason, RideServiceResult } from '../src/core/ride-reminder';
-import type { TripFix } from '../src/core/trip/trip';
+import { tripBoarded, type TripFix } from '../src/core/trip/trip';
 import type { ArrivalsResult, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 import { MOVE_MS, RETRY_MS, TripAlert } from '../src/features/trip/alert';
 import { TripController } from '../src/features/trip/controller';
@@ -46,6 +46,10 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
   const fixFns: ((f: TripFix) => void)[] = [];
   let ids = 0;
   const opened: string[] = [];
+  const net = {
+    road: o.road !== false,
+    cityShapes: async () => (net.road ? ({ patterns: { 'tpe:A:0': road, 'tpe:B:0': road } } as never) : null),
+  };
   const journey = new JourneyRuntime({
     bridge: sim,
     clock,
@@ -53,7 +57,7 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
     kv: new MemorySyncKv(),
     language: () => 'en',
     riderFix: () => fix && { lat: fix.lat, lon: fix.lon, at: fix.at, accuracy: fix.accuracy },
-    cityShapes: async () => (o.road === false ? null : ({ patterns: { 'tpe:A:0': road, 'tpe:B:0': road } } as never)),
+    cityShapes: () => net.cityShapes(),
     serviceOrders: async (): Promise<RideServiceResult> => ({ reason: 'service-unavailable' }),
     newId: () => `s${++ids}`,
     open: id => void opened.push(id),
@@ -120,7 +124,7 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
     if (v) alert.resumed();
     return flushMicrotasks();
   };
-  return { c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
+  return { net, c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
 }
 type T = Awaited<ReturnType<typeof setup>>;
 const text = (t: T) => t.c.view.get()?.alert;
@@ -347,5 +351,172 @@ describe('a trip’s get-off alert', () => {
     t.c.end();
     await flushMicrotasks();
     expect(t.state()!.state).toBe('cancelled');
+  });
+
+  const bell = async (t: T, occurrence: number, routeId = 'tpe:A') => {
+    t.journey.view({ detail: buildRouteDetail(INDEX, routeId, 'en')!, direction: 0, context: null });
+    await t.journey.bell(occurrence);
+    await flushMicrotasks();
+  };
+
+  it('replaces an alert from before the trip, but not one the rider sets during it, until "Turn on"', async () => {
+    const old = await setup();
+    await old.move(GAP);
+    await bell(old, 5);
+    await old.start();
+    expect(old.sim.starts.at(-1)).toMatchObject({ destinationOccurrence: 4, replaceSessionId: 's1' });
+    const t = await setup();
+    await t.move(0);
+    await t.start();
+    await bell(t, 5);
+    await t.move(GAP, 200);
+    expect(t.c.trip!.stage).toBe('wait');
+    expect(t.state()).toMatchObject({ sessionId: 's1', state: 'acquiring', destinationOccurrence: 5 });
+    expect(text(t)).toEqual({ on: false, text: 'Alert turned off', action: true });
+    t.alert.turnOn();
+    await flushMicrotasks();
+    expect(t.state()).toMatchObject({ sessionId: 's2', destinationOccurrence: 4 });
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('takes the word of the feed that the rider is on another bus, and moves to it', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    expect(t.c.trip!.onBus?.routeId).toBe('tpe:A');
+    const s = tripBoarded(t.c.trip!, {
+      routeId: 'tpe:B',
+      direction: 0,
+      boarding: 1,
+      alighting: 4,
+      vehicle: 'tpe:EAL-1' as never,
+    });
+    expect(s.onBus).toMatchObject({ routeId: 'tpe:B', vehicle: 'tpe:EAL-1' });
+    // Named by the feed, it is not renamed.
+    expect(tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 1, alighting: 4, vehicle: 'tpe:X' as never })).toBe(s);
+    (t.c as unknown as { set(s: unknown): void }).set(s);
+    await t.move(GAP + 216, 25);
+    await flushMicrotasks();
+    expect(t.sim.starts.at(-1)).toMatchObject({ route: { routeId: 'tpe:B' }, replaceSessionId: 's1' });
+    expect(t.c.trip!.onBus?.routeId).toBe('tpe:B');
+  });
+
+  it('leaves no hidden alert when the trip ends while a move to another bus is refused', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    t.c.trip!.itinerary.legs[0] = { ...(t.c.trip!.itinerary.legs[0] as RideLeg), routeId: 'tpe:B' };
+    let answer = () => {};
+    const start = t.sim.start.bind(t.sim);
+    t.sim.start = async config => {
+      await new Promise<void>(r => (answer = r));
+      t.sim.start = start;
+      return { reason: 'start-failed', config } as never;
+    };
+    await t.move(GAP, MOVE_MS / 1000);
+    t.c.end();
+    await flushMicrotasks();
+    expect(t.state()!.state).not.toBe('cancelled'); // the phone is busy with the move
+    answer();
+    for (let i = 0; i < 5; i++) await flushMicrotasks();
+    expect(t.state()).toMatchObject({ sessionId: 's1', state: 'cancelled' });
+    expect(t.journey.state.get().owned).toBeUndefined();
+    expect(t.journey.session.undo).toBeUndefined();
+  });
+
+  it('does not take a rider walking along the road for one on the bus', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 160; x += 4) await t.move(x);
+    expect(t.state()!.lastPassedOccurrence).toBe(1);
+    expect(t.c.trip!.stage).toBe('wait');
+  });
+
+  it('ends its session also when the trip ends before the phone has told the page of it', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    const { getRouteSnapshot } = t.sim;
+    let read = () => {};
+    let calls = 0;
+    t.sim.getRouteSnapshot = async o => {
+      const call = ++calls;
+      if (call === 2) t.sim['publish']();
+      if (call >= 3) await new Promise<void>(r => (read = r));
+      return getRouteSnapshot(o);
+    };
+    await t.start();
+    for (let i = 0; i < 5; i++) await flushMicrotasks();
+    expect(t.state()).toBeUndefined();
+    t.c.end();
+    read();
+    for (let i = 0; i < 9; i++) {
+      await flushMicrotasks();
+      read();
+    }
+    expect(t.state()!.state).toBe('cancelled');
+    expect(t.journey.state.get().owned).toBeUndefined();
+  });
+
+  it('tries again when the stop data did not load', async () => {
+    const t = await setup({ road: false });
+    await t.move(GAP);
+    await t.start();
+    expect(text(t)?.text).toBe('No alert on this bus. Watch the stop names.');
+    t.net.road = true;
+    await t.move(GAP, RETRY_MS / 1000);
+    expect(text(t)?.on).toBe(true);
+  });
+
+  it('leaves an alert the rider moved after the ride seemed over', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    for (let i = 1; i <= 45; i++) await t.move(GAP + 192 + i * 2);
+    expect(t.c.trip!.stage).toBe('finalWalk');
+    await t.sim.updateDestination({ sessionId: 's1', destinationRevision: 0, occurrence: 5 });
+    await flushMicrotasks();
+    expect(t.journey.state.get().owned).toBeUndefined();
+    t.c.end();
+    await flushMicrotasks();
+    expect(t.state()).toMatchObject({ sessionId: 's1', destinationOccurrence: 5 });
+    expect(t.state()!.state).not.toBe('cancelled');
+  });
+
+  it('lets a bell the rider is tapping go first', async () => {
+    const t = await setup();
+    await t.move(0);
+    await t.start();
+    t.journey.view({ detail: buildRouteDetail(INDEX, 'tpe:B', 'en')!, direction: 0, context: null });
+    let load = () => {};
+    const { cityShapes } = t.net;
+    t.net.cityShapes = async () => {
+      await new Promise<void>(r => (load = r));
+      return cityShapes();
+    };
+    const tapped = t.journey.bell(5);
+    await flushMicrotasks();
+    t.net.cityShapes = cityShapes;
+    await t.move(GAP, 200);
+    expect(t.sim.starts).toHaveLength(0);
+    load();
+    await tapped;
+    await flushMicrotasks();
+    expect(t.sim.starts).toHaveLength(1);
+    expect(t.state()).toMatchObject({ routeId: 'tpe:B', destinationOccurrence: 5 });
+    expect(text(t)?.text).toBe('Alert turned off');
+  });
+
+  it('says that there is none when the app first shows with one stop to go', async () => {
+    const t = await setup({ hidden: true });
+    await t.move(GAP);
+    await t.start();
+    for (let x = GAP; x <= 3 * GAP + 48; x += 24) await t.move(x);
+    expect(t.c.trip!.stage).toBe('getOff');
+    await t.show(true);
+    expect(t.sim.starts).toHaveLength(0);
+    expect(text(t)?.text).toBe('No alert on this bus. Watch the stop names.');
   });
 });

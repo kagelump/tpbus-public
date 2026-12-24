@@ -7,7 +7,7 @@
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
 import { freshJourneyProgress, reminderActive } from '../../core/journey';
-import type { StopPlan } from '../../core/journey-controller';
+import type { JourneyReminder, StopPlan } from '../../core/journey-controller';
 import {
   rideDisplayedOccurrence,
   rideSnapshotIndex,
@@ -42,17 +42,22 @@ export interface TripAlertDeps {
 const KEY = 'trip';
 /** While waiting, the alert follows the trip to another bus of the same ride at most this often. */
 export const MOVE_MS = 60_000;
-/** A start that failed for no lasting reason is tried again this much later, this many times. */
+/** A ride with no alert is tried again (stop data that did not load): soon for the first times, then less often. */
 export const RETRY_MS = 20_000;
-const RETRIES = 3;
+export const RETRY_SLOW_MS = 60_000;
+const QUICK_RETRIES = 3;
 /** On board once this far past the boarding stop: a rider waiting a little beyond its pole has "passed" it (as the phones' own cards). */
 const BOARDED_M = 60;
+/** How often a session of the trip's is asked to end before its journey bar comes back, to end it there. */
+const END_TRIES = 3;
 
 type Phase = 'idle' | 'starting' | 'on' | 'done' | 'refused' | 'none' | 'off' | 'lost';
 /** The alert of one ride: from a stop to a stop, on whichever route the trip takes there. */
 interface Held {
   ride: string;
+  /** The bus it is set on, and that bus's occurrence of the get-off stop. */
   route: string;
+  alighting: number;
   phase: Phase;
   sessionId?: string;
   /** The journey has shown that session: a read of the phone that began before the start may still hold the one before it. */
@@ -61,6 +66,11 @@ interface Held {
   to: { lat: number; lon: number };
   at: number;
   failures: number;
+  /** The phone said that this stop can have none. */
+  never?: true;
+  /** The alert has seen the rider go at a bus's speed, not a walk along the road (`from`: where it last measured, metres and time). */
+  driven?: true;
+  from?: { m: number; at: number };
 }
 
 const rideOf = (l: RideLeg) => `${l.from.locationId}>${l.to.locationId}`;
@@ -68,6 +78,7 @@ const routeOf = (l: RideLeg) => `${l.routeId}:${l.direction}:${l.alighting}`;
 const REFUSALS: readonly RideReason[] = ['permission-notification', 'permission-location', 'permission-precise', 'location-disabled'];
 /** Lasting: this stop on this route can have no alert. */
 const NEVER: readonly RideReason[] = ['unsupported-snapshot', 'invalid-destination', 'destination-passed'];
+const onRide = (s: TripState) => s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff';
 
 /** What a trip starts with: followed stop by stop, else by GPS. Unlike the bell it asks nothing, so a choice between services gives none. */
 export function tripAlertRoute(plan: StopPlan): RideRouteSnapshot | null {
@@ -84,8 +95,12 @@ export class TripAlert {
   private asked = false;
   private unsub: (() => void) | undefined;
   private seen = '';
+  /** The alert that ran when the trip started ('': none), which the trip's replaces. One the rider sets after that is not touched. */
+  private before: string | undefined;
   /** The alert of a ride the trip thinks is over: kept while the rider is not at its stop (a crawling bus can look like a walk). */
-  private trail: { id: string; to: { lat: number; lon: number } } | undefined;
+  private trail: { id: string; shown: boolean; alighting: number; to: { lat: number; lon: number } } | undefined;
+  /** Sessions of the trip's to end, with how often it was tried: the phone may be busy, or not have told the page of one yet. */
+  private readonly ending = new Map<string, number>();
 
   constructor(private readonly d: TripAlertDeps) {}
 
@@ -93,40 +108,37 @@ export class TripAlert {
   sync(): void {
     const journey = this.d.journey();
     const s = this.d.trip();
-    if (!s) this.refusal = undefined;
     const leg = s && currentBus(s);
-    const at = s && leg?.kind === 'bus' && (s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff') ? leg : null;
+    const at = leg?.kind === 'bus' && onRide(s!) ? leg : null;
     if (this.held && (!at || this.held.ride !== rideOf(at))) this.release();
+    if (!s) this.refusal = this.before = undefined;
+    if (!journey?.session.ready) return;
+    if (s) this.before ??= this.activeId(journey) ?? '';
     const { trail } = this;
-    if (
-      trail &&
-      journey &&
-      (!s || s.stage === 'arrived' || (s.last && distM(s.last.lat, s.last.lon, trail.to.lat, trail.to.lon) <= TRIP.getOffM))
-    ) {
+    if (trail && (!s || s.stage === 'arrived' || (s.last && distM(s.last.lat, s.last.lon, trail.to.lat, trail.to.lon) <= TRIP.getOffM))) {
       this.trail = undefined;
-      void this.stop(journey, trail.id);
+      this.end(journey, trail.id);
     }
-    if (!journey?.session.ready || !at || !s) return;
-    this.unsub ??= journey.state.subscribe(() => this.follows());
+    if (!at || !s) return;
+    this.unsub ??= journey.state.subscribe(() => this.journeyChanged());
     if (!this.held) {
       const phase = this.refusal ? 'refused' : 'idle';
-      this.held = { ride: rideOf(at), route: '', phase, to: { lat: at.to.lat, lon: at.to.lon }, at: -Infinity, failures: 0 };
-      if (this.refusal) queueMicrotask(() => this.tell()); // the trip is being shown now
+      this.held = { ride: rideOf(at), route: '', alighting: -1, phase, to: { lat: at.to.lat, lon: at.to.lon }, at: -Infinity, failures: 0 };
+      queueMicrotask(() => this.tell()); // the trip is being shown now
     }
     const h = this.held;
     if (!this.d.visible() || h.phase === 'starting' || h.phase === 'done' || h.phase === 'off' || h.phase === 'refused') return;
     const since = this.d.now() - h.at;
-    if (h.phase === 'idle') {
-      // One stop to go: too late to begin.
-      if (s.stage !== 'getOff' && since >= (h.failures ? RETRY_MS : 0)) void this.start(journey, h, at);
+    const other = h.route !== routeOf(at);
+    if (h.phase === 'on' || h.phase === 'lost') {
+      // The trip took another bus of the ride: at once when the rider is known to be on it.
+      if (other && (s.stage === 'wait' ? since >= MOVE_MS : s.stage === 'ride' && s.onBus?.routeId != null && since >= RETRY_MS))
+        void this.start(journey, h, at);
       return;
     }
-    // The trip took another bus of the ride: at once when the rider is known to be on it.
-    if (
-      h.route !== routeOf(at) &&
-      (s.stage === 'wait' ? since >= MOVE_MS : s.stage === 'ride' && s.onBus?.routeId != null && since >= RETRY_MS)
-    )
-      void this.start(journey, h, at);
+    // One stop to go: too late to begin.
+    if (s.stage === 'getOff' || (h.never && !other)) return;
+    if (h.phase === 'idle' || since >= (h.failures < QUICK_RETRIES ? RETRY_MS : RETRY_SLOW_MS)) void this.start(journey, h, at);
   }
 
   /** The app is on screen again. */
@@ -146,6 +158,8 @@ export class TripAlert {
       this.asked = true;
       this.d.journey()?.openSettings(this.refusal);
     } else if (h?.phase === 'off') {
+      const journey = this.d.journey();
+      this.before = (journey && this.activeId(journey)) ?? ''; // the rider's own gives way: they ask for the trip's
       this.again(h);
       this.sync();
     }
@@ -164,37 +178,49 @@ export class TripAlert {
 
   private async start(journey: JourneyRuntime, h: Held, leg: RideLeg): Promise<void> {
     const run = ++this.run;
-    const was = h.sessionId,
-      route0 = h.route;
+    const was = { id: h.sessionId, route: h.route, alighting: h.alighting, phase: h.phase };
     h.phase = 'starting';
     h.route = routeOf(leg);
+    h.alighting = leg.alighting;
     h.at = this.d.now();
     /** The ride's earlier alert, for the bus it was set on, still runs. */
     const kept = () => {
-      if (!was || !this.active(journey, was)) return false;
-      h.phase = 'on';
-      h.route = route0;
+      if (!was.id || this.activeId(journey) !== was.id) return false;
+      Object.assign(h, { phase: 'on', route: was.route, alighting: was.alighting });
       return true;
     };
     await null; // the trip is being shown now
     if (run !== this.run) return;
     const detail = this.d.detail(leg.routeId);
-    if (detail?.directions[leg.direction].stops[leg.alighting]?.locationId !== leg.to.locationId) return this.nothing(journey, h, 'none');
+    if (detail?.directions[leg.direction].stops[leg.alighting]?.locationId !== leg.to.locationId) {
+      h.never = true;
+      return this.nothing(journey, h, 'none');
+    }
     let plan: StopPlan;
     try {
-      plan = await journey.prepare({ detail, direction: leg.direction, context: leg.boarding }, leg.alighting);
+      // Read again at the first retries: a road that did not load is kept as an answer, a stop order that did not is never kept.
+      const fresh = h.failures > 0 && h.failures <= QUICK_RETRIES;
+      plan = await journey.prepare({ detail, direction: leg.direction, context: leg.boarding }, leg.alighting, fresh);
     } catch {
-      if (run === this.run && !kept()) this.failed(h);
+      if (run === this.run && !kept()) this.nothing(journey, h, 'none');
       return;
     }
     if (run !== this.run) return;
     const route = tripAlertRoute(plan);
     if (!route) return this.nothing(journey, h, 'none');
-    // Hidden meanwhile, or another start or stop is on its way: at the next chance.
-    if (!this.d.visible() || journey.state.get().busy) {
+    const { busy, starting } = journey.state.get();
+    // Hidden meanwhile, or the rider's own tap on a bell (or an End) is on its way: at the next chance.
+    if (!this.d.visible() || busy || starting) {
       if (!kept()) h.phase = 'idle';
       h.at = -Infinity;
       return;
+    }
+    // An alert the rider set since the trip began is theirs to keep.
+    const running = this.activeId(journey);
+    if (running && ![was.id, this.trail?.id, this.before].includes(running) && !this.ending.has(running)) {
+      h.sessionId = undefined;
+      h.phase = 'off';
+      return this.tell();
     }
     const [refused] = (await Promise.all(
       journey.dispatch({ type: 'tripStart', plan: { ...plan, key: KEY, context: leg.boarding }, route }),
@@ -203,28 +229,21 @@ export class TripAlert {
       { owned } = journey.state.get();
     if (run !== this.run) {
       // The trip ended, or the rider got off, while it started.
-      if (!reason && owned !== was) await this.stop(journey, owned);
+      if (!reason && owned) this.end(journey, owned);
       return;
     }
     if (!reason) {
-      h.sessionId = owned;
-      h.shown = false;
-      h.failures = 0;
-      h.phase = 'on';
       this.trail = undefined; // replaced
+      Object.assign(h, { sessionId: owned, shown: false, failures: 0, phase: 'on', driven: undefined, from: undefined, never: undefined });
       return this.follows();
     }
     if (REFUSALS.includes(reason)) {
       this.refusal = reason;
       return this.nothing(journey, h, 'refused');
     }
-    if (NEVER.includes(reason)) return this.nothing(journey, h, 'none');
-    if (!kept()) this.failed(h);
-  }
-
-  private failed(h: Held): void {
-    h.phase = ++h.failures < RETRIES ? 'idle' : 'lost';
-    this.tell();
+    if (NEVER.includes(reason)) h.never = true;
+    else if (kept()) return;
+    this.nothing(journey, h, 'none');
   }
 
   /** No alert for this bus: nor the one of the bus before it. */
@@ -232,38 +251,57 @@ export class TripAlert {
     const id = h.sessionId;
     h.sessionId = undefined;
     h.phase = phase;
-    if (id) void this.stop(journey, id);
+    h.failures++;
+    if (id) this.end(journey, id);
     this.tell();
   }
 
-  private active(journey: JourneyRuntime, id: string): boolean {
+  /** The alert that runs now, whoever set it. */
+  private activeId(journey: JourneyRuntime): string | undefined {
     const r = journey.state.get().reminder;
-    return r?.sessionId === id && reminderActive(r.status);
+    return r && reminderActive(r.status) ? r.sessionId : undefined;
   }
 
-  /** The journey changed: what became of the trip's alert, and where the bus is. */
+  private journeyChanged(): void {
+    const journey = this.d.journey();
+    if (!journey) return;
+    this.sweep(journey);
+    const r = journey.state.get().reminder,
+      { trail } = this;
+    // Replaced, or moved to another stop on the route page: the rider's own now.
+    if (trail && r?.sessionId === trail.id) trail.shown = true;
+    if (trail?.shown && r && (r.sessionId !== trail.id || (r.snapshot && destinationOf(r) !== trail.alighting))) {
+      this.trail = undefined;
+      if (journey.state.get().owned === trail.id) void journey.dispatch({ type: 'own' });
+    }
+    this.follows();
+    // A start that waited for another operation.
+    if (this.held?.phase === 'idle' && !journey.state.get().busy && !journey.state.get().starting) this.sync();
+  }
+
+  /** What became of the trip's alert, and where the bus is. */
   private follows(): void {
     const h = this.held,
       journey = this.d.journey();
     if (!h?.sessionId || !journey || h.phase === 'starting') return;
     const r = journey.state.get().reminder;
-    const status = r?.status;
     if (r?.sessionId === h.sessionId) h.shown = true;
     if (!h.shown) return this.tell();
+    const status = r?.status;
     if (r?.sessionId !== h.sessionId) {
       // Another alert took its place (the rider's own, on a route page), or the phone lost it.
       this.drop(journey, h, r ? 'off' : 'lost');
-    } else if (r.snapshot && rideDisplayedOccurrence(r.snapshot, r.status.destinationOccurrence) !== Number(h.route.split(':').at(-1))) {
+    } else if (r.snapshot && destinationOf(r) !== h.alighting) {
       this.drop(journey, h, 'off'); // moved to another stop on the route page: the rider's own now
     } else if (status?.state === 'alerted') h.phase = 'done';
     else if (status?.state === 'cancelled') this.drop(journey, h, 'off');
-    else if (!this.active(journey, h.sessionId)) {
+    else if (this.activeId(journey) !== h.sessionId) {
       // Still the trip's, so no bar comes up for it; the phone's own notice stays, for a rider who has not looked yet.
       const refused = !!status?.reason && REFUSALS.includes(status.reason);
       if (refused) this.refusal = status!.reason;
       h.sessionId = undefined;
       h.phase = refused ? 'refused' : 'lost';
-    }
+    } else this.measure(h, r);
     this.tell();
   }
 
@@ -273,10 +311,22 @@ export class TripAlert {
     void journey.dispatch({ type: 'own' });
   }
 
+  /** Whether the alert has seen the rider go faster than on foot, from one of its positions to the next. */
+  private measure(h: Held, r: JourneyReminder): void {
+    const m = r.status.remainingDistanceM,
+      at = r.status.lastFixAtMs;
+    if (h.driven || m === undefined || at === undefined || at === h.from?.at) return;
+    const s = h.from && (at - h.from.at) / 1000;
+    if (s && s <= TRIP.speedWindowMs / 1000 && s < 3) return; // too short to tell a jump from a move
+    if (s && s <= TRIP.speedWindowMs / 1000 && (h.from!.m - m) / s >= TRIP.vehicleMps) h.driven = true;
+    h.from = { m, at };
+  }
+
   /** Show the trip again when what it says of the alert, or the count, is new. */
   private tell(): void {
+    const h = this.held;
     const status = this.owns ? this.d.journey()?.state.get().reminder?.status : undefined;
-    const now = `${this.held?.ride}:${this.held?.phase}:${this.refusal}:${status?.lastPassedOccurrence}:${status?.state}:${status?.confidence}`;
+    const now = [h?.ride, h?.phase, h?.driven, this.refusal, status?.lastPassedOccurrence, status?.state, status?.confidence].join();
     if (now === this.seen) return;
     this.seen = now;
     this.d.changed();
@@ -288,20 +338,34 @@ export class TripAlert {
     const h = this.held;
     this.held = null;
     this.asked = false;
-    if (h?.sessionId) this.trail = { id: h.sessionId, to: h.to };
+    if (h?.sessionId) this.trail = { id: h.sessionId, shown: !!h.shown, alighting: h.alighting, to: h.to };
   }
 
-  /** End a session of the trip's, with no Undo and no card. */
-  private async stop(journey: JourneyRuntime, id: string | undefined): Promise<void> {
-    if (!id) return;
-    if (this.active(journey, id)) {
-      await Promise.all(journey.dispatch({ type: 'end' }));
+  /** End a session of the trip's, with no Undo and no card: now, or once the phone can. */
+  private end(journey: JourneyRuntime, id: string): void {
+    this.ending.set(id, 0);
+    this.sweep(journey);
+  }
+
+  private sweep(journey: JourneyRuntime): void {
+    for (const [id, tries] of this.ending) {
+      const { reminder, owned, busy } = journey.state.get();
+      if (busy) return;
+      if (reminder?.sessionId !== id) {
+        // Replaced (the one that did is shown), or not shown yet.
+        if (reminder && owned !== id) this.ending.delete(id);
+        continue;
+      }
+      if (reminderActive(reminder.status) && tries < END_TRIES) {
+        this.ending.set(id, tries + 1);
+        void Promise.all(journey.dispatch({ type: 'end' }));
+        return;
+      }
+      this.ending.delete(id);
       journey.session.expireUndo(Infinity);
+      if (!reminderActive(reminder.status)) void journey.dispatch({ type: 'dismiss' });
+      if (owned === id) void journey.dispatch({ type: 'own' });
     }
-    const { reminder, owned } = journey.state.get();
-    // Still running: the phone did not end it. Its bar comes back, to end it there.
-    if (reminder?.sessionId === id && !reminderActive(reminder.status)) void journey.dispatch({ type: 'dismiss' });
-    if (owned === id) void journey.dispatch({ type: 'own' });
   }
 
   /** The displayed occurrence of the stop the alert has the bus past, while it is sure of it and the rider has left the boarding stop. */
@@ -310,16 +374,16 @@ export class TripAlert {
       leg = currentBus(s);
     const r = h?.sessionId ? this.d.journey()?.state.get().reminder : null;
     if (!h || h.phase === 'starting' || !r?.snapshot || r.sessionId !== h.sessionId || leg?.kind !== 'bus') return null;
-    if (h.ride !== rideOf(leg) || h.route !== routeOf(leg) || !(s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff'))
-      return null;
+    if (h.ride !== rideOf(leg) || h.route !== routeOf(leg) || !onRide(s)) return null;
     const { status, snapshot } = r;
-    const alerted = status.state === 'alerted';
     let passed: number | null = null;
     if (freshJourneyProgress(status, this.d.now()) && status.lastPassedOccurrence !== undefined) {
       passed = rideDisplayedOccurrence(snapshot, status.lastPassedOccurrence);
       if (passed < leg.boarding || (passed === leg.boarding && beyond(snapshot, status, leg.boarding) <= BOARDED_M)) passed = null;
+      // Going along the road on foot, to the next stop at most, is not the ride.
+      if (s.stage === 'wait' && !h.driven && passed !== null && passed <= leg.boarding + 1) passed = null;
     }
-    return { passed, alerted };
+    return { passed, alerted: status.state === 'alerted' };
   }
 
   /** The alert's place on the route is the trip's: one count on every screen, and on board once it moves off. */
@@ -328,6 +392,7 @@ export class TripAlert {
       leg = currentBus(s);
     if (!at || !leg || (at.passed === null && !at.alerted)) return s;
     const { routeId, direction, boarding, alighting } = leg;
+    // No vehicle: the bus feed may still name another bus of the ride (core/trip `tripBoarded`), and the alert then moves to it.
     let n = s.onBus?.routeId == null ? tripBoarded(s, { routeId, direction, boarding, alighting, vehicle: null }) : s;
     if (at.passed !== null) {
       n = { ...n, reached: Math.min(alighting, at.passed) };
@@ -344,34 +409,35 @@ export class TripAlert {
 
   /** What the trip says of its alert now, or nothing while it is being set. */
   view(s: TripState, lang: Lang): TripAlertView | null {
-    if (!(s.stage === 'wait' || s.stage === 'ride' || s.stage === 'getOff')) return null;
+    if (!onRide(s)) return null;
     const leg = currentBus(s);
     if (!leg) return null;
     if (leg.kind === 'rail')
       return { on: false, text: tr(lang, '捷運上不會通知，請留意站名', 'No alert on the MRT. Watch the station names.') };
     if (!this.d.journey()?.session.ready)
       return { on: false, text: tr(lang, '未開啟通知，不會提醒', 'Notifications are off, so no alert') };
+    const none = { on: false, text: tr(lang, '這班車無法通知，請留意站名', 'No alert on this bus. Watch the stop names.') };
     const h = this.held;
     if (!h || h.ride !== rideOf(leg)) return null;
     switch (h.phase) {
-      case 'on':
-        return { on: true, text: tr(lang, '快到站時會通知您', 'We’ll alert you before your stop') };
       case 'done':
         return { on: true, text: '' };
       case 'refused':
         return { on: false, text: refusalText(this.refusal, lang), action: true };
-      case 'none':
-        return { on: false, text: tr(lang, '這班車無法通知，請留意站名', 'No alert on this bus. Watch the stop names.') };
       case 'off':
         return { on: false, text: tr(lang, '已關閉下車提醒', 'Alert turned off'), action: true };
       case 'lost':
         return { on: false, text: tr(lang, '通知已中斷，請留意站名', 'The alert stopped. Watch the stop names.') };
       default:
-        // Moving to another bus of the ride: the one before still stands.
-        return h.sessionId ? { on: true, text: tr(lang, '快到站時會通知您', 'We’ll alert you before your stop') } : null;
+        // Moving to another bus of the ride: the alert before still stands.
+        if (h.sessionId) return { on: true, text: tr(lang, '快到站時會通知您', 'We’ll alert you before your stop') };
+        // None could be set, or it is too late to; nothing is said while the first try runs.
+        return h.phase === 'none' || h.failures || s.stage === 'getOff' ? none : null;
     }
   }
 }
+
+const destinationOf = (r: JourneyReminder) => rideDisplayedOccurrence(r.snapshot!, r.status.destinationOccurrence);
 
 function refusalText(reason: RideReason | undefined, lang: Lang): string {
   if (reason === 'permission-precise') return tr(lang, '未開啟精確位置，不會提醒', 'Precise location is off, so no alert');

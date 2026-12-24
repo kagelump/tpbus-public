@@ -162,9 +162,10 @@ export class RideReminderUi {
       lang = this.language,
       now = Date.now();
     this.session.expireUndo(now);
-    const { reminder, dismissed, leftUntil, owned } = this.state;
+    const { reminder, dismissed, leftUntil, owned, busy } = this.state;
     // A trip's alert shows on the trip and its pill, not here.
-    const trips = !!reminder && reminder.sessionId === owned;
+    // Nor the one it is replacing, for the moment that takes.
+    const trips = !!reminder && !!owned && (reminder.sessionId === owned || busy);
     const undo = trips ? undefined : this.session.undo;
     if (reminder?.plate && !document.hidden) this.session.holdPlate(now);
     const view =
