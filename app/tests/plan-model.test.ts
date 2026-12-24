@@ -154,6 +154,21 @@ describe('optionRow', () => {
     second!.guess = true;
     expect(arrive()).toBe('');
   });
+  it('puts a bus leaving now with an unknown wait later on after every known option, and folds none with the known ones', () => {
+    const guessed = (t: Itinerary): Itinerary => ({
+      ...t,
+      legs: t.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l)),
+    });
+    const later = (t: Itinerary, min: number): Itinerary => ({ ...t, arriveAt: t.arriveAt + min * 60_000 });
+    const known = [later(trip('headway'), 60), later(trip('headway'), 80)];
+    const arrivals = (leaving: Itinerary, its = known) =>
+      presentPlan({ itineraries: its, leaving }, INDEX, 'en').options.map(o => (o.row.arriveText ? 'known' : 'open'));
+    expect(arrivals(guessed(trip('live')))).toEqual(['known', 'known', 'open']);
+    expect(arrivals(trip('live'), [guessed(trip('unknown'))])).toEqual(['open', 'known']);
+    // As like as two can be, but for the wait.
+    const p = presentPlan({ itineraries: [trip('headway'), guessed(trip('unknown'))] }, INDEX, 'en');
+    expect([p.options.length, p.hidden]).toEqual([2, 0]);
+  });
   it('calls no option the best that an unknown wait would beat even at its longest', () => {
     const open = trip('unknown');
     open.legs = open.legs.map(l => (l.kind === 'bus' ? { ...l, maxWaitS: 3600, guess: true as const } : l));

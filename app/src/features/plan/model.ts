@@ -424,9 +424,9 @@ export function presentPlan(
         k.transfers <= it.transfers &&
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
         !(allRail(it) && !allRail(k)) &&
-        // Nor one they can catch behind one they may miss, or one whose times are known behind one whose times are not.
+        // Nor one they can catch behind one they may miss. One with an unknown wait and one whose times are known are never alike.
         !(mayMiss(k) && !mayMiss(it)) &&
-        !(unsure(k) && !unsure(it)),
+        unsure(k) === unsure(it),
     );
     if (!similar || showAll || it === always) kept.push(it);
   }
@@ -463,10 +463,12 @@ export function presentPlan(
     row: optionRow(it, index, lang, labels[i] ?? null, fareOf(it), several && i === 0),
     itinerary: it,
   }));
-  // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
+  // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS. With an unknown wait later on it
+  // comes after every option whose times are known; with none it stays second even below an unknown wait, for the first is what Start takes.
   if (leaving) {
     const row = optionRow(leaving, index, lang, null, fareOf(leaving));
-    options.splice(1, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
+    const at = unsure(leaving) ? Math.max(1, shown.filter(it => !unsure(it)).length) : 1;
+    options.splice(at, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
   }
   return {
     options,
