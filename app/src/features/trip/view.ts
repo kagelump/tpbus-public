@@ -186,7 +186,10 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   const steps = v.steps.map((step, i) => {
     if (i !== first || step.kind !== 'ride') return step;
     // Nor what comes after a bus that may have come and gone since the trip started.
-    const { later: _later, ...s } = step;
+    const { later: _later, closing, ...rest } = step;
+    // Once "now" has a live time, a bus is coming.
+    const coming = 'rows' in n && n.rows.some(r => r.time.kind === 'live' || r.time.kind === 'arriving');
+    const s = { ...rest, ...(closing && !coming ? { closing } : {}) };
     const w = s.ride.when;
     let when: RideWhen | null;
     // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.

@@ -79,8 +79,14 @@ export function leaveAt(it: Itinerary, departAt: number, net: TransitNetwork, wa
       ...(w.headwayS !== undefined ? { headwayS: w.headwayS } : {}),
     };
     if (ride.kind === 'bus') {
-      const { guess: _g, tight: _t, last: _z, ...bus } = ride;
-      legs.push({ ...bus, ...times, ...(w.last ? { last: true as const } : {}), ...(w.guess ? { guess: true as const } : {}) });
+      const { guess: _g, tight: _t, last: _z, closingAt: _c, ...bus } = ride;
+      legs.push({
+        ...bus,
+        ...times,
+        ...(w.last ? { last: true as const } : {}),
+        ...(w.guess ? { guess: true as const } : {}),
+        ...(w.closingAt !== undefined && !bus.alsoRoutes ? { closingAt: w.closingAt } : {}),
+      });
     } else {
       const { lastTrainAt: _l, ...train } = ride;
       legs.push({ ...train, ...times, ...(w.lastAt !== undefined ? { lastTrainAt: w.lastAt } : {}) });

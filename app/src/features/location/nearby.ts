@@ -9,6 +9,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { areaZoom, inTaiwan, isValidCoordinate, NEARBY_RADIUS_M, type LatLon, type NearbyResult } from '../../core/nearby';
 import type { DeviceFix } from '../../ports/location';
 import { locateFailure, nearbyHint, refusedPermission, type HintView, type NearbyFailure } from '../../ui/nearby';
+import { stopsFailedText } from '../../ui/home-sheet';
 import { failureRepeat, nearbyWithin } from './model';
 
 /** The hint card and the ◎ button's busy state (features/location/hint-view). */
@@ -31,8 +32,8 @@ export interface NearbyDeps {
   request(purpose: 'nearby' | 'locate'): Promise<DeviceFix>;
   /** The nearby stops around `origin` within `radiusM` (core/nearby over the current catalog). */
   find(origin: LatLon, radiusM: number): NearbyResult;
-  /** Whether the stops around `at` are still being loaded. */
-  loading(at: LatLon): boolean;
+  /** Whether the stops around `at` are still being loaded, or could not be; null: they are all in. */
+  loading(at: LatLon): 'loading' | 'failed' | null;
   /** Before the stop data has loaded, run `retry` once it has and say true. */
   afterData(retry: () => void): boolean;
   /** Whether the route screen is mounted (◎ then only moves the map, `locateInRoute`). */
@@ -194,10 +195,12 @@ export class NearbyController {
     const lang = this.deps.lang();
     const found = nearbyHint({ kind: 'results', result }, lang).text;
     if (result.status === 'ok' || !here) this.deps.announce(found);
-    // The stops here may still be on their way: then those loaded so far say nothing about how near one is.
-    else if (this.deps.loading(origin))
-      this.deps.announce(tr(lang, '地圖已移到你的位置，正在載入站牌資料', 'Map moved to your location. Loading stops…'));
-    else this.deps.announce(tr(lang, `地圖已移到你的位置。${found}`, `Map moved to your location. ${found}`));
+    else {
+      // The stops here may still be on their way, or may not have loaded: then those that are in say nothing about how near one is.
+      const load = this.deps.loading(origin);
+      const then = load === 'loading' ? tr(lang, '正在載入站牌資料', 'Loading stops…') : load === 'failed' ? stopsFailedText(lang) : found;
+      this.deps.announce(tr(lang, `地圖已移到你的位置。${then}`, `Map moved to your location. ${then}`));
+    }
   }
 
   /** Relocalize a successful nearby announcement without moving the map or requesting another fix. */

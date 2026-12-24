@@ -6,6 +6,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { esc } from '../../ui/cards';
 import type { PlanView } from './controller';
+import type { MetroGap } from '../../core/city-gaps';
 import { unsure } from '../../core/planner/router';
 import {
   clampLeaveAt,
@@ -25,6 +26,7 @@ import {
   rideColour,
   rideNames,
   farYouEnd,
+  taipeiMidnight,
 } from './model';
 import { mascotSvg } from '../../ui/mascot';
 import { tierMark } from '../../ui/icons';
@@ -93,7 +95,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
 <span class="pl-top" aria-hidden="true">${durationHtml(r.durationText)}${label && `<span class="pl-labels">${label}</span>`}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }</span>
-<span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
+<span class="pl-seq" aria-hidden="true">${seq}</span>${r.closingText ? `<span class="pl-closing" aria-hidden="true">${esc(r.closingText)}</span>` : ''}</button></li>`;
 }
 
 /** Where "Open in Maps" goes: Apple Maps on the iOS app and Apple devices' browsers, else Google Maps; named only in the app. */
@@ -152,8 +154,10 @@ function rideRowHtml(s: Extract<PlanStep, { kind: 'ride' }>, i: number, lang: La
     s.fromStopName,
   )}${exitRingHtml(s.fromExit)}</b>${s.side ? `<span class="pl-side">${esc(s.side)}</span>` : ''}${s.note ? `<span class="pl-cwalk">${esc(s.note)}</span>` : ''}${inStation}<span class="pl-rline">${s.firstTrain ? `<b class="pl-mrt">${tr(lang, '捷運', 'MRT')}</b>` : ''}${routeChipHtml(s.ride, STEP_ROUTES)}${toward}${
     s.ride.when ? whenHtml(s.ride.when, lang, 'row') + lastTag(s.ride.last, lang) : ''
-  }</span>${s.later ? `<span class="pl-later">${esc(s.later)}</span>` : ''}</span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
-  const later = s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '';
+  }</span>${s.later ? `<span class="pl-later">${esc(s.later)}</span>` : ''}${s.closing ? `<span class="pl-closing">${esc(s.closing)}</span>` : ''}</span><span class="pl-stops" aria-hidden="true">${esc(tr(lang, `${s.stops} 站`, `${s.stops} ${s.stops === 1 ? 'stop' : 'stops'}`))}`;
+  const later =
+    (s.later ? tr(lang, `${s.later.replace(' · ', '，')}。`, ` ${s.later.replace(' · ', ', ')}.`) : '') +
+    (s.closing ? tr(lang, `${s.closing}。`, ` ${s.closing}`) : '');
   // A train's row opens nothing yet (the station sheet lives on the free map): not a button. Nor any row of a trip's detail (`still`):
   // opening a route there would leave the trip.
   if (rail || still)
@@ -349,14 +353,18 @@ function stateHtml(head: string, line: string, buttons: [string, string][], masc
  * At night with no way to go: that, and the first departure that gets there. Its time is a timetable's: the clock mark, and in words for
  * screen readers.
  */
-function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
+function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang, busOnly: boolean, metro: string): string {
   const route = rideNames(f.ride, lang);
   const spoken = tr(
     lang,
     `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車${f.arrive && `，約 ${f.arrive} 到達`}`,
     `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}${f.arrive && `, arriving about ${f.arrive}`}`,
   );
-  return `<div class="pl-state" role="status"><p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')}</p>
+  return `<div class="pl-state" role="status"><p class="pl-state-head">${
+    busOnly
+      ? tr(lang, '這個時間沒有合適的公車', 'No good bus there at this hour')
+      : tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')
+  }</p>${metro && `<p class="pl-state-line">${esc(metro)}</p>`}
 <p class="sr-only">${esc(spoken)}</p>
 <p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} ${othersText(f.ride, 1, lang)} <b>${esc(
     tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
@@ -366,6 +374,24 @@ function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
     leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
   }</button></p></div>`;
 }
+
+/** The metros the app lacks, by city (core/city-gaps): what a plan there says above its options, and where there are none. */
+const METRO_GAP_TEXT: Record<MetroGap, { plan: [string, string]; none: [string, string] }> = {
+  khh: {
+    plan: ['只查公車。高雄捷運和輕軌還沒加入搭巴啦！', "Buses only. Kaohsiung's MRT and light rail aren't in Dabala! yet."],
+    none: ['高雄捷運可能還有車，搭巴啦！還查不到。', "The Kaohsiung MRT may still be running. Dabala! can't check it yet."],
+  },
+  txg: {
+    plan: ['只查公車。台中捷運還沒加入搭巴啦！', "Buses only. Taichung's MRT isn't in Dabala! yet."],
+    none: ['台中捷運可能還有車，搭巴啦！還查不到。', "The Taichung MRT may still be running. Dabala! can't check it yet."],
+  },
+};
+/** No metro runs in the small hours: from 01:00 to 05:30 nothing says that one may. */
+const METRO_DAY_MIN = [5 * 60 + 30, 25 * 60] as const;
+const metroMayRun = (at: number): boolean => {
+  const min = (at - taipeiMidnight(at)) / 60_000;
+  return min >= METRO_DAY_MIN[0] || min < METRO_DAY_MIN[1] - 24 * 60;
+};
 
 function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (v.status === 'blocked') {
@@ -397,7 +423,11 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
   if (!v.rows.length) {
     const why = v.plan?.empty;
     const leaveAt = v.trip.departAt !== null;
-    const m = v.withMetro;
+    const { busOnly, metro: lacks } = v.gaps;
+    const m = v.withMetro && !busOnly;
+    const metro = lacks && metroMayRun(v.trip.departAt ?? ui.now) ? tr(lang, ...METRO_GAP_TEXT[lacks].none) : '';
+    /** A state's line, with the metro the app lacks before it. */
+    const beside = (line: string) => (metro ? `${metro}${lang === 'en' ? ' ' : ''}${line}` : line);
     const far = farYouEnd(v.from, v.to);
     if (far && why === (far === 'from' ? 'noStopsNearOrigin' : 'noStopsNearDestination'))
       return stateHtml(
@@ -432,7 +462,11 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         tr(lang, `${by.replace('抵達', '')}到不了`, `No way to ${by.replace('Arrive', 'arrive')}`),
         soon
           ? tr(lang, '時間太趕，現在出發也可能來不及。', 'Too soon: even leaving now may not get you there in time.')
-          : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
+          : beside(
+              busOnly
+                ? tr(lang, '那之前沒有合適的公車。', 'No suitable bus runs before then.')
+                : tr(lang, '那之前沒有合適的班次。', 'Nothing suitable runs before then.'),
+            ),
         [
           ['time', tr(lang, '改時間', 'Change time')],
           ['now', tr(lang, '現在出發', 'Leave now')],
@@ -440,13 +474,13 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
         true,
       );
     }
-    if (v.first) return firstHtml(v.first, leaveAt, lang);
+    if (v.first) return firstHtml(v.first, leaveAt, lang, busOnly, metro);
     return leaveAt
       ? stateHtml(
           m
             ? tr(lang, '這個時間找不到可搭的公車或捷運', 'No bus or train found at that time')
             : tr(lang, '這個時間找不到可搭的公車', 'No bus found at that time'),
-          tr(lang, '可能已過末班車或尚未發車。', 'Service may have ended or not started yet.'),
+          beside(tr(lang, '可能已過末班車或尚未發車。', 'Service may have ended or not started yet.')),
           [
             ['time', tr(lang, '改出發時間', 'Change time')],
             ['now', tr(lang, '改回現在', 'Back to now')],
@@ -457,8 +491,8 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           m
             ? tr(lang, '現在找不到可搭的路線', 'No route found right now')
             : tr(lang, '現在找不到可搭的公車路線', 'No bus route found right now'),
-          m
-            ? tr(lang, '可能已過末班車，或需要轉乘 3 次以上。', 'Service may have ended, or it takes 3+ changes.')
+          m || busOnly
+            ? beside(tr(lang, '可能已過末班車，或需要轉乘 3 次以上。', 'Service may have ended, or it takes 3+ changes.'))
             : tr(
                 lang,
                 '可能已過末班車，或需要轉乘 3 次以上（搭巴啦沒有捷運資料）。',
@@ -468,7 +502,8 @@ function bodyHtml(v: PlanView, lang: Lang, ui: PlanSheetUi): string {
           true,
         );
   }
-  return `<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
+  const lacks = v.gaps.metro;
+  return `${lacks ? `<p class="pl-gap">${esc(tr(lang, ...METRO_GAP_TEXT[lacks].plan))}</p>` : ''}<ol class="pl-options" aria-label="${tr(lang, '路線選項', 'Route options')}">${v.rows
     .map(r => optionHtml(r, r.key === v.selectedKey, lang))
     .join('')}</ol>${
     v.hidden && !v.showAll

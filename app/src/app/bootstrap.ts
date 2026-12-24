@@ -154,6 +154,8 @@ import { StopSheetView } from '../features/stop/view';
 import { NO_STOP_LAYERS, StopScreenController } from '../features/stop/screen';
 import { liveClock, liveScheduler } from '../platform/clock';
 import { occurrenceAfterContext, routeSync, type RouteSyncResult } from '../core/route-sync';
+import { cityAt, noPlacesIn } from '../core/city-gaps';
+import { distM } from '../core/geo';
 import type { StaticIndex, Place, Direction, StopLocation, ArrivalsResult } from '../core/types';
 import { createDeviceClockMonitor, fetchTrustedTime, resultClocks } from '../data/trusted-time';
 import { PLACES_BASE, TRUSTED_TIME_URL } from '../config';
@@ -717,7 +719,7 @@ export function bootstrap(env: AppEnv): void {
     supported: () => locationSupported(),
     request: purpose => locationService.request({ ...LOCATE_NOW, purpose }),
     find: (origin, radiusM) => findNearby({ index: catIndex(), places: catMapPlaces(), origin, radiusM, lang: uiLang() }),
-    loading: at => (schedRegions.near(at), schedRegions.arrivingNear),
+    loading: at => (schedRegions.near(at), schedRegions.arrivingNear ? 'loading' : schedRegions.failedAt(at) ? 'failed' : null),
     afterData: retry => afterData(retry),
     inRoute: () => router.mounted === 'route',
     leave: () => {
@@ -1096,6 +1098,27 @@ export function bootstrap(env: AppEnv): void {
 
   // ---- language (issue #9): visible selector, saved choice, browser-language default. Switching rerenders
   // the current screen in place so the selected place, tab, query, route and polled results stay intact.
+  /** Places and addresses cannot be searched where the map is: the search box does not offer them. */
+  let noPlacesHere = false;
+  let placesAsked: { index: StaticIndex; lat: number; lon: number } | null = null;
+  function syncPlacesHere() {
+    if (!dataLoaded || !mapHost.mapReady()) return;
+    const [lon, lat] = mapHost.liveCamera().center;
+    const index = catIndex();
+    if (placesAsked?.index === index && distM(placesAsked.lat, placesAsked.lon, lat, lon) < 500) return;
+    placesAsked = { index, lat, lon };
+    const none = noPlacesIn(cityAt(index.locations, { lat, lon }));
+    if (none === noPlacesHere) return;
+    noPlacesHere = none;
+    paintSearchHint();
+  }
+  function paintSearchHint() {
+    const q = $<HTMLInputElement>('q');
+    q.placeholder = noPlacesHere
+      ? tr(uiLang(), '搜尋站牌或路線', 'Search stops or routes')
+      : tr(uiLang(), '搜尋站牌、路線或地點', 'Search stops, routes or places');
+    q.setAttribute('aria-label', q.placeholder);
+  }
   function localizeStatic() {
     const l = uiLang();
     document.documentElement.lang = htmlLang(l);
@@ -1105,9 +1128,7 @@ export function bootstrap(env: AppEnv): void {
       loadMsg = document.getElementById('loadmsg');
     if (loadTitle) loadTitle.textContent = tr(l, '搭巴啦！', 'Dabala!');
     if (loadMsg) loadMsg.textContent = tr(l, '載入地圖與站牌資料…', 'Loading map and stop data…');
-    const q = $<HTMLInputElement>('q');
-    q.placeholder = tr(l, '搜尋站牌、路線或地點', 'Search stops, routes or places');
-    q.setAttribute('aria-label', q.placeholder);
+    paintSearchHint();
     const rs = $('ride-search'),
       rsLabel = tr(l, '搜尋站牌或路線', 'Search stops or routes');
     rs.setAttribute('aria-label', rsLabel);
@@ -1748,6 +1769,7 @@ export function bootstrap(env: AppEnv): void {
       tlog('  applyIndex: refreshOpenRoute', trr);
       startBuses(stopSession.place);
       home.refresh();
+      syncPlacesHere();
       // with buses off, startBuses never reaches ensurePredictor: hand the predictor the new index now so it stops pinning the old one
       fleet.syncIndex();
       schedRegions.catalogChanged(); // a restarted worker lost its regions: ask again
@@ -2834,6 +2856,7 @@ export function bootstrap(env: AppEnv): void {
     dataLoaded: () => dataLoaded,
     dataReady,
     regionsLoading: () => schedRegions.loading,
+    noPlacesHere: () => (syncPlacesHere(), noPlacesHere),
     routeKeyCatalog,
     catIndex,
     placeOf,
@@ -4339,6 +4362,7 @@ export function bootstrap(env: AppEnv): void {
       const m = mapHost.liveCamera();
       homeCtl.mapZoom(m.zoom); // a district: no card highlight; street zoom: the card's platforms and crossings
       if (dataLoaded) schedRegions.viewChanged(mapHost.visibleBounds(), m.zoom, m.center); // the scheduled regions in view (debounced)
+      syncPlacesHere();
       if (!userMovedMap) return;
       userMovedMap = false;
       const [lon, lat] = m.center,

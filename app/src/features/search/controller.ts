@@ -93,6 +93,8 @@ export interface SearchControllerDeps {
   walkMinutes?: WalkMinutesFor;
   /** Other cities' routes are still loading (services/sched-regions): a query with no result says only that. */
   regionsLoading?(): boolean;
+  /** Places and addresses cannot be searched where the map is (core/city-gaps). */
+  noPlacesHere?(): boolean;
   /** Elements beside the input whose focus keeps search engaged (the search box's buttons, the bus route keypad). */
   focusScope?: readonly HTMLElement[];
   /** ✕ in the search box: empties the query and keeps typing. */
@@ -393,7 +395,11 @@ export class SearchController {
     if (byName) this.hits = [...stops, ...this.hits.filter(h => h.kind === 'route')];
     const list = places?.html(this.placeRows, lead);
     const placeHtml = placeState ? placeSectionHtml(placeState, list!.rest, lang) : '';
-    const none = { q, loading: !!this.d.regionsLoading?.() };
+    const none = {
+      q,
+      loading: !!this.d.regionsLoading?.(),
+      noPlaces: placeState === 'ready' && !this.placeRows.length && !!this.d.noPlacesHere?.(),
+    };
     /** Why places, or an address's house numbers, are missing from the list. */
     const problem = placeState === 'failed' || this.placeRows.some(r => r.numbers === 'failed') ? placeNote(lang, placeState!) : '';
     /** The places are not in: with no other match, that is what the list says, not "no match". */
