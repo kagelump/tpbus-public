@@ -466,6 +466,20 @@ describe('a bus nobody can say the time of', () => {
     expect(by('direct').arriveAt).toBeLessThan(by('slow').arriveAt); // by the guess alone
     expect(unsure(by('slow'))).toBe(false);
   });
+  it('drops none that is only a few minutes later than its longest wait', () => {
+    const arrivals = (extraMin: number) => {
+      const wait: WaitProvider = p =>
+        p.routeId === 'tpe:direct'
+          ? { waitS: 600, maxS: 600, guess: true, source: 'unknown' }
+          : { waitS: 600 + extraMin * 60, source: 'timetable' };
+      const line = { stops: ['A', 'Z'] };
+      const same = buildTransitNetwork(index({ A: [0, 0], Z: [3000, 0] }, { direct: line, slow: line }));
+      const its = plan(same, { from: at(-50, 0), to: at(3050, 0), departAt: WED_10 }, { wait }).itineraries;
+      return its.flatMap(it => buses(it.legs).map(b => b.routeId));
+    };
+    expect(arrivals(4)).toEqual(['tpe:direct', 'tpe:slow']);
+    expect(arrivals(6)).toEqual(['tpe:direct']);
+  });
   it('does drop one that is hours longer, however sure its times', () => {
     const far = buildTransitNetwork(
       index(

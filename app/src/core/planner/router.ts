@@ -632,10 +632,14 @@ export const unsure = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l =
 export const latest = (it: Itinerary): number =>
   it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
 
+/** With this much in hand even at its longest wait, a trip with a guessed one leads the plan sheet (features/plan/model presentPlan). */
+const GUESS_GAIN_S = 5 * 60;
+
 /**
  * Options no other beats on arrival, changes and walking at once; duplicates dropped. Against an all-rail option, an option using a
  * bus with no fewer changes beats it only by arriving RAIL_KEEP_S sooner. One with a guessed wait beats one
- * whose times are known only if it arrives sooner with its longest wait too: no 4-hour way round is shown for being sure of its times.
+ * whose times are known only if it arrives GUESS_GAIN_S sooner with its longest wait too: no 4-hour way round is shown for being sure of
+ * its times, and none is lost to one that the plan sheet lists below the known ones.
  */
 function paretoFront(its: Itinerary[]): Itinerary[] {
   const seen = new Set<string>();
@@ -651,7 +655,8 @@ function paretoFront(its: Itinerary[]): Itinerary[] {
     const a = unique[i]!,
       b = unique[j]!;
     const arriveAt = guessed[i] && !guessed[j] ? latest(a) : a.arriveAt;
-    const margin = rail[j] && !rail[i] && a.transfers >= b.transfers ? RAIL_KEEP_S * 1000 : 0;
+    const guess = guessed[i] && !guessed[j] ? GUESS_GAIN_S * 1000 : 0;
+    const margin = rail[j] && !rail[i] && a.transfers >= b.transfers ? Math.max(guess, RAIL_KEEP_S * 1000) : guess;
     return (
       arriveAt + margin <= b.arriveAt &&
       a.transfers <= b.transfers &&
