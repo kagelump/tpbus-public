@@ -133,7 +133,7 @@ async function ride({ detour, mps = 1.45, live = () => null, site, drift = () =>
       next: row?.next,
       label: row?.label,
       later: row?.later,
-      counted: row?.counted,
+      counted: row?.counted && `${row.counted.at}>${row.counted.arrive}`,
     });
   }
   return seen;
@@ -161,11 +161,11 @@ describe('a coach the rider may just miss', () => {
       '~21:45||~22:35', // too far off, however fast they went
     ]);
     expect(seen[0]!.label).toBe(
-      '1571, timetabled about 21:30, you might miss it, the next is timetabled about 21:45, Then the last, 22:00, the arrival time is for the 21:45',
+      '1571, timetabled about 21:30, you might miss it, the arrival time is for the 21:45, the next is timetabled about 21:45, Then the last, 22:00',
     );
     // The row's words say which coach the arrival is for.
     expect(distinct(seen.map(s => [s.row, s.later, s.counted].join('|')))).toEqual([
-      '~21:30|Then the last, 22:00|21:45',
+      '~21:30|Then the last, 22:00|21:45>22:35',
       '~21:45|Then the last, 22:00|',
     ]);
   });
@@ -176,6 +176,21 @@ describe('a coach the rider may just miss', () => {
     const live = (now: number) => (LEAVES - 4 * MIN - now) / 1000;
     const early = await ride({ detour: 1, live, leaves: [1, 11, 41] });
     for (const s of early.filter(s => / min$/.test(s.row))) expect(s.later ?? '').not.toContain('21:30');
+    // Close together: the arrival is said beside its own coach, or beside none.
+    for (const leaves of [
+      [7, 9, 11, 13, 15, 40],
+      [11, 13, 30, 45],
+      [11, 16, 21, 26, 31, 41],
+    ])
+      for (const detour of [1.45, 2, 2.6])
+        for (const off of [null, -9, -4, 3]) {
+          const seen = await ride({ detour, leaves, live: now => (off === null ? null : (LEAVES + off * MIN - now) / 1000) });
+          for (const s of seen.filter(s => s.counted)) {
+            const [bus, arrive] = s.counted!.split('>').map(c => Number(c.slice(0, 2)) * 60 + Number(c.slice(3)));
+            expect(arrive! - bus!).toBe(50);
+            expect(s.arrive).toBe(`~${s.counted!.slice(6)}`);
+          }
+        }
     expect(distinct((await ride({ detour: 1.45, leaves: [11] })).map(s => s.later))).toEqual([undefined]);
   });
   it('one that leaves long before they can be there gives way to the one they go for, unless it is the last', async () => {

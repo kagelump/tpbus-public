@@ -49,6 +49,9 @@ describe('the departures after a coach', () => {
     // On time, the next one is another bus.
     expect(laterLive(at('21:01'))!.times).toEqual([at('21:10'), at('21:20')]);
   });
+  it('nor when it is shown by a time its live site lists, a little ahead of the timetable', () => {
+    expect(later(at('20:55'))).toMatchObject({ times: [at('21:10'), at('21:20')], last: at('23:00') });
+  });
   it('never offer the last coach as a later one when it may be the one shown', () => {
     const night = route('kl:R1', ['07:00', '22:50', '23:00']);
     for (const shown of ['22:50', '22:52', '22:54', '22:58']) expect(laterLive(at(shown), night)).toBeNull();

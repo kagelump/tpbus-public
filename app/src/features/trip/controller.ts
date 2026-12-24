@@ -460,7 +460,7 @@ export class TripController {
             now,
             later: (l, at, live) => {
               // Its own route's: the others have rows of their own.
-              const rides = boardingsOf(this.d.network(), l)?.slice(0, 1);
+              const rides = l.kind === 'bus' ? boardingsOf(this.d.network(), { ...l, alsoRoutes: [] }) : null;
               return rides ? laterDepartures(rides, at, live) : null;
             },
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,

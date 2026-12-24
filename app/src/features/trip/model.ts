@@ -33,8 +33,8 @@ export interface RowView {
   nextAt?: number;
   /** The trip's own bus: the departures after it and after `next` (features/plan `laterText`). */
   later?: string;
-  /** The time in `next` or `later` ("21:45") that the trip's arrival now counts on, where that is not the row's bus. */
-  counted?: string;
+  /** The time in `next` or `later` ("21:45") that the trip's arrival ("22:35") now counts on, where that is not the row's bus. */
+  counted?: { at: string; arrive: string };
   /** The day's last bus (core/last-bus). */
   last?: true;
   /** "6 分", "進站", "每 12 分", "無資料" (nothing known). */
@@ -304,7 +304,8 @@ function nextOf(leg: RideLeg | null, r: BusRow): BusRow['next'] | null {
 
 /**
  * What the trip's own row says of the departures after its bus: on the way and at the stop, for a published timetable. And which of them
- * the trip counts on once the rider may be too late for the row's: the arrival time jumps to that one's, so the row has to say so.
+ * the trip counts on once the rider may be too late for the row's: the arrival time jumps to that one's, so the row has to say so
+ * (`arrives`: the sheet shows an arrival time).
  */
 function laterOf(
   s: TripState,
@@ -313,15 +314,21 @@ function laterOf(
   next: BusRow['next'] | null,
   ctx: TripViewContext,
   lang: Lang,
+  arrives: boolean,
 ): Pick<RowView, 'later' | 'counted'> {
   const at = ctx.now === undefined ? null : busAt(r.time, ctx.now);
   if (at === null || leg?.kind !== 'bus' || r.routeId !== leg.routeId || r.direction !== leg.direction || s.stage === 'armed') return {};
   // `next` is a listed time; the row's own may be live, and then early or late.
-  const l = r.last || next?.last ? null : ctx.later?.(leg, next?.at ?? at, !next && r.time.kind !== 'listed');
-  const named = [...(next ? [next.at] : []), ...(l ? [...l.times, ...(l.last === null ? [] : [l.last])] : [])];
-  const mine =
-    leg.wait === 'timetable' && leg.departAt > at + SAME_BUS_MS ? named.find(t => Math.abs(t - leg.departAt) <= SAME_BUS_MS) : undefined;
-  return { ...(l ? { later: laterText(l, lang) } : {}), ...(mine === undefined ? {} : { counted: taipeiClock(mine) }) };
+  let l = r.last || next?.last ? null : (ctx.later?.(leg, next?.at ?? at, !next && r.time.kind !== 'listed') ?? null);
+  const own = arrives && leg.wait === 'timetable' && leg.departAt > at + SAME_BUS_MS ? leg.departAt : null;
+  // One further on than the times listed is listed too.
+  if (l && own !== null && own - (l.times.at(-1) ?? Infinity) >= 60_000 && (l.last === null || l.last - own >= 60_000))
+    l = { ...l, times: [...l.times, own] };
+  const named = [next?.at, ...(l?.times ?? []), l?.last].some(t => t != null && own !== null && taipeiClock(t) === taipeiClock(own));
+  return {
+    ...(l ? { later: laterText(l, lang) } : {}),
+    ...(named ? { counted: { at: taipeiClock(own!), arrive: taipeiClock(s.itinerary.arriveAt) } } : {}),
+  };
 }
 
 /** At most this many bus rows: the soonest. */
@@ -354,7 +361,7 @@ export function tripView(
       const tight = mayMiss(s, leg, r, ctx.now);
       const next = tight ? nextOf(leg, r) : null;
       const nextClock = next && taipeiClock(next.at);
-      const after = laterOf(s, leg, r, next, ctx, lang);
+      const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
@@ -372,11 +379,13 @@ export function tripView(
           spoken(name, r.time, lang) +
           lastSpoken(r.last, lang) +
           (tight ? tr(lang, '，可能趕不上', ', you might miss it') : '') +
+          (after.counted
+            ? tr(lang, `，抵達時間以 ${after.counted.at} 這班計算`, `, the arrival time is for the ${after.counted.at}`)
+            : '') +
           (next
             ? tr(lang, `，下一班時刻表約 ${nextClock}`, `, the next is timetabled about ${nextClock}`) + lastSpoken(next.last, lang)
             : '') +
-          (after.later ? tr(lang, `，${after.later.replace(' · ', '，')}`, `, ${after.later.replace(' · ', ', ')}`) : '') +
-          (after.counted ? tr(lang, `，抵達時間以 ${after.counted} 這班計算`, `, the arrival time is for the ${after.counted}`) : ''),
+          (after.later ? tr(lang, `，${after.later.replace(' · ', '，')}`, `, ${after.later.replace(' · ', ', ')}`) : ''),
       };
     });
   const here = s.last;
