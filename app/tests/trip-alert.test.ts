@@ -315,6 +315,29 @@ describe('a trip’s get-off alert', () => {
     expect(t.journey.session.undo).toBeUndefined();
   });
 
+  it('takes the second alert’s word that the stop is passed, once', async () => {
+    for (const last of [false, true]) {
+      const t = await setup();
+      await t.move(GAP);
+      await t.start();
+      for (let x = GAP; x < 4 * GAP - 200; x += 24) await t.move(x);
+      const says = saying(t);
+      says({ state: 'alerted' });
+      await t.move(4 * GAP - 200);
+      expect(t.c.trip!.past).toBeFalsy();
+      says({ state: 'alerted', carriedPastAtMs: t.clock.now(), carriedPastLast: last });
+      await t.move(4 * GAP - 190);
+      expect(t.c.trip).toMatchObject({ stage: 'getOff', past: { sure: true } });
+      expect(t.c.view.get()!.now).toMatchObject({
+        kind: 'getOff',
+        past: { short: last ? 'Passed your stop, get off as soon as you can' : 'Passed your stop, get off at the next one' },
+      });
+      // The trip sees the rider back at the stop: the same word does not undo that.
+      for (let i = 0; i < 3; i++) await t.move(4 * GAP, 3, i);
+      expect(t.c.trip!.past).toBeFalsy();
+    }
+  });
+
   it('counts by the alert when the phone is unlocked and the trip has no position yet', async () => {
     const t = await setup();
     await t.move(GAP);

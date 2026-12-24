@@ -12,17 +12,20 @@
 /* Positions jump back by up to this much. */
 #define BACK_M 15
 #define GOOD_M 30
-#define BUS_MPS 4
+/* Faster than a bicycle: a rider may get off and take one along the same road. */
+#define BUS_MPS 5.5
 /* So much of it in a straight line, beyond what the positions may be off by: a walker's place on the route can jump ahead at a corner. */
 #define MOVED_MPS 2.5
-/* Slower than this by the phone's own measure, it is no bus on its way. */
-#define SLOW_MPS 3
+/* Slower than this by the phone's own measure, it is a bicycle or a walker, or no bus on its way. */
+#define SLOW_MPS 5
 #define DRIVEN_MS 10000
 /* Two fixes farther apart than this do not follow each other. */
 #define GAP_MS 15000
 /* Seen this near to the stop... */
 #define STOP_M 60
-/* ...and not carried past it for this long: off the bus. A bus held for longer than that says nothing more either. */
+/* ...and there for this long, or not carried past it for that long: off the bus, and perhaps on another by now. A bus held for longer than
+   that says nothing more either. The latter counts from the first place past it for a rider who came by it unseen. */
+#define STAY_MS 60000
 #define OFF_MS 180000
 
 typedef struct { double x, y; } Point;
@@ -32,11 +35,12 @@ typedef struct { double m, at, accuracy; Point place; } Mark;
 struct RidePassed {
     int count, destination;
     double lon, lat, lon_scale;
-    double last_fix, at_stop;
+    double last_fix, at_stop, stay, behind;
     /* The route may come by the stop on its way there: seen at it, the rider may have far to go. */
     bool by_first;
     /* No good fix for a while: the rider may have come by the stop unseen. */
     bool silent;
+    bool off;
     double last_good;
     /* The start of the present run at a bus's speed, and its latest fix. */
     bool running;
@@ -66,7 +70,7 @@ RidePassed *ride_passed_create(const double *lon_lat, int count, int destination
     p->lon = lon_lat[2 * destination];
     p->lat = lon_lat[2 * destination + 1];
     p->lon_scale = 111320 * cos(p->lat * acos(-1) / 180);
-    p->at_stop = p->last_fix = p->last_good = -1;
+    p->at_stop = p->behind = p->last_fix = p->last_good = -1;
     for (int i = 0; i < count; i++)
         p->stops[i] = (Point){(lon_lat[2 * i] - p->lon) * p->lon_scale, (lon_lat[2 * i + 1] - p->lat) * 111320};
     double length, share;
@@ -101,14 +105,27 @@ static double beyond(const RidePassed *p, Point at, int *next) {
 int ride_passed_fix(RidePassed *p, double lon, double lat, double accuracy, double timestamp, double speed) {
     if (!isfinite(timestamp) || (p->last_fix >= 0 && timestamp <= p->last_fix)) return RIDE_NOT_PASSED;
     p->last_fix = timestamp;
+    double since_stop = p->at_stop >= 0 ? p->at_stop : p->behind;
+    if (p->off || (since_stop >= 0 && timestamp - since_stop > OFF_MS)) return RIDE_OFF;
     /* A run holds over a poor fix, as long as the next good one comes soon. */
     if (!valid(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > GOOD_M) return RIDE_NOT_PASSED;
     if (p->last_good >= 0 && timestamp - p->last_good > GAP_MS) p->silent = true;
+    double since = p->last_good < 0 ? 0 : timestamp - p->last_good;
+    bool first = p->last_good < 0;
     p->last_good = timestamp;
     Point at = {(lon - p->lon) * p->lon_scale, (lat - p->lat) * 111320};
-    if (p->at_stop < 0 && hypot(at.x, at.y) <= STOP_M) p->at_stop = timestamp;
+    if (hypot(at.x, at.y) <= STOP_M) {
+        if (p->at_stop < 0) p->at_stop = timestamp; else p->stay += since;
+        if (p->stay >= STAY_MS) {
+            p->off = true;
+            return RIDE_OFF;
+        }
+    }
     int next = p->count;
     double m = beyond(p, at, &next);
+    /* The alert came without a position, and the first one is past the stop already. */
+    if (first && m >= 0) p->silent = true;
+    if (m < 0 || !p->silent) p->behind = -1; else if (p->behind < 0) p->behind = timestamp;
     if (m < 0) {
         p->running = false;
     } else if (!p->running || timestamp - p->last.at > GAP_MS || m < p->last.m - BACK_M) {
@@ -125,5 +142,5 @@ int ride_passed_fix(RidePassed *p, double lon, double lat, double accuracy, doub
             if (!fast) p->from = p->last;
         }
     }
-    return p->at_stop >= 0 && timestamp - p->at_stop > OFF_MS ? RIDE_OFF : RIDE_NOT_PASSED;
+    return RIDE_NOT_PASSED;
 }

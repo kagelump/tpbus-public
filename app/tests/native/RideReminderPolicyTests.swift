@@ -286,6 +286,9 @@ struct RideReminderPolicyTests {
       let got = P.pastText(chinese: c["zh"] as! Bool, destination: c["destination"] as! String, next: c["next"] as? String, left: c["left"] as! Bool)
       check(got == text(c["expect"]), c)
     }
+    for c in cases("namesNext") {
+      check(P.namesNext(aheadM: (c["aheadM"] as! NSNumber).doubleValue) == (c["expect"] as! Bool), c)
+    }
     for c in cases("endText") {
       check(P.endText(missed: c["missed"] as! Bool, chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)
     }

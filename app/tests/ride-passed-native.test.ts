@@ -133,6 +133,11 @@ describe.runIf(hasCc)('the bus carries the rider past the stop', () => {
     const ride = [...go([[-700, 0], [-500, 0]], 9), ...go([[250, 0], [600, 0]], 9, 100)]; // prettier-ignore
     expect(first(ride, watch(straight, 2, ride))).not.toBeNull();
   });
+
+  it('says so when the first position after the alert is past the stop already', () => {
+    const ride = go([[200, 0], [600, 0]], 9); // prettier-ignore
+    expect(first(ride, watch(straight, 2, ride))!.next).toBe(3);
+  });
 });
 
 describe.runIf(hasCc)('nothing is said', () => {
@@ -156,6 +161,30 @@ describe.runIf(hasCc)('nothing is said', () => {
   it('to one who waits at the stop', () => {
     const ride = go([[-300, 0], [0, 0]], 9); // prettier-ignore
     expect(quiet([...ride, ...stay([10, 5], 200, after(ride))]).at(-1)).toBe(OFF);
+  });
+
+  it('to one who gets off and takes another bus on along the route', () => {
+    const ride = go([[-300, 0], [0, 0]], 9); // prettier-ignore
+    const wait = [...ride, ...stay([10, 5], 70, after(ride))];
+    expect(quiet([...wait, ...go([[0, 0], [900, 0]], 9, after(wait))]).at(-1)).toBe(OFF); // prettier-ignore
+  });
+
+  it('to one who gets on a bicycle there', () => {
+    const ride = go([[-300, 0], [0, 0]], 9); // prettier-ignore
+    const wait = [...ride, ...stay([10, 5], 30, after(ride))];
+    quiet([...wait, ...go([[0, 0], [900, 0]], 4.8, after(wait))]); // prettier-ignore
+    quiet([...wait, ...go([[0, 0], [900, 0]], 6, after(wait), { speed: 4.8 })]); // prettier-ignore
+  });
+
+  it('three minutes after the stop, on positions too poor to go by as well', () => {
+    const ride = go([[-300, 0], [0, 0]], 9); // prettier-ignore
+    const inside = stay([60, 60], 200, after(ride)).map(f => ({ ...f, accuracy: 90 }));
+    expect(quiet([...ride, ...inside]).at(-1)).toBe(OFF);
+  });
+
+  it('to one who came by the stop unseen and stays about there', () => {
+    const ride = [...go([[-700, 0], [-500, 0]], 9), ...stay([200, 0], 200, 100)]; // prettier-ignore
+    expect(quiet(ride).at(-1)).toBe(OFF);
   });
 
   it('on poor positions, or where the phone itself measures no speed', () => {

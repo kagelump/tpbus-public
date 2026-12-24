@@ -194,6 +194,12 @@ internal object RideReminderPolicy {
     /** How long after the alert the service follows the bus at most, for a rider who has not answered it. */
     const val PAST_WATCH_MS = 10 * 60_000L
 
+    /** The same once positions have stopped coming. */
+    const val PAST_QUIET_MS = 3 * 60_000L
+
+    /** Whether that alert names the next stop, `aheadM` metres on: nearer than this the bus may be past it before the rider is up. */
+    fun namesNext(aheadM: Double) = aheadM >= 150
+
     /** How long that second alert's notification stays. */
     const val PAST_NOTICE_MS = 15 * 60_000L
 

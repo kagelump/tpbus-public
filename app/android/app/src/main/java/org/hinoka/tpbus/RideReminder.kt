@@ -550,7 +550,7 @@ class RideReminderPlugin : Plugin() {
     fun clearEnded(call: PluginCall) = ui {
         RideRuntime.current?.takeIf { !it.active && it.id == call.getString("sessionId") }
             // Not while the rider may still be carried past the stop: a page off the screen does not know whether they are awake.
-            ?.takeIf { RideRuntime.inForeground() || RideRuntime.service?.follows(it.id) != true }
+            ?.takeIf { RideRuntime.inForeground() || !(it.status.has("carriedPastAtMs") || RideRuntime.service?.follows(it.id) == true) }
             ?.let { ride -> RideRuntime.seen(ride.id) }
         call.resolve()
     }
@@ -716,7 +716,7 @@ class RideReminderService : Service() {
     }
 
     /** An alert while it may still come again: the get-off alert, or the one that the stop is passed (`past`). */
-    private class Repeat(val ride: Ride, val title: String, past: Boolean, val alert: () -> Notification) {
+    private class Repeat(val ride: Ride, val text: RideReminderPolicy.Text, val past: Boolean, val alert: () -> Notification) {
         val since = SystemClock.elapsedRealtime()
         var sent = 0
         val stop = if (past) null else ride.destinationPoint()
@@ -725,9 +725,13 @@ class RideReminderService : Service() {
     }
     private var repeat: Repeat? = null
     /** After the get-off alert, for a rider who has not answered it: whether the bus carries them past the stop. */
-    private class Past(val ride: Ride, val stops: List<JSONObject>, val handle: Long)
+    private class Past(val ride: Ride, val stops: List<JSONObject>, val handle: Long) {
+        val until = SystemClock.elapsedRealtime() + RideReminderPolicy.PAST_WATCH_MS
+    }
     private var past: Past? = null
-    private val endPast = Runnable { clearPast(); settle() }
+    private val endPast = Runnable { stopPast() }
+    /** The same for a phone that sleeps, where a Handler's delay does not count on. */
+    private val endPastAlarm = AlarmManager.OnAlarmListener { stopPast() }
     /** The location while either of these runs. The service stays in the foreground for that long, or Android would freeze the app. */
     private val repeatLease = Any()
     private val again = Runnable { alertAgain() }
@@ -1162,7 +1166,7 @@ class RideReminderService : Service() {
         val (title, body) = text
         val seen = seenIntent(ride)
         val at = nowMs()
-        return Repeat(ride, title, past) {
+        return Repeat(ride, text, past) {
             NotificationCompat.Builder(this, ALERT).setGroup(ALERT_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
                 .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
@@ -1186,25 +1190,44 @@ class RideReminderService : Service() {
         val handle = RidePassed.create(points, destination).takeIf { it != 0L } ?: return
         past = Past(ride, stops, handle)
         RideRuntime.main.postDelayed(endPast, RideReminderPolicy.PAST_WATCH_MS)
+        runCatching {
+            getSystemService(AlarmManager::class.java)
+                .setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, past!!.until, "tpbus:ride-past", endPastAlarm, RideRuntime.main)
+        }
+    }
+
+    private fun stopPast() {
+        clearPast()
+        settle()
     }
 
     private fun checkPast(fix: Location) {
         val past = past ?: return
+        val left = past.until - SystemClock.elapsedRealtime()
+        if (left <= 0) return stopPast()
+        // No position any more (indoors, underground): off the bus, as far as can be told.
+        RideRuntime.main.removeCallbacks(endPast)
+        RideRuntime.main.postDelayed(endPast, minOf(left, RideReminderPolicy.PAST_QUIET_MS))
         val speed = if (fix.hasSpeed() && (Build.VERSION.SDK_INT < 26 || !fix.hasSpeedAccuracy() || fix.speedAccuracyMetersPerSecond <= 3))
             fix.speed.toDouble() else Double.NaN
         val next = RidePassed.fix(
             past.handle, fix.longitude, fix.latitude, if (fix.hasAccuracy()) fix.accuracy.toDouble() else Double.NaN,
             fix.elapsedRealtimeNanos / 1e6, speed,
         )
-        if (next == RidePassed.OFF) endPast.run()
+        if (next == RidePassed.OFF) stopPast()
         if (next < 0) return
         val ride = past.ride
-        val name = past.stops.drop(next).firstNotNullOfOrNull { it.optString("name").ifEmpty { null } }
+        val stop = past.stops.drop(next).firstOrNull { it.optString("name").isNotEmpty() }
+        val name = stop?.takeIf {
+            val ahead = FloatArray(1)
+            Location.distanceBetween(fix.latitude, fix.longitude, it.getDouble("lat"), it.getDouble("lon"), ahead)
+            RideReminderPolicy.namesNext(ahead[0].toDouble())
+        }?.optString("name")
         clearPast()
-        val text = RideReminderPolicy.pastText(ride.zh, ride.status.optString("destinationName"), name, left = next < past.stops.size)
+        val text = RideReminderPolicy.pastText(ride.zh, ride.status.optString("destinationName"), name, left = stop != null)
         val repeat = strongAlert(ride, text, RideReminderPolicy.PAST_NOTICE_MS, past = true)
         if (RideRuntime.current !== ride || !post(repeat)) return settle()
-        ride.status.put("carriedPast", true)
+        ride.status.put("carriedPastAtMs", nowMs()).put("carriedPastLast", stop == null)
         RideRuntime.persist(ride)
         RideRuntime.listener?.invoke(ride.status)
         clearRepeat()
@@ -1236,7 +1259,8 @@ class RideReminderService : Service() {
         val ride = repeat.ride
         val seen = seenIntent(ride)
         val card = NotificationCompat.Builder(this, TRACKING).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
-            .setContentTitle(repeat.title).setContentText(ride.status.optString("destinationName")).setSubText(ride.route.optString("routeName"))
+            .setContentTitle(repeat.text.title)
+            .setContentText(if (repeat.past) repeat.text.body else ride.status.optString("destinationName")).setSubText(ride.route.optString("routeName"))
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
             // Answered like the alert: Android 14 and later let the rider swipe this card away too.
             .setContentIntent(tap(ride)).addAction(0, if (ride.zh) "知道了" else "Got it", seen).setDeleteIntent(seen).build()
@@ -1314,6 +1338,7 @@ class RideReminderService : Service() {
         past?.let { RidePassed.destroy(it.handle) }
         past = null
         RideRuntime.main.removeCallbacks(endPast)
+        runCatching { getSystemService(AlarmManager::class.java).cancel(endPastAlarm) }
     }
 
     private fun clearRepeats() {

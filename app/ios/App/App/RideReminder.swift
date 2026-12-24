@@ -177,6 +177,9 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         var stops: [JSObject] = []
         /// The bus is past the stop, and the second alert on its way.
         var telling = false
+        /// When the watch ends, and its timer, which each position moves on (`pastQuietMs`).
+        var pastUntil = 0.0
+        var pastTimer: Timer?
         let destination: CLLocation?
         /// How near the stop the bus has come, in metres.
         var nearest = Double.infinity
@@ -189,6 +192,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         func endPast() {
             if let past { ride_passed_destroy(past) }
             past = nil
+            pastTimer?.invalidate()
+            pastTimer = nil
         }
 
         deinit { endPast() }
@@ -566,7 +571,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     /// The page closed an ended ride's card: its notification and the Lock Screen's final card go too.
     func clearEnded(_ call: CAPPluginCall) {
         // Not while the rider may still be carried past the stop: a page off the screen does not know whether they are awake.
-        let asleep = repeats != nil && UIApplication.shared.applicationState != .active
+        let asleep = (repeats != nil || ride?.status["carriedPastAtMs"] != nil) && UIApplication.shared.applicationState != .active
         if let ride, !ride.active, !asleep, ride.id == call.getString("sessionId") {
             seen(ride)
             if let id = UUID(uuidString: ride.id) { liveActivity.clear(session: id) }
@@ -853,7 +858,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             // A moment later, so that the system has shown it.
             let wait = max(0, from + after - rideNow()) / 1000 + 1
             follow.timers.append(Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in
-                guard let self, self.repeats === follow else { return }
+                // Not once it has ended: the one alert shown stays, as no other takes its place.
+                guard let self, self.repeats === follow, follow.sounding else { return }
                 self.notifications.removeDeliveredNotifications(withIdentifiers: Array(ids[...index]))
                 if index == RideReminderPolicy.alertRepeatsMs.count - 1 { self.endSounds(follow) }
             })
@@ -881,11 +887,15 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             follow.nearest = min(follow.nearest, away)
         }
         guard repeats === follow, let watcher = follow.past else { return }
+        let left = follow.pastUntil - rideNow()
+        guard left > 0 else { endWatch(follow); return }
+        // No position any more (indoors, underground): off the bus, as far as can be told.
+        follow.pastTimer?.fireDate = Date(timeIntervalSinceNow: min(left, RideReminderPolicy.pastQuietMs) / 1000)
         let speed = fix.speedAccuracy >= 0 && fix.speedAccuracy <= 3 ? fix.speed : .nan
         let next = Int(ride_passed_fix(watcher, fix.coordinate.longitude, fix.coordinate.latitude, fix.horizontalAccuracy,
                                        fix.timestamp.timeIntervalSince1970 * 1000, speed))
         if next == Int(RIDE_OFF) { endWatch(follow) }
-        if next >= 0 { carriedPast(follow, next: next) }
+        if next >= 0 { carriedPast(follow, next: next, at: fix) }
     }
 
     /**
@@ -897,14 +907,22 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         let points = stops.flatMap { stop in ["lon", "lat"].map { (stop[$0] as? NSNumber)?.doubleValue ?? .nan } }
         follow.past = ride_passed_create(points, Int32(stops.count), Int32(destination))
         follow.stops = stops
-        let wait = max(0, from + RideReminderPolicy.pastWatchMs - rideNow()) / 1000
-        follow.timers.append(Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self] _ in self?.endWatch(follow) })
+        follow.pastUntil = from + RideReminderPolicy.pastWatchMs
+        let wait = max(0, follow.pastUntil - rideNow()) / 1000
+        follow.pastTimer = Timer.scheduledTimer(withTimeInterval: wait, repeats: false) { [weak self, weak follow] _ in
+            if let follow { self?.endWatch(follow) }
+        }
     }
 
-    private func carriedPast(_ follow: Repeats, next: Int) {
+    private func carriedPast(_ follow: Repeats, next: Int, at fix: CLLocation) {
         let session = follow.session
-        let name = follow.stops.dropFirst(next).lazy.compactMap { $0["name"] as? String }.first
-        let left = next < follow.stops.count
+        let stop = follow.stops.dropFirst(next).first { $0["name"] is String }
+        let left = stop != nil
+        var name: String?
+        if let stop, let lat = (stop["lat"] as? NSNumber)?.doubleValue, let lon = (stop["lon"] as? NSNumber)?.doubleValue,
+           RideReminderPolicy.namesNext(aheadM: fix.distance(from: CLLocation(latitude: lat, longitude: lon))) {
+            name = stop["name"] as? String
+        }
         follow.endPast()
         follow.telling = true
         notificationSettings { settings in
@@ -922,7 +940,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
                 self.notifications.add(UNNotificationRequest(identifier: id, content: content, trigger: after == 0 ? nil
                     : UNTimeIntervalNotificationTrigger(timeInterval: after / 1000, repeats: false)))
             }
-            session.status["carriedPast"] = true
+            session.status["carriedPastAtMs"] = rideNow()
+            session.status["carriedPastLast"] = !left
             _ = self.persist(session)
             self.plugin?.publish(session.status)
             self.followRepeats(session, from: rideNow(), past: true)

@@ -249,6 +249,12 @@ enum RideReminderPolicy {
     /// How long after the alert the app follows the bus at most, for a rider who has not answered it.
     static let pastWatchMs = 10 * 60_000.0
 
+    /// The same once positions have stopped coming.
+    static let pastQuietMs = 3 * 60_000.0
+
+    /// Whether that alert names the next stop, `aheadM` metres on: nearer than this the bus may be past it before the rider is up.
+    static func namesNext(aheadM: Double) -> Bool { aheadM >= 150 }
+
     /// The identifier of the notification that gives a GPS alert's early "get ready" step.
     static func readyId(session: String) -> String { "\(alertPrefix)\(session).ready" }
 

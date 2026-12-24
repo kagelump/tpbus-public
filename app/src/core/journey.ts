@@ -213,6 +213,15 @@ export function journeyView(
   });
   switch (status.state) {
     case 'alerted': {
+      // What the second alert said, which a tap on it opens.
+      if (status.carriedPastAtMs !== undefined)
+        return view(
+          'alerted',
+          status.carriedPastLast
+            ? tr(lang, '已過站，請儘快下車', 'Passed your stop, get off as soon as you can')
+            : tr(lang, '已過站，請在下一站下車', 'Passed your stop, get off at the next one'),
+          noLine,
+        );
       if (gone) return view('left', tr(lang, '已離開這一站', 'You’ve left this stop'), noLine);
       const headline =
         status.mode === 'proximity' || status.alert === 'qualified'

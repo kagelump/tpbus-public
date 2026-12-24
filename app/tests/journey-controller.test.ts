@@ -203,6 +203,9 @@ describe('the reminder as the journey', () => {
       // The end time from native, else when this run first saw it ended; a later re-read does not move it.
       const told = run(riding, [reminder({ state, endedAtMs: T - 60_000 })]).state;
       expect(journeyDeadline(told, T, f)).toBe(T - 60_000 + FINAL_CARD_MS);
+      // The second alert's words stay as long from when it came.
+      const past = { ...told, reminder: { ...told.reminder!, status: { ...told.reminder!.status, carriedPastAtMs: T } } };
+      expect(journeyDeadline(past, T, f)).toBe(T + FINAL_CARD_MS);
       const seen = run(run(riding, [reminder({ state })]).state, [reminder({ state })], T + 60_000).state;
       expect(journeyDeadline(seen, T + 60_000, f)).toBe(T + FINAL_CARD_MS);
       expect(tick(seen, T + FINAL_CARD_MS - 1).dismissed).toBeUndefined();

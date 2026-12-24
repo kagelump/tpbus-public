@@ -153,8 +153,9 @@ export interface RideStatus {
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
   /** A GPS alert's early "Get ready" step has gone off. */
   getReady?: boolean;
-  /** With `alerted`: the bus carried the rider past the stop, and a second alert said so. */
-  carriedPast?: boolean;
+  /** With `alerted`: when a second alert said that the bus carried the rider past the stop, and that no stop is left after it. */
+  carriedPastAtMs?: number;
+  carriedPastLast?: boolean;
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
   /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */
