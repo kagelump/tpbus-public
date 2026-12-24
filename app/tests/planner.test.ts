@@ -213,42 +213,18 @@ describe('the same bus at the rider’s stop and the next one', () => {
   it('is boarded at theirs, also when a second ride could start before it', () => {
     expect(boards(600, 610)).toEqual(['tpe:H1']);
   });
-
-  it('is boarded at theirs while it is still to come there, however much sooner it is due after a way round', () => {
-    // By estimate the way round by R takes 15 minutes, the walk 10.
-    const round = buildTransitNetwork(
-      index({ H1: [0, 0], R: [300, 2000], H2: [600, 0], X: [4000, 0] }, { H: { stops: ['H1', 'R', 'H2', 'X'] } }),
-    );
-    const from = (h1: number, h2: number) => {
-      const rows = [h1, h2].map(
-        (min, i) =>
-          ({
-            routeId: 'tpe:H',
-            stopId: `tpe:H:${i * 2}`,
-            status: 'eta',
-            etaSeconds: min * 60,
-            sourceUpdatedAt: WED_10,
-          }) as LiveArrival,
-      );
-      const r = plan(round, { from: at(0, 0), to: at(4000, 0), departAt: WED_10 }, { wait: liveWait(rows, WED_10) });
-      return buses(r.itineraries[0]!.legs)[0]!.from.locationId;
-    };
-    expect(from(24, 26)).toBe('tpe:H1');
-    // Due there before a bus could come round from here: another one, that has passed.
-    expect(from(24, 12)).toBe('tpe:H2');
-    expect(from(9, 14)).toBe('tpe:H2');
-  });
 });
 
 describe('a direct bus of unknown times beside a long wait', () => {
-  const none: RouteService = { first: null, last: null, peakHeadway: null, offPeakHeadway: null, note: null };
-  const net = buildTransitNetwork(
-    index(
-      { A: [0, 0], Z: [5000, 0], A2: [0, 80], Z2: [5000, 80] },
-      { coach: { stops: ['A', 'Z'] }, city: { stops: ['A2', 'Z2'], service: none } },
-    ),
-  );
-  const got = (coachMin: number, opts = {}) => {
+  const hours: RouteService = { first: '05:40', last: '22:00', peakHeadway: null, offPeakHeadway: null, note: null };
+  const network = (service: RouteService) =>
+    buildTransitNetwork(
+      index(
+        { A: [0, 0], Z: [5000, 0], A2: [0, 80], Z2: [5000, 80] },
+        { coach: { stops: ['A', 'Z'] }, city: { stops: ['A2', 'Z2'], service } },
+      ),
+    );
+  const got = (coachMin: number, opts = {}, net = network(hours)) => {
     const wait: WaitProvider = (p, pos, readyAt, ctx) =>
       p.routeId === 'tpe:coach'
         ? { waitS: Math.max(0, WED_10 + coachMin * 60_000 - readyAt) / 1000, source: 'timetable' }
@@ -261,6 +237,9 @@ describe('a direct bus of unknown times beside a long wait', () => {
       ['tpe:coach', false],
       ['tpe:city', true],
     ]);
+  });
+  it('is not listed when nothing says that it runs at that hour', () => {
+    expect(got(43, {}, network({ ...hours, first: null, last: null }))).toEqual([['tpe:coach', false]]);
   });
   it('is not listed beside a coach that comes soon, nor for a time to be there by', () => {
     expect(got(12)).toEqual([['tpe:coach', false]]);

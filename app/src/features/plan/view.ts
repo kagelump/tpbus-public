@@ -94,8 +94,8 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
         ].join('');
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
 <span class="pl-top" aria-hidden="true">${durationHtml(r.durationText)}${label && `<span class="pl-labels">${label}</span>`}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
-    r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
-  }</span>
+    r.unknownText ? `<span class="pl-unknown">${esc(r.unknownText)}</span>` : ''
+  }${r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''}</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span>${r.closingText ? `<span class="pl-closing" aria-hidden="true">${esc(r.closingText)}</span>` : ''}</button></li>`;
 }
 
