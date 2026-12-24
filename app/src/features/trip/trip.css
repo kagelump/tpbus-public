@@ -365,7 +365,7 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-strip li.is-more {
   width: 28px;
   border-radius: 0;
-  background: radial-gradient(circle, #6b767e 2px, transparent 2.5px) center / 9px 100% repeat-x #fff;
+  background: radial-gradient(circle, #6b767e 2px, transparent 2.5px) center / 9px 100% repeat-x var(--bg);
 }
 #trip-sheet .tp-strip li.is-here {
   width: 22px;
