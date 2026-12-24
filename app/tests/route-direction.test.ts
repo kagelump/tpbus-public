@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { groupPlaces } from '../src/core/group';
-import { buildRouteDetail } from '../src/core/route-detail';
+import { buildRouteDetail, type RouteDetail } from '../src/core/route-detail';
 import {
   exactRouteContext,
   matchContextAcrossDirections,
+  nearestDirection,
+  nearestOccurrence,
   routeDirectionContext,
   selectionAcrossDirections,
 } from '../src/core/route-direction';
@@ -135,5 +137,40 @@ describe('selectionAcrossDirections', () => {
     expect(
       selectionAcrossDirections(far, places, buildRouteDetail(far, routeId, 'en')!, { direction: 0, occurrence: 0 }, 1, entry),
     ).toBeNull();
+  });
+});
+
+describe('the stop nearest to the rider', () => {
+  const M = 1 / 111_195; // one metre of latitude, in degrees
+  /** Two directions along a meridian, each stop as [metres north, flags]. */
+  const route = (a: [number, object?][], b: [number, object?][]) =>
+    ({
+      directions: [a, b].map((stops, direction) => ({
+        direction,
+        available: stops.length > 0,
+        stops: stops.map(([m, flags], occurrence) => ({ occurrence, passBy: false, location: { lat: 25 + m * M, lon: 121.5 }, ...flags })),
+      })),
+    }) as unknown as RouteDetail;
+  const me = { lat: 25, lon: 121.5 };
+
+  it('is the closest listed stop within 1 km, the first visit of one passed twice', () => {
+    const detail = route([[2000], [300, { passBy: true }], [-400], [400], [-400]], [[1001]]);
+    expect(nearestOccurrence(detail, 0, me)).toBe(2);
+    expect(nearestOccurrence(detail, 1, me)).toBeNull();
+    expect(nearestOccurrence(detail, 0, null)).toBeNull();
+    expect(nearestOccurrence(route([[10, { location: null }]], []), 0, me)).toBeNull();
+  });
+  it('opens the direction whose stop is nearer, and the first when both are about as near', () => {
+    expect(nearestDirection(route([[200], [900]], [[100], [900]]), me)).toBe(1);
+    expect(nearestDirection(route([[100], [900]], [[60], [900]]), me)).toBe(0);
+    expect(nearestDirection(route([[1500]], [[900]]), me)).toBe(1);
+    expect(nearestDirection(route([[1500]], [[1500]]), me)).toBeUndefined();
+  });
+  it('at a terminal, opens the direction that leaves from it', () => {
+    expect(nearestDirection(route([[5000], [10]], [[40], [5000]]), me)).toBe(1);
+    expect(nearestDirection(route([[5000], [10]], [[5000], [40]]), me)).toBe(0); // neither leaves
+    expect(nearestDirection(route([[5000], [10, { dropOffOnly: true }], [900]], [[40], [5000]]), me)).toBe(1);
+    // Clearly nearer still wins.
+    expect(nearestDirection(route([[5000], [10]], [[200], [5000]]), me)).toBe(0);
   });
 });

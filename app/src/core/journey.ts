@@ -137,6 +137,19 @@ export const countless = (s: RideStatus, now: number) =>
 export const gpsOn = (s: RideStatus, now: number): boolean =>
   s.mode === 'proximity' && (s.state === 'tracking' || s.state === 'approaching') && now - (s.lastFixAtMs ?? 0) <= ALERT_ON_MS;
 
+/** The stops left. The tracker counts the snapshot's rows, points the bus only drives past among them; the app counts stops only. */
+function stopsLeft(status: RideStatus, snapshot: RideRouteSnapshot | undefined): number {
+  const to = status.destinationOccurrence,
+    counted = status.remainingStops ?? 1;
+  return Math.max(1, counted - (to === undefined ? 0 : passBysBetween(snapshot?.stops, to - counted, to)));
+}
+
+/** The stops left on the rider's own ride, for the get-off stop's row; undefined whenever the bar shows no count (`journeyView`). */
+export const rideStopsLeft = (status: RideStatus, snapshot: RideRouteSnapshot | undefined, now: number): number | undefined =>
+  reminderActive(status) && status.state !== 'acquiring' && status.mode !== 'proximity' && freshJourneyProgress(status, now)
+    ? stopsLeft(status, snapshot)
+    : undefined;
+
 const noLine: JourneyLine = { passed: false, ahead: 0, hidden: 0 };
 const destinationOnly: JourneyLine = { passed: false, ahead: 1, hidden: 0 };
 
@@ -201,11 +214,9 @@ export function journeyView(
     );
   if (!freshJourneyProgress(status, now)) return view('uncertain', tr(lang, '位置尚不確定', 'Position uncertain'), waiting);
 
-  // The tracker counts the snapshot's rows, points the bus only drives past among them; the bar counts and names stops only.
   const stops = snapshot?.stops,
     to = status.destinationOccurrence,
-    counted = status.remainingStops ?? 1;
-  const left = Math.max(1, counted - (to === undefined ? 0 : passBysBetween(stops, to - counted, to)));
+    left = stopsLeft(status, snapshot);
   const min = minutes(status);
   const headline = tr(lang, `${left} 站`, `${left} ${left === 1 ? 'stop' : 'stops'}`);
   const eta = min !== undefined ? tr(lang, `約 ${min} 分`, `~${min} min`) : undefined;

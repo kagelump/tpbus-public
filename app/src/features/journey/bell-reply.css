@@ -66,3 +66,33 @@
     animation: none;
   }
 }
+/* Just after the alert goes on, the bar says when it comes and how (features/journey/reminder-ui `HOW_MS`). */
+#journey-bar .jb-how {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #602f12;
+}
+/* The get-off stop's row while its alert is on (`rideRow`): the rider's own ride, and the feed's times named as the next bus's. */
+.rr-ride {
+  display: block;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #183d33;
+}
+.rr-next {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4e6a5d;
+  white-space: nowrap;
+}
+.rd-nb > .rr-next {
+  margin-right: 0.4em;
+  font: inherit;
+  color: inherit;
+}
+.rd-trail:has(> .rr-next) {
+  flex-direction: column;
+  align-items: flex-end;
+}

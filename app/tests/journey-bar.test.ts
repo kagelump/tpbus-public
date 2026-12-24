@@ -87,7 +87,35 @@ describe('journeyBarMarkup', () => {
   });
 });
 
+describe('the line on when the alert comes', () => {
+  it('sits last in the bar, and is spoken with it', () => {
+    const html = journeyBarMarkup(view(), 'en', 'We’ll alert you <soon>');
+    expect(html).toContain('<span class="jb-how" aria-hidden="true">We’ll alert you &lt;soon&gt;</span></button>');
+    expect(html).toContain('Next stop: Huashan. We’ll alert you &lt;soon&gt;</span>');
+    expect(journeyBarMarkup(view(), 'en')).not.toContain('jb-how');
+  });
+});
+
 describe('journeyLineSvg', () => {
+  it('fits a long route name in the bus badge: wider for Chinese, then smaller letters', () => {
+    const badge = (route: string) => {
+      const svg = journeyLineSvg({ passed: true, ahead: 2, hidden: 0, bus: 0.5 }, route);
+      const size = Number(/font-size:([\d.]+)px/.exec(svg)?.[1] ?? 12);
+      const name = />([^<]*)<\/text>/.exec(svg)![1]!;
+      const text = [...name].reduce((w, c) => w + (c > '\u2e7f' ? 1 : /\d/.test(c) ? 0.62 : 0.53) * size, 0);
+      return { name, width: Number(/<rect [^>]*width="([\d.]+)"/.exec(svg)![1]), text, size };
+    };
+    const long = '羅斯福路幹線經捷運新店站延駛安坑輕軌十四張站';
+    for (const route of ['299', '羅斯福路幹線', '忠孝新幹線', 'Roosevelt Rd. Metro Bus', long]) {
+      const b = badge(route);
+      expect(b.text, route).toBeLessThan(b.width);
+      expect(b.width).toBeLessThanOrEqual(170);
+      expect(b.size).toBeGreaterThanOrEqual(9);
+    }
+    for (const route of ['299', '羅斯福路幹線', 'Roosevelt Rd. Metro Bus']) expect(badge(route)).toMatchObject({ name: route, size: 12 });
+    expect(badge(long).name).toMatch(/^羅斯福路幹線.*…$/);
+  });
+
   it('draws the passed stop, the bus with the route number between it and the next stop, and the get-off ring', () => {
     const svg = journeyLineSvg({ passed: true, ahead: 2, hidden: 0, bus: 0.5 }, '299');
     expect(svg).toContain('aria-hidden="true"');

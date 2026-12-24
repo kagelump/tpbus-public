@@ -2465,7 +2465,7 @@ button.bus.soon:focus-visible {
   width: 7px;
   height: 7px;
 }
-.rd-tag.ctx-tag {
+.rd-tag:is(.ctx-tag, .near-tag) {
   background: var(--rd-dir-tint, #dcefe5);
   color: #183d33;
 }

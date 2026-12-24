@@ -152,6 +152,10 @@ try {
   // No ETA from the fixture and no plate: the small row stays, empty, so the bar keeps its height.
   assert.equal(await bar.locator('.jb-meta').count(), 1, 'the small row stays while the ride is in progress');
   assert.equal((await bar.locator('.jb-meta').textContent()).trim(), '', 'no ETA from the fixture and no plate: the small row is empty');
+  // The get-off stop's row says how far the rider's own ride goes, by the bar's count.
+  await sheet.locator('.rd-li[data-occurrence="2"] .rr-ride').getByText('Your ride: ~2 stops', { exact: true }).waitFor();
+  assert.match(await sheet.locator('.rd-stop[data-occurrence="2"] > .sr-only').textContent(), /alert on, Your ride: ~2 stops$/);
+  assert.equal(await sheet.locator('.rr-ride').count(), 1);
   assert.equal(await bar.locator('.jb-bell svg').count(), 1, 'the bell says what the bar is');
   assert.equal(await bar.locator('.jb-next').count(), 0, 'the next stop is marked in the list, not repeated in the bar');
   assert.equal(await bar.locator('.jl-bus text').textContent(), 'Test route', 'the bus carries the route number');
@@ -202,6 +206,7 @@ try {
   // A stale fix never shows a count: the bar says the position is uncertain, with no bus.
   await ride(1, { ageMs: 20_000 });
   await bar.locator('.jb-head').getByText('Position uncertain').waitFor();
+  assert.equal(await sheet.locator('.rr-ride').count(), 0, 'no count of the rider’s ride from stale progress');
   assert.equal(await bar.locator('.jl-bus').count(), 0);
   assert.equal(await bar.locator('.jb-route').textContent(), 'Test route', 'without a line, the route number sits before the words');
   assert.equal(await sheet.getByText('Next stop').count(), 0, 'no Next stop tag from stale progress');
