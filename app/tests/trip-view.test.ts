@@ -285,6 +285,11 @@ describe('armed trip (trip detail)', () => {
     expect(said(ROWS)).toMatch(/^Take [^,]*, board at A\.$/);
     expect(said([])).toMatch(/^Take [^,]*, about 13:00 by the timetable, you might miss it, board at A\.$/);
   });
+  it('tags the last bus on its waiting row, and says it', () => {
+    const html = tripSheetHtml(tripView(base, [{ ...ROWS[0]!, last: true }, ...ROWS.slice(1)], INDEX, 'en'), 'en', UI);
+    expect(html.match(/class="last-bus"/g)).toHaveLength(1);
+    expect(html).toMatch(/aria-label="[^"]*, last bus"/);
+  });
   it('the first ride\'s times show once: in "now", not again on the timeline', () => {
     const steps: PlanStep[] = STEPS.map(s =>
       s.kind === 'ride' ? { ...s, ride: { ...s.ride, when: { kind: 'live', min: 2 } } } : s,

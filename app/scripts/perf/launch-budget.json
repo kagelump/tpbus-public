@@ -12,7 +12,8 @@
       "place-data",
       "ed25519",
       "plan-wiring",
-      "signal-card"
+      "signal-card",
+      "intercity-arrivals"
     ]
   },
   "warm": {

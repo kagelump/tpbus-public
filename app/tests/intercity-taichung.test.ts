@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTcDirection, tcCode, tcQuery } from '../src/core/tc-eta';
+import { intercityArrivals } from '../src/core/intercity-arrivals';
 import { newsRow } from '../src/core/planner/live';
 import { IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
@@ -158,15 +159,15 @@ describe('IntercityService with a Taichung direction', () => {
     expect(svc.canAsk(idx, 'txg:R1:0')).toBe(false);
     expect(make(null).canAsk(idx, 'txg:R300:0')).toBe(false);
     expect(make(transport, 'schedule').canAsk(idx, 'txg:R300:0')).toBe(false);
-    expect(svc.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toEqual([]);
+    expect(svc.rowsHeld(idx, ['txg:L3'], intercityArrivals).filter(newsRow)).toEqual([]);
     expect(asked).toBe(0);
     await svc.ask(idx, ['txg:R300:0', 'txg:R1:0'], 1000);
     expect(asked).toBe(1);
-    expect(svc.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toMatchObject([{ routeId: 'txg:R300', etaSeconds: 120 }]);
+    expect(svc.rowsHeld(idx, ['txg:L3'], intercityArrivals).filter(newsRow)).toMatchObject([{ routeId: 'txg:R300', etaSeconds: 120 }]);
     late = true;
     const slow = make(transport);
     await slow.ask(idx, ['txg:R300:0'], 5); // a site that never answers holds nobody up
-    expect(slow.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toEqual([]);
+    expect(slow.rowsHeld(idx, ['txg:L3'], intercityArrivals).filter(newsRow)).toEqual([]);
   });
 
   it('shows the timetable, saying Taichung live times stopped, when the site fails', async () => {

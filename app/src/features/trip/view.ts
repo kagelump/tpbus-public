@@ -5,6 +5,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
+import { lastTag } from '../../ui/last-tag';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
@@ -52,9 +53,9 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
       : t.kind === 'old'
         ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
         : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
-  return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
+  return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' || t.kind === 'updating' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
+  }${t.kind === 'every' || t.kind === 'updating' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span></span>${
     r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
   }</li>`;
 }

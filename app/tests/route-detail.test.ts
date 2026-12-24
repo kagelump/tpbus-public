@@ -525,8 +525,8 @@ describe('route sheet UI state', () => {
         { sourceUpdatedAt: 1000, now: 1000, byOccurrence: {}, noTimes },
         lang,
       );
-    expect(peek('zh-Hant', false)).toContain('<span class="rd-pin-status">暫無到站資訊</span>');
-    expect(peek('en', false)).toContain('<span class="rd-pin-status">No times now</span>');
+    expect(peek('zh-Hant', false)).toContain('<span class="rd-pin-status">無資料</span>');
+    expect(peek('en', false)).toContain('<span class="rd-pin-status">No data</span>');
     expect(peek('zh-Hant')).toContain('<span class="rd-pin-status">無到站資訊</span>');
     expect(peek('en')).toContain('<span class="rd-pin-status">No times</span>');
   });

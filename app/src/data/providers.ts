@@ -7,6 +7,7 @@ import { NtpcEtaSnapshots, type NtpcEtaSnapshot } from './ntpc-eta';
 import { TaipeiEtaGuard, TaipeiEtaSnapshots } from './taipei-eta';
 import { EtaGate } from './eta-gate';
 import { combineEta, failedSources, isPending, type CombineOptions } from './eta-sources';
+import { runsLate } from '../core/late-routes';
 import { applyPinFixes, readPinFixes, type PinFix } from '../core/pin-fixes';
 import { asset } from './asset';
 
@@ -159,6 +160,7 @@ export class TaipeiProvider implements TransitProvider {
       f.ntpc,
       scope,
       this.tpeHistory.ingest(this.tpeGuard.isFutureClock(f.tpe) ? null : f.tpe),
+      runsLate,
     );
   }
 

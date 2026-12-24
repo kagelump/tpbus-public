@@ -2,7 +2,9 @@
 // every route publishes: its service window (first and last departure, by direction) and its peak and off-peak headways. A live
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
-import { scheduledAt } from '../intercity-schedule';
+import { departuresAt, scheduledAt } from '../intercity-schedule';
+import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
+import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
 import { railWait } from './rail';
@@ -20,6 +22,8 @@ export interface WaitEstimate {
   maxS?: number;
   /** The published mean headway in seconds (a headway wait's frequency), when known. */
   headwayS?: number;
+  /** By the published hours, the seconds until the day's last bus passes here, when that is within a headway. */
+  lastInS?: number;
   /** A live bus the rider reaches with under CATCH_MARGIN_S to spare, or a listed one about to leave: they may miss it. */
   tight?: boolean;
   /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
@@ -30,6 +34,8 @@ export interface WaitEstimate {
   listed?: boolean;
   /** Nothing is published about when it comes: UNKNOWN_HEADWAY_MIN, or how often its buses were seen. */
   guess?: true;
+  /** The bus waited for is the day's last one here (core/last-bus). Only when that is sure. */
+  last?: true;
   source: WaitSource;
 }
 
@@ -40,6 +46,8 @@ export interface WaitContext {
   goneAt?: number;
   /** On the first ride, the next listed bus even if they may just miss it (`tight`). */
   lastChance?: boolean;
+  /** Whether any bus is left at all: by its published hours, the last one counts until its time, however soon that is. */
+  anyLeft?: boolean;
 }
 
 /**
@@ -161,6 +169,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   const noHeadway = !t.peak && !t.offPeak;
   if (noHeadway && pattern.departures) {
     const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt, ctx);
+    // Its listed last bus is not the last where buses are known to run on after it.
+    if (w?.last && runsLate(`${pattern.routeId}:${pattern.direction}`)) delete w.last;
     if (w !== undefined) return w;
   }
   const first = t.first;
@@ -184,6 +194,19 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   }
   const weekdayPeak = weekday >= 1 && weekday <= 5 && PEAKS.some(([a, b]) => minute >= a && minute < b);
   const h = weekdayPeak ? t.peak : t.offPeak;
+  // By the published hours, the last bus passes here in this long: no wait runs past it, and the rider is not planned onto one that may
+  // have passed already.
+  const leftS = first !== null && last !== null && !firstWaitS ? (last - terminal) * 60 : Infinity;
+  if (leftS < (fromStartMin * EARLY_SHARE + EARLY_MIN) * 60 && !ctx.anyLeft) {
+    if (!ctx.lastChance || ctx.rides) return null;
+    return {
+      waitS: leftS,
+      maxS: leftS,
+      tight: true,
+      source: h ? 'headway' : 'unknown',
+      ...(h ? { headwayS: ((h[0] + h[1]) / 2) * 60, lastInS: leftS } : { guess: true }),
+    };
+  }
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
   if (firstWaitS > 0) return { waitS: firstWaitS, source: h ? 'headway' : 'unknown' };
   if (!h) {
@@ -196,9 +219,16 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       !timedUpstream(pattern, pos, readyAt)
     )
       return null;
-    return { waitS: guess * 60 * GUESS_SHARE, maxS: guess * 60, guess: true, source: 'unknown' };
+    return { waitS: Math.min(guess * 60 * GUESS_SHARE, leftS), maxS: Math.min(guess * 60, leftS), guess: true, source: 'unknown' };
   }
-  return { waitS: ((h[0] + h[1]) / 2) * 30, maxS: h[1] * 60, headwayS: ((h[0] + h[1]) / 2) * 60, source: 'headway' };
+  const headwayS = ((h[0] + h[1]) / 2) * 60;
+  return {
+    waitS: Math.min(headwayS / 2, leftS),
+    maxS: Math.min(h[1] * 60, leftS),
+    headwayS,
+    source: 'headway',
+    ...(leftS < headwayS ? { lastInS: leftS } : {}),
+  };
 };
 
 /**
@@ -227,14 +257,14 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx:
     const inHand = d.leave[i]! - left;
     if (inHand < (fromStartS / 60 + d.outMin[i]!) * EARLY_SHARE + EARLY_MIN) {
       if (ctx.lastChance && !ctx.rides && inHand >= 0)
-        return { waitS: inHand * 60, maxS: inHand * 60, listed: true, tight: true, source: 'timetable' };
+        return { waitS: inHand * 60, maxS: inHand * 60, listed: true, tight: true, source: 'timetable', ...lastListed(d, i) };
       continue;
     }
     const gap = i + 1 < d.leave.length ? d.leave[i + 1]! - d.leave[i]! : Infinity;
     if (gap > RARE_GAP_MIN && ctx.rides && inHand < RARE_MARGIN_MIN) continue;
     best =
       gap > RARE_GAP_MIN || inHand >= gap / 2
-        ? { waitS: inHand * 60, maxS: inHand * 60, listed: true, source: 'timetable' }
+        ? { waitS: inHand * 60, maxS: inHand * 60, listed: true, source: 'timetable', ...lastListed(d, i) }
         : { waitS: gap * 30, maxS: gap * 60, headwayS: gap * 60, listed: true, source: 'headway' };
     break;
   }
@@ -249,6 +279,14 @@ function departuresWait(d: Departures, fromStartS: number, readyAt: number, ctx:
   return best && best.waitS <= MAX_LISTED_WAIT_S ? best : null;
 }
 
+/** Whether the `i`th departure is the day's last: none after it, no frequency either, and the next day's first not soon after. */
+const lastListed = (d: Departures, i: number): { last?: true } =>
+  i === d.leave.length - 1 &&
+  d.windows.every(w => w.end < d.leave[i]!) &&
+  Math.min(d.leave[0]!, ...d.windows.map(w => w.start)) + 24 * 60 - d.leave[i]! >= NIGHT_GAP_MS / 60_000
+    ? { last: true }
+    : {};
+
 /** When a bus now at a stop `fromStartS` along left its first stop, in minutes of the departures' day; undefined on another day. */
 function leftFirstStop(d: Departures, fromStartS: number, at: number): number | undefined {
   const now = (at - d.dayAt) / 60_000;
@@ -260,7 +298,7 @@ function leftFirstStop(d: Departures, fromStartS: number, at: number): number | 
  * route) or how often buses run now. One a little overdue may still be coming: it stays for a tenth of the gap after it, up to ten
  * minutes. Null: none left within MAX_LISTED_WAIT_S. Undefined: the route has no departures to go by (or publishes its headway).
  */
-export function listedNext(pattern: Pattern, pos: number, at: number): { at: number } | { everyS: number } | null | undefined {
+export function listedNext(pattern: Pattern, pos: number, at: number): { at: number; last?: true } | { everyS: number } | null | undefined {
   const d = pattern.departures;
   const weekday = taipeiLocal(at).weekday;
   const t = busTimetable(pattern, weekday === 0 || weekday === 6);
@@ -275,7 +313,9 @@ export function listedNext(pattern: Pattern, pos: number, at: number): { at: num
     if (w.start > left) due = Math.min(due, w.start);
   }
   const inS = (due - left) * 60;
-  return inS <= MAX_LISTED_WAIT_S ? { at: at + inS * 1000 } : null;
+  if (inS > MAX_LISTED_WAIT_S) return null;
+  const last = i >= 0 && due === d.leave[i] && !runsLate(`${pattern.routeId}:${pattern.direction}`) && lastListed(d, i);
+  return { at: at + inS * 1000, ...(last || {}) };
 }
 
 /**
@@ -288,7 +328,9 @@ function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyA
   switch (s.kind) {
     case 'trip': {
       const waitS = Math.max(0, (s.at - readyAt) / 1000);
-      return waitS > MAX_FIRST_BUS_WAIT_S ? null : { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}) };
+      if (waitS > MAX_FIRST_BUS_WAIT_S) return null;
+      const last = lastListedAt(departuresAt(t.tt, t.seq[pos]!, readyAt), s.at);
+      return { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}), ...(last ? { last } : {}) };
     }
     case 'headway': {
       const headwayS = ((s.min + s.max) / 2) * 60;

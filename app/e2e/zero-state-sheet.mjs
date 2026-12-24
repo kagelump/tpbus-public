@@ -135,6 +135,19 @@ try {
   await settled();
   assert.equal((await state()).origin.source, 'you', 'a camera move of the app’s own leaves it alone');
   assert.equal(await page.locator('#home-area').count(), 0, 'no 搜尋這個區域 button');
+  // The sheet's top edge as each new ranking is made: the cards it brings may be a line taller, and raise the sheet.
+  await page.evaluate(() => {
+    let top = 0,
+      lat;
+    const frame = () => {
+      const now = window.__tpbus.homeState.origin?.lat;
+      if (now !== lat) window.__rankedAtTop = top;
+      lat = now;
+      top = document.getElementById('home').getBoundingClientRect().top;
+      requestAnimationFrame(frame);
+    };
+    frame();
+  });
   for (let k = 0; k < 2; k++) {
     await page.mouse.move(195, 420);
     await page.mouse.down();
@@ -148,7 +161,7 @@ try {
   const [cLon, cLat] = await page.evaluate(() => {
     const v = window.__tpbus.view,
       top = v.padding().top,
-      sheetTop = document.getElementById('home').getBoundingClientRect().top;
+      sheetTop = window.__rankedAtTop;
     return v.unproject([innerWidth / 2, (top + sheetTop) / 2]);
   });
   assert.ok(

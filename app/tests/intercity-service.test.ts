@@ -1,15 +1,16 @@
 // services/intercity: the intercity rows added to an arrivals answer, one Keelung eBus download per route direction in view,
 // reused for a while, backed off after a failure, and never asked when the stop has no intercity route or the switch forces the timetable.
 // An answer never waits for a download: the first one stands in with the timetable, marked as loading.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { withIntercity, type IntercityBundle } from '../src/core/intercity';
-import { KL_ETA_LEAD_S, type IntercityMode } from '../src/core/intercity-arrivals';
+import { intercityArrivals, KL_ETA_LEAD_S, type IntercityMode } from '../src/core/intercity-arrivals';
 import {
   FAIL_BACKOFF_MS,
   FAIL_BACKOFF_MAX_MS,
   FEED_DOWN_AFTER,
   IntercityService,
   REUSE_MS,
+  ROWS_WAIT_MS,
   type KlTransport,
 } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
@@ -161,6 +162,31 @@ describe('IntercityService', () => {
     expect(calls).toBe(1); // the hanging download is shared, not repeated
   });
 
+  it('gives the city rows without the rest when the code for it is slow, says more is coming, and adds it once it is there', async () => {
+    vi.useFakeTimers();
+    try {
+      let arrive!: () => void;
+      const rows = () => new Promise<{ intercityArrivals: typeof intercityArrivals }>(r => (arrive = () => r({ intercityArrivals })));
+      const svc = new IntercityService({ transport: null, clock: { now: () => T0 }, mode: () => 'auto', rows });
+      const first = svc.augment(empty(), index(), ['tpe:L1']);
+      await vi.advanceTimersByTimeAsync(ROWS_WAIT_MS);
+      expect(await first).toEqual({ ...empty(), intercityPending: true });
+      arrive();
+      expect((await svc.augment(empty(), index(), ['tpe:L1'])).arrivals).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it('asks for that code again after it could not be loaded', async () => {
+    let tries = 0;
+    const rows = async () => {
+      if (!tries++) throw new Error('offline');
+      return { intercityArrivals };
+    };
+    const svc = new IntercityService({ transport: null, clock: { now: () => T0 }, mode: () => 'auto', rows });
+    await expect(svc.augment(empty(), index(), ['tpe:L1'])).rejects.toThrow('offline');
+    expect((await svc.augment(empty(), index(), ['tpe:L1'])).arrivals).toHaveLength(1);
+  });
   it('a route view asks only its own direction', async () => {
     const { svc, calls, idx } = setup();
     const r = await svc.augment(empty(), idx, ['tpe:L1'], { routeId: 'kl:R1', direction: 0 });

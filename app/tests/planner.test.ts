@@ -412,9 +412,9 @@ describe('liveWait', () => {
   it("takes a departure the live site lists as a timetable's, and one already gone as gone", () => {
     const p = NET.patterns.find(x => x.routeId === 'tpe:R1') ?? NET.patterns[0]!;
     const row = { routeId: p.routeId, stopId: p.stopIds[0]!, status: 'eta', etaSeconds: null, tier: 'scheduled' } as const;
-    const wait = (scheduledAt: number, site: boolean) =>
+    const wait = (scheduledAt: number, site: boolean, last = false) =>
       liveWait(
-        [{ ...row, scheduledAt, fallback: 'none', ...(site ? { siteListed: true } : {}) } as never],
+        [{ ...row, scheduledAt, fallback: 'none', ...(site ? { siteListed: true } : {}), ...(last ? { last: true } : {}) } as never],
         WED_10,
         (_p, _pos, _at, ctx) => ({
           waitS: ctx?.goneAt ? 1 : 2,
@@ -424,6 +424,9 @@ describe('liveWait', () => {
       )(p, 0, WED_10);
     expect(wait(WED_10 + 600_000, true)).toEqual({ waitS: 600, maxS: 600, source: 'timetable' });
     expect(wait(WED_10 - 60_000, true)).toMatchObject({ waitS: 1, guess: true });
+    // The day's last: said so, and nothing to wait for once it has gone.
+    expect(wait(WED_10 + 600_000, true, true)).toMatchObject({ waitS: 600, last: true });
+    expect(wait(WED_10 - 60_000, true, true)).toBeNull();
     expect(wait(WED_10 + 600_000, false)).toMatchObject({ waitS: 2, guess: true }); // the app's own timetable: already the fallback's
     expect(wait(WED_10 + 4 * 3600_000, true)).toMatchObject({ waitS: 2 }); // too far off to plan with
   });

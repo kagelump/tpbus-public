@@ -57,6 +57,8 @@ export interface EtaLabel {
   pending?: true;
   /** A `now` label that says 公車在附近 rather than 進站中: an overdue estimate whose bus live GPS puts just before the stop (core/bus-nearby). */
   nearby?: true;
+  /** The time is the last bus's (Arrival.last): the 「末班」 tag goes beside it (ui/last-tag). */
+  last?: true;
 }
 /**
  * Timed rows as a row shows them, in time order, except which bus leads: a live estimate outranks a timetable one (tier `scheduled`)
@@ -163,7 +165,16 @@ export const busNearbyLabel = (tier: EtaTier, lang: Lang): EtaLabel => ({
 /** What a label is made from: an arrival, or the route sheet's trimmed row (core/route-arrivals RouteArrival). */
 export type EtaInput = Pick<
   Arrival,
-  'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'headway' | 'fallback' | 'routeServedToday'
+  | 'status'
+  | 'etaSeconds'
+  | 'sourceUpdatedAt'
+  | 'predictionExpiresAt'
+  | 'tier'
+  | 'scheduledAt'
+  | 'headway'
+  | 'fallback'
+  | 'routeServedToday'
+  | 'last'
 >;
 export function etaLabel(
   a: EtaInput,
@@ -172,7 +183,8 @@ export function etaLabel(
   lang: Lang = DEFAULT_LANG,
   clock?: DeviceClockEstimate | null,
 ): EtaLabel {
-  const e = baseLabel(a, sourceUpdatedAtArg, now, lang, clock);
+  let e = baseLabel(a, sourceUpdatedAtArg, now, lang, clock);
+  if (a.last && (e.kind === 'now' || e.kind === 'minutes')) e = { ...e, last: true };
   if (a.fallback !== 'loading') return e;
   // An intercity direction still on its first download: its timetable time stands in, with a spinner for a mark; with none, "loading".
   return e.kind === 'now' || e.kind === 'minutes'

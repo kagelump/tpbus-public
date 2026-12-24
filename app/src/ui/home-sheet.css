@@ -15,3 +15,27 @@
   margin: 4px 2px 6px;
   line-height: 1.4;
 }
+
+/* Where a pill's bus goes, when the same number leaves from the other side of the stop for somewhere else: cut short before the number is,
+   and the last bus tag goes below when there is no room beside. Large text has no room for it; the card says which way it faces. */
+.he .to {
+  flex: 1 1 4em;
+  max-width: max-content;
+  font-size: 12px;
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+html[data-text] .he .to {
+  display: none;
+}
+.he:has(.to) .r {
+  flex: none;
+}
+.he:has(.last-bus) {
+  flex-wrap: wrap;
+}
+.he .last-bus {
+  align-self: center;
+}
