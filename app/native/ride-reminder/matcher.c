@@ -4,6 +4,7 @@
 #include <string.h>
 
 #define CANDIDATES 12
+#define BOARDING_AFTER 110 /* The first match is at most this far past the boarding stop. */
 #define FRESH_MS 15000
 #define MAX_GAP_MS 25000
 /* The estimate at the present speed holds, counting down, across fixes that do not advance (a light, a repeated fix), for at most this long. */
@@ -24,7 +25,7 @@
    3-4 m/s still counts at one fix a second. Past the window the count starts again from the latest fix, as dwell jitter must not add up. */
 #define ADVANCE_WINDOW_MS 4000
 #define MIN_ADVANCE 5
-/* Stop order (no road shape, or one with gaps). The stops are joined by straight lines, which the road leaves, so the ride is followed as a cost per leg:
+/* Legs. A second way to follow the ride, beside the road or, in stop order, in place of it. The stops are joined by straight lines, which the road leaves, so the ride is followed as a cost per leg:
    how badly the movement so far fits a bus now between that stop and the next. The cost is counted per metre moved, so that waiting and
    the rate of fixes do not matter, and no single stop has to be seen. */
 #define LEG_STEP 25 /* Movement counts once it adds up to this many metres, or the fix's accuracy if that is more. */
@@ -87,7 +88,8 @@ struct RideMatcher {
        drops the track as before. 1 while a fix is set aside. */
     int misses;
     bool stop_sequence;
-    bool legs; /* follow the ride by legs too: always with stop_sequence, and on a road shape with gaps */
+    bool legs; /* follow the ride by legs too: always with stop_sequence, else as the shells ask */
+    bool gaps; /* the road shape has gaps */
     bool proximity;
     double approach_x, approach_y;
     double previous_x, previous_y, previous_at, closing_from;
@@ -173,7 +175,9 @@ void ride_matcher_destroy(RideMatcher *m) {
 
 void ride_matcher_use_stop_sequence(RideMatcher *m) { m->stop_sequence = m->legs = true; }
 
-void ride_matcher_use_road_gaps(RideMatcher *m) { m->legs = true; }
+void ride_matcher_use_legs(RideMatcher *m) { m->legs = true; }
+
+void ride_matcher_use_road_gaps(RideMatcher *m) { m->legs = m->gaps = true; }
 
 void ride_matcher_mark_pass_by(RideMatcher *m, int stop) {
     if (m->pass_by && stop >= 0 && stop < m->stop_count) m->pass_by[stop] = true;
@@ -441,7 +445,7 @@ static int collect(RideMatcher *m, double x, double y, double accuracy, double t
         double d = v[i].distance, s = v[i].progress;
         if ((i && d >= v[i - 1].distance) || (i + 1 < segments && d > v[i + 1].distance) ||
             d > fmin(32, fmax(12, accuracy + 6))) continue;
-        if (m->boarding >= 0 && (s < m->stops[m->boarding] - 45 || s > m->stops[m->boarding] + 110)) continue;
+        if (m->boarding >= 0 && (s < m->stops[m->boarding] - 45 || s > m->stops[m->boarding] + BOARDING_AFTER)) continue;
         if (speed >= 3 && speed <= MAX_SPEED && bearing >= 0 && bearing < 360) {
             Vertex a = point(m, s - 10), b = point(m, s + 10);
             double heading = atan2(b.x - a.x, b.y - a.y) / RAD;
@@ -614,8 +618,13 @@ static RideMatchResult take(RideMatcher *m, double lon, double lat, double accur
     double x = (lon - m->lon) * m->lon_scale, y = (lat - m->lat) * 111320;
     if (m->proximity) return proximity_result(m, x, y, timestamp, accuracy);
     if (m->legs) track_legs(m, x, y, accuracy, timestamp);
+    /* The bus has left the boarding stop behind before two fixes in a row were on the road there: look for it on the whole route. */
+    if (m->legs && !m->stop_sequence && m->boarding >= 0 && m->riding && from_stop(m, m->boarding, x, y) > BOARDING_AFTER + accuracy)
+        m->boarding = -1;
     RideMatchResult out = match(m, x, y, accuracy, timestamp, speed, bearing);
     if (!m->legs) return out;
+    /* A sure place on the road before the last leg outweighs the legs. */
+    if (!m->stop_sequence && out.high_confidence && out.last_passed >= 0 && out.last_passed < stop_before(m)) return out;
     int leg;
     if (out.state == RIDE_MISSED || out.alert || !on_last_leg(m, x, y, accuracy, &leg)) return out;
     double left = from_stop(m, m->destination, x, y);
@@ -786,7 +795,7 @@ static RideMatchResult match(RideMatcher *m, double x, double y, double accuracy
     } else if (moving && remaining >= MIN_ALERT_DISTANCE) {
         if (h->reliable && near && last_leg) out.alert = RIDE_NEXT_STOP;
         /* With gaps in the road the legs give the alert where this does not, so it need not come before the stop before. */
-        else if (upcoming >= before && (!m->legs || last_leg) && remaining <= fmin(210, h->speed * 20) && h->lateral <= 22) out.alert = RIDE_QUALIFIED;
+        else if (upcoming >= before && (!m->gaps || last_leg) && remaining <= fmin(210, h->speed * 20) && h->lateral <= 22) out.alert = RIDE_QUALIFIED;
         if (out.alert) out.state = RIDE_APPROACHING;
     }
     return out;

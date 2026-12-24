@@ -20,6 +20,9 @@ RideMatcher *ride_matcher_create(const double *lon_lat, int count, const int *ve
 /* The vertices are stop locations. Progress needs a recent fix at a stop, and there is no distance or ETA. The alert comes once the
    movement so far fits the bus having left the last stop before the destination, and it is near the destination in a straight line. */
 void ride_matcher_use_stop_sequence(RideMatcher *matcher);
+/* For a complete road shape: the alert also comes as with stop order, so that a position beside the road does not lose it. A sure place on
+   the road before the last leg outweighs that. Without this call the road alone decides, as in the TypeScript reference matcher. */
+void ride_matcher_use_legs(RideMatcher *matcher);
 /* The geometry is the road, but between some stops it is only a straight line. Progress comes from the road where the bus is on it; the
    alert also comes as with stop order, so that a gap near the destination cannot hold it back. */
 void ride_matcher_use_road_gaps(RideMatcher *matcher);

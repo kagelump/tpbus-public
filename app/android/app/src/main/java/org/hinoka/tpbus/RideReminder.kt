@@ -58,6 +58,8 @@ internal object RideMatcher {
     init { System.loadLibrary("tpbus_ride_matcher") }
     external fun create(coordinates: DoubleArray, vertices: IntArray, metres: DoubleArray, destination: Int, boarding: Int, stopSequence: Boolean): Long
     external fun markPassBy(handle: Long, stop: Int)
+    /** The road shape is complete: the alert also follows the stops in order, for a position beside the road. */
+    external fun useLegs(handle: Long)
     /** The road shape has gaps: the alert also follows the stops in order. */
     external fun useRoadGaps(handle: Long)
     external fun createProximity(lon: Double, lat: Double, fromLon: Double, fromLat: Double): Long
@@ -185,6 +187,7 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
                 RideMatcher.create(coordinates, vertices, metres, destination, boarding, stopSequence).also {
                     if (it != 0L) for (i in 0 until stops.length()) if (stops.getJSONObject(i).optBoolean("passBy")) RideMatcher.markPassBy(it, i)
                     if (it != 0L && roadGaps) RideMatcher.useRoadGaps(it)
+                    else if (it != 0L && !stopSequence) RideMatcher.useLegs(it)
                 }
             }
             if (handle == 0L) return null
