@@ -95,7 +95,7 @@ describe('when and how the alert comes', () => {
     const { journeyState } = await connected(null, { announce });
     vi.useFakeTimers();
     journeyState.set({ ...journeyState.get(), reminder: reminder() });
-    expect(how()).toBe('We’ll alert you one stop before, with sound and vibration');
+    expect(how()).toBe('We’ll alert you one stop before. Sound and vibration follow your phone’s settings.');
     vi.advanceTimersByTime(100);
     expect(announce.mock.calls.filter(c => c[0] === how())).toHaveLength(1);
     vi.advanceTimersByTime(31_000);

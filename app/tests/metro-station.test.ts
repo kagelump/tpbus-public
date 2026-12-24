@@ -66,11 +66,11 @@ describe('MRT station card rows (design §2)', () => {
 
   it('the card in English', () => {
     const sheet = metroStationSheet(net, 'G14', at('10:00'), 'en')!;
-    const html = metroCardHtml(sheet, 'en', true);
+    const html = metroCardHtml(sheet, 'en', 'Routes to here');
     expect(html).toContain('Zhongshan');
     expect(html).toContain('Routes to here');
     expect(html).toMatch(/Every \d+ min/i);
-    expect(metroCardHtml(sheet, 'en', false)).not.toContain('ms-plan');
+    expect(metroCardHtml(sheet, 'en', null)).not.toContain('ms-plan');
   });
 
   it('draws the tapped station’s exits only, the nearest filled when the rider is close', () => {
@@ -280,13 +280,13 @@ describe('MRT station card: review fixes (2026-12-15)', () => {
     expect(metroFullName('中山', 'zh-Hant')).toBe('捷運中山站');
     expect(metroFullName('Taipei Main Station', 'en')).toBe('Taipei Main Station');
     expect(metroFullName('Zhongshan', 'en')).toBe('Zhongshan Station');
-    const html = metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', true);
+    const html = metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', '到這裡的路線');
     expect(html).toContain('捷運台北車站，');
     expect(html).not.toContain('台北車站站');
   });
   it('a one-line station has no discs in its title', () => {
-    expect(metroCardHtml(metroStationSheet(net, 'BL03', at('10:00'), 'zh-Hant')!, 'zh-Hant', true)).not.toContain('ms-discs');
-    expect(metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', true)).toContain('ms-discs');
+    expect(metroCardHtml(metroStationSheet(net, 'BL03', at('10:00'), 'zh-Hant')!, 'zh-Hant', '到這裡的路線')).not.toContain('ms-discs');
+    expect(metroCardHtml(metroStationSheet(net, 'BL12', at('10:00'), 'zh-Hant')!, 'zh-Hant', '到這裡的路線')).toContain('ms-discs');
   });
   it('exit labels as on the signs, one per place', () => {
     expect(exitLabel('A1-E3')).toBe('3');

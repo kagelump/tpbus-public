@@ -3,7 +3,7 @@
 import { FOV_DEG } from '../../core/fit';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
 import type { MapCard } from '../../ui/map-card';
-import type { MetroStations, MetroStationsDeps } from './controller';
+import type { MetroStations, MetroStationsDeps, StationEnd } from './controller';
 
 /** What the station card needs from the app (app/metro-map hands it over). */
 export interface MetroStationDeps extends Omit<MetroStationsDeps, 'card' | 'select' | 'lang' | 'room' | 'settled'> {
@@ -20,6 +20,10 @@ export interface MetroStationWiring {
   setLive(live: boolean): void;
   section(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
   choose(i: number): void;
+  /** Plan a trip to the `i`th station row. */
+  plan(i: number): void;
+  /** The open card's station as a trip end (null: no card). */
+  end(): StationEnd | null;
 }
 
 /** Still for this long is settled; after this long it is taken as it is (ms). */
@@ -108,6 +112,8 @@ export function wireStations(
       st.searchChanged();
     },
     section: q => (live ? s.section(q) : null),
+    plan: i => s.planFromSearch(i),
+    end: () => s.end(),
     choose: i => {
       st.used();
       s.openFromSearch(i);

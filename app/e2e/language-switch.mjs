@@ -66,7 +66,7 @@ try {
   assert.equal(await lang(), 'zh-Hant');
   assert.equal(await stored(), null);
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'zh-Hant');
-  assert.match(await attr('#q', 'placeholder'), /搜尋站牌或路線/);
+  assert.match(await attr('#q', 'placeholder'), /搜尋站牌、路線或地點/);
   assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), '選單'); // its name is text
   await search('信義敦化');
   const zhFirst = await text('#results .search-hit');
@@ -98,7 +98,7 @@ try {
   // sliding away behind the page (checked below, once it has).
   assert.deepEqual(await chineseLeft(page, ['#langchoice', '#routekeys', '.maplibregl-map']), [], 'Chinese UI text in English Settings');
   await closeSettings();
-  assert.match(await attr('#q', 'placeholder'), /Search stops or routes/);
+  assert.match(await attr('#q', 'placeholder'), /Search stops, routes or places/);
   assert.equal((await page.locator('#menubtn .sr-only').textContent())?.trim(), 'Menu');
   await page.waitForFunction(() => document.getElementById('routekeys').hidden); // the Chinese search's keypad has slid away
   await page.locator('#menubtn').click();
@@ -166,7 +166,7 @@ try {
   await boot();
   assert.equal(await lang(), 'en', 'the saved choice wins over the browser language');
   assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
-  assert.match(await attr('#q', 'placeholder'), /Search stops or routes/);
+  assert.match(await attr('#q', 'placeholder'), /Search stops, routes or places/);
   await search('信義敦化');
   assert.match(await text('#results .search-hit'), /Xinyi & Dunhua/);
   await page.keyboard.press('Escape');
@@ -178,7 +178,7 @@ try {
   assert.equal(await stored(), 'zh-Hant');
   assert.equal(await text('#settingstitle'), '設定');
   await closeSettings();
-  assert.match(await attr('#q', 'placeholder'), /搜尋站牌或路線/);
+  assert.match(await attr('#q', 'placeholder'), /搜尋站牌、路線或地點/);
   await boot();
   assert.equal(await lang(), 'zh-Hant');
   await search('信義敦化');
