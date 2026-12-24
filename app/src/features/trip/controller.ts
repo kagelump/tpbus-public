@@ -517,6 +517,7 @@ export class TripController {
             left: ride && this.left(ride, shown, now, alertMs),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
+            checking: !!shown && this.unplaced(shown),
             departure,
             missed: this.walkNow.missed,
             wasDue: this.wasDue,
@@ -615,6 +616,11 @@ export class TripController {
     this.later(run, wait);
   }
 
+  /** Before boarding, just unlocked where a bus may have taken the rider: the next positions tell. */
+  private unplaced(s: TripState): boolean {
+    return (s.stage === 'walk' || s.stage === 'wait') && s.unplaced != null && this.d.now() - this.wokeAt < WAKE_MS;
+  }
+
   /**
    * Before boarding: the trip the rider picked, from here now, with fresh times. Never another way, however much sooner: they passed that
    * one over, or would not know. Only its first route at another stop, when that is clearly sooner or the trip's own is out of reach.
@@ -625,6 +631,8 @@ export class TripController {
     const leg = s && currentBus(s);
     if (!s || !here || !leg || !(s.stage === 'walk' || s.stage === 'wait')) return;
     const now = this.d.now();
+    // Just unlocked where the bus may have taken the rider: the next positions tell. From there, the plan would be another one.
+    if (this.unplaced(s)) return;
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
     const isRide = (l: Leg): l is RideLeg => l.kind !== 'walk';

@@ -88,6 +88,12 @@ export function beyondEnd(net: TransitNetwork, pattern: number, boarding: number
   return after <= PAST.offM && before - after >= PAST.clearM ? found : null;
 }
 
+/** Whether a position is on the route from `boarding` on, before the stop at `alighting` or after it. */
+export function alongRoute(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix): boolean {
+  const { before, after } = sides(net, pattern, boarding, alighting, f, 0);
+  return Math.min(before, after) <= PAST.offM;
+}
+
 /** Whether a position is on the ride before that stop, where the rest of the route does not come. */
 export function beforeEnd(net: TransitNetwork, pattern: number, boarding: number, alighting: number, f: TripFix): boolean {
   const { before, after } = sides(net, pattern, boarding, alighting, f, 0);
