@@ -53,10 +53,6 @@ export const SETTINGS_REPLIES: readonly BellReply[] = [
   'location-disabled',
 ];
 
-/** A GPS-only line: why stop-by-stop tracking is out, ending on the way forward when a GPS alert is offered (`gps`). */
-const gpsLine = (lang: Lang, gps: boolean, zh: string, en: string) =>
-  tr(lang, `${zh}${gps ? '，可改用 GPS 提醒' : ''}。`, `${en}.${gps ? ' Use a GPS alert instead.' : ''}`);
-
 /**
  * Notifications refused at start. Native refuses more than a plain "off": iOS also when every alert style (Lock Screen, Notification
  * Center, Banners) is off with notifications allowed, Android also when one of the ride's channels (Stop alerts, Ride tracking) is off
@@ -83,43 +79,30 @@ function notificationLine(lang: Lang, platform: string | undefined): string {
 }
 
 /**
- * One line per reason, in the rider's words. `gps`: the reply offers a GPS alert (its button takes it), so the GPS-only lines say so;
- * without one they only say why. `platform` (Capacitor's: ios, android, web) names the switches the notification line points to.
+ * One line per reason, in the rider's words. `platform` (Capacitor's: ios, android, web) names the switches the notification line points to.
  * A refusal the rider fixes in Settings leads with what failed ("The alert isn't on"), so a refused tap never reads as a tip. It ends on
  * the tap only if the alert is still off: after Open Settings the app turns it on itself, after another way into Settings it does not.
  */
 /** The headline a Settings refusal leads with (bold; its steps follow in normal weight: features/journey/bell-reply). */
 export const SETTINGS_HEAD = { zh: '未開啟到站通知：', en: 'The alert isn’t on: ' };
 
-export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = false, platform?: string): string {
+export function bellReplyText(reply: BellReply | undefined, lang: Lang, platform?: string): string {
   switch (reply) {
     case 'stop-order-unchecked':
-      return gpsLine(
-        lang,
-        gps,
-        '目前無法確認這條路線每班車的停靠順序',
-        'We couldn’t confirm the stop order for every bus on this route just now',
-      );
+      return tr(lang, '目前無法確認這條路線每班車的停靠順序。', 'We couldn’t confirm the stop order for every bus on this route just now.');
     case 'stop-order-unconfirmed':
-      return gpsLine(
-        lang,
-        gps,
-        '官方資料無法確認這條路線各班車的停靠順序',
-        'Official data doesn’t confirm the stop order of this route’s buses',
-      );
+      return tr(lang, '官方資料無法確認這條路線各班車的停靠順序。', 'Official data doesn’t confirm the stop order of this route’s buses.');
     case 'services-split':
-      return gpsLine(
+      return tr(
         lang,
-        gps,
-        '這條路線的車在這站之前會走不同的路，無法逐站追蹤',
-        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop',
+        '這條路線的車在這站之前會走不同的路，無法逐站追蹤。',
+        'Buses on this route go different ways before this stop, so we can’t follow yours stop by stop.',
       );
     case 'no-stop-data':
-      return gpsLine(
+      return tr(
         lang,
-        gps,
-        '這條路線的路線資料不完整，無法逐站追蹤',
-        'This route’s map data is incomplete, so we can’t follow the bus stop by stop',
+        '這條路線的路線資料不完整，無法逐站追蹤。',
+        'This route’s map data is incomplete, so we can’t follow the bus stop by stop.',
       );
     case 'no-location':
       return tr(lang, '這站沒有位置資料，無法設定到站通知。', 'This stop has no location data, so an alert can’t be set here.');
@@ -181,6 +164,16 @@ export function bellReplyText(reply: BellReply | undefined, lang: Lang, gps = fa
       return tr(lang, '目前無法開始或維持到站通知。', 'The app could not start or keep the alert running.');
   }
 }
+
+/** What leads the reply when only a GPS alert can work here: the way on, before why (`bellReplyText`). */
+export const gpsOfferText = (lang: Lang): string =>
+  tr(lang, '這條路線改用 GPS 提醒：快到站時通知您', 'This route uses a GPS alert: we’ll notify you near the stop');
+
+/** Just after the alert goes on: when it comes, and how. `gps`: a GPS alert, which counts no stops. */
+export const alertHowText = (lang: Lang, gps: boolean): string =>
+  gps
+    ? tr(lang, '快到站時通知', 'We’ll alert you just before the stop')
+    : tr(lang, '到站前一站通知，會響鈴並震動', 'We’ll alert you one stop before, with sound and vibration');
 
 /** Back from Open Settings, where the app turns the alert on by itself: what it is doing, then that it is on. */
 export function backText(lang: Lang, turning: boolean, tapped: boolean): string {

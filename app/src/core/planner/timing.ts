@@ -165,6 +165,9 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   }
   const first = t.first;
   let last = t.last;
+  // `minute` is a whole one. The wait for a first bus is to a clock time, so the seconds since count too: without them the same bus came
+  // up to a minute sooner or later at one stop than at the next, and riders were sent on to the wrong one to board it.
+  const intoMinuteS = (readyAt / 1000) % 60;
   let firstWaitS = 0;
   if (first !== null && last !== null) {
     if (last < first) last += 24 * 60; // runs past midnight
@@ -172,11 +175,11 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
     if (terminal > last) {
       // Today's last bus has gone; tomorrow's first may still be close (early morning).
       if (first + 24 * 60 - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
-      firstWaitS = (first + 24 * 60 - terminal) * 60;
+      firstWaitS = Math.max(1, (first + 24 * 60 - terminal) * 60 - intoMinuteS);
       // Where the wait is a guess, a first bus that may already have passed is not one to wait minutes for: the route counts as running.
     } else if (terminal + (noHeadway ? fromStartMin * EARLY_SHARE : 0) < first) {
       if (first - terminal > MAX_FIRST_BUS_WAIT_S / 60) return null;
-      firstWaitS = (first - terminal) * 60;
+      firstWaitS = Math.max(1, (first - terminal) * 60 - intoMinuteS);
     }
   }
   const weekdayPeak = weekday >= 1 && weekday <= 5 && PEAKS.some(([a, b]) => minute >= a && minute < b);

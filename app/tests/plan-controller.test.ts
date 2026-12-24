@@ -457,21 +457,21 @@ describe('PlanController', () => {
     c.view.subscribe(v => seen.push(`${v.status} ${v.plan?.empty ?? ''} ${v.first?.clock ?? ''}`.trim()));
     await c.start(TRIP);
     const v = c.view.get();
-    expect(v.first).toMatchObject({ clock: '05:32', day: '', stop: 'B站', ride: { routes: ['綠1'] } });
-    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:32'))).toBe(true); // never the bare "nothing" first
+    expect(v.first).toMatchObject({ clock: '05:30', day: '', stop: 'A站', ride: { routes: ['綠1'] } });
+    expect(seen.filter(s => s.includes('noRoute')).every(s => s.endsWith('05:30'))).toBe(true); // never the bare "nothing" first
     expect(new Set(asked)).toEqual(new Set(['2026-12-10']));
     const html = planSheetHtml(v, 'zh-Hant', UI);
-    expect(html).toContain('約 05:32');
+    expect(html).toContain('約 05:30');
     expect(html).toContain('data-act="first"');
     // The evening before, that is tomorrow.
     const evening = controller({}, { now: night - 2.6 * 3600_000 });
     await evening.start(TRIP);
     expect(planSheetHtml(evening.view.get(), 'zh-Hant', UI)).toContain('明天約 05:');
-    expect(html).toContain('依時刻表約 05:32');
+    expect(html).toContain('依時刻表約 05:30');
     await c.start({ ...TRIP, departAt: v.first!.leaveAt });
     expect(c.view.get().first).toBeNull();
     const opened = c.selected()!.itinerary.legs.find(l => l.kind === 'bus')!;
-    expect([opened.routeId, opened.from.locationId]).toEqual(['tpe:R', 'tpe:B']); // the button opens the ride it named
+    expect([opened.routeId, opened.from.locationId]).toEqual(['tpe:R', 'tpe:A']); // the button opens the ride it named
     expect(c.view.get().rows.length).toBeGreaterThan(0);
   });
 
@@ -549,7 +549,7 @@ describe('PlanController', () => {
       const leaveAt = c.view.get().first!.leaveAt;
       arrive(await stopped());
       await run;
-      expect(c.view.get().first).toMatchObject({ clock: '05:32' });
+      expect(c.view.get().first).toMatchObject({ clock: '05:30' });
       expect(c.view.get().first!.ride.routes).not.toContain('綠2');
       await c.start({ ...TRIP, departAt: leaveAt });
       expect(
@@ -572,14 +572,14 @@ describe('PlanController', () => {
       expect(without.shown()).toMatchObject({ first: null, best: expect.stringContaining('綠2') });
       const { c, shown } = setup('20:00', { departures: days, arrivals: stopped });
       await c.start(TRIP);
-      expect(shown().first).toMatchObject({ clock: '05:32' });
+      expect(shown().first).toMatchObject({ clock: '05:30' });
     });
 
     it("shows tonight's bus after another plan of the same trip", async () => {
       let timed!: (rt: null | RideTimes) => void;
       const { c, gate, shown } = setup('20:00', { online: () => false, rideTimes: () => new Promise(res => (timed = res)) });
       await c.start(TRIP);
-      expect(shown().first).toMatchObject({ clock: '05:32' });
+      expect(shown().first).toMatchObject({ clock: '05:30' });
       gate.giveIn = 3;
       const none = new Array(RIDE_BUCKETS).fill(RATIO_SCALE);
       timed(parseRideTimes({ v: 1, bands: RIDE_BANDS.map(([a, b]) => [a, b]), global: none, p: {} })!);
@@ -978,7 +978,7 @@ describe('PlanController', () => {
     lang = 'en';
     c.relabel();
     expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
-    expect(c.view.get().fareSummary).toBe('NT$15 · adult, card');
+    expect(c.view.get().fareSummary).toBe('NT$15 · adult, card · other tickets differ');
     // Planned again on the fresh index: the fares already in price it.
     await c.start(TRIP);
     expect(c.view.get().rows[0]!.fareText).toBe('NT$15');
@@ -1184,7 +1184,7 @@ describe('planSheetHtml', () => {
     // The final walk hands both ends to Apple Maps; the first, short one does not.
     expect(html.match(/class="pl-maps"/g)).toHaveLength(1);
     expect(html).toContain('https://maps.apple.com/?saddr=25.000000,121.517839&amp;daddr=25.000000,121.518335&amp;dirflg=w');
-    expect(html).toContain('class="pl-ic is-turn"');
+    expect(html).toContain('>在 Apple 地圖開啟 ↗</a>');
     expect(html).toContain('在 Apple 地圖開啟從');
     // The head and ✕ stay out of the scrolling list; Start is pinned below it. The option header is two lines: duration and label,
     // then arrival and fare.
@@ -1219,6 +1219,47 @@ describe('planSheetHtml', () => {
     view.render(trainFirst, 'zh-Hant');
     el.querySelector<HTMLElement>('.pl-start')!.click();
     expect(calls).toEqual(['BL']);
+  });
+  it('names the other routes of a ride on a tap, and keeps them open, and the focus there, as the sheet updates', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const v = c.view.get();
+    const at = v.steps.findIndex(s => s.kind === 'ride');
+    const withRoutes = (routes: string[]): PlanView => ({
+      ...v,
+      steps: v.steps.map((s, i) => (i === at && s.kind === 'ride' ? { ...s, ride: { ...s.ride, routes } } : s)),
+    });
+    const el = document.createElement('div');
+    document.body.append(el);
+    const view = new PlanSheetView(el, {} as PlanSheetActions, { maps: () => UI.maps, now: () => T0 });
+    view.render(withRoutes(['1', '2', '3', '4', '5']), 'en');
+    const others = () => el.querySelector<HTMLDetailsElement>('details.pl-others')!;
+    expect([others().open, others().querySelector('summary')!.textContent, others().querySelector('p')!.textContent]).toEqual([
+      false,
+      'or 2 other routes',
+      '4, 5',
+    ]);
+    others().open = true;
+    others().querySelector('summary')!.focus();
+    // One of them has stopped running meanwhile.
+    view.render(withRoutes(['1', '2', '3', '5']), 'en');
+    expect([others().open, others().querySelector('p')!.textContent]).toEqual([true, '5']);
+    expect(document.activeElement).toBe(others().querySelector('summary'));
+    el.remove();
+  });
+  it('says MRT before the first train of the steps, and not before the next', async () => {
+    const c = controller();
+    await c.start(TRIP);
+    const v = c.view.get();
+    const rail = { colour: '#0070bd', pale: false, toward: '頂埔', express: false };
+    const ride = v.steps.find(s => s.kind === 'ride')! as Extract<PlanView['steps'][number], { kind: 'ride' }>;
+    const train = (first: boolean): PlanView['steps'][number] => ({
+      ...ride,
+      ride: { ...ride.ride, routes: ['BL'], rail },
+      ...(first ? { firstTrain: true as const } : {}),
+    });
+    const html = planSheetHtml({ ...v, steps: [train(true), train(false)] }, 'zh-Hant', UI);
+    expect(html.match(/class="pl-mrt"/g)).toHaveLength(1);
   });
   it('shows Start for a leave-at trip too (it arms), and says its waits are frequencies', async () => {
     const c = controller();

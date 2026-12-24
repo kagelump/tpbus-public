@@ -7,7 +7,7 @@ import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
-import { planStepsHtml, type PlanSheetUi } from '../plan/view';
+import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
 import { ageText, tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
@@ -255,7 +255,9 @@ export class TripSheetView {
     if (sheet !== this.sheetHtml) {
       // From "you might miss it" to "it has left": the same button, for a keyboard or a screen reader on it.
       const again = this.sheet.contains(document.activeElement) && document.activeElement?.matches('[data-act="again"]');
+      const reopen = openOthers(this.sheet);
       this.sheet.innerHTML = this.sheetHtml = sheet;
+      reopen();
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;

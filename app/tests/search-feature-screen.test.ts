@@ -239,7 +239,10 @@ describe('features/search screen', () => {
     const h = harness();
     h.follow.riding = true;
     h.s.chooseHit(routeHit);
-    expect(h.log).toEqual(['follow.suspend', 'routeScreen.open("R1", , {"source":"search","badge":{"name":"307","nameEn":"307"}})']);
+    expect(h.log).toEqual([
+      'follow.suspend',
+      'routeScreen.open("R1", , {"source":"search","near":null,"badge":{"name":"307","nameEn":"307"}})',
+    ]);
     h.log.length = 0;
     h.follow.riding = false;
     h.s.chooseHit(stopHit);

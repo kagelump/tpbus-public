@@ -59,6 +59,11 @@ html[data-text] .ms-disc:is(.is-small, .is-hit) {
   font-size: calc(10px * var(--grow-title));
 }
 
+/* ---- the get-off alert's bus badge: its box is drawn for the name at normal size (ui/journey-bar) */
+html[data-text] .jl .jl-bus text {
+  font-size: calc(var(--bus-px, 12px) / var(--text-scale));
+}
+
 /* ---- a home card's pill: as many letters of the route or the state as at normal size (their widths there are in em) */
 html[data-text] .he .r {
   max-width: calc(84px * var(--text-scale));
@@ -308,6 +313,12 @@ html[data-text] #plan-sheet .pl-end {
 }
 html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
   font-size: calc(13px * var(--grow-title));
+}
+html[data-text='xl'] :is(#plan-sheet, #trip-sheet) :is(.pl-others, .pl-side, .pl-maps:not(.is-primary)) {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text] :is(#plan-sheet, #trip-sheet) .pl-wrow {
+  flex-wrap: wrap;
 }
 html[data-text='xl'] #plan-sheet .pl-rchip {
   line-height: calc(22px * var(--grow-title));

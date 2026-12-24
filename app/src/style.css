@@ -2457,7 +2457,7 @@ button.bus.soon:focus-visible {
   width: 7px;
   height: 7px;
 }
-.rd-tag.ctx-tag {
+.rd-tag:is(.ctx-tag, .near-tag) {
   background: var(--rd-dir-tint, #dcefe5);
   color: #183d33;
 }
@@ -4190,7 +4190,7 @@ body.jb-bottom #home {
 }
 .jl .jl-bus text {
   font:
-    800 12px -apple-system,
+    800 var(--bus-px, 12px) -apple-system,
     'PingFang TC',
     sans-serif;
   fill: #2b2118;

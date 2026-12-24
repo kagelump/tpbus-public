@@ -25,7 +25,8 @@ import {
   type RideToAsk,
 } from '../../core/planner/live';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
-import { ACCESS_MAX_M, plan, stationEnd, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import { ACCESS_MAX_M, plan, type Itinerary, type Plan, type PlannerWalks, type PlanRequest } from '../../core/planner/router';
+import { tripEnd } from '../../core/planner/poles';
 import type { WaitProvider } from '../../core/planner/timing';
 import { itineraryFare } from '../../core/planner/fares';
 import { DEFAULT_RIDER } from '../../core/fares/types';
@@ -661,8 +662,8 @@ export class PlanController {
     const { net } = planning;
     const now = d.now();
     const req: PlanRequest = {
-      from: { lat: from.lat, lon: from.lon, ...stationEnd(trip.from) },
-      to: { lat: to.lat, lon: to.lon, ...stationEnd(trip.to) },
+      from: { lat: from.lat, lon: from.lon, ...tripEnd(d.index(), trip.from) },
+      to: { lat: to.lat, lon: to.lon, ...tripEnd(d.index(), trip.to) },
       departAt: departAt ?? now,
     };
     const leaveAt = departAt !== null;
@@ -760,12 +761,7 @@ export class PlanController {
     const first = ride && this.last && mayWait(p, this.last.req.departAt) && beats(ride, p) ? ride : null;
     if (first && p.itineraries.length) p = { itineraries: [], empty: 'noRoute' };
     const onFoot = v.close ? p.itineraries.find(it => it.legs.every(l => l.kind === 'walk')) : undefined;
-    let shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
-    // Very close: the walk, and only what beats it.
-    if (onFoot) {
-      const walk = shown.options.find(o => o.itinerary === onFoot);
-      if (walk) shown = { ...shown, options: shown.options.filter(o => o === walk || o.itinerary.arriveAt < walk.itinerary.arriveAt) };
-    }
+    const shown = presentPlan(p, this.d.index(), this.d.lang(), v.showAll, this.fareOf, onFoot);
     const rows = shown.options.map(o => o.row);
     const was = this.wanted ?? v.selectedKey;
     const { key: selectedKey, gone } = pickOption(
@@ -801,12 +797,12 @@ export class PlanController {
    * at the rider's fix (a trip planned again from where the rider is), whatever the plan's start was.
    */
   stepsOf(it: Itinerary, lang: Lang, v: PlanView = this.s.get(), fromYou = false): PlanStep[] {
-    const to = stationEnd(v.trip.to);
+    const to = tripEnd(this.d.index(), v.trip.to);
     return optionSteps(it, this.d.index(), lang, {
       origin: fromYou ? tr(lang, '你的位置', 'Your location') : (v.from?.name ?? ''),
       originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
-      destinationStation: !!to.station || !!to.transit,
+      destinationStop: !!to.station || !!to.transit || !!to.poles,
     });
   }
 
