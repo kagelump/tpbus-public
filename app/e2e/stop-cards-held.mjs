@@ -1,7 +1,7 @@
 // A finger resting on a stop's cards holds their order for as long as it stays down, also after a drag (the browser then takes the
 // touch for a scroll and sends pointercancel, though the finger is still there). Once it lifts, the waiting answer sorts the cards, even
 // when the card first touched is gone by then (its touchend no longer reaches the document). Real touches (CDP), the fixture's own feed
-// with its times turned round (worker-fixture).
+// with its times turned round (worker-fixture). With no finger down, a poll's new times leave the cards in place too, and ↻'s sort them.
 //   npm run dev -- --host 127.0.0.1 --port 5199
 //   node e2e/stop-cards-held.mjs http://127.0.0.1:5199
 import assert from 'node:assert/strict';
@@ -88,7 +88,45 @@ async function held({ drag = true, removeTouched = false }) {
   }
 }
 
+/** Times that have been up for a while: a poll of the app's own changes them in place; the rider's ↻ sorts the cards. */
+async function read() {
+  const context = await browser.newContext({ viewport: { width: 390, height: 780 }, hasTouch: true, isMobile: true, locale: 'zh-TW' });
+  await stubLiveFeeds(context);
+  try {
+    const page = await context.newPage();
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.addInitScript(installWorkerFixture);
+    await page.goto(baseUrl());
+    await page.waitForFunction(() => window.__tpbus && !document.getElementById('loading'), null, { timeout: 60000 });
+    await openStop(page, STOP_BUSY);
+    await waitCards(page, 8);
+    await page.waitForTimeout(2500); // READ_MS and some
+    const text = () => page.evaluate(() => document.getElementById('card-content').textContent);
+    const before = await order(page),
+      words = await text();
+    // Back online: the app polls by itself. Every time is another, and the first card's bus has not departed.
+    const n = await page.evaluate(() => {
+      const { routeId, direction, locationId } = document.querySelector('#card-content .bus').dataset;
+      Object.assign(window.__workerControl, { turnRound: true, untimed: { routeId, direction: Number(direction), locationId } });
+      dispatchEvent(new Event('online'));
+      return window.__workerControl.delivered;
+    });
+    await page.waitForFunction(d => window.__workerControl.delivered > d, n, { timeout: 45000 });
+    await page.waitForSelector('#card-content .bus:first-child.status');
+    await page.waitForTimeout(500);
+    assert.notEqual(await text(), words, 'the new times were painted');
+    assert.deepEqual(await order(page), before, 'a poll moved cards whose times could be read');
+    await refresh(page, {});
+    await page.waitForTimeout(500);
+    assert.notDeepEqual(await order(page), before, '↻ sorts the cards');
+  } finally {
+    await context.close();
+  }
+}
+
 try {
+  await read();
+  console.log("a poll's new times leave cards that could be read in place, ↻ sorts them: passed");
   await held({});
   console.log('a finger resting after a drag holds the cards; they sort once it lifts: passed');
   await held({ removeTouched: true });
