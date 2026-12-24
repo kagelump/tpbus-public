@@ -109,6 +109,11 @@ int ride_passed_fix(RidePassed *p, double lon, double lat, double accuracy, doub
     if (p->off || (since_stop >= 0 && timestamp - since_stop > OFF_MS)) return RIDE_OFF;
     /* A run holds over a poor fix, as long as the next good one comes soon. */
     if (!valid(lon, lat) || !isfinite(accuracy) || accuracy <= 0 || accuracy > GOOD_M) return RIDE_NOT_PASSED;
+    /* Too long without a good one to know whether the rider is still on the same bus. */
+    if (p->last_good >= 0 && timestamp - p->last_good > OFF_MS) {
+        p->off = true;
+        return RIDE_OFF;
+    }
     if (p->last_good >= 0 && timestamp - p->last_good > GAP_MS) p->silent = true;
     double since = p->last_good < 0 ? 0 : timestamp - p->last_good;
     bool first = p->last_good < 0;

@@ -182,6 +182,12 @@ describe.runIf(hasCc)('nothing is said', () => {
     expect(quiet([...ride, ...inside]).at(-1)).toBe(OFF);
   });
 
+  it('to one whose positions were all poor around the stop, and who takes another bus much later', () => {
+    const ride = go([[-600, 0], [-100, 0]], 9); // prettier-ignore
+    const wait = [...ride, ...stay([20, 10], 400, after(ride)).map(f => ({ ...f, accuracy: 50 }))];
+    expect(quiet([...wait, ...go([[0, 0], [900, 0]], 9, after(wait))]).at(-1)).toBe(OFF); // prettier-ignore
+  });
+
   it('to one who came by the stop unseen and stays about there', () => {
     const ride = [...go([[-700, 0], [-500, 0]], 9), ...stay([200, 0], 200, 100)]; // prettier-ignore
     expect(quiet(ride).at(-1)).toBe(OFF);
