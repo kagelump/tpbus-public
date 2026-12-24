@@ -15,6 +15,11 @@ export const HOLD = {
   stopM: 60,
   /** On board: this far along the route, faster than a walk since the stop. */
   movedM: 80,
+  /** ...and a second fix at least this much later is this much farther along: one stray fix is not the bus. */
+  confirmMs: 5_000,
+  confirmM: 20,
+  /** Along the route when the time is up, but not seen to ride (the phone woke at a red light): held on for this long. */
+  graceMs: 90_000,
   /** A live time this short may still be the same bus, held up on its last metres: shown as it is. */
   sameMin: 4,
 } as const;
@@ -26,8 +31,12 @@ export interface Hold {
   at: number;
   /** The last fix at the stop. */
   seen: TripFix | null;
+  /** The first fix away along the route since, and how far along it was. */
+  away: { fix: TripFix; m: number } | null;
   /** The feed has gone on to a later bus. */
   passed: boolean;
+  /** No other bus that would do pulled in meanwhile: this is the one the rider got on. */
+  alone: boolean;
 }
 
 /** The rider is at the ride's stop by this fix. */
@@ -47,10 +56,13 @@ export function holdRows(h: Hold | null, s: TripState, leg: RideLeg, rows: reado
   const time = rows.find(isOf(leg))?.time;
   const here = s.last && atStop(leg, s.last) ? s.last : null;
   const same = h && h.routeId === leg.routeId && h.direction === leg.direction ? h : null;
-  if (time?.kind === 'arriving' && (same || here || s.stage === 'wait'))
-    return { routeId: leg.routeId, direction: leg.direction, at: now, seen: here ?? same?.seen ?? null, passed: false };
+  const alone = (same?.alone ?? true) && !rows.some(r => !isOf(leg)(r) && r.time.kind === 'arriving');
+  if (time?.kind === 'arriving' && (same || here || s.stage === 'wait')) {
+    const { routeId, direction } = leg;
+    return { routeId, direction, at: now, seen: here ?? same?.seen ?? null, away: same?.away ?? null, passed: false, alone };
+  }
   if (!same) return null;
-  return { ...same, seen: here ?? same.seen, passed: same.passed || (asked === 'read' && !maybeIts(time)) };
+  return { ...same, seen: here ?? same.seen, passed: same.passed || (asked === 'read' && !maybeIts(time)), alone };
 }
 
 /** The rows while a bus is held: it stays "arriving" for HOLD.ms, unless the feed's time may still be its own. */
@@ -62,14 +74,22 @@ export function heldRows(h: Hold, leg: RideLeg, rows: readonly BusRow[], now: nu
 
 /**
  * What a fix says of a held bus: `aboard`, `missed` (still at the stop, and the feed has gone on), `over` (HOLD.ms passed, and neither),
- * or null: too soon to tell.
+ * or the hold as it goes on: too soon to tell.
  */
-export function holdFix(h: Hold, leg: RideLeg, net: TransitNetwork, f: TripFix, now: number): 'aboard' | 'missed' | 'over' | null {
+export function holdFix(h: Hold, leg: RideLeg, net: TransitNetwork, f: TripFix, now: number): 'aboard' | 'missed' | 'over' | Hold {
   const late = now - h.at >= HOLD.ms;
-  if (atStop(leg, f)) return !late ? null : h.passed ? 'missed' : 'over';
-  const since = h.seen ? (f.at - h.seen.at) / 1000 : 0;
-  const quick = h.seen !== null && since > 0 && distM(h.seen.lat, h.seen.lon, f.lat, f.lon) / since > TRIP.walkMps;
-  return quick && alongM(net, leg, f) >= HOLD.movedM ? 'aboard' : late ? 'over' : null;
+  if (atStop(leg, f)) return late ? (h.passed ? 'missed' : 'over') : { ...h, away: null };
+  // As far as it is for sure: a poor fix can lie this far from a rider at the stop.
+  const m = alongM(net, leg, f) - (f.accuracy ?? 0);
+  if (m < HOLD.movedM) return late ? 'over' : { ...h, away: null };
+  const { away, seen } = h;
+  if (!away) return { ...h, away: { fix: f, m } };
+  const since = f.at - away.fix.at;
+  if (since >= HOLD.confirmMs && m >= away.m + HOLD.confirmM) {
+    const quick = (a: TripFix) => f.at > a.at && distM(a.lat, a.lon, f.lat, f.lon) / ((f.at - a.at) / 1000) > TRIP.walkMps;
+    if ((seen && quick(seen)) || quick(away.fix)) return 'aboard';
+  }
+  return late && since >= HOLD.graceMs ? 'over' : h;
 }
 
 /** Metres from the boarding stop to a fix along the ride's way (straight lines between its stops); 0 off it, or behind the stop. */

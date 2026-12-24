@@ -125,6 +125,8 @@ export class TripController {
   /** The bus pulling in, its times held until a position says whether the rider is on it (core/trip/hold), and when one last left without them. */
   private hold: Hold | null = null;
   private leftAt = -Infinity;
+  /** On board: the bus is surely the one waited for, though nobody has named it. */
+  private awaited = false;
   private detector: BoardingDetector | null = null;
   /** The stop and get-off stop the detector and rows are for. */
   private stopKey = '';
@@ -310,7 +312,11 @@ export class TripController {
     const now = this.d.now();
     const is = holdFix(this.hold, leg, this.d.network(), f, now);
     // Whether the feed has gone on is only known once it is read again (the phone slept).
-    if (is === null || (is === 'over' && this.asked === 'waiting')) return false;
+    if (typeof is === 'object') {
+      this.hold = is;
+      return false;
+    }
+    if (is === 'over' && this.asked === 'waiting') return false;
     if (is === 'aboard') {
       this.aboard();
       return false;
@@ -324,6 +330,9 @@ export class TripController {
   private set(next: TripState): void {
     const prev = this.state;
     this.state = next;
+    // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
+    if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
+      this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone;
     if (prev?.stage !== next.stage && next.stage === 'arrived') {
       this.cancelClose = this.d.after(ARRIVED_CLOSE_MS, () => {
         this.end();
@@ -396,6 +405,7 @@ export class TripController {
             now,
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor.from.locationId, lang) : null,
             left: ride && rideLeft(this.d.network(), ride, shown, now),
+            awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
             notServed: !this.holding && (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,

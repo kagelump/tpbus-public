@@ -163,7 +163,7 @@ describe('getting on', () => {
     expect(t.row()?.kind).toBe('arriving');
     expect(arrive(t) - due).toBeLessThan(MIN);
     const held = arrive(t);
-    await t.pass(20_000, s => 5 * s);
+    await t.pass(40_000, s => 5 * s);
     const v = t.c.view.get()!;
     if (v.now.kind !== 'ride') throw new Error(v.now.kind);
     expect(v.now.badge?.label).toBe('A');
@@ -184,6 +184,27 @@ describe('getting on', () => {
     await t.pass(4 * MIN, still);
     expect(t.c.view.get()!.now).not.toHaveProperty('note');
   });
+  it('a stray position along the road is not the ride', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    for (let i = 0; i < 6; i++) await t.pass(20_000, s => (s > 10 ? 130 : 0));
+    expect(t.c.trip!.stage).toBe('wait');
+    await t.pass(3 * MIN, still);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'wait', note: 'That bus has left' });
+  });
+  it('unlocked on the bus at a red light, it waits to see it move', async () => {
+    const t = await start(EVERY, feed);
+    await t.pass(2 * MIN, still);
+    const due = arrive(t);
+    t.show(false);
+    await t.pass(5 * MIN, null);
+    t.show(true);
+    await t.pass(50_000, () => 420);
+    expect(arrive(t)).toBe(due);
+    await t.pass(40_000, s => 420 + 6 * s);
+    expect(t.c.trip!.stage).toBe('ride');
+    expect(arrive(t)).toBe(due);
+  });
   it('walking off along the road is not riding', async () => {
     const t = await start(EVERY, feed);
     await t.pass(2 * MIN, still);
@@ -201,7 +222,7 @@ describe('getting on', () => {
       t.show(false);
       await t.pass(5 * MIN, null);
       t.show(true);
-      await t.pass(20_000, () => x);
+      await t.pass(40_000, s => x && x + 8 * s);
       expect(t.c.trip!.stage).toBe(stage);
       if (x) expect(arrive(t)).toBe(due);
       else expect(t.c.view.get()!.now).toMatchObject({ note: 'That bus has left' });
