@@ -9,7 +9,9 @@
 import { store, type ReadStore } from '../../core/store';
 import { distM } from '../../core/geo';
 import type { Lang } from '../../core/i18n';
+import { sideText } from '../../core/side-text';
 import { liveArrivals, liveWait, type LiveArrival } from '../../core/planner/live';
+import type { WaitProvider } from '../../core/planner/timing';
 import type { TransitNetwork } from '../../core/planner/network';
 import {
   ACCESS_MAX_M,
@@ -24,7 +26,9 @@ import {
 } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busRows, noneServed, tripCandidates, type BusRow } from '../../core/trip/buses';
+import { busRows, noneServed, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
+import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
+import { rideLeft } from '../../core/trip/ride-left';
 import {
   ARMED_EXPIRE_MS,
   nextBus,
@@ -33,6 +37,7 @@ import {
   armTrip,
   currentBus,
   startTrip,
+  tripAboard,
   tripActivate,
   tripBoarded,
   tripExpired,
@@ -45,6 +50,7 @@ import {
 import { WalkNow } from '../../core/trip/walk-now';
 import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
+import type { Presence } from '../../ports';
 import type { PlanDestination } from '../plan/model';
 import { SAME_BUS_MS, tripView, type TripView } from './model';
 
@@ -71,6 +77,8 @@ export interface TripControllerDeps {
   onFix(fn: (f: TripFix) => void): () => void;
   /** Run `fn` after `ms`; returns the cancel. */
   after(ms: number, fn: () => void): () => void;
+  /** Whether the app is on screen: hidden (a locked phone), nothing is asked for; back, it is asked at once. Absent: always on screen. */
+  presence?: Pick<Presence, 'hidden' | 'subscribe'>;
   /** The cities whose bus feed the trip wants changed. */
   feedsChanged?(): void;
   /** The trip ended by itself (arrived and closed). */
@@ -112,13 +120,21 @@ export class TripController {
   /** Since when no bus is left to come at the stop (rows empty), by the feed or the timetable. */
   private noBusAt: number | null = null;
   private arrivals: LiveArrival[] = [];
+  /** How `arrivals` stand: an answer on its way (the trip, its stop or the app just came up), the last try failed, or read. */
+  private asked: Asked = 'waiting';
+  /** The bus pulling in, its times held until a position says whether the rider is on it (core/trip/hold), and when one last left without them. */
+  private hold: Hold | null = null;
+  private leftAt = -Infinity;
   private detector: BoardingDetector | null = null;
   /** The stop and get-off stop the detector and rows are for. */
   private stopKey = '';
   private unsubFix: (() => void) | null = null;
+  private unsubPresence: (() => void) | null = null;
   private cancelPoll: (() => void) | null = null;
   private cancelClose: (() => void) | null = null;
   private run = 0;
+  /** The latest poll: an older one still waiting for its answer (the phone slept) neither writes nor comes back. */
+  private turn = 0;
   /** The plan's step timeline (the trip detail), shown before boarding. */
   private steps: TripSteps | null = null;
   /** The itinerary Start handed over (a re-plan from the rider's fix replaces it, and its start is then "your location"). */
@@ -140,7 +156,11 @@ export class TripController {
    * Start a trip on `itinerary`: active now, or armed (`arm`: a plan from somewhere else or for later). `steps`: the plan's timeline,
    * shown under "now" until the first ride.
    */
-  start(destination: PlanDestination & PlanEnd, itinerary: Itinerary, opts: { arm?: ArmOptions; steps?: TripSteps } = {}): void {
+  start(
+    destination: PlanDestination & PlanEnd & { place?: boolean },
+    itinerary: Itinerary,
+    opts: { arm?: ArmOptions; steps?: TripSteps } = {},
+  ): void {
     this.end();
     const run = ++this.run;
     const net = this.d.network();
@@ -151,6 +171,7 @@ export class TripController {
       lon: destination.lon,
       ...stationOf(net, destination),
       ...(exits.length ? { exits } : {}),
+      ...(destination.place ? { place: true } : {}),
     };
     this.steps = opts.steps ?? null;
     this.planned = itinerary;
@@ -159,6 +180,13 @@ export class TripController {
     this.polledAt = this.d.now();
     this.state = opts.arm ? armTrip(dest, itinerary, opts.arm, this.d.fix(), this.d.now()) : startTrip(dest, itinerary, this.d.fix());
     this.unsubFix = this.d.onFix(f => this.onFix(f));
+    this.unsubPresence =
+      this.d.presence?.subscribe(e => {
+        if (e === 'hidden') {
+          this.cancelPoll?.();
+          this.cancelPoll = null;
+        } else if (e === 'visible') this.wake();
+      }) ?? null;
     if (this.state.stage === 'armed' && armedReady(this.state, this.d.now())) return this.activate();
     this.sync();
     void this.poll(run);
@@ -184,9 +212,26 @@ export class TripController {
     void this.poll(this.run);
   }
 
+  /** On screen again: what is known, by the time it is now, and the times asked for at once. */
+  private wake(): void {
+    if (!this.state) return;
+    this.wokeAt = this.d.now();
+    this.asked = 'waiting';
+    this.refreshRows();
+    this.publish();
+    void this.poll(this.run);
+  }
+
+  /** The rider is on the bus they waited for (the get-off alert follows it, or their own way says so): its times are kept. */
+  aboard(): void {
+    if (this.state) this.set(tripAboard(this.state));
+  }
+
   end(): void {
     this.run++;
     this.unsubFix?.();
+    this.unsubPresence?.();
+    this.unsubPresence = null;
     this.cancelPoll?.();
     this.cancelClose?.();
     this.unsubFix = this.cancelPoll = this.cancelClose = null;
@@ -198,6 +243,7 @@ export class TripController {
     this.noBusAt = null;
     this.unservedPolls = 0;
     this.arrivals = [];
+    this.hold = null;
     this.s.set(null);
     this.d.feedsChanged?.();
   }
@@ -247,7 +293,32 @@ export class TripController {
       return this.publish();
     }
     this.set(next);
+    this.settle(f);
     if (this.feeds().join() !== before) this.d.feedsChanged?.();
+  }
+
+  /** A bus is held, and not only for want of a fix. */
+  private get holding(): boolean {
+    return !!this.hold && this.d.now() - this.hold.at < HOLD.ms;
+  }
+
+  /** What a fix says of the bus held at the stop. True once it is settled that the rider is not on it. */
+  private settle(f: TripFix, again = true): boolean {
+    const s = this.state;
+    const leg = s && currentBus(s);
+    if (!s || !leg || !this.hold || s.last?.at !== f.at) return false;
+    const now = this.d.now();
+    const is = holdFix(this.hold, leg, this.d.network(), f, now);
+    // Whether the feed has gone on is only known once it is read again (the phone slept).
+    if (is === null || (is === 'over' && this.asked === 'waiting')) return false;
+    if (is === 'aboard') {
+      this.aboard();
+      return false;
+    }
+    if (is === 'missed') this.leftAt = now;
+    this.hold = null;
+    if (again) void this.poll(this.run); // the next bus's times, for the trip too
+    return true;
   }
 
   private set(next: TripState): void {
@@ -278,6 +349,9 @@ export class TripController {
       this.stopKey = key;
       this.unservedPolls = 0;
       this.arrivals = [];
+      this.asked = 'waiting';
+      this.hold = null;
+      this.leftAt = -Infinity;
       // A train has no bus feed to name it and no arrivals: no candidates, no detector, no rows.
       const cands = leg?.kind === 'bus' ? tripCandidates(this.d.network(), leg.from.locationId, leg.to.locationId) : [];
       this.detector = cands.length ? new BoardingDetector(cands) : null;
@@ -293,29 +367,38 @@ export class TripController {
     const s = this.state;
     const leg = s && currentBus(s);
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
-    this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, this.d.now()) : [];
-    this.noBusAt = leg?.kind === 'bus' && waiting && this.detector && !this.rows.length ? (this.noBusAt ?? this.d.now()) : null;
+    const now = this.d.now();
+    this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked) : [];
+    this.hold = leg && waiting && s.stage !== 'armed' ? holdRows(this.hold, s, leg, this.rows, now, this.asked) : null;
+    if (leg && this.hold) this.rows = heldRows(this.hold, leg, this.rows, now).slice();
+    this.noBusAt = leg?.kind === 'bus' && waiting && this.detector && !this.rows.length ? (this.noBusAt ?? now) : null;
   }
 
   private publish(): void {
     const s = this.state;
     const lang = this.d.lang();
+    const now = this.d.now();
     // The plan's timeline until the first ride (not again while walking or waiting for a later one).
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     // A bus that just left takes its row with it, before the rider's speed says they are on it.
-    const noBus = this.noBusAt !== null && this.d.now() - this.noBusAt >= NO_BUS_MS;
+    const noBus = this.noBusAt !== null && now - this.noBusAt >= NO_BUS_MS;
     // Walking: the walk from here, in "now" and in the timeline alike.
-    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), this.d.now(), noBus);
+    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), now, noBus);
     if (shown) this.shownArriveAt = shown.itinerary.arriveAt;
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
       !!s && (s.itinerary !== this.planned || (s.stage === 'walk' && shown!.itinerary.legs[0]!.from !== s.itinerary.legs[0]!.from));
+    const ride = shown && (shown.stage === 'ride' || shown.stage === 'getOff') ? currentBus(shown) : null;
+    const waitsFor = shown && (shown.stage === 'walk' || shown.stage === 'wait') ? currentBus(shown) : null;
     this.s.set(
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
-            now: this.d.now(),
+            now,
+            side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor.from.locationId, lang) : null,
+            left: ride && rideLeft(this.d.network(), ride, shown, now),
+            busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
-            notServed: (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
+            notServed: !this.holding && (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
             location: locationOf(this.d.here?.()),
             steps: before && this.steps ? this.steps(shown.itinerary, lang, fromYou) : [],
           })
@@ -323,10 +406,18 @@ export class TripController {
     );
   }
 
+  /** Poll again after `ms`; not while hidden (`wake` does). */
+  private later(run: number, ms = ARRIVALS_POLL_MS): void {
+    this.cancelPoll?.();
+    this.cancelPoll = this.d.presence?.hidden() ? null : this.d.after(ms, () => void this.poll(run));
+  }
+
   /** Read the stop's arrivals, re-plan quietly, and come back in ARRIVALS_POLL_MS while walking or waiting. */
   private async poll(run: number, again = false): Promise<void> {
     this.cancelPoll?.();
     this.cancelPoll = null;
+    if (this.d.presence?.hidden()) return;
+    const turn = ++this.turn;
     const s = this.state;
     const leg = s && currentBus(s);
     // Armed: the time may have come with the rider already in position (no new fix to say so); the countdown moves on.
@@ -351,31 +442,38 @@ export class TripController {
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
       if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
-      if (s && s.stage !== 'arrived') this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
+      if (s && s.stage !== 'arrived') this.later(run);
       return;
     }
     const asked = this.stopKey;
+    let wait: number | undefined;
     try {
       const res = await this.d.arrivals([leg.from.locationId]);
       // A new leg started meanwhile (it polls its own stop): this answer is for the old one.
-      if (run !== this.run || this.stopKey !== asked) return;
+      if (run !== this.run || turn !== this.turn || this.stopKey !== asked) return;
       this.arrivals = liveArrivals(res);
+      this.asked = 'read';
       this.refreshRows(); // "a bus is pulling in" from these times, not the last poll's
       const key = this.stopKey;
       this.replan(res);
       // A quiet re-plan moved the trip to another stop: its times now, not in a poll's time.
       if (this.stopKey !== key && !again) return this.poll(run, true);
-    } catch {
-      // Keep the last rows; their times age out to frequency on their own.
+    } catch (e) {
+      if (run !== this.run || turn !== this.turn) return;
+      // Keep the last rows, with their age; their times go out to frequency on their own.
+      this.asked = 'failed';
+      // The feed waits after a failure (data/eta-gate): asked again as soon as that is over, when it is sooner.
+      const ms = (e as { retryAfterMs?: unknown } | null)?.retryAfterMs;
+      if (typeof ms === 'number') wait = Math.min(ARRIVALS_POLL_MS, Math.max(1000, ms));
     }
-    if (run !== this.run) return;
-    const at = this.noneServed();
+    if (run !== this.run || turn !== this.turn) return;
+    const at = this.holding ? 0 : this.noneServed();
     if (!at) this.unservedPolls = 0;
     else if (at > this.unservedAt) this.unservedPolls++;
     this.unservedAt = at;
     this.refreshRows();
     this.publish();
-    this.cancelPoll = this.d.after(ARRIVALS_POLL_MS, () => void this.poll(run));
+    this.later(run, wait);
   }
 
   /**
@@ -391,8 +489,18 @@ export class TripController {
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
     const isRide = (l: Leg): l is RideLeg => l.kind !== 'walk';
+    // The bus that pulled in keeps its times until it is known whether the rider is on it.
+    const pulling = this.rows.filter(r => r.time.kind === 'arriving');
+    if (this.hold && !this.settle(here, false) && (this.hold?.passed || !pulling.length)) return this.sync();
+    if (!(this.state?.stage === 'walk' || this.state?.stage === 'wait')) return;
     const rides = s.itinerary.legs.slice(s.bus).filter(isRide);
-    const wait = liveWait(liveArrivals(res), now);
+    const live = liveWait(liveArrivals(res), now);
+    // One pulling in at the rider's stop is theirs, whatever the last few metres' walk would take.
+    const wait: WaitProvider = (p, pos, readyAt, ctx) => {
+      const w = live(p, pos, readyAt, ctx);
+      const in_ = this.hold && pulling.some(r => r.routeId === p.routeId && r.direction === p.direction && r.boarding === pos);
+      return in_ && w?.source !== 'live' ? { waitS: 0, source: 'live' } : w;
+    };
     const again = (elsewhere: boolean) =>
       plan(this.d.network(), { from: here, to: s.destination, departAt: now }, { wait, walks: this.d.walks?.(), way: { rides, elsewhere } })
         .itineraries[0];
