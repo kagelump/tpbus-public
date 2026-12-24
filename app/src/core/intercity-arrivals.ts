@@ -13,12 +13,12 @@ import {
   dayOver,
   hoursAt,
   lastBusOf,
-  lastHasLeft,
   lastListedAt,
   lastMayCome,
   LEFT_MS,
   STOP_RIDE_MS,
   taipeiDayNumber,
+  type Departure,
   type StopSays,
 } from './last-bus';
 import { freshness } from './status';
@@ -108,12 +108,12 @@ function bestRow(rows: (IntercityLiveRow | undefined)[], now: number): Intercity
   return present.sort((a, b) => rank(a) - rank(b))[0];
 }
 
-/** What a stop's live rows say of the next bus there (core/last-bus). Taichung has no code of its own for "no more today": nothing at all. */
+/** What a stop's live rows say of the next bus there (core/last-bus). Taichung's with neither a bus nor a time says nothing. */
 function liveSays(rows: (IntercityLiveRow | undefined)[] | undefined, now: number): StopSays {
   const r = bestRow(rows ?? [], now);
   if (!r || r.code === null || !['fresh', 'aging'].includes(freshness(r.clock, now))) return 'unknown';
   if (r.code >= 0) return r.code;
-  if (r.code === -1) return r.feed === 'tc' && liveClockAt(r, now) === null ? 'none' : 'coming';
+  if (r.code === -1) return r.feed === 'tc' && liveClockAt(r, now) === null ? 'unknown' : 'coming';
   return r.code === -3 ? 'none' : 'unknown';
 }
 
@@ -136,18 +136,35 @@ export function intercityArrivals(
   // The live last bus of each pattern, once its published departures from the first stop, and its published hours, are over: with neither
   // published there is no telling.
   const lastBuses = new Map<string, ReturnType<typeof lastBusOf>>();
+  /** What is published of a pattern's departures from its first stop: by its timetable, and by its hours (empty: they cannot be read). */
+  const published = (key: string, v: RouteVisit): Departure[][] => {
+    const tt = idx.intercity?.timetable[key],
+      listed = tt ? departuresAt(tt, 0, now) : [],
+      service = idx.routes[v.routeId]?.service?.[v.direction];
+    const hours = !!(service?.first || service?.last || service?.holidayFirst || service?.holidayLast);
+    return [...(listed.length ? [listed] : []), ...(hours ? [hoursAt(service, now) ?? []] : [])];
+  };
+  /** The day's last published departure is `ago` gone. */
+  const ended = (all: Departure[][], ago = 0) => all.length > 0 && all.every(d => dayOver(d, now - ago, now));
   const lastLive = (key: string, v: RouteVisit, rows: (IntercityLiveRow | undefined)[][]) => {
     let last = lastBuses.get(key);
-    if (!last) {
-      const tt = idx.intercity?.timetable[key],
-        listed = tt ? departuresAt(tt, 0, now) : [],
-        service = idx.routes[v.routeId]?.service?.[v.direction];
-      const hours = !!(service?.first || service?.last || service?.holidayFirst || service?.holidayLast);
-      const over =
-        (listed.length > 0 || hours) && (!listed.length || dayOver(listed, now - LEFT_MS, now)) && (!hours || lastHasLeft(service, now));
-      lastBuses.set(key, (last = lastBusOf(over, idx.sequences[key]?.length ?? 0, j => liveSays(rows[j], now))));
-    }
+    if (!last)
+      lastBuses.set(
+        key,
+        (last = lastBusOf(ended(published(key, v), LEFT_MS), idx.sequences[key]?.length ?? 0, j => liveSays(rows[j], now))),
+      );
     return last;
+  };
+  /**
+   * Whether Taichung's site says that the last bus has passed stop `i` with that bus to show for it: the next stop without the mark has a
+   * bus coming, or there is none. A bus the site has lost leaves its next stops marked too, with only a time at the ones after them.
+   */
+  const passed = (rows: (IntercityLiveRow | undefined)[][], i: number): boolean => {
+    for (let j = i + 1; j < rows.length; j++) {
+      const code = bestRow(rows[j] ?? [], now)?.code;
+      if (code !== -3) return code != null && code >= 0;
+    }
+    return true;
   };
   for (const { v, lid, next } of intercityVisits(idx, locationIds, o.scope)) {
     const r = idx.routes[v.routeId];
@@ -166,11 +183,15 @@ export function intercityArrivals(
       locationId: lid,
       direction: v.direction as Direction,
     };
+    const tt = idx.intercity?.timetable[key];
+    const here = () => (tt ? departuresAt(tt, v.seq, now) : []);
     /** A published time at this stop with none after it today. */
-    const lastListed = (at: number) => {
-      const tt = idx.intercity?.timetable[key];
-      return tt && lastListedAt(departuresAt(tt, v.seq, now), at) ? { last: true as const } : {};
-    };
+    const lastListed = (at: number) => (tt && lastListedAt(here(), at) ? { last: true as const } : {});
+    /** The last bus is past its time and may still come. Most timetables time a trip at its first stop only. */
+    const mayCome = () =>
+      tt?.trips.some(t => t.at[v.seq] != null)
+        ? lastMayCome(here(), now)
+        : lastMayCome(published(key, v)[0] ?? [], now, v.seq * STOP_RIDE_MS);
     const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
@@ -204,10 +225,13 @@ export function intercityArrivals(
           });
           continue;
         }
-        const status = (row.code !== null && LIVE_STATUS[row.code]) || 'no_data';
+        // Taichung marks a stop that its last bus has passed: not by day, and not yet for sure while it has lost the bus.
+        const mark = row.code === -3 && row.feed === 'tc';
+        const status = (row.code !== null && !(mark && !ended(published(key, v))) && LIVE_STATUS[row.code]) || 'no_data';
+        const inferred = mark && status !== 'no_data' && !passed(state.rows, v.seq) && mayCome() ? { inferred: true as const } : {};
         // "Not departed" alone says nothing about when: the timetable's next trip says more (below), unless only live is allowed.
         if (status !== 'not_departed' || mode === 'live') {
-          out.push({ ...base, status, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid' });
+          out.push({ ...base, status, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid', ...inferred });
           continue;
         }
       } else if (row) fallback = 'stale';
@@ -223,20 +247,11 @@ export function intercityArrivals(
       });
       continue;
     }
-    const tt = idx.intercity?.timetable[key];
     const s = scheduledAt(tt, v.seq, now);
-    /** The live site has no bus on its way here any more. Taichung's says no more than that: the last may have to set out, or be out of touch. */
+    /** The live site has no bus on its way here any more. */
     const isGone = () => state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq);
-    const tc = state.state === 'ok' && state.rows.some(rs => rs?.some(r => r?.feed === 'tc'));
-    const here = tt ? departuresAt(tt, v.seq, now) : [];
-    /** The last bus is past its time and may still come. Most timetables time a trip at its first stop only. */
-    const mayCome = () => {
-      if (tt?.trips.some(t => t.at[v.seq] != null)) return lastMayCome(here, now);
-      const first = tt ? departuresAt(tt, 0, now) : [];
-      return lastMayCome(first.length ? first : (hoursAt(r.service?.[v.direction], now) ?? []), now, v.seq * STOP_RIDE_MS);
-    };
     const later = s.kind === 'trip' && s.at > now;
-    if ((later || s.kind === 'done' || s.kind === 'none') && here.length && mayCome() && (tc || !isGone())) {
+    if ((later || s.kind === 'done' || s.kind === 'none') && here().length && mayCome() && !isGone()) {
       out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, tier: 'scheduled', fallback, inferred: true });
       continue;
     }
@@ -256,13 +271,12 @@ export function intercityArrivals(
           etaSeconds: null,
           sourceUpdatedAt: Math.min(...clocks),
           tier: 'mid',
-          ...(tc && mayCome() ? { inferred: true as const } : {}),
         });
         continue;
       }
       // A later trip timed only at its first stops still comes: when is not known.
       const today = taipeiDayNumber(now);
-      const untimed = s.kind === 'done' && here.some(d => d.at > now && d.day === today);
+      const untimed = s.kind === 'done' && here().some(d => d.at > now && d.day === today);
       const status: ArrivalStatus = untimed
         ? 'no_data'
         : s.kind === 'done'

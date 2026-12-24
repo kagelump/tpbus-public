@@ -344,6 +344,7 @@ describe('a started trip in the history', () => {
       departAt: null,
       selectedKey: null,
       detent: 'half',
+      camera: cam(),
       trip,
     }) as unknown as PlanFrame;
   it('is under a new plan to the same place, until another trip replaces it', () => {

@@ -200,19 +200,20 @@ describe('a coach or another city’s arrivals', () => {
   const at = (...o: Parameters<typeof rowsAt>) =>
     rowsAt(...o).map(a => (a.status === 'eta' ? `${a.tier === 'scheduled' ? 'listed' : 'live'}${a.last ? ' last' : ''}` : a.status));
   it('mark the live last bus by the published hours where there is no timetable (Taichung’s 33 at 22:20)', () => {
-    expect(at('22:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual([
+    expect(at('22:20', [-3, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual([
       'last_bus_gone',
       'live last',
       'live last',
       'live last',
     ]);
-    expect(at('22:20', [-1, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']); // nothing published: no telling
-    expect(at('21:20', [-1, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
+    // The site's mark is not believed while buses run, nor where nothing published says when they stop.
+    expect(at('22:20', [-3, 60, 300, 600], tt())).toEqual(['no_data', 'live', 'live', 'live']);
+    expect(at('21:20', [-3, 60, 300, 600], tt(), hours('05:45', '22:00'))).toEqual(['no_data', 'live', 'live', 'live']);
   });
-  it('say the last bus has gone as the live site’s own word, so that the planner leaves the route out too', () => {
-    const row = rowsAt('22:20', [-1, -1, -1, 120], tt(), hours('05:45', '22:00'))[2]!;
-    // Worked out, not said by the site: a started trip does not take it for a sign that the bus has gone (core/trip/buses).
-    expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20'), inferred: true });
+  it('take Taichung’s mark for the site’s own word that the last bus has gone, so that the planner leaves the route out too', () => {
+    const row = rowsAt('22:20', [-3, -3, -3, 120], tt(), hours('05:45', '22:00'))[2]!;
+    expect(row).toMatchObject({ status: 'last_bus_gone', tier: 'mid', sourceUpdatedAt: taipei('22:20') });
+    expect(row.inferred).toBeUndefined();
     const pattern = { routeId: 'txg:R33', direction: 0, stopIds: [row.stopId] } as unknown as Pattern;
     const guess = () => ({ waitS: 600, source: 'unknown' as const, guess: true as const });
     expect(liveWait([row], taipei('22:20'), guess)(pattern, 0, taipei('22:20'))).toBeNull();
@@ -243,7 +244,7 @@ describe('a coach or another city’s arrivals', () => {
     // The site's own word that it has gone is one; Taichung's "none on its way" is not: its last bus may still have to set out.
     expect(words('22:20', [-3, -3, 60, 120], 'tb').slice(0, 2)).toEqual(['Last bus gone', 'Last bus gone']);
     expect(words('22:20', [null, -3, 60, 120], 'tb')[0]).toBe('Last bus gone');
-    expect(words('22:20', [-1, -1, 60, 120])[0]).toBe('Last bus late/gone');
+    expect(words('22:20', [-3, -1, null, null])[0]).toBe('Last bus late/gone');
     // Between two trips the next one is what counts.
     expect(rowsAt('20:05', none, tt({ trips }))[0]).toMatchObject({ scheduledAt: taipei('22:00') });
   });
@@ -252,10 +253,13 @@ describe('a coach or another city’s arrivals', () => {
     const listed = tt({ trips: [{ ...trips[1]!, at: [22 * 60, null, null, null] }] });
     const said = (time: string, codes: (number | null)[], feed?: string) =>
       rowsAt(time, codes, listed, hours('05:45', '22:00'), feed).map(a => etaLabel(a, taipei(time), taipei(time), 'en').text);
-    expect(said('22:22', [-1, -1, -1, -1])).toEqual(Array(4).fill('Last bus late/gone'));
-    // The first stop's own time and half an hour, and a minute and a half more for each stop on the way.
-    expect(said('22:32', [-1, -1, -1, -1])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus late/gone', 'Last bus late/gone']);
-    expect(said('22:35', [-1, -1, -1, -1])).toEqual(Array(4).fill('Last bus gone'));
+    // The stops it had still to come to were marked as well; the one after them had only its time to give, and no bus.
+    const late = 'Last bus late/gone';
+    expect(said('22:22', [-3, -3, -3, -1])).toEqual([late, late, late, 'No data']);
+    expect(said('22:22', [-3, -3, -3, 60])).toEqual(['Last bus gone', 'Last bus gone', 'Last bus gone', '1 min']);
+    expect(said('22:22', [-3, -3, -3, -3])).toEqual(Array(4).fill('Last bus gone')); // it has passed the last stop
+    // For half an hour after the first stop's time, and a minute and a half more for each stop on the way.
+    expect(said('22:32', [-3, -3, -3, -1]).slice(0, 3)).toEqual(['Last bus gone', 'Last bus gone', late]);
     expect(said('22:22', [-3, -3, -3, -3], 'tb')).toEqual(Array(4).fill('Last bus gone'));
   });
   it('say nothing of a last trip that is timed only at its first stops, but not that it has gone', () => {
