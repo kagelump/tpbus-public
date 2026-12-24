@@ -69,7 +69,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       return fallback(pattern, pos, readyAt, ctx);
     if (a.inferred) return fallback(pattern, pos, readyAt, ctx); // the last bus may still come (core/last-bus)
     if (NOT_HERE.has(a.status)) return null;
-    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
+    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) {
+      const w = fallback(pattern, pos, readyAt, ctx);
+      // Overdue at its first stop, the feed knows that it has still to leave. Before then that says nothing of when the rider is at the stop.
+      return w?.closing && w.closing.at <= now && a.status === 'not_departed' ? { ...w, closing: { ...w.closing, gone: false } } : w;
+    }
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
       if (a.last) return null; // the bus the rider misses is the last one

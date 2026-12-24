@@ -328,6 +328,9 @@ html[data-text='xl'] #trip-pill .tp-msg {
   color: var(--muted, #5b6670);
   font-size: 13px;
 }
+#trip-sheet .tp-later.is-closing {
+  color: #8a5a00;
+}
 #trip-sheet :is(.tp-then, .tp-later) b {
   color: #2b3238;
   font-weight: 700;

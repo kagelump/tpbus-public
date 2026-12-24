@@ -1090,7 +1090,31 @@ describe('planSheetHtml', () => {
     steps: [],
     fareSummary: null,
     withMetro: false,
+    gaps: { metro: null, busOnly: false },
   };
+  it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
+    const gaps = { metro: 'khh' as const, busOnly: true };
+    const at = (hhmm: string) => ({ ...UI, now: Date.parse(`2026-12-09T${hhmm}:00+08:00`) });
+    const ready = { ...base, status: 'ready' as const, withMetro: true, gaps };
+    const row = { ...ROW, closingText: '92 末班 22:45 發車，可能已經過站' };
+    const some = planSheetHtml({ ...ready, rows: [row] }, 'zh-Hant', UI);
+    expect(some).toMatch(/只查公車。高雄捷運和輕軌還沒加入搭巴啦！<\/p><ol class="pl-options"/);
+    expect(some).toContain('可能已經過站</span></button>');
+    // From or to a city whose metro was looked at too, only what is missing.
+    const mixed = planSheetHtml({ ...ready, gaps: { metro: 'khh', busOnly: false }, rows: [row] }, 'en', UI);
+    expect(mixed).toMatch(/<p class="pl-gap">Kaohsiung's MRT/);
+    expect(mixed).not.toContain('Buses only');
+    const empty: PlanView = { ...ready, plan: { itineraries: [], empty: 'noRoute' } };
+    expect(planSheetHtml(empty, 'en', at('23:33'))).toMatch(/No bus route found.*The Kaohsiung MRT may still be running/s);
+    // In the small hours no metro runs.
+    expect(planSheetHtml(empty, 'en', at('03:00'))).not.toContain('MRT');
+    const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
+    const night = planSheetHtml({ ...empty, first }, 'en', at('23:33'));
+    expect(night).toMatch(/No good bus there at this hour<\/p><p class="pl-state-line">The Kaohsiung MRT may still/);
+    const taipei = planSheetHtml({ ...empty, first, gaps: { metro: null, busOnly: false } }, 'en', at('23:33'));
+    expect(taipei).toContain('No good way there at this hour');
+    expect(taipei).not.toContain('Kaohsiung');
+  });
   it('shows the from / to box, swap and the time chip, and that it is planning', () => {
     const html = planSheetHtml(base, 'zh-Hant', UI);
     expect(html).toMatch(/data-end="from"[^>]*aria-label="出發地：你的位置，按兩下更改"/);

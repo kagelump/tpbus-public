@@ -24,6 +24,7 @@ import {
   type LiveArrival,
   type RideToAsk,
 } from '../../core/planner/live';
+import { cityAt, planGaps, type PlanGaps } from '../../core/city-gaps';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import {
   ACCESS_MAX_M,
@@ -153,6 +154,8 @@ export interface PlanView {
   fareSummary: string | null;
   /** The plan included the MRT (its network was in): the empty states speak of trains as well as buses. */
   withMetro: boolean;
+  /** What the plan leaves out where it starts or ends (core/city-gaps). */
+  gaps: PlanGaps;
 }
 
 export interface PlanControllerDeps {
@@ -260,6 +263,7 @@ const IDLE: PlanView = {
   steps: [],
   fareSummary: null,
   withMetro: false,
+  gaps: { metro: null, busOnly: false },
 };
 
 export class PlanController {
@@ -808,6 +812,10 @@ export class PlanController {
     return true;
   }
 
+  private cityOf(end: ResolvedEnd | null): string | null {
+    return end && cityAt(this.d.index().locations, end);
+  }
+
   private apply(p: Plan, status: PlanView['status'], liveNote: LiveNote) {
     const v = this.s.get();
     const ride = this.first?.run === this.run ? this.first.ride : null;
@@ -842,6 +850,7 @@ export class PlanController {
       selectedByUser: v.selectedByUser && (!gone || hold),
       optionGone: v.optionGone || (gone && !hold),
       withMetro: !!this.net?.metro,
+      gaps: planGaps(this.cityOf(v.from), this.cityOf(v.to)),
     });
   }
 

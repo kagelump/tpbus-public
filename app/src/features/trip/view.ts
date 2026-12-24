@@ -68,7 +68,7 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
     r.tight
       ? `<span class="tp-tight" aria-hidden="true">${ICON.run}<span>${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>${r.next ? `<span class="tp-then">${withCounted(r.next, r.counted, lang)}</span>` : ''}</span>`
       : ''
-  }${r.later ? `<span class="tp-later" aria-hidden="true">${withCounted(r.later, r.counted, lang)}</span>` : ''}</li>`;
+  }${r.later ? `<span class="tp-later" aria-hidden="true">${withCounted(r.later, r.counted, lang)}</span>` : ''}${r.closing ? `<span class="tp-later is-closing" aria-hidden="true">${esc(r.closing)}</span>` : ''}</li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
@@ -186,7 +186,10 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   const steps = v.steps.map((step, i) => {
     if (i !== first || step.kind !== 'ride') return step;
     // Nor what comes after a bus that may have come and gone since the trip started.
-    const { later: _later, ...s } = step;
+    const { later: _later, closing, ...rest } = step;
+    // Nor what "now" says of a last bus; once it has a live time, one is coming.
+    const coming = 'rows' in n && n.rows.some(r => r.closing || r.time.kind === 'live' || r.time.kind === 'arriving');
+    const s = { ...rest, ...(closing && !coming ? { closing } : {}) };
     const w = s.ride.when;
     let when: RideWhen | null;
     // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.
