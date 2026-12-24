@@ -53,6 +53,18 @@ html[data-text='large'] #sheet:not(.is-peek) .bus:has(.last-bus) {
   min-height: 47px;
   padding-block: 3px;
 }
+/* A list row at large text: under the time, not beside it, for the stop's name needs the room. */
+html[data-text] .hr-eta .he:has(.last-bus) {
+  display: inline-grid;
+}
+html[data-text] .hr-eta .he:has(.last-bus) > * {
+  grid-row: 1;
+}
+html[data-text] .hr-eta .he:has(.last-bus) > .last-bus {
+  grid-row: 2;
+  grid-column: 1 / span 3;
+  justify-self: start;
+}
 /* A narrow phone: the tag leaves the card's name what room it can ("508 Shuttle" is not 508). */
 @media (max-width: 350px) {
   .bus .time .last-bus {

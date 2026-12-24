@@ -68,13 +68,14 @@ describe('a route near its published last departure', () => {
   });
   it('offers none after it to a rider who just misses a live bus', () => {
     const p = far(pattern(hours('06:00', '22:30', '1520')), 20); // the last one passes the second stop at 22:50
-    const missed = (bus: string, ready: string) => {
+    const missed = (bus: string, ready: string, ctx = {}) => {
       const now = taipei('22:35');
       const row = { routeId: p.routeId, stopId: p.stopIds[1]!, status: 'eta' as const, sourceUpdatedAt: now };
-      return liveWait([{ ...row, etaSeconds: (taipei(bus) - now) / 1000 }], now)(p, 1, taipei(ready));
+      return liveWait([{ ...row, etaSeconds: (taipei(bus) - now) / 1000 }], now)(p, 1, taipei(ready), ctx);
     };
     expect(missed('22:36', '22:37')).toMatchObject({ waitS: 13 * 60, maxS: 13 * 60 }); // the 22:50, not one at 22:53
     expect(missed('22:42', '22:43')).toBeNull(); // that was the last one
+    expect(missed('22:44', '22:45', { lastChance: true })).toBeNull();
   });
   it('without a headway either', () => {
     const p = pattern(hours('06:00', '22:00'));

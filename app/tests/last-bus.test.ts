@@ -1,6 +1,7 @@
 // The day's last bus (core/last-bus): when it is sure, where each source says it, and the 「末班」 / "Last bus" tag on every screen.
 import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
+import { departuresAt } from '../src/core/intercity-schedule';
 import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
 import { dayOver, lastBusOf, lastHasLeft, lastListedAt, lastOnTheWay, onDay, taipeiDayNumber, type StopSays } from '../src/core/last-bus';
 import { runsLate } from '../src/core/late-routes';
@@ -205,6 +206,8 @@ describe('a coach or another city’s arrivals', () => {
     // A later trip timed only at its first stops still comes.
     const cut = [trips[0]!, { ...trips[1]!, at: [22 * 60, null, null, null] }];
     expect(at('19:00', [null, null, null, null], tt({ trips: cut }))).toEqual(Array(4).fill('listed'));
+    // No trip is timed further along: a live clock time there cannot be told from the last.
+    expect(departuresAt(tt({ trips: [{ ...trips[0]!, at: [20 * 60, null, null, null] }, cut[1]!] }), 2, taipei('19:00'))).toEqual([]);
     const headways = [{ days: 0b1111111, start: 22 * 60 + 30, end: 23 * 60, min: 10, max: 10, sub: '' }];
     expect(at('21:00', [null, null, null, null], tt({ trips, headways }))[0]).toBe('listed');
   });

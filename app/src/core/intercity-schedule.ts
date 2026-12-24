@@ -117,7 +117,8 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
 /**
  * Every published time at sequence index `i` on yesterday's, today's and tomorrow's service day, and the end of each headway window there
  * (buses may still come until then): what core/last-bus `dayOver` tells the day's last bus by. Many trips are timed only at their first
- * stops: such a trip counts here too, by its last time before this stop and how long other trips take from the first one.
+ * stops: such a trip counts here too, by its last time before this stop and how long other trips take from the first one. None at all where
+ * no trip is timed at this stop: when they pass it is not known.
  */
 export function departuresAt(tt: IntercityTimetable, i: number, now: number): Departure[] {
   const out: Departure[] = [];
@@ -127,6 +128,7 @@ export function departuresAt(tt: IntercityTimetable, i: number, now: number): De
     if (o === undefined) offsets.set(j, (o = offsetAt(tt, j) ?? 0));
     return o;
   };
+  if (tt.trips.length && tt.trips.every(t => t.at[i] == null)) return [];
   const off = offset(i);
   for (const ms of [now - DAY_MS, now, now + DAY_MS]) {
     const d = taipeiDay(ms),

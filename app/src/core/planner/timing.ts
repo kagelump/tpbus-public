@@ -201,7 +201,7 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       maxS: leftS,
       tight: true,
       source: h ? 'headway' : 'unknown',
-      ...(h ? { headwayS: ((h[0] + h[1]) / 2) * 60 } : { guess: true }),
+      ...(h ? { headwayS: ((h[0] + h[1]) / 2) * 60, lastInS: leftS } : { guess: true }),
     };
   }
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
@@ -325,10 +325,9 @@ function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyA
   switch (s.kind) {
     case 'trip': {
       const waitS = Math.max(0, (s.at - readyAt) / 1000);
+      if (waitS > MAX_FIRST_BUS_WAIT_S) return null;
       const last = lastListedAt(departuresAt(t.tt, t.seq[pos]!, readyAt), s.at);
-      return waitS > MAX_FIRST_BUS_WAIT_S
-        ? null
-        : { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}), ...(last ? { last } : {}) };
+      return { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}), ...(last ? { last } : {}) };
     }
     case 'headway': {
       const headwayS = ((s.min + s.max) / 2) * 60;
