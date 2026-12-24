@@ -130,6 +130,8 @@ export const SIMILAR_S = 5 * 60;
 const SIMILAR_WALK_M = 200;
 /** This much less walking (seconds) is worth arriving up to SIMILAR_S later. */
 const BEST_WALK_GAIN_S = 5 * 60;
+/** The easiest option keeps a place in the list when it is at most this much later than the soonest one shown. */
+const EASY_KEEP_S = 45 * 60;
 /** Walks this close (seconds) are the same walk. */
 const SAME_WALK_S = 60;
 /** At most this many options are shown. */
@@ -492,6 +494,27 @@ export function presentPlan(
       shown.splice(i, 1);
       shown.push(train);
     }
+  }
+  // So does the easiest: no more changes than any shown, and BEST_WALK_GAIN_S less on foot. Times known, or as unknown as the first's.
+  if (!showAll && shown.length === MAX_OPTIONS) {
+    const changes = Math.min(...shown.map(it => it.transfers));
+    const walkS = Math.min(...shown.map(it => it.walkS));
+    const easy = kept
+      .filter(
+        it =>
+          !shown.includes(it) &&
+          it.transfers <= changes &&
+          walkS - it.walkS >= BEST_WALK_GAIN_S &&
+          !closes(it) &&
+          unsure(it) === unsure(shown[0]!) &&
+          time(it) - Math.min(...shown.map(time)) <= EASY_KEEP_S * 1000,
+      )
+      .sort((a, b) => a.walkS - b.walkS || time(a) - time(b))[0];
+    // In place of the last one, but for the only train of the list.
+    const only = shown.filter(allRail).length === 1;
+    const i = only && allRail(shown.at(-1)!) ? shown.length - 2 : shown.length - 1;
+    if (easy) shown.splice(i, 1, easy);
+    shown.sort((a, b) => kept.indexOf(a) - kept.indexOf(b));
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;

@@ -1371,6 +1371,8 @@ describe('planSheetHtml', () => {
     const tap = (sel: string) => el.querySelector<HTMLElement>(sel)!.click();
     tap('.pl-time-chip');
     expect([...el.querySelectorAll('.pl-seg-btn')].map(b => b.textContent)).toEqual(['Leave now', 'Leave at', 'Arrive by']);
+    // Done takes Start's place at the sheet's bottom, in sight whatever the panel's height.
+    expect([...el.querySelectorAll('.pl-foot button')].map(b => b.className)).toEqual(['pl-time-done']);
     tap('[data-mode="by"]');
     expect(el.querySelector('.pl-time-input')!.getAttribute('aria-label')).toBe('Arrival time');
     tap('[data-shift="15"]');
@@ -1456,8 +1458,8 @@ describe('planSheetHtml', () => {
   });
   it('offers the similar options it hid', () => {
     const v = { ...base, status: 'ready' as const, plan: { itineraries: [] }, rows: [ROW], hidden: 2 };
-    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個相近選項');
-    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('相近選項');
+    expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('另有 2 個選項');
+    expect(planSheetHtml({ ...v, showAll: true }, 'zh-Hant', UI)).not.toContain('另有');
   });
   it('escapes the place name', () => {
     expect(planSheetHtml({ ...base, to: { ...base.to!, name: '<b>x</b>' } }, 'en', UI)).toContain('&lt;b&gt;x&lt;/b&gt;');

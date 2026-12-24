@@ -462,6 +462,23 @@ describe('optionRow', () => {
         expect([p[0]!.row.best, p[0]!.row.label]).toEqual([true, 'fastest']);
       }
     });
+    it('leaves a place in the list to the easiest one, in the order of time, with the labels it earns', () => {
+      const soon = far(at(40, 22, change()), 1400);
+      const next = far(at(47, 10, change()), 700);
+      const direct = far(at(55, 28, trip('live')), 1900);
+      const easy = (min: number, walkMin = 2, it = trip('headway')) => far(at(min, walkMin, it), 60);
+      const p = presentPlan({ itineraries: [soon, next, direct, easy(78)] }, INDEX2, 'en');
+      expect(p.options.map(o => [Math.round((o.itinerary.arriveAt - T0) / 60_000), o.row.label])).toEqual([
+        [40, 'fastest'],
+        [47, null],
+        [78, 'direct'],
+      ]);
+      expect(p.hidden).toBe(1);
+      const last = (it: Itinerary) => shown(soon, next, direct, it).at(-1)!.itinerary;
+      expect(last(easy(86))).toBe(direct); // over 45 minutes later than the soonest
+      expect(last(easy(78, 6))).toBe(direct); // four minutes less on foot than the one with 10
+      expect(last(easy(78, 2, change()))).toBe(direct); // a change more than the direct one
+    });
     it('has more changes than another only when each saves five minutes, sooner and on foot together', () => {
       const direct = far(at(42, 22, trip('live')), 1400);
       const first = (min: number, walkMin: number, transfers: number) => {
