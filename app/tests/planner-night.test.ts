@@ -53,6 +53,32 @@ const timetable = (...trips: (number | null)[][]): IntercityTimetable => ({
   noService: [],
 });
 
+describe('a route near its published last departure', () => {
+  const far = (p: Pattern, min: number): Pattern => ({ ...p, at: p.at.map((_, i) => i * min * 60) as unknown as Pattern['at'] });
+  it('has no bus after it, and none that would leave after it', () => {
+    const p = pattern(hours('05:00', '00:20', '2030')); // the 212 night bus
+    expect(headwayWait(p, 0, taipei('00:25'))).toBeNull();
+    // Ten minutes along: the last one passes at 00:30, sooner than half the usual gap.
+    const along = far(p, 10);
+    expect(headwayWait(along, 1, taipei('00:22'))).toMatchObject({ waitS: 8 * 60, maxS: 8 * 60, headwayS: 25 * 60 });
+    expect(headwayWait(along, 1, taipei('00:26'))).toBeNull(); // it may have passed already
+    expect(headwayWait(along, 1, taipei('00:26'), { lastChance: true })).toMatchObject({ waitS: 4 * 60, tight: true });
+    expect(headwayWait(along, 1, taipei('00:26'), { lastChance: true, rides: 1 })).toBeNull();
+    expect(headwayWait(along, 1, taipei('00:15'))).toMatchObject({ waitS: 12.5 * 60 });
+  });
+  it('without a headway either', () => {
+    const p = pattern(hours('06:00', '22:00'));
+    expect(headwayWait(p, 0, taipei('21:50'))).toMatchObject({ waitS: 10 * 60, guess: true });
+    expect(headwayWait(p, 0, taipei('21:58'))).toBeNull();
+    expect(headwayWait(p, 0, taipei('22:01'))).toBeNull();
+  });
+  it('still counts the last bus until its time for a rider at the stop', () => {
+    const p = pattern(hours('06:00', '22:00', '1010'));
+    expect(headwayWait(p, 0, taipei('21:59'), { anyLeft: true })).toMatchObject({ waitS: 60, source: 'headway' });
+    expect(headwayWait(p, 0, taipei('22:01'), { anyLeft: true })).toBeNull();
+  });
+});
+
 describe('a route that publishes no hours', () => {
   const p = pattern(hours(null, null));
   it('is guessed at hourly by day, and not planned on at night', () => {

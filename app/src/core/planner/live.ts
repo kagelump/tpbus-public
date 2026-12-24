@@ -14,7 +14,7 @@ import { headwayWait, taipeiLocal, type WaitProvider } from './timing';
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
   Arrival,
-  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier'
+  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'last'
 >;
 
 /** A result's rows with its result-level clock filled in where a row has none. */
@@ -44,6 +44,7 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
+      if (a.last) return null; // the bus the rider misses is the last one
       // The rider gets there after the next bus. The feed says nothing about the one after it, but where the route publishes a
       // headway, that bus is about one headway behind: wait for it (as a headway estimate, never as live) rather than half a headway
       // from now, which would assume the bus just missed is still to come.
@@ -56,7 +57,7 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
     }
     const waitS = (busAt - readyAt) / 1000;
-    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}) };
+    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}), ...(a.last ? { last: true } : {}) };
   };
 }
 

@@ -274,7 +274,7 @@ function askLater(net: TransitNetwork, ride: RideLeg, at: number, change: boolea
   const f = patternFor(net, ride);
   if (!f) return undefined;
   const bufferMs = change && ride.kind === 'bus' ? TRANSFER_BUFFER_S * 1000 : 0;
-  const ask = (t: number) => headwayWait(f.p, f.pos, t + bufferMs, { rides: change ? 1 : 0 });
+  const ask = (t: number) => headwayWait(f.p, f.pos, t + bufferMs, { rides: change ? 1 : 0, anyLeft: true });
   const now = ask(at);
   if (now) return now;
   // The planner's wait is null as well where the next one is only far off (an hourly coach): look on, to 03:30.

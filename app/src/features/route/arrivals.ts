@@ -19,6 +19,7 @@ import {
   type RouteArrivals,
 } from '../../core/route-arrivals';
 import { routeEtaNeed } from '../../core/live-demand';
+import { FRESH_MS } from '../../core/status';
 import type { RouteArrivalPhase } from '../../ui/route-detail';
 
 /** How long the list must be still before a deferred repaint runs. updateArrivalCamera waits the same. */
@@ -147,9 +148,12 @@ export class RouteArrivalsController {
       },
       s => {
         const poll = active();
-        if (!poll || s.phase !== 'loading' || !poll.phase) return;
+        if (!poll || s.phase !== 'loading') return;
+        // Back from a pause (the phone was locked): what is held is old, and the rows without a time say that new ones are coming.
+        const paused = !poll.phase && this.d.clock.now() - (poll.arrivals?.fetchedAt ?? Infinity) > FRESH_MS;
+        if (!poll.phase && !paused) return;
         poll.retryAt = null;
-        const phase = poll.arrivals ? 'retrying' : 'loading';
+        const phase = paused || poll.phase === 'refreshing' ? 'refreshing' : poll.arrivals ? 'retrying' : 'loading';
         if (poll.phase !== phase) {
           poll.phase = phase;
           this.repaint();

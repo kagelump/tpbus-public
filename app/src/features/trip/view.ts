@@ -5,6 +5,7 @@ import { tr, type Lang } from '../../core/i18n';
 import { TOKENS } from '../../presentation/tokens';
 import { esc } from '../../ui/cards';
 import { tierMark } from '../../ui/icons';
+import { lastTag } from '../../ui/last-tag';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { planStepsHtml, type PlanSheetUi } from '../plan/view';
@@ -41,7 +42,7 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
       : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
+  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${lastTag(r.last, lang)}${
     r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
   }</li>`;
 }

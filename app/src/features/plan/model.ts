@@ -9,6 +9,7 @@ import { taipeiClock } from '../../core/intercity-schedule';
 import { distM } from '../../core/geo';
 import { inCoverage } from '../../core/nearby';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
+import { lastSpoken } from '../../ui/last-tag';
 import type { FirstRide } from '../../core/planner/first';
 import type { BusLeg, Itinerary, Leg, LegEnd, Plan, RailLeg, RideLeg, WalkLeg } from '../../core/planner/router';
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
@@ -64,6 +65,8 @@ export interface Ride {
    * `pale` one), and `toward` the terminus the rider can take (往 淡水). Its WHEN is always the timetable's, never live. Absent: a bus.
    */
   rail?: { colour: string; pale: boolean; toward: string; express: boolean };
+  /** WHEN is the day's last bus's (core/last-bus), and no other route goes there as well. */
+  last?: true;
 }
 
 /** The colour a ride is drawn in: a train's official line colour, a bus's palette slot. */
@@ -212,7 +215,7 @@ export function rideOf(
   // No longest wait: not a frequency or a guess, but the day's first bus, by the route's published hours.
   else if (l.maxWaitS === undefined) when = { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
   else when = { kind: 'unknown' };
-  return { routes, colorIndex, when };
+  return { routes, colorIndex, when, ...(l.last && routes.length === 1 ? { last: true as const } : {}) };
 }
 
 /** A train: its line's disc and the timetable's frequency (or the first train, or the last), never a countdown. */
@@ -273,6 +276,7 @@ export function rideNames(r: Ride, lang: Lang): string {
 export function rideSpoken(r: Ride, lang: Lang): string {
   const who = rideNames(r, lang);
   const w = r.when;
+  const last = w ? lastSpoken(r.last, lang) : '';
   const when = !w
     ? ''
     : w.kind === 'live'
@@ -298,7 +302,7 @@ export function rideSpoken(r: Ride, lang: Lang): string {
                   ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`) +
                     (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
                   : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
-  return tr(lang, `搭 ${who}${when}`, `Take ${who}${when}`);
+  return tr(lang, `搭 ${who}${when}${last}`, `Take ${who}${when}${last}`);
 }
 
 /**

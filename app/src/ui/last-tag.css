@@ -1,0 +1,22 @@
+/* The 「末班」 / "Last bus" tag (ui/last-tag): the warning colour, outlined, so it is told from a route number and from a time. */
+.last-bus {
+  flex: none;
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: #fff8ec;
+  color: #8a4b00;
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+  line-height: 15px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+/* A stop's card has room for it under the time, not beside: the card keeps its height. */
+.bus .time .last-bus {
+  display: block;
+  width: fit-content;
+  margin: 2px 0 0 auto;
+}

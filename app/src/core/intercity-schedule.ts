@@ -2,6 +2,7 @@
 // now. Times are Taipei wall-clock (UTC+8, no daylight saving) whatever the device's zone. A service day's trips can run past midnight
 // (minutes of 1440 and over), so the day before still counts early in the morning. Pure.
 import { isPublicHoliday } from './holidays';
+import type { Departure } from './last-bus';
 import type { IntercityTimetable, IntercityTrip } from './intercity';
 
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
@@ -111,4 +112,22 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
     }
   if (next !== null) return { kind: 'trip', at: next, ...(nextTrip ? { trip: nextTrip } : {}) };
   return ranToday && !tt!.noService.includes(today.date) ? { kind: 'done' } : { kind: 'none' };
+}
+
+/**
+ * Every published time at sequence index `i` on yesterday's, today's and tomorrow's service day, and the end of each headway window there
+ * (buses may still come until then): what core/last-bus `dayOver` tells the day's last bus by.
+ */
+export function departuresAt(tt: IntercityTimetable, i: number, now: number): Departure[] {
+  const out: Departure[] = [];
+  const off = offsetAt(tt, i) ?? 0;
+  for (const ms of [now - DAY_MS, now, now + DAY_MS]) {
+    const d = taipeiDay(ms),
+      day = Math.floor((ms + TAIPEI_OFFSET_MS) / DAY_MS);
+    if (tt.noService.includes(d.date)) continue;
+    const add = (min: number) => out.push({ at: d.midnight + min * 60_000, day });
+    for (const t of tt.trips) if (runs(t, d) && t.at[i] != null) add(t.at[i]!);
+    for (const h of tt.headways) if (runs(h, d)) [h.start, h.end].forEach(m => add(m + off));
+  }
+  return out;
 }

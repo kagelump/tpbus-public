@@ -15,3 +15,16 @@
   margin: 4px 2px 6px;
   line-height: 1.4;
 }
+
+/* Where a pill's bus goes, when the same number leaves from another side for somewhere else: it gives way to the time. */
+.he .to {
+  font-size: 12px;
+  color: var(--sub);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.he .last-bus {
+  align-self: center;
+}

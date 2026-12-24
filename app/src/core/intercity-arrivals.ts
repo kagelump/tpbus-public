@@ -7,7 +7,8 @@
 // Pure.
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
 import { isScheduledId, patternKey } from './intercity';
-import { clockTimeNear, scheduledAt } from './intercity-schedule';
+import { clockTimeNear, departuresAt, scheduledAt } from './intercity-schedule';
+import { dayOver, lastBusOf, lastHasLeft, LEFT_MS, type StopSays } from './last-bus';
 import { freshness } from './status';
 
 /** Which sources a direction may use: both (`auto`), only the live feed, or only the timetable. A dev build can force one. */
@@ -95,6 +96,15 @@ function bestRow(rows: (IntercityLiveRow | undefined)[], now: number): Intercity
   return present.sort((a, b) => rank(a) - rank(b))[0];
 }
 
+/** What a stop's live rows say of the next bus there (core/last-bus). Taichung has no code of its own for "no more today": nothing at all. */
+function liveSays(rows: (IntercityLiveRow | undefined)[] | undefined, now: number): StopSays {
+  const r = bestRow(rows ?? [], now);
+  if (!r || r.code === null || !['fresh', 'aging'].includes(freshness(r.clock, now))) return 'unknown';
+  if (r.code >= 0) return r.code;
+  if (r.code === -1) return r.feed === 'tc' && liveClockAt(r, now) === null ? 'none' : 'coming';
+  return r.code === -3 ? 'none' : 'unknown';
+}
+
 const LIVE_STATUS: Record<number, ArrivalStatus> = { [-1]: 'not_departed', [-2]: 'skipped', [-3]: 'last_bus_gone', [-4]: 'not_in_service' };
 
 /**
@@ -111,6 +121,22 @@ export function intercityArrivals(
   const mode = o.mode ?? 'auto',
     provider = o.provider ?? 'kl';
   const out: Arrival[] = [];
+  // The live last bus of each pattern, once its published departures from the first stop, and its published hours, are over: with neither
+  // published there is no telling.
+  const lastBuses = new Map<string, ReturnType<typeof lastBusOf>>();
+  const lastLive = (key: string, v: RouteVisit, rows: (IntercityLiveRow | undefined)[][]) => {
+    let last = lastBuses.get(key);
+    if (!last) {
+      const tt = idx.intercity?.timetable[key],
+        listed = tt ? departuresAt(tt, 0, now) : [],
+        service = idx.routes[v.routeId]?.service?.[v.direction];
+      const hours = !!(service?.first || service?.last || service?.holidayFirst || service?.holidayLast);
+      const over =
+        (listed.length > 0 || hours) && (!listed.length || dayOver(listed, now - LEFT_MS)) && (!hours || lastHasLeft(service, now));
+      lastBuses.set(key, (last = lastBusOf(over, idx.sequences[key]?.length ?? 0, j => liveSays(rows[j], now))));
+    }
+    return last;
+  };
   for (const { v, lid, next } of intercityVisits(idx, locationIds, o.scope)) {
     const r = idx.routes[v.routeId];
     if (!r) continue;
@@ -128,6 +154,11 @@ export function intercityArrivals(
       locationId: lid,
       direction: v.direction as Direction,
     };
+    /** A published time at this stop with none after it today. */
+    const lastListed = (at: number) => {
+      const tt = idx.intercity?.timetable[key];
+      return tt && dayOver(departuresAt(tt, v.seq, now), at) ? { last: true as const } : {};
+    };
     const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
@@ -137,12 +168,19 @@ export function intercityArrivals(
       if (row && (usable || mode === 'live')) {
         if (row.code !== null && row.code >= 0) {
           const etaSeconds = Math.max(0, row.code - leadFor(v.routeId, row));
-          out.push({ ...base, status: 'eta', etaSeconds, sourceUpdatedAt: row.clock, tier: 'mid' });
+          out.push({
+            ...base,
+            status: 'eta',
+            etaSeconds,
+            sourceUpdatedAt: row.clock,
+            tier: 'mid',
+            ...(lastLive(key, v, state.rows).isLast(v.seq) ? { last: true } : {}),
+          });
           continue;
         }
         const at = liveClockAt(row, now);
         if (at !== null) {
-          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none' });
+          out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: at, fallback: 'none', ...lastListed(at) });
           continue;
         }
         const status = (row.code !== null && LIVE_STATUS[row.code]) || 'no_data';
@@ -165,11 +203,13 @@ export function intercityArrivals(
       continue;
     }
     const s = scheduledAt(idx.intercity?.timetable[key], v.seq, now);
-    if (s.kind === 'trip') out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: s.at, fallback });
+    if (s.kind === 'trip')
+      out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', scheduledAt: s.at, fallback, ...lastListed(s.at) });
     else if (s.kind === 'headway')
       out.push({ ...base, status: 'eta', etaSeconds: null, tier: 'scheduled', headway: { min: s.min, max: s.max }, fallback });
     else {
-      const status: ArrivalStatus = s.kind === 'done' ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
+      const gone = s.kind === 'unknown' && state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq);
+      const status: ArrivalStatus = s.kind === 'done' || gone ? 'last_bus_gone' : s.kind === 'none' ? 'not_in_service' : 'no_data';
       const tt = idx.intercity?.timetable[key]; // a city that publishes none has empty ones
       if (!idx.intercity?.live[key]?.length && !tt?.trips.length && !tt?.headways.length) fallback = 'nothing';
       out.push({ ...base, status, etaSeconds: null, tier: 'scheduled', fallback });

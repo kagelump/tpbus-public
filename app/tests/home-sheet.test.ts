@@ -156,6 +156,23 @@ describe('zero-state sheet rows in English', () => {
     expect(shuttle).toContain('<span class="r">265 Shuttle</span>');
   });
 
+  it('names where a bus goes when its number leaves from another side listed for somewhere else', () => {
+    const rows = [
+      a({ routeName: '307', routeId: 'x', destination: '撫遠街', destinationEn: 'Fuyuan St.', locationId: 'L1' }),
+      a({ routeName: '307', routeId: 'x', direction: 1, destination: '板橋', destinationEn: 'Banqiao', locationId: 'L2' }),
+      a({ routeName: '20', routeId: 'y', destination: '市政府', locationId: 'L1' }),
+      a({ routeName: '20', routeId: 'y', destination: '市政府', locationId: 'L2' }), // the same way from both: nothing to tell apart
+      a({ routeName: '5', routeId: 'z', destination: '一', locationId: 'L1' }),
+      a({ routeName: '5', routeId: 'z', direction: 1, destination: '二', locationId: 'far' }), // not listed here
+    ];
+    const sides = [side(), side({ locationId: 'L2' })];
+    const html = (lang: Lang) => renderHomeGlance(view({ lang, model: model({ carousel: sides, nearby: sides }), result: result(rows) }));
+    const ends = (h: string) => [...h.matchAll(/<span class="to">([^<]*)</g)].map(m => m[1]);
+    expect(ends(html('zh-Hant'))).toEqual(['往撫遠街', '往板橋']);
+    expect(ends(html('en'))).toEqual(['to Fuyuan St.', 'to Banqiao']);
+    expect(html('en')).toContain('307 to Fuyuan St. 9 min');
+    expect(ends(homeCard(sides[0]!, view({ result: result(rows) })))).toEqual([]); // a card on its own
+  });
   it('collapses in the pill only the intended look-alikes', () => {
     for (const [name, short] of Object.entries(EXACT)) expect(isIntendedLookalike(short, name)).toBe(true);
   });

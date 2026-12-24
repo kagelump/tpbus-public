@@ -205,6 +205,8 @@ export interface Arrival {
    * notInServiceText). Absent: no such evidence, and the row keeps the feed's verbatim 今日未營運.
    */
   routeServedToday?: true;
+  /** The bus this row's time is for is the last one here today (core/last-bus). Only when that is sure; absent says nothing. */
+  last?: true;
 }
 /** 'unknown': source clock missing/implausible or device clock skewed; treated like stale, never fresh. */
 export type Freshness = 'fresh' | 'aging' | 'stale' | 'unknown';

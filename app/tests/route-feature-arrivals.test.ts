@@ -341,6 +341,24 @@ describe('RouteArrivalsController: the list-idle repaint', () => {
     expect(t.calls).toEqual([]);
   });
 
+  it('back from a pause, the old times say new ones are coming; an ordinary refresh changes nothing', async () => {
+    const t = setup();
+    t.ctl.start(frame(), t.detail());
+    const [p] = t.pollers;
+    await p!.poll();
+    t.calls.length = 0;
+    t.clock.advance(20_000);
+    p!.onState({ phase: 'loading' });
+    expect(t.ctl.poll!.phase).toBeUndefined();
+    expect(t.calls).toEqual([]);
+    t.clock.advance(10 * 60_000); // the phone was locked
+    p!.onState({ phase: 'loading' });
+    expect(t.ctl.poll!.phase).toBe('refreshing');
+    expect(t.calls).toEqual(['render']);
+    p!.onResult(await p!.fetch());
+    expect(t.ctl.poll!.phase).toBeUndefined();
+  });
+
   it('a scroll within ROUTE_PROGRAMMATIC_SCROLL_MS of a programmatic scroll is not the person’s', () => {
     const t = setup();
     t.ctl.noteProgrammaticScroll();
