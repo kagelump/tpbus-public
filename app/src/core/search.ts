@@ -225,6 +225,8 @@ function routeKey(r: Route): SearchIndex['routes'][number] {
 /** A hit whose name (or another name of it) is the query or starts with it, not one that only contains it: the scores of `score`, a
  *  route's with its 5 added (an abbreviation reaches 64). MRT stations that only contain the query go after these. */
 export const startsWithQuery = (h: SearchHit) => h.score >= (h.kind === 'route' ? 65 : 59.5);
+/** A stop whose name (or another name of it) is the query: a drop-off-only one is ranked 0.5 lower. */
+export const isQuery = (h: SearchHit) => h.score >= 99.5;
 const score = (k: string, q: string) => (k === q ? 100 : k.startsWith(q) ? 80 - Math.min(20, k.length - q.length) : k.includes(q) ? 50 : 0);
 const bestScore = (zh: string, en: string, q: string) => Math.max(score(zh, q), en ? score(en, q) : 0);
 const count = (s: string) => [...s].length;

@@ -14,6 +14,10 @@ import type { Place } from '../../core/types';
 export interface FoundStop {
   place: Place;
   starts: boolean;
+  /** The query is the whole name. */
+  exact?: boolean;
+  /** How many routes can be boarded there. */
+  routes?: number;
 }
 export interface PickStop {
   end: PlanPoint;
@@ -34,10 +38,19 @@ export function stopLines(name: string): [string, string] {
   return m ? [m[1]!, m[2]!] : [name, ''];
 }
 
+/**
+ * Best first: the search's order, but of the stops whose name only starts with the query, the ones with more routes first. The search puts
+ * the shorter name first, so a town's name ("Yilan") found its park and its prison and not its coach station.
+ */
+function byRoutes(found: readonly FoundStop[]): FoundStop[] {
+  const tier = (f: FoundStop) => (f.exact ? 0 : f.starts ? 1 : 2);
+  return [...found].sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? (b.routes ?? 0) - (a.routes ?? 0) : 0));
+}
+
 /** `district`: a point's district, '' when not known (yet). */
 export function pickerStops(found: readonly FoundStop[], lang: Lang, district: (lat: number, lon: number) => string): PickStop[] {
   const rows: { p: Place; full: string; key: string; starts: boolean; city: string; tell: string[] }[] = [];
-  for (const { place: p, starts } of found) {
+  for (const { place: p, starts } of byRoutes(found)) {
     const full = stopWithoutPart(nameFor(lang, p.name, p.nameEn));
     const key = stopNameKey(full);
     // The best match stands for the rest: a stop riders can board at comes before its drop-off-only side.

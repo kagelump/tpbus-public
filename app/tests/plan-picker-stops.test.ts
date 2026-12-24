@@ -32,6 +32,21 @@ describe('the picker’s stop rows', () => {
     expect(out[1]![2]).toBe('o0');
   });
 
+  it('a stop named as typed first, then the names that start with it by their routes, then the rest as found', () => {
+    const [named, park, prison, train, far] = ['Yilan', 'Yilan Park', 'Yilan Prison', 'Yilan Train Station', 'New Yilan'].map((n, i) =>
+      at(`n${i}`, n, n, 24.5 + i / 50, 121.75),
+    ) as [Place, Place, Place, Place, Place];
+    const found = [
+      { place: named, starts: true, exact: true, routes: 1 },
+      { place: park, starts: true, routes: 18 },
+      { place: prison, starts: true, routes: 10 },
+      { place: train, starts: true, routes: 18 },
+      { place: yilan, starts: true, routes: 51 },
+      { place: far, starts: false, routes: 99 },
+    ];
+    expect(pickerStops(found, 'en', none).map(r => r.end.locationId)).toEqual(['n0', 'y1', 'n1', 'n3', 'n2', 'n4']);
+  });
+
   it('names the city only when the rows span more than one, after the road in the name', () => {
     const taipei = at('c1', '市政府(松壽)', 'City Hall (Songshou)', 25.03588, 121.56471);
     const keelung = at('c2', '市政府', 'Keelung City Hall', 25.1313, 121.74455);

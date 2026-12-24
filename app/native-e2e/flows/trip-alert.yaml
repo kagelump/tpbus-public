@@ -38,5 +38,12 @@ name: trip-alert
 - extendedWaitUntil:
     visible: 'End trip'
     timeout: 15000
-# Still walking: nothing is said of an alert yet.
+# Still walking: no alert was ever set on this phone, so the trip asks before the phone does.
 - assertNotVisible: '.*We’ll alert you.* before your stop.*'
+- extendedWaitUntil:
+    visible: '.*Want an alert before your stop.*'
+    timeout: 15000
+- tapOn: 'Turn on get-off alert'
+- extendedWaitUntil:
+    visible: '.*We’ll set the alert at the stop.*'
+    timeout: 15000

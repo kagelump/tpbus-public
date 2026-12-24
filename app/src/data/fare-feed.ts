@@ -8,6 +8,7 @@ import type { BranchFare, BufferZone, SectionFareData, SectionPrices } from '../
 import type { FareClass, Payment } from '../core/fares/types';
 import { fareRegistry, type FareRegistry } from '../core/fares/engine';
 import { greaterTaipeiScheme } from '../core/fares/greater-taipei';
+import { routeRangeScheme } from '../core/fares/route-range';
 import { metroFareScheme, type MetroFareData } from '../core/fares/metro';
 import type { City, Direction, Id, StaticIndex } from '../core/types';
 import { FETCH_TIMEOUT_MS, fetchGzText } from './gunzip';
@@ -114,11 +115,14 @@ export async function loadCityFares(
     Promise.all((Object.keys(hosts) as City[]).map(ns => fetchFareFeed(hosts[ns], ns, signal))),
     metro ?? null,
   ]);
-  return fareRegistry([
-    greaterTaipeiScheme({
-      feeds,
-      notes: id => index.routes[id]?.fareNotes,
-    }),
-    ...(metroFares ? [metroFareScheme(metroFares)] : []),
-  ]);
+  return fareRegistry(
+    [
+      greaterTaipeiScheme({
+        feeds,
+        notes: id => index.routes[id]?.fareNotes,
+      }),
+      ...(metroFares ? [metroFareScheme(metroFares)] : []),
+    ],
+    routeRangeScheme(id => index.routes[id]?.fare),
+  );
 }

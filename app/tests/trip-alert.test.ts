@@ -12,6 +12,7 @@ import { MOVE_MS, RETRY_MS, TripAlert } from '../src/features/trip/alert';
 import { TripController } from '../src/features/trip/controller';
 import { tripAwayHtml, tripSheetHtml } from '../src/features/trip/view';
 import { JourneyRuntime } from '../src/services/journey';
+import { WORKED_KEY } from '../src/services/reminder-session';
 import { flushMicrotasks, MemorySyncKv, SimulatedRideReminder, VirtualClock } from '../src/sim';
 
 const LAT = 25,
@@ -40,13 +41,16 @@ const NET = buildTransitNetwork(INDEX);
 const line = IDS.map((_, i) => [at(i * GAP).lon, LAT] as [number, number]);
 const road = encodePattern(line, [0, 1, 2, 3, 4, 5], IDS, [5, 5]);
 
-async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean; web?: boolean; road?: boolean } = {}) {
+/** `fresh`: a phone no alert was ever set on; the others set one before, so the trip does not ask first. */
+async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean; web?: boolean; road?: boolean; fresh?: boolean } = {}) {
   const clock = new VirtualClock();
   const sim = new SimulatedRideReminder(() => clock.now());
   let fix: TripFix | null = null;
   const fixFns: ((f: TripFix) => void)[] = [];
   let ids = 0;
   const opened: string[] = [];
+  const kv = new MemorySyncKv();
+  if (!o.fresh) kv.setItem(WORKED_KEY, '1');
   const net = {
     road: o.road !== false,
     cityShapes: async () => (net.road ? ({ patterns: { 'tpe:A:0': road, 'tpe:B:0': road } } as never) : null),
@@ -55,7 +59,7 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
     bridge: sim,
     clock,
     scheduler: clock,
-    kv: new MemorySyncKv(),
+    kv,
     language: () => 'en',
     riderFix: () => fix && { lat: fix.lat, lon: fix.lon, at: fix.at, accuracy: fix.accuracy },
     cityShapes: () => net.cityShapes(),
@@ -125,7 +129,7 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
     if (v) alert.resumed();
     return flushMicrotasks();
   };
-  return { net, c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
+  return { net, kv, c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
 }
 type T = Awaited<ReturnType<typeof setup>>;
 /** From here on the phone's status is what the test says it is, on top of what it was. */
@@ -164,6 +168,85 @@ describe('a trip’s get-off alert', () => {
     for (let i = 0; i < 5; i++) await t.move(GAP + 25 + i);
     expect(t.c.trip!.stage).toBe('wait');
     expect(t.sim.starts).toHaveLength(1);
+  });
+
+  describe('on a phone no alert was ever set on', () => {
+    const ASK = { on: false, text: 'Want an alert before your stop? It needs notifications.', action: true };
+
+    it('asks from the start, sets none before the tap, and asks no more once one is set', async () => {
+      const t = await setup({ fresh: true });
+      await t.move(0);
+      await t.start();
+      expect(t.c.trip!.stage).toBe('walk');
+      expect(text(t)).toEqual(ASK);
+      expect(tripSheetHtml(t.c.view.get()!, 'en')).toContain('data-act="alert"');
+      await t.move(GAP - 5, 200);
+      expect(t.c.trip!.stage).toBe('wait');
+      expect(text(t)).toEqual(ASK);
+      expect(t.sim.starts).toHaveLength(0);
+      t.alert.turnOn();
+      await flushMicrotasks();
+      expect(t.sim.starts).toHaveLength(1);
+      expect(text(t)).toMatchObject({ on: true });
+      expect(t.kv.getItem(WORKED_KEY)).not.toBeNull();
+      t.c.end();
+      await flushMicrotasks();
+      await t.move(0, 200);
+      await t.start();
+      expect(text(t)).toBeUndefined();
+    });
+
+    it('tapped on the way, says what comes, and sets it at the stop', async () => {
+      const t = await setup({ fresh: true });
+      await t.move(0);
+      await t.start();
+      t.alert.turnOn();
+      await flushMicrotasks();
+      expect(t.sim.starts).toHaveLength(0);
+      expect(text(t)).toEqual({ on: false, text: 'We’ll set the alert at the stop. Your phone will ask to allow it.' });
+      await t.move(GAP - 5, 200);
+      expect(t.sim.starts).toHaveLength(1);
+      expect(text(t)).toMatchObject({ on: true });
+    });
+
+    it('not tapped, still offers it on the bus, until one stop is left', async () => {
+      const t = await setup({ fresh: true });
+      await t.move(GAP);
+      await t.start();
+      for (let x = GAP; x <= 2 * GAP + 72; x += 24) await t.move(x);
+      expect(t.c.trip!.stage).toBe('ride');
+      expect(text(t)).toEqual(ASK);
+      t.alert.turnOn();
+      await flushMicrotasks();
+      expect(t.sim.starts).toHaveLength(1);
+      expect(text(t)).toMatchObject({ on: true });
+    });
+
+    it('refused by the phone, says so, and the next trip asks again before the phone may', async () => {
+      const t = await setup({ fresh: true, refuse: 'permission-notification' });
+      await t.move(GAP);
+      await t.start();
+      t.alert.turnOn();
+      await flushMicrotasks();
+      expect(text(t)).toEqual({ on: false, text: 'Notifications are off, so no alert', action: true });
+      const { starts } = t.sim;
+      const asked = starts.length;
+      t.c.end();
+      await flushMicrotasks();
+      await t.start();
+      expect(text(t)).toEqual(ASK);
+      expect(t.sim.starts).toHaveLength(asked);
+    });
+
+    it('says nothing on the way where there is no alert to set, or before a train', async () => {
+      for (const o of [{ web: true }, { rail: true }]) {
+        const t = await setup({ fresh: true, ...o });
+        await t.move(0);
+        await t.start();
+        expect(t.c.trip!.stage).toBe('walk');
+        expect(text(t)).toBeUndefined();
+      }
+    });
   });
 
   it('gives the trip its count and "on board", then its alert; off the bus it is over, with no Undo', async () => {

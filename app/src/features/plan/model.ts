@@ -25,6 +25,7 @@ import {
   type WalkLeg,
 } from '../../core/planner/router';
 import { allRail, isPaleLine, LAST_NEAR_MS, LAST_SOON_MS, RAIL_KEEP_S } from '../../core/planner/rail';
+import type { Later } from '../../core/planner/later';
 import type { TripFare } from '../../core/fares/types';
 import type { StaticIndex } from '../../core/types';
 import { metroSearchKey } from '../../core/metro-station';
@@ -663,16 +664,19 @@ export type FareQuote = (
 ) & {
   /** A discount may apply that the app cannot confirm (a designated transfer, a cross-city welfare rule): the price may be lower. */
   maybeLess?: boolean;
+  /** Part of the range is a coach's or another city's bus's, whose fare depends on how far one rides. */
+  byDistance?: boolean;
 };
 
 /** The fare engine's answer (core/fares TripFare) as the sheet shows it: one figure, a range, the known part, or nothing. */
 export function fareQuote(t: TripFare): FareQuote {
   const maybeLess = t.possible.length > 0 ? { maybeLess: true } : {};
+  const byDistance = t.legs.some(l => l.fare.price && l.fare.reasons.includes('distanceBased')) ? { byDistance: true } : {};
   const { status, amount, known, unknownLegs } = t.total;
   if ((status === 'exact' || status === 'estimated') && amount)
     return amount.min === amount.max
       ? { kind: 'known', total: amount.min, ...maybeLess }
-      : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess };
+      : { kind: 'range', min: amount.min, max: amount.max, ...maybeLess, ...byDistance };
   if (status === 'partial') return { kind: 'partial', min: known.min, max: known.max, unknownRides: unknownLegs, ...maybeLess };
   return { kind: 'unknown' };
 }
@@ -695,15 +699,19 @@ export function fareRowText(q: FareQuote | null, lang: Lang): string | null {
 }
 
 /** The adult card fare, and that other tickets (senior, student, single) cost something else. */
-const farePaidBy = (price: string, lang: Lang) =>
-  tr(lang, `$${price} · 全票・電子票證 · 其他票種票價不同`, `NT$${price} · adult, card · other tickets differ`);
+const farePaidBy = (price: string, lang: Lang, byDistance = false) =>
+  tr(
+    lang,
+    `$${price}${byDistance ? ' · 依搭乘距離' : ''} · 全票・電子票證 · 其他票種票價不同`,
+    `NT$${price}${byDistance ? ' · depends on distance' : ''} · adult, card · other tickets differ`,
+  );
 
 /** The timeline's fare line: the fare, or the known part of it and how many rides have no known fare. */
 export function fareSummaryText(q: FareQuote, lang: Lang): string {
   if (q.kind === 'unknown') return tr(lang, '車資未知', 'Fare unknown');
   let base: string;
   if (q.kind === 'known') base = farePaidBy(`${q.total}`, lang);
-  else if (q.kind === 'range') base = farePaidBy(`${q.min}–${q.max}`, lang);
+  else if (q.kind === 'range') base = farePaidBy(`${q.min}–${q.max}`, lang, q.byDistance);
   else {
     const n = q.unknownRides;
     const rides = n === 1 ? 'ride' : 'rides';
@@ -776,6 +784,8 @@ export type PlanStep =
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
       note?: string;
+      /** The departures after this one (`laterText`); not in `aria`. */
+      later?: string;
       aria: string;
     };
 
@@ -799,6 +809,16 @@ export interface StepNames {
   destination: string;
   /** The destination is an MRT station or a bus stop itself: a trip whose last ride ends there gets off there, one row for both. */
   destinationStop?: boolean;
+  /** The departures after the bus of a ride (core/planner/later), where its timetable is published. */
+  later?: (l: BusLeg) => Later | null;
+}
+
+/** The line under a coach's row: what comes after it, and the last one. "之後 21:10、21:20 · 末班 23:00". */
+export function laterText(l: Later, lang: Lang): string {
+  const last = l.last === null ? '' : taipeiClock(l.last);
+  if (!l.times.length) return tr(lang, `之後 末班 ${last}`, `Then the last, ${last}`);
+  const times = l.times.map(taipeiClock).join(tr(lang, '、', ', '));
+  return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
 
 export function optionSteps(
@@ -901,6 +921,9 @@ export function optionSteps(
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
     // Not at a change at one pole: the rider is standing at it.
+    // Beside a time only: a frequency, or a wait nobody can say, has no bus for these to come after.
+    const after = l.kind === 'bus' && ride.when && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
+    const later = after ? laterText(after, lang) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',
@@ -915,6 +938,7 @@ export function optionSteps(
       ...(side ? { side } : {}),
       ...(l === firstTrain ? { firstTrain: true as const } : {}),
       ...(fromExit ? { fromExit } : {}),
+      ...(later ? { later } : {}),
       ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +
