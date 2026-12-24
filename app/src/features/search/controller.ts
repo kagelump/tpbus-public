@@ -279,7 +279,8 @@ export class SearchController {
   get engaged(): boolean {
     if (!this.d.results.hidden) return true;
     const a = document.activeElement;
-    if (!a || a === document.body) return false;
+    // The box's directions button is not search: it goes as search opens, and would leave from under the finger that focused it.
+    if (!a || a === document.body || a.id === 'q-plan') return false;
     return a === this.d.input || !!this.d.focusScope?.some(el => el.contains(a));
   }
   /** Tell the caller when engagement or the box's emptiness changed. */

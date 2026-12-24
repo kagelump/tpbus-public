@@ -112,6 +112,18 @@ describe('SearchController', () => {
     expect(ranks).toEqual([rowAt('near') < 1 ? '1' : rowAt('near') < 3 ? '2_3' : '4_plus']);
   });
 
+  it("is not in use while only the search bar's directions button has the focus", () => {
+    const { ctl, d } = setup();
+    const box = document.createElement('div');
+    box.innerHTML = '<button id="q-plan"></button><button id="q-keys"></button>';
+    document.body.append(box);
+    d.focusScope = [box];
+    document.getElementById('q-plan')!.focus();
+    expect(ctl.engaged).toBe(false);
+    document.getElementById('q-keys')!.focus();
+    expect(ctl.engaged).toBe(true);
+  });
+
   describe('names and directions', () => {
     const place = (name: string) =>
       ({
