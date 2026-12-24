@@ -594,6 +594,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 /* The options are the last ways there tonight, above them. */
 #plan-sheet .pl-lastway {
   margin: 0;
+  text-wrap: balance;
   color: #8a5a00;
   font-size: 15px;
   font-weight: 700;

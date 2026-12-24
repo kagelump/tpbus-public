@@ -93,7 +93,7 @@ describe('the last bus by published hours', () => {
     const names = { origin: 'o', originYou: true, destination: 'd', destinationStop: false };
     const steps = optionSteps(soon.itineraries[0]!, index, 'en', names);
     expect(steps.find(s => s.kind === 'ride')).toMatchObject({ later: 'May be the last bus' });
-    expect(presentPlan(soon, index, 'en').options[0]!.row).toMatchObject({ closingText: 'BL15 may be the last bus' });
+    expect(presentPlan(soon, index, 'en').options[0]!.row).toMatchObject({ closingText: 'This BL15 may be the last' });
     // One well before it: when the last is due.
     const early = plan(net, request(taipei('23:55', '2026-12-24')), {
       wait: liveWait([live(taipei('23:55', '2026-12-24'), 300)], taipei('23:55', '2026-12-24')),

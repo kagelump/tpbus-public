@@ -89,8 +89,6 @@ export const LEAVE_NOW_SNAP_MS = 5 * 60_000;
 export const MOVED_M = 150;
 /** On return to the app, a depart-now plan older than this is planned again. */
 export const RESUME_REPLAN_MS = 60_000;
-/** "Leave now" or "Leave by 23:55" is out of date this long after that time. */
-const LAST_START_SHOWN_MS = 60_000;
 
 export interface PlanTrip {
   from: PlanEndpoint | null;
@@ -159,7 +157,7 @@ export interface PlanView {
   withMetro: boolean;
   /** What the plan leaves out where it starts or ends (core/city-gaps). */
   gaps: PlanGaps;
-  /** The options are the night's last ways there: the latest start that still makes it. `now`: that is leaving now. Null while not known. */
+  /** The options are the night's last ways there: the latest start that still makes it. `now`: that time has come. Null while not known. */
   lastStart: { at: number; now: boolean } | null;
 }
 
@@ -818,7 +816,7 @@ export class PlanController {
     return true;
   }
 
-  /** Counts the searches for the last start; the newest one's answer counts. Its line goes a minute after the time it names. */
+  /** Counts the searches for the last start; the newest one's answer counts. */
   private lastSearch = 0;
   private lastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -836,11 +834,14 @@ export class PlanController {
       return shown() ? plan(net, { ...last.req, departAt }, { wait: last.wait, walks }) : null;
     });
     if (!shown()) return;
-    const v = this.s.get();
-    this.s.set({ ...v, lastStart: at === null ? null : { at, now: v.trip.departAt === null && at === last.req.departAt } });
-    if (at === null) return;
-    const passed = () => shown() && this.s.set({ ...this.s.get(), lastStart: null });
-    this.lastTimer = setTimeout(passed, Math.max(0, at - this.d.now()) + LAST_START_SHOWN_MS);
+    const say = () => {
+      const now = at !== null && at <= this.d.now();
+      this.s.set({ ...this.s.get(), lastStart: at === null ? null : { at, now } });
+    };
+    say();
+    // Once that time has come: "Leave now", until another plan takes its place.
+    const left = (at ?? 0) - this.d.now();
+    if (left > 0) this.lastTimer = setTimeout(() => shown() && say(), left);
   }
 
   private cityOf(end: ResolvedEnd | null): string | null {

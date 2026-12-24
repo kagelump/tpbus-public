@@ -76,6 +76,33 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
   });
 }
 
+describe('the last way there', () => {
+  /** Leaving at `T0` + `min`, with the route's last bus 25 minutes after `T0`. */
+  const ending = (clock: { now: number }) => {
+    const idx = index();
+    idx.routes['tpe:R']!.service = { 0: { ...ALL_DAY, last: '10:25' } };
+    return controller({ index: () => idx, online: () => false }, clock);
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('stays on screen, and turns from "leave by" to "leave now" when that time comes', async () => {
+    const clock = { now: T0 };
+    const c = ending(clock);
+    void c.start(TRIP);
+    await vi.advanceTimersByTimeAsync(2000);
+    const { lastStart } = c.view.get();
+    expect(lastStart).toMatchObject({ now: false });
+    expect(lastStart!.at).toBeGreaterThan(T0);
+    clock.now = lastStart!.at;
+    await vi.advanceTimersByTimeAsync(lastStart!.at - T0);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+    clock.now += 10 * 60_000;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+  });
+});
+
 /**
  * Another city, no headways and no timetables: route 79 A→C, then 305 C→E, the only way there; and routes nobody would ride from A
  * (`idle` of them, off the other way).

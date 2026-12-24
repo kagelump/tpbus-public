@@ -626,11 +626,10 @@ export function optionRow(
   const closing = buses.find(l => l.kind === 'bus' && l.closing);
   const maybe = buses.find(l => l.kind === 'bus' && l.maybeLast);
   const closingText =
-    closing?.kind === 'bus'
-      ? closingWords(closing, index, lang, it.departAt)
-      : maybe?.kind === 'bus'
-        ? tr(lang, `${routeName(index, maybe.routeId, lang)} 可能是末班`, `${routeName(index, maybe.routeId, lang)} may be the last bus`)
-        : '';
+    (closing?.kind === 'bus' && closingWords(closing, index, lang, it.departAt)) ||
+    (maybe?.kind === 'bus'
+      ? tr(lang, `${routeName(index, maybe.routeId, lang)} 可能是末班`, `This ${routeName(index, maybe.routeId, lang)} may be the last`)
+      : '');
   if (open || closes(it)) best = false;
   if (mayMiss(it)) {
     best = false;
