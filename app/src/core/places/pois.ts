@@ -9,6 +9,7 @@
 // Taiwan's 238k POIs, and a column can be searched with one indexOf.
 
 import type { Lang } from '../i18n';
+import { withShortNames } from './short-names';
 import { ColumnBuilder, textAt, type TextColumn } from './text-column';
 
 export interface PoiTable {
@@ -107,7 +108,7 @@ export class PoiBuilder {
       this.name.push(f[1]!);
       this.nameEn.push(f[2]!);
       this.address.push(f[6]!);
-      this.aliases.push(f[7]!);
+      this.aliases.push(withShortNames(f[1]!, f[7]!));
       this.aliasesEn.push(f[8]!);
       category[i] = remap[cat]!;
       const la = Number(f[4]);
