@@ -178,8 +178,8 @@ export function alertHowText(lang: Lang, gps: boolean, { steps, short }: AlertPl
   if (gps && steps === 'ready-first')
     return tr(
       lang,
-      '到站前約 1 分鐘先通知，快到站時再連續提醒',
-      'We’ll alert you about a minute before, then repeatedly just before the stop.',
+      '到站前約 1～2 分鐘先通知，快到站時再連續提醒',
+      'We’ll alert you about 1–2 minutes before, then repeatedly just before the stop.',
     );
   const once = steps === 'once';
   let text: string;

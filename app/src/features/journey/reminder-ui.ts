@@ -134,10 +134,14 @@ export class RideReminderUi {
     return r && reminderActive(r.status) ? `${r.sessionId}:${r.revision}` : '';
   }
 
-  /** When and how the alert comes; not with one stop left, where "one stop before" is now or, on a long leg, said otherwise by the bar. */
+  /** When and how the alert comes; not with one stop left, where "one stop before" is now or, on a long leg, said otherwise by the bar, nor once its early step has come. */
   private howText() {
     const status = this.state.reminder?.status;
-    if (!status || (status.mode !== 'proximity' && status.remainingStops && stopsLeft(status, this.state.reminder?.snapshot) === 1))
+    if (
+      !status ||
+      status.getReady ||
+      (status.mode !== 'proximity' && status.remainingStops && stopsLeft(status, this.state.reminder?.snapshot) === 1)
+    )
       return undefined;
     return this.reply?.howText(this.language, status.mode === 'proximity', this.session.alertPlan);
   }

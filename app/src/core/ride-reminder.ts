@@ -136,6 +136,8 @@ export interface RideStatus {
   remainingDistanceM?: number;
   estimatedSeconds?: number;
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
+  /** A GPS alert's early "Get ready" step has gone off. */
+  getReady?: boolean;
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
   /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */

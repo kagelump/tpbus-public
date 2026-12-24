@@ -152,7 +152,7 @@ describe('when and how the alert comes', () => {
     const { journeyState, runtime } = await connected();
     Object.assign(runtime.session, { alertPlan: { steps: 'ready-first' } });
     journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() }) });
-    expect(how()).toBe('We’ll alert you about a minute before, then repeatedly just before the stop.');
+    expect(how()).toBe('We’ll alert you about 1–2 minutes before, then repeatedly just before the stop.');
     // The line says when, so the state above it does not; once the line goes, it does.
     const state = () => document.querySelector('#bar .jb-state')?.textContent;
     const name = () => document.querySelector('#bar .jb-main > .sr-only')?.textContent;
@@ -161,8 +161,19 @@ describe('when and how the alert comes', () => {
     vi.useFakeTimers({ now: Date.now() + 31_000 });
     journeyState.set({ ...journeyState.get(), reminder: reminder({ mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() }) });
     expect(how()).toBeUndefined();
-    expect(state()).toBe('GPS alert on · about 1 minute before');
-    expect(name()).toBe('Stop 2. Route 1. GPS alert on, about 1 minute before.');
+    expect(state()).toBe('GPS alert on · about 1–2 minutes before');
+    expect(name()).toBe('Stop 2. Route 1. GPS alert on, about 1–2 minutes before.');
+  });
+
+  it('says that the alert comes again once "Get ready" has come, also while it still said how', async () => {
+    const { journeyState, runtime } = await connected();
+    Object.assign(runtime.session, { alertPlan: { steps: 'ready-first' } });
+    const place = { mode: 'proximity', state: 'tracking', lastFixAtMs: Date.now() } as const;
+    journeyState.set({ ...journeyState.get(), reminder: reminder(place) });
+    expect(how()).toBeDefined();
+    journeyState.set({ ...journeyState.get(), reminder: reminder({ ...place, getReady: true }) });
+    expect(how()).toBeUndefined();
+    expect(document.querySelector('#bar .jb-state')?.textContent).toBe('Almost there. Get ready · we’ll alert you again before the stop');
   });
 
   it('is not said for an alert already on when the app opens, nor in a simulation', async () => {

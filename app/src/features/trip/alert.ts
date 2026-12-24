@@ -6,7 +6,7 @@
 // Nothing is asked twice: a refused permission, or an alert the rider turned off, stays so until "Turn on".
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
-import { minutes } from '../../core/journey';
+import { gpsOn, minutes } from '../../core/journey';
 import type { JourneyReminder, StopPlan } from '../../core/journey-controller';
 import type { RideReason, RideRouteSnapshot } from '../../core/ride-reminder';
 import { buildRouteDetail, type RouteDetail } from '../../core/route-detail';
@@ -501,7 +501,10 @@ export class TripAlert {
         return { on: false, text: tr(lang, '通知已中斷，請留意站名', 'The alert stopped. Watch the stop names.') };
       default:
         // Moving to another bus of the ride: the alert before still stands.
-        if (h.sessionId)
+        if (h.sessionId) {
+          const status = this.d.journey()!.state.get().reminder?.status;
+          if (status?.sessionId === h.sessionId && status.getReady && gpsOn(status, this.d.now()))
+            return { on: true, text: tr(lang, '快到了，到站前會再提醒', 'Almost there. We’ll alert you again before the stop') };
           return {
             on: true,
             text:
@@ -509,6 +512,7 @@ export class TripAlert {
                 ? tr(lang, '快到站時會通知您一次', 'We’ll alert you once, before your stop')
                 : tr(lang, '快到站時會通知您', 'We’ll alert you before your stop'),
           };
+        }
         // None could be set, or it is too late to; nothing is said while the first try runs.
         return h.phase === 'none' || h.failures || s.stage === 'getOff' ? none : null;
     }

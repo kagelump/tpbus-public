@@ -164,6 +164,8 @@ describe('a trip’s get-off alert', () => {
     for (let i = 0; i < 5; i++) await t.move(GAP + 25 + i);
     expect(t.c.trip!.stage).toBe('wait');
     expect(t.sim.starts).toHaveLength(1);
+    saying(t)({ mode: 'proximity', state: 'tracking', getReady: true });
+    expect(t.alert.view(t.c.trip!, 'en')?.text).toBe('Almost there. We’ll alert you again before the stop');
   });
 
   it('gives the trip its count and "on board", then its alert; off the bus it is over, with no Undo', async () => {
