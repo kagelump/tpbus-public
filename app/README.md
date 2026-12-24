@@ -59,7 +59,7 @@ src/
     signals/         TSDM signal evaluation (direction.ts), heads, display tiers, tap detail
     street.ts, islands.ts, fit.ts, scene.ts, labelplace.ts, ...   stop-view geometry, camera, label placement
     store.ts         Store/ReadStore, derived, batch: one writer per value, synchronous subscribers (refactor Phase 0)
-    places/          offline place search over the tpbus-geodata release (not wired into the UI yet): POIs, streets and house numbers
+    places/          offline place search over the tpbus-geodata release: POIs, streets and house numbers; `short-names.ts` adds what people call the main hospitals and universities (榮總, 師大)
                      (addrpack), the region resolver, built in a worker and transferred (transfer.ts); v1 is Taipei + New Taipei
     live-demand.ts   the demand reducer: which live buses, ETA watches, journey GPS and stop events the page wants, GPS cadence by purpose
   features/        framework-independent feature controllers and their thin DOM views (refactor Phase 2)
