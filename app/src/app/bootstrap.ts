@@ -130,7 +130,7 @@ import type { AlertScreens } from './service-alerts';
 import { haptic } from '../ui/haptics';
 import { timedArrivalEvidence } from '../core/route-arrivals';
 import { formatDestination, renderRouteBackButton, renderRouteSheetHtml, patchRouteSheet } from '../ui/route-detail';
-import { routeDirectionContext } from '../core/route-direction';
+import { nearestOccurrence, nearestShown, routeDirectionContext } from '../core/route-direction';
 import { HANDLE_PX, openStopMapCamera, type Camera, type SceneFrame } from '../core/scene';
 import type { TapDot } from '../core/maptap';
 import { drawerHeight, handleExtraPx } from '../core/drawer';
@@ -878,7 +878,8 @@ export function bootstrap(env: AppEnv): void {
     detent: () => detentOf(ctl.p),
     arrivalPlan: (frame, detail, detent) => arrivalCameraPlan(frame, detail, detent),
     showArrivalFocus: (frame, detail, camera, detent) => showArrivalFocus(frame, detail, camera, detent),
-    contextOccurrence: (frame, detail) => routeContextMatch(frame, detail, frame.direction).occurrence,
+    contextOccurrence: (frame, detail) =>
+      routeContextMatch(frame, detail, frame.direction).occurrence ?? nearestOccurrence(detail, frame.direction, frame.near),
     routePlan: (detail, frame, context, detent, forceWhole, selected) =>
       routeCameraPlan(detail, frame.direction, context, detent, forceWhole, selected, frame.camera),
     focusVisible: (camera, detail, frame, context, detent) =>
@@ -3324,6 +3325,7 @@ export function bootstrap(env: AppEnv): void {
       {
         direction: frame.direction,
         contextOccurrence: match.kind === 'same' ? match.occurrence : null,
+        nearestOccurrence: nearestShown(detail, frame.direction, frame.near, userFix()),
         directionMatch: match,
         selectedOccurrence: frame.selectedOccurrence,
         selectedExpanded: frame.selectedExpanded === true,

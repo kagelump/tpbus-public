@@ -1,5 +1,5 @@
 import { tr, type Lang } from '../../core/i18n';
-import { freshJourneyProgress, journeyView } from '../../core/journey';
+import { freshJourneyProgress, journeyView, reminderActive, rideStopsLeft, stopsLeft } from '../../core/journey';
 import type { JourneyProblem, JourneyState } from '../../core/journey-controller';
 import { stopKey } from '../../core/journey-controller';
 import { rideDisplayedOccurrence, validRideStopLocation } from '../../core/ride-reminder';
@@ -49,6 +49,9 @@ function scrollAnchor(scroller: HTMLElement, list: Element): HTMLElement | undef
   return rows.find(row => row.classList.contains('sel') && visible(row)) ?? rows.find(visible);
 }
 
+/** How long the bar says when and how the alert comes, once it goes on. */
+const HOW_MS = 30_000;
+
 /** The route view without its DOM and selection: what the journey's start flow knows of it. */
 const routeTarget = ({ detail, direction, context, patterns }: RouteView): RouteTarget => ({ detail, direction, context, patterns });
 
@@ -78,6 +81,9 @@ export class RideReminderUi {
   private replyRetried = false;
   /** The refusal whose Open Settings the rider tapped, and what follows once they are back. */
   private back: InstanceType<Reply['SettingsReturn']> | undefined;
+
+  /** The alert that just went on, and until when the bar says how it comes. Null before the first read: an alert found then is not new. */
+  private how: { key: string; until: number } | null = null;
 
   constructor(
     private readonly journey: JourneyRuntime,
@@ -118,7 +124,36 @@ export class RideReminderUi {
     });
     addEventListener('pagehide', () => this.session.pageHidden());
     await this.session.reconcile();
+    this.how = { key: this.alertKey(), until: 0 };
     this.paint();
+  }
+
+  /** The alert that is on, by its session and stop; '' for none. */
+  private alertKey() {
+    const r = this.state.reminder;
+    return r && reminderActive(r.status) ? `${r.sessionId}:${r.revision}` : '';
+  }
+
+  /** When and how the alert comes; not with one stop left, where "one stop before" is now or, on a long leg, said otherwise by the bar. */
+  private howText() {
+    const status = this.state.reminder?.status;
+    if (!status || (status.mode !== 'proximity' && status.remainingStops && stopsLeft(status, this.state.reminder?.snapshot) === 1))
+      return undefined;
+    return this.reply?.howText(this.language, status.mode === 'proximity');
+  }
+
+  /** The bell just went on (or moved to another stop): say when and how the alert comes, for a while. */
+  private noteAlertOn() {
+    const key = this.alertKey();
+    if (!this.how || key === this.how.key) return;
+    this.how = { key, until: key && !this.host.simulated ? Date.now() + HOW_MS : 0 };
+    // A trip says it of its own alert.
+    if (!this.how.until || this.state.reminder?.sessionId === this.state.owned) return;
+    setTimeout(() => this.paintBar(), HOW_MS + 50);
+    const text = this.howText();
+    if (!text || this.back) return;
+    this.host.announce?.(''); // so the same words are said again for the next alert
+    setTimeout(() => this.host.announce?.(text), 50);
   }
 
   route(view: RouteView) {
@@ -144,6 +179,7 @@ export class RideReminderUi {
       this.host.announce?.(''); // so the same stop on a later ride is said again
       setTimeout(() => this.host.announce?.(tr(this.language, `已離開${stop}`, `You’ve left ${stop}`)), 50);
     }
+    if (value.reminder !== prev.reminder) this.noteAlertOn();
     // Only the estimate aged (a tick) while the page is hidden: showing it again re-reads the session, which repaints.
     if (document.hidden && keys.every(k => k === 'position')) return;
     // The route view and the start flow change only the route list.
@@ -172,10 +208,11 @@ export class RideReminderUi {
       !reminder || trips || reminder.sessionId === dismissed
         ? null
         : journeyView(reminder.status, reminder.snapshot, now, lang, reminder.plate, leftUntil !== undefined);
+    const how = view?.active && this.how && now < this.how.until && this.how.key === this.alertKey() ? this.howText() : undefined;
     const markup = undo
       ? `<p class="jb-undo-text" role="status">${tr(lang, '已關閉到站通知', 'Alert turned off')}</p><button type="button" class="jb-undo" data-journey="undo" data-focus-key="jb:undo">${tr(lang, '復原', 'Undo')}</button>`
       : view
-        ? journeyBarMarkup(view, lang)
+        ? journeyBarMarkup(view, lang, how)
         : '';
     bar.classList.toggle('is-undo', !!undo);
     bar.classList.toggle('is-final', !!view && !view.active && !undo);
@@ -265,17 +302,16 @@ export class RideReminderUi {
       const busy = starting === key || (!!back && !on);
       const actions = li.querySelector<HTMLElement>('.rd-expand-actions');
       const showBell = bellable(occurrence) && (placement === 'list' || (occurrence === selected && !!actions));
-      if (showBell && !reply && !this.replyFailed) this.loadReply();
+      if ((showBell || on) && !reply && !this.replyFailed) this.loadReply();
       const mine = !back && shownProblem?.occurrence === occurrence && shownProblem.key === key ? shownProblem : undefined;
       // A refused tap, or a stop no alert can ever work for: the bell is dimmed and struck, and names the reason line under the stop
       // (not while Retry checks again: that line is not drawn then).
       const never = !!reply && !validRideStopLocation(detail, direction, occurrence);
-      const refused =
-        !on &&
-        !mine?.checking &&
-        ((never && !mine?.selection) || (!!reply && !!mine && !mine.selection && (!mine.draft || mine.draft.mode === 'proximity')));
+      const refused = !on && !mine?.checking && ((never && !mine?.selection) || (!!reply && !!mine && !mine.selection && !mine.draft));
+      // Only a GPS alert can work here: the reply under the stop leads with that way on, so the bell is not struck.
+      const offer = !on && !never && !!reply && !!mine && !mine.checking && !mine.selection && mine.draft?.mode === 'proximity';
       const caption =
-        showBell && !refused && !back && (placement === 'row' || on || busy)
+        showBell && !refused && !offer && !back && (placement === 'row' || on || busy)
           ? `<small class="rr-caption">${
               this.host.simulated
                 ? tr(lang, '模擬模式：沒有背景追蹤或通知。', 'Simulation: background tracking and alerts are unavailable.')
@@ -287,7 +323,7 @@ export class RideReminderUi {
             }</small>`
           : '';
       const bell = showBell
-        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused ? ` aria-describedby="${reply!.replyId(occurrence)}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
+        ? `<button type="button" class="rr-bell${refused ? ' rr-off' : ''}" data-ride-action="bell" data-occurrence="${occurrence}" data-focus-key="rr:bell:${occurrence}" aria-pressed="${on}"${refused || offer ? ` aria-describedby="${reply!.replyId(occurrence)}${offer ? ` ${reply!.replyId(occurrence)}-more` : ''}"` : ''}${busy ? ' aria-disabled="true" aria-busy="true"' : never && !on ? ' aria-disabled="true"' : ''}><span class="sr-only">${esc(
             tr(lang, `到站前通知我 · ${stop.name}`, `Notify me before this stop · ${stop.name}`),
           )}</span>${bellIcon(on)}</button>`
         : '';
@@ -343,7 +379,10 @@ export class RideReminderUi {
         !!was.selection &&
         mine.selection?.chosen !== undefined &&
         mine.selection.chosen !== was.selection.chosen;
-      const words = inline?.querySelector('.rr-why')?.textContent ?? '';
+      // A GPS offer is not on yet: what to check and tap is said with it.
+      const words = [...(inline?.querySelectorAll(offer ? '.rr-why, .rr-why + .rr-note' : '.rr-why') ?? [])]
+        .map(e => e.textContent)
+        .join(tr(lang, '。', '. '));
       if (inline && mine && choosing) {
         this.replied = mine;
         this.repliedWords = words;
@@ -380,10 +419,19 @@ export class RideReminderUi {
       // still says what the row shows ("Next stop", "Passed").
       const base = row.dataset.rideBaseLabel ?? row.querySelector(':scope > .sr-only')?.textContent ?? '';
       row.dataset.rideBaseLabel = base;
-      const spoken = on ? tr(lang, '下車站，已開啟到站通知', 'get-off stop, alert on') : mark;
-      setButtonName(row, spoken ? `${base}${tr(lang, '，', ', ')}${spoken}` : base);
+      const left = on && status ? rideStopsLeft(status, snapshot, Date.now()) : undefined;
+      const said = on || li.classList.contains('rr-destination') ? (reply?.rideRow(li, on ? left : null, lang, base) ?? base) : base;
+      const spoken = on
+        ? [tr(lang, '下車站，已開啟到站通知', 'get-off stop, alert on'), left && reply?.rideText(left, lang)]
+            .filter(Boolean)
+            .join(tr(lang, '，', ', '))
+        : mark;
+      setButtonName(row, spoken ? `${said}${tr(lang, '，', ', ')}${spoken}` : base);
       li.classList.toggle('rr-destination', on);
     }
+    // At peek the pinned card stands for the selected row.
+    const pin = panel.querySelector<HTMLElement>('.rd-pin');
+    if (pin) reply?.rideRow(pin, related !== undefined && Number(pin.dataset.occurrence) === related ? undefined : null, lang);
     const shift = anchor?.isConnected ? anchor.getBoundingClientRect().top - anchorTop : 0;
     if (shift) scroller!.scrollTop += shift;
     const revealed = reveal;
@@ -413,7 +461,7 @@ export class RideReminderUi {
       module => {
         this.reply = module;
         this.replyFailed = this.replyLoading = false;
-        this.paintRoute();
+        this.paint();
       },
       () => {
         this.replyLoading = false;

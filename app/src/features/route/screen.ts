@@ -18,7 +18,13 @@ import type { PatternKey } from '../../core/prediction/types';
 import type * as RouteMapCore from '../../core/route-map';
 import type { RouteFocusBand, RouteViewport } from '../../core/route-map';
 import { routeSync, type RouteSyncResult } from '../../core/route-sync';
-import { exactRouteContext, selectionAcrossDirections, type routeDirectionContext } from '../../core/route-direction';
+import {
+  exactRouteContext,
+  nearestDirection,
+  nearestOccurrence,
+  selectionAcrossDirections,
+  type routeDirectionContext,
+} from '../../core/route-direction';
 import { stopArrivalEvidence } from '../../core/route-arrivals';
 import type { Direction, StaticIndex, StopLocation } from '../../core/types';
 import { routeNameText, tr, type Lang } from '../../core/i18n';
@@ -39,6 +45,8 @@ export type RouteEntry = {
   contextLocationId?: string | null;
   contextStopId?: string | null;
   source?: 'card' | 'search' | 'map';
+  /** From search: where the rider is, when known. The route opens at the stop nearest to them. */
+  near?: { lat: number; lon: number } | null;
   focusKey?: string;
   badge?: { name: string; nameEn?: string };
 };
@@ -166,7 +174,10 @@ export class RouteScreenController {
     d.routeList.cancelPending(true);
     d.camera.stop('gesture');
     d.interruptRouteEase();
-    const occurrence = this.route.selectedOccurrence ?? d.routeContextOccurrence(this.route, detail, this.route.direction);
+    const occurrence =
+      this.route.selectedOccurrence ??
+      d.routeContextOccurrence(this.route, detail, this.route.direction) ??
+      nearestOccurrence(detail, this.route.direction, this.route.near);
     const stop = occurrence === null ? undefined : detail.directions[this.route.direction].stops[occurrence];
     focusControl($('route-sheet').querySelector<HTMLElement>('#rd-title'), false);
     if (occurrence === null || !stop?.location) {
@@ -267,7 +278,7 @@ export class RouteScreenController {
     d.paintYou();
     d.updateCompass();
     const match = d.routeContextMatch(frame, detail, frame.direction);
-    const cameraContext = match.occurrence;
+    const cameraContext = match.occurrence ?? nearestOccurrence(detail, frame.direction, frame.near);
     // Draw/measure before framing: Stop→Route cleared the previous overlay, and the real selected/context pill
     // width (not the 120 px fallback) must participate in the focus-band decision.
     d.drawRoute(detail, frame.direction, frame);
@@ -480,12 +491,18 @@ export class RouteScreenController {
     const overlay = entry.source === 'search' && current.kind !== 'search' ? d.searchOverlayState() : null;
     let origin = routeEntryOrigin(current, entry.source, overlay);
     if (entry.focusKey && origin.kind === 'stop') origin = { ...origin, focusKey: entry.focusKey };
-    const direction = d.defaultDirection(detail, requested);
-    const contextLocationId = entry.contextLocationId ?? (current.kind === 'stop' ? d.selLoc() : null);
+    // From search, a stop near the rider opens the route there; it is not the stop they came from, so it takes no "your stop".
+    const at = entry.source === 'search' && requested === undefined ? entry.near : null;
+    const nearDirection = at ? nearestDirection(detail, at) : undefined;
+    const near = nearDirection === undefined ? undefined : at!;
+    const direction = nearDirection ?? d.defaultDirection(detail, requested);
+    const contextLocationId = near ? null : (entry.contextLocationId ?? (current.kind === 'stop' ? d.selLoc() : null));
     const contextStopId = entry.contextStopId; // undefined = omitted; null = explicitly unavailable
     // Exact occurrence identity first; location matching is only for entries that have no source stopId.
     const stops = detail.directions[direction].stops;
-    const context = exactRouteContext(d.catIndex(), stops, contextLocationId, contextStopId);
+    const context = near
+      ? nearestOccurrence(detail, direction, near)
+      : exactRouteContext(d.catIndex(), stops, contextLocationId, contextStopId);
     const cameraPlan = d.routeCameraPlan(detail, direction, context, 'half', false, context);
     const boardingStop = entry.focusArrivalBus && context !== null ? stops[context]?.location : null;
     const pattern: PatternKey = `${routeId}:${direction}`;
@@ -503,6 +520,7 @@ export class RouteScreenController {
       contextLocationId,
       contextStopId,
       contextDirection: direction,
+      near,
       selectedOccurrence: context,
       selectedStopId: context === null ? null : (stops[context]?.stopId ?? null),
       selectedExpanded: false,
@@ -524,8 +542,10 @@ export class RouteScreenController {
     if (boardingStop) d.primeRouteFeed(routeId);
     const dest = detail.directions[direction].destination;
     if (dest) {
-      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線`;
-      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}`;
+      // The direction and the stop were chosen for the rider: say which stop.
+      const stop = near && context !== null ? stops[context]?.name : undefined;
+      const openedZh = `已開啟 ${detail.name} ${formatDestination(dest, 'zh-Hant')} 的路線${stop ? ` · 離你最近：${stop}` : ''}`;
+      const openedEn = `Opened route ${detail.name} ${formatDestination(dest, 'en')}${stop ? ` · Nearest to you: ${stop}` : ''}`;
       d.announce(
         d.routeCamera.partial
           ? tr(d.uiLang(), `${openedZh} · ${d.partialFrameText()}`, `${openedEn} · ${d.partialFrameText()}`)
@@ -553,10 +573,15 @@ export class RouteScreenController {
     d.camera.stop('gesture');
     d.routeCamera.endArrival('direction change');
     // The selection moves to the matching stop on the other side, so its next bus stays on the map.
+    // On a route opened near the rider, their nearest stop leads to the other direction's nearest.
+    const { near, selectedOccurrence: from } = this.route;
+    const nearest =
+      from === null || from === nearestOccurrence(detail, this.route.direction, near) ? nearestOccurrence(detail, direction, near) : null;
     const occurrence =
       select !== undefined && target.stops.some(s => s.occurrence === select)
         ? select
-        : selectionAcrossDirections(
+        : (nearest ??
+          selectionAcrossDirections(
             d.catIndex(),
             d.catPlaces(),
             detail,
@@ -567,7 +592,7 @@ export class RouteScreenController {
               locationId: this.route.contextLocationId,
               stopId: this.route.contextStopId,
             },
-          );
+          ));
     const next: RouteFrame = {
       ...routeSync(this.route, { kind: 'direction' }).state,
       direction,
@@ -623,7 +648,9 @@ export class RouteScreenController {
     d.renderRouteSheet(this.route, detail, true);
     d.drawRoute(detail, current.direction);
     const drawable = d.adapter.hasDrawableRoute();
-    const contextOccurrence = d.routeContextMatch(this.route, detail, this.route.direction).occurrence;
+    const contextOccurrence =
+      d.routeContextMatch(this.route, detail, this.route.direction).occurrence ??
+      nearestOccurrence(detail, this.route.direction, this.route.near);
     const plan =
       this.route.follow === 'auto'
         ? d.routeCameraPlan(

@@ -2,7 +2,16 @@
 // (Use a GPS alert, Open Settings, Retry, or Notify me here after a service choice). Loaded by features/journey/reminder-ui once a bell
 // shows, so it and its words stay out of the launch bundle. Pure markup: reminder-ui places it and handles the buttons.
 import './bell-reply.css';
-import { backText, bellReply, bellReplyRetries, bellReplyText, SETTINGS_HEAD, SETTINGS_REPLIES } from '../../core/bell-reply';
+import {
+  alertHowText,
+  backText,
+  bellReply,
+  bellReplyRetries,
+  bellReplyText,
+  gpsOfferText,
+  SETTINGS_HEAD,
+  SETTINGS_REPLIES,
+} from '../../core/bell-reply';
 import { formatTaipeiDate, tr, type Lang } from '../../core/i18n';
 import { stopKey, type JourneyProblem } from '../../core/journey-controller';
 import type { RideServiceResult } from '../../core/ride-reminder';
@@ -64,10 +73,11 @@ export function replyMarkup(problem: JourneyProblem, lang: Lang, never = false, 
   }
   const reply = never ? 'no-location' : bellReply(problem);
   const gps = !never && problem.draft?.mode === 'proximity';
-  if (gps || !problem.draft) parts.push(reasonLine(occurrence, bellReplyText(reply, lang, gps, platform)));
+  const why = bellReplyText(reply, lang, platform);
+  if (gps || !problem.draft) parts.push(reasonLine(occurrence, gps ? gpsOfferText(lang) : why));
   if (gps)
     parts.push(
-      `<p class="rr-note">${tr(lang, 'GPS 提醒在您接近這站時通知您，請先確認您搭乘的車會停靠此站。', 'A GPS alert tells you when you are near this stop. First check that your bus stops here.')}</p>`,
+      `<p id="${replyId(occurrence)}-more" class="rr-note">${esc(why)}${tr(lang, '請先確認您搭乘的車會停靠此站，', ' First check that your bus stops here, ')}<b>${tr(lang, '再點「使用 GPS 提醒」開啟。', 'then tap Use a GPS alert to turn it on.')}</b></p>`,
     );
   if (note) parts.push(note);
   if (gps) parts.push(button('confirm', '使用 GPS 提醒', 'Use a GPS alert', lang));
@@ -88,6 +98,50 @@ export function flash(inline: HTMLElement) {
   void why.offsetWidth;
   why.classList.add('rr-said');
 }
+
+/** What the alert's bar says just after the bell goes on (features/journey/reminder-ui). */
+export const howText = alertHowText;
+
+/**
+ * The get-off stop's row while its alert is on, `li`: the rider's own ride by the alert's count (`left`, when it has one), and the feed's
+ * times named as the next bus's, which is mostly another bus. The pinned card at peek gets only that name: the bar above has the count. Returns the row's spoken name `base` with that name in
+ * it. `left` null: the alert is not on this row, and what an earlier call added goes.
+ */
+export function rideRow(li: HTMLElement, left: number | undefined | null, lang: Lang, base = ''): string {
+  const put = (cls: string, text: string, at: Element | null, where: InsertPosition) => {
+    let el = (where === 'afterbegin' ? at : at?.parentElement)?.querySelector<HTMLElement>(`:scope > .${cls}`);
+    if (!text || !at) return el?.remove();
+    if (!el) {
+      el = document.createElement('span');
+      el.className = cls;
+      at.insertAdjacentElement(where, el);
+    }
+    if (el.textContent !== text) el.textContent = text;
+  };
+  const on = left !== null;
+  const next = tr(lang, '下一班', 'Next bus');
+  const time = li.querySelector('.rd-eta:is(.minutes, .arriving)');
+  put('rr-next', on ? next : '', time, 'beforebegin');
+  if (!time) li.querySelector('.rd-trail > .rr-next, .rd-pin > .rr-next')?.remove();
+  const line = li.querySelector('.rd-nb');
+  const words = [...(line?.childNodes ?? [])].find(n => n.nodeType === Node.TEXT_NODE)?.textContent ?? '';
+  // "Bus at the stop" (ui/route-detail `nextBusLineHtml`) names its bus already.
+  put('rr-next', on && words && !words.startsWith('Bus ') ? next : '', line, 'afterbegin');
+  put(
+    'rr-ride',
+    left ? rideText(left, lang) : '',
+    li.querySelector('.rd-stop .rr-bell-mark') ?? li.querySelector('.rd-stop .rd-name'),
+    'afterend',
+  );
+  const eta = time?.firstChild?.textContent;
+  if (!on || !eta) return base;
+  const sep = tr(lang, '，', ', ');
+  return base.replace(`${sep}${eta}`, `${sep}${next} ${eta}`);
+}
+
+/** The rider's own ride, in stops: the alert's count, always rough. */
+export const rideText = (left: number, lang: Lang) =>
+  tr(lang, `您的車：約 ${left} 站`, `Your ride: ~${left} ${left === 1 ? 'stop' : 'stops'}`);
 
 /** How long after the alert came on by itself a tap on its bell is still the refusal's "tap the bell again". */
 const FOLLOWED_MS = 10_000;
