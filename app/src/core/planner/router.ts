@@ -633,7 +633,7 @@ export const latest = (it: Itinerary): number =>
   it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
 
 /** With this much in hand even at its longest wait, a trip with a guessed one leads the plan sheet (features/plan/model presentPlan). */
-const GUESS_GAIN_S = 5 * 60;
+export const GUESS_GAIN_S = 5 * 60;
 
 /**
  * Options no other beats on arrival, changes and walking at once; duplicates dropped. Against an all-rail option, an option using a
