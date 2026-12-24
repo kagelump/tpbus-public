@@ -7,9 +7,9 @@
 // all, and late at night, with no live row either, no row (timing.ts).
 import { FRESHNESS } from '../freshness';
 import { etaUnconfirmed } from '../status';
-import type { LiveArrival } from '../planner/live';
+import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
-import { headwayWait, listedNext } from '../planner/timing';
+import { headwayWait, listedNext, MAX_LISTED_WAIT_S } from '../planner/timing';
 import type { Direction, Id } from '../types';
 
 /** A route direction from the boarding stop to the get-off stop, by its displayed occurrences. */
@@ -113,6 +113,12 @@ export function busRows(net: TransitNetwork, cands: readonly TripCandidate[], ar
         rows.push({ row: { ...base, time: s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) } }, sort: s });
         continue;
       }
+    }
+    // Not on its way yet, but its live site lists when it comes.
+    const listed = a && siteDeparture(a);
+    if (listed && listed >= now && listed - now <= MAX_LISTED_WAIT_S * 1000) {
+      rows.push({ row: { ...base, time: { kind: 'listed', at: listed } }, sort: (listed - now) / 1000 });
+      continue;
     }
     const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });
     const next = listedNext(pat, c.boarding, now);

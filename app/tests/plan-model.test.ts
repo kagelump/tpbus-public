@@ -1,6 +1,7 @@
 // features/plan/model: the planner sheet's option rows and map lines, from a hand-built plan.
 import { describe, expect, it } from 'vitest';
 import {
+  firstOption,
   farYouEnd,
   clampLeaveAt,
   dayChip,
@@ -129,14 +130,29 @@ describe('optionRow', () => {
     it.arriveAt += 43 * 60_000;
     const zh = optionRow(it, INDEX, 'zh-Hant');
     expect(zh).toMatchObject({ minutes: 22, durationText: '約 22 分＋候車', arriveText: '' });
-    expect(zh.aria).toMatch(/^約 22 分＋候車。/);
+    expect(zh.aria).toMatch(/^約 22 分，另加候車時間，抵達時間不明。/);
     expect(zh.aria).not.toMatch(/\d:\d\d/);
     const en = optionRow(it, INDEX, 'en');
     expect(en.durationText).toBe('About 22 min + wait');
-    expect(en.aria).toMatch(/^about 22 min \+ wait\. /);
+    expect(en.aria).toMatch(/^about 22 min plus waiting time, arrival time unknown\. /);
     const names = { origin: 'X', originYou: false, destination: '目的地' };
-    expect(optionSteps(it, INDEX, 'zh-Hant', names).at(-1)).toMatchObject({ role: 'destination', time: null, aria: '目的地' });
-    expect(optionSteps(it, INDEX, 'en', { ...names, destination: 'Z' }).at(-1)).toMatchObject({ time: null, aria: 'Z' });
+    expect(optionSteps(it, INDEX, 'zh-Hant', names).at(-1)).toMatchObject({
+      role: 'destination',
+      time: null,
+      aria: '目的地，抵達時間不明',
+    });
+    expect(optionSteps(it, INDEX, 'en', { ...names, destination: 'Z' }).at(-1)).toMatchObject({
+      time: null,
+      aria: 'Z, arrival time unknown',
+    });
+  });
+  it('gives the first departure of the morning no arrival time when a later wait is a guess', () => {
+    const it = change();
+    const [first, second] = it.legs.filter((l): l is BusLeg => l.kind === 'bus');
+    const arrive = () => firstOption({ leaveAt: it.departAt, ride: first!, itinerary: it }, INDEX, 'en', it.departAt).arrive;
+    expect(arrive()).toMatch(/^\d\d:\d\d$/);
+    second!.guess = true;
+    expect(arrive()).toBe('');
   });
   it('says no clock time for a later bus after an unknown wait', () => {
     const it = change();
@@ -147,8 +163,13 @@ describe('optionRow', () => {
       return s.filter((x): x is Extract<PlanStep, { kind: 'ride' }> => x.kind === 'ride')[1]!.ride.when;
     };
     expect(whenOfSecond()).toMatchObject({ kind: 'at', listed: true });
+    const before = optionRow(it, INDEX, 'en').minutes;
     first!.guess = true;
     expect(whenOfSecond()).toBeNull();
+    // Nor is the wait for it counted: it was worked out from the guess.
+    const waits = [first!, second!].reduce((ms, l) => ms + l.departAt - l.readyAt, 0);
+    expect(optionRow(it, INDEX, 'en').minutes).toBe(Math.round((it.arriveAt - it.departAt - waits) / 60_000));
+    expect(optionRow(it, INDEX, 'en').minutes).toBeLessThan(before);
   });
   it('puts options with an unknown wait after every known one, hides no known one behind them, and claims no "fastest" they could beat', () => {
     const known = trip('headway');

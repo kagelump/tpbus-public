@@ -75,7 +75,7 @@ const RARE_MARGIN_MIN = 10;
 /** A live bus is taken for the listed one nearest to it, up to this far off its time. */
 const SAME_BUS_MIN = 30;
 /** A bus listed further off than this is no way to make the trip. */
-const MAX_LISTED_WAIT_S = 3 * 3600;
+export const MAX_LISTED_WAIT_S = 3 * 3600;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
 
@@ -313,6 +313,14 @@ function timedUpstream(pattern: Pattern, pos: number, readyAt: number): boolean 
   }
   return false;
 }
+
+/** Whether anything published says when this pattern runs: a train, a timetable with trips, or its hours or headways. */
+export const publishesHours = (p: Pattern): boolean =>
+  !!p.rail ||
+  !!p.departures ||
+  !!p.timetable?.tt.trips.length ||
+  !!p.timetable?.tt.headways.length ||
+  [busTimetable(p, false), busTimetable(p, true)].some(t => t.off || t.first !== null || t.last !== null || !!t.peak || !!t.offPeak);
 
 /** A bus pattern's service window and headways for one kind of day, parsed once (the router asks for waits many times a plan). */
 interface BusTimetable {

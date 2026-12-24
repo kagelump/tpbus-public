@@ -157,9 +157,20 @@ const busesOf = (it: Itinerary) => it.legs.filter((l): l is RideLeg => l.kind !=
 const walksOf = (it: Itinerary) => it.legs.filter((l): l is WalkLeg => l.kind === 'walk');
 /** Metres on foot: along the walking map where a walk used it, else the straight line. */
 const walkM = (it: Itinerary) => walksOf(it).reduce((m, w) => m + (w.walk?.m ?? w.straightM), 0);
-/** When an option would arrive if every bus with an unknown wait came at once: the soonest that can be said of it. */
-const soonestArrival = (it: Itinerary) =>
-  it.arriveAt - it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? l.departAt - l.readyAt : 0), 0);
+/**
+ * When an option would arrive if every bus with an unknown wait came at once: the soonest that can be said of it. After such a bus, the
+ * wait for one with a time of its own is as unknown (it was worked out from the guess); the average wait of a frequency holds.
+ */
+const soonestArrival = (it: Itinerary) => {
+  let after = false;
+  let ms = 0;
+  for (const l of it.legs) {
+    if (l.kind !== 'bus') continue;
+    if (l.guess || (after && l.wait !== 'headway')) ms += l.departAt - l.readyAt;
+    after ||= !!l.guess;
+  }
+  return it.arriveAt - ms;
+};
 const guesses = (it: Itinerary) => busesOf(it).filter(b => b.wait === 'unknown').length;
 const roundM = (m: number) => (m < 100 ? Math.max(10, Math.round(m / 10) * 10) : Math.round(m / 50) * 50);
 const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
@@ -263,7 +274,7 @@ export interface FirstOption {
   /** "明天" / "tomorrow" (empty today), and "05:20". */
   day: string;
   clock: string;
-  /** Where it is boarded, and when the trip arrives. */
+  /** Where it is boarded, and when the trip arrives (empty with a later bus whose wait is unknown). */
   stop: string;
   arrive: string;
 }
@@ -276,7 +287,7 @@ export function firstOption(f: FirstRide, index: Pick<StaticIndex, 'routes' | 'l
     day: dayOffset === 1 ? tr(lang, '明天', 'tomorrow') : dayOffset > 1 ? dayChip(dayOffset, now, lang).text : '',
     clock: hhmm,
     stop: endStopName(index, f.ride.from, lang),
-    arrive: taipeiClock(f.itinerary.arriveAt),
+    arrive: unsure(f.itinerary) ? '' : taipeiClock(f.itinerary.arriveAt),
   };
 }
 
@@ -520,8 +531,10 @@ export function optionRow(
   const fareWords = fareRowText(fare, lang);
   const aria = [
     label ? tr(lang, ...LABEL_TEXT[label]) : '',
-    durationText.replace('About', 'about'),
-    arriveText.replace('Arrive', 'arrive'),
+    // The card's "+" and its missing time, in words: a screen reader may skip the sign.
+    open
+      ? tr(lang, `約 ${minutes} 分，另加候車時間，抵達時間不明`, `about ${minutes} min plus waiting time, arrival time unknown`)
+      : `${durationText.replace('About', 'about')}${tr(lang, '，', ', ')}${arriveText.replace('Arrive', 'arrive')}`,
     fareWords ? tr(lang, `票價 ${fareWords}`, `fare ${fareWords}`) : '',
   ]
     .filter(Boolean)
@@ -828,7 +841,7 @@ export function optionSteps(
       time,
       aria: at
         ? tr(lang, `在 ${name} 下車，預計約 ${at} 抵達。`, `Get off at ${name}, arriving about ${at}`)
-        : tr(lang, `在 ${name} 下車`, `Get off at ${name}`),
+        : tr(lang, `在 ${name} 下車，抵達時間不明`, `Get off at ${name}, arrival time unknown`),
     });
     return out;
   }
@@ -838,7 +851,9 @@ export function optionSteps(
     name: names.destination,
     role: 'destination',
     time,
-    aria: at ? tr(lang, `${names.destination}，預計約 ${at} 抵達`, `${names.destination}, arriving about ${at}`) : names.destination,
+    aria: at
+      ? tr(lang, `${names.destination}，預計約 ${at} 抵達`, `${names.destination}, arriving about ${at}`)
+      : tr(lang, `${names.destination}，抵達時間不明`, `${names.destination}, arrival time unknown`),
   });
   return out;
 }

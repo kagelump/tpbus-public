@@ -196,6 +196,68 @@ describe('PlanController with live sites asked one direction at a time', () => {
     expect(whens(c)).toEqual(['live', 'live']);
   });
 
+  it('asks about the options shown first, and not about routes whose published hours are over', async () => {
+    const idx = otherCity(0);
+    const add = (name: string, service: RouteService) => {
+      idx.routes[`txg:${name}`] = { ...idx.routes['txg:79']!, id: `txg:${name}`, name, service: { 0: service } };
+      idx.sequences[`txg:${name}:0`] = ['A', 'E'].map((id, seq) => ({
+        ...idx.sequences['txg:79:0']![0]!,
+        routeId: `txg:${name}`,
+        stopId: `txg:${name}:${id}`,
+        seq,
+        locationId: `txg:${id}`,
+      }));
+    };
+    for (let i = 0; i < 20; i++) add(`over${i}`, { ...ALL_DAY, last: '09:00' });
+    add('runs', ALL_DAY);
+    const s = sites({ 'txg:runs:0': row('runs', 'A', 300) });
+    const c = controller({ index: () => idx, arrivals: nothing, sites: s.sites });
+    await c.start(CITY_TRIP);
+    expect(s.asked[0]![0]).toBe('txg:runs:0');
+    expect(s.asked.flat().filter(k => k.includes('over'))).toEqual([]);
+    expect(whens(c)).toEqual(['live']);
+  });
+
+  it("keeps the rider's option on screen while a plan on the way lacks it", async () => {
+    const idx = otherCity(0);
+    // A second way there with a frequency; the city's times rule it out, then nothing brings it back.
+    idx.routes['txg:slow'] = { ...idx.routes['txg:79']!, id: 'txg:slow', name: 'slow', service: { 0: ALL_DAY } };
+    idx.sequences['txg:slow:0'] = ['A', 'E'].map((id, seq) => ({
+      ...idx.sequences['txg:79:0']![0]!,
+      routeId: 'txg:slow',
+      stopId: `txg:slow:${id}`,
+      seq,
+      locationId: `txg:${id}`,
+    }));
+    let city!: () => void;
+    let answer!: () => void;
+    const s = sites({ 'txg:305:0': row('305', 'C', 30 * 60) });
+    const c = controller({
+      index: () => idx,
+      arrivals: () =>
+        new Promise(
+          r =>
+            (city = () =>
+              r({
+                sourceUpdatedAt: T0,
+                arrivals: [row('79', 'A', 60), { ...row('slow', 'A', 0), status: 'last_bus_gone', etaSeconds: null }],
+              } as never)),
+        ),
+      sites: { ...s.sites, ask: k => new Promise(r => (answer = () => (void s.sites.ask(k), r()))) },
+    });
+    const done = c.start(CITY_TRIP);
+    const mine = c.view.get().rows.find(r => r.key.includes('slow'))!.key;
+    c.select(mine);
+    city();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    expect(c.view.get().selectedKey).toBe(mine);
+    expect(c.view.get().rows.map(r => r.key)).toContain(mine);
+    answer();
+    await done;
+    expect(c.view.get().rows.map(r => r.key)).not.toContain(mine);
+    expect(c.view.get().optionGone).toBe(true);
+  });
+
   it('asks about at most MAX_ASKED directions a plan', async () => {
     const idx = otherCity(0);
     for (let i = 0; i < 40; i++) {

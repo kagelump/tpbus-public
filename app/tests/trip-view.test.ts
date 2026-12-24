@@ -84,6 +84,9 @@ describe('tripView', () => {
     expect(v.arrive).toBe('');
     expect(tripAwayHtml(v, 'zh-Hant')).toContain('aria-label="回到行程：士林夜市"');
     expect(tripAwayHtml(v, 'en')).not.toContain('tp-eta');
+    // On board too: the planned arrival still counts the guess.
+    for (const stage of ['ride', 'getOff', 'finalWalk'] as const)
+      expect(tripView({ ...base, itinerary, stage }, [], INDEX, 'zh-Hant').arrive).toBe('');
   });
   it('waiting: the stop and up to three buses, the planned one in its colour', () => {
     const v = tripView(base, ROWS, INDEX, 'zh-Hant');

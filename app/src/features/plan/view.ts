@@ -39,6 +39,14 @@ export interface PlanSheetUi {
   now: number;
 }
 
+/** The headline, with one place to break: before "＋候車" / "+ wait", which on large text does not fit beside the minutes. */
+const durationHtml = (text: string): string => {
+  const [, about, wait] = /^(.*?)(＋.*|\s\+.*)?$/.exec(text)!;
+  return wait
+    ? `<b class="pl-dur is-open"><span>${esc(about!)}</span>${wait.startsWith(' ') ? ' ' : '<wbr>'}<span>${esc(wait.trim())}</span></b>`
+    : `<b class="pl-dur">${esc(text)}</b>`;
+};
+
 /**
  * An option row: line 1 the duration and label, line 2 the arrival and fare (each phrase kept whole, so nothing breaks mid-phrase), then
  * the trip as walk marks and rides (design 2026-12-11).
@@ -56,7 +64,7 @@ function optionHtml(r: OptionRow, selected: boolean, lang: Lang): string {
         ? `<span class="pl-label">${esc(r.labelText)}</span>`
         : '';
   return `<li><button type="button" class="pl-option" data-key="${esc(r.key)}" aria-pressed="${selected}" aria-label="${esc(r.aria)}">
-<span class="pl-top" aria-hidden="true"><b class="pl-dur">${esc(r.durationText)}</b>${label}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
+<span class="pl-top" aria-hidden="true">${durationHtml(r.durationText)}${label}</span><span class="pl-sub" aria-hidden="true">${r.arriveText ? `<span class="pl-arrive">${esc(r.arriveText)}</span>` : ''}${
     r.fareText ? `<span class="pl-fare">${esc(r.fareText)}</span>` : ''
   }</span>
 <span class="pl-seq" aria-hidden="true">${seq}</span></button></li>`;
@@ -286,15 +294,15 @@ function firstHtml(f: FirstOption, leaveAt: boolean, lang: Lang): string {
   const route = rideNames(f.ride, lang);
   const spoken = tr(
     lang,
-    `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車，約 ${f.arrive} 到達`,
-    `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}, arriving about ${f.arrive}`,
+    `下一班合適的：${route}，依時刻表${f.day}約 ${f.clock}，在 ${f.stop} 上車${f.arrive && `，約 ${f.arrive} 到達`}`,
+    `Next good one: ${route}, about ${f.clock}${f.day ? ` ${f.day}` : ''} by the timetable, board at ${f.stop}${f.arrive && `, arriving about ${f.arrive}`}`,
   );
   return `<div class="pl-state" role="status"><p class="pl-state-head">${tr(lang, '這個時間沒有合適的班次', 'No good way there at this hour')}</p>
 <p class="sr-only">${esc(spoken)}</p>
 <p class="pl-state-line pl-first" aria-hidden="true">${tr(lang, '下一班合適的', 'Next good one:')} ${routeChipHtml(f.ride, 1)} <b>${esc(
     tr(lang, `${f.day}約 ${f.clock}`, `~${f.clock}${f.day ? ` ${f.day}` : ''}`),
   )}${tierMark('scheduled')}</b></p>
-<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車，約 ${f.arrive} 到達`, `Board at ${f.stop}, arriving\u00a0~${f.arrive}`))}</p>
+<p class="pl-state-line" aria-hidden="true">${esc(tr(lang, `在 ${f.stop} 上車${f.arrive && `，約 ${f.arrive} 到達`}`, `Board at ${f.stop}${f.arrive && `, arriving\u00a0~${f.arrive}`}`))}</p>
 <p class="pl-state-actions"><button type="button" class="pl-state-btn is-main" data-act="first">${tr(lang, '看這班路線', 'See this trip')}</button><button type="button" class="pl-state-btn" data-act="${leaveAt ? 'now' : 'time'}">${
     leaveAt ? tr(lang, '改回現在', 'Back to now') : tr(lang, '改出發時間', 'Change time')
   }</button></p></div>`;

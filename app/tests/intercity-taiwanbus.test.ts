@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTbDirection, tbCode, tbKey, tbPath, tbServerTime } from '../src/core/tb-eta';
-import { FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
+import { CARDS_RESERVE, FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
 import { TY_SOON_S } from '../src/core/ty-eta';
@@ -172,6 +172,38 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
     await svc.augment(empty(), idx, ['hua:L3']);
     await settle();
     expect(asked).toBe(60); // a new minute: 30 more
+  });
+
+  it('leaves the stop cards a share of the minute when the trip planner asks', async () => {
+    let asked = 0;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: async () => (asked++, { body: hualien301, receivedAt: T0 }),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    const idx = index(many);
+    await svc.ask(idx, ['hua:R301:0'], 1000);
+    expect(asked).toBe(30 - CARDS_RESERVE);
+    expect(svc.canAsk(idx, 'hua:R301:0')).toBe(false);
+    await svc.augment(empty(), idx, ['hua:L3']);
+    await settle();
+    expect(asked).toBe(30);
+  });
+
+  it('stops sending for a plan whose time is up, or that a newer plan replaced', async () => {
+    let asked = 0;
+    const answers: (() => void)[] = [];
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: () => (asked++, new Promise(r => answers.push(() => r({ body: hualien301, receivedAt: T0 })))),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    await svc.ask(index(many), ['hua:R301:0'], 5); // nothing answers in time
+    const sent = asked;
+    expect(sent).toBeLessThan(30 - CARDS_RESERVE);
+    answers.forEach(a => a());
+    await settle();
+    expect(asked).toBe(sent);
   });
 
   it('shows a direction over the budget as the plain timetable, not loading', async () => {

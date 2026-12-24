@@ -704,6 +704,8 @@ export class PlanController {
       await d.sites!.ask([...new Set(ask.map(r => r.key))], Math.max(0, until - d.now()));
       if (run !== this.run) return;
       rows = [...(city ?? []), ...siteRows()];
+      await (d.pause?.() ?? new Promise<void>(r => setTimeout(r, 0))); // each plan is a slice of its own
+      if (run !== this.run) return;
       ask = d.now() < until ? this.toAsk(req, rows, asked) : [];
     }
     if (!rows.length && !city) {
@@ -728,7 +730,7 @@ export class PlanController {
     const can = (key: string) => !asked.has(key) && sites.canAsk(key);
     if (!net.patterns.some(p => !p.rail && can(patternKey(p.routeId, p.direction)))) return [];
     const best = plan(net, { ...req, departAt: at }, { wait: hopeful(liveWait(rows, at), can), walks }).itineraries;
-    const rides = ridesToAsk(net, [...best, ...this.s.get().itineraries], can);
+    const rides = ridesToAsk(net, [...this.s.get().itineraries, ...best], can);
     const keys = new Set([...new Set(rides.map(r => r.key))].slice(0, left));
     return rides.filter(r => keys.has(r.key));
   }
@@ -774,6 +776,8 @@ export class PlanController {
     );
     // The live pass may bring the rider's option back: until it is in, the choice is held, not given up.
     const hold = gone && liveNote === 'updating';
+    // A plan on the way to the final one never takes a chosen option off the screen.
+    if (hold && status === 'live') return;
     this.wanted = hold ? was : null;
     this.put({
       ...v,

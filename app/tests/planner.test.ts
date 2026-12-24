@@ -412,15 +412,20 @@ describe('liveWait', () => {
   it("takes a departure the live site lists as a timetable's, and one already gone as gone", () => {
     const p = NET.patterns.find(x => x.routeId === 'tpe:R1') ?? NET.patterns[0]!;
     const row = { routeId: p.routeId, stopId: p.stopIds[0]!, status: 'eta', etaSeconds: null, tier: 'scheduled' } as const;
-    const wait = (scheduledAt: number, fallback: 'none' | 'failed') =>
-      liveWait([{ ...row, scheduledAt, fallback } as never], WED_10, (_p, _pos, _at, ctx) => ({
-        waitS: ctx?.goneAt ? 1 : 2,
-        source: 'unknown',
-        guess: true,
-      }))(p, 0, WED_10);
-    expect(wait(WED_10 + 600_000, 'none')).toEqual({ waitS: 600, maxS: 600, source: 'timetable' });
-    expect(wait(WED_10 - 60_000, 'none')).toMatchObject({ waitS: 1, guess: true });
-    expect(wait(WED_10 + 600_000, 'failed')).toMatchObject({ waitS: 2, guess: true }); // the app's own timetable: already the fallback's
+    const wait = (scheduledAt: number, site: boolean) =>
+      liveWait(
+        [{ ...row, scheduledAt, fallback: 'none', ...(site ? { siteListed: true } : {}) } as never],
+        WED_10,
+        (_p, _pos, _at, ctx) => ({
+          waitS: ctx?.goneAt ? 1 : 2,
+          source: 'unknown',
+          guess: true,
+        }),
+      )(p, 0, WED_10);
+    expect(wait(WED_10 + 600_000, true)).toEqual({ waitS: 600, maxS: 600, source: 'timetable' });
+    expect(wait(WED_10 - 60_000, true)).toMatchObject({ waitS: 1, guess: true });
+    expect(wait(WED_10 + 600_000, false)).toMatchObject({ waitS: 2, guess: true }); // the app's own timetable: already the fallback's
+    expect(wait(WED_10 + 4 * 3600_000, true)).toMatchObject({ waitS: 2 }); // too far off to plan with
   });
   const h = NET.patterns.find(p => p.routeId === 'tpe:H')!;
   const row = (o: Partial<LiveArrival>): LiveArrival => ({

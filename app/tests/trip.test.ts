@@ -134,6 +134,16 @@ describe('tripCandidates and busRows', () => {
     expect(rows[0]!.time).toEqual({ kind: 'arriving' });
   });
 
+  it("shows a departure the city's site lists, not the app's own timetable row", () => {
+    const at = T0 + 20 * 60_000;
+    const listed = row('tpe:A', null, { tier: 'scheduled', scheduledAt: at });
+    expect(busRows(NET, cands, [{ ...listed, siteListed: true }], T0).find(r => r.routeId === 'tpe:A')!.time).toEqual({
+      kind: 'listed',
+      at,
+    });
+    expect(busRows(NET, cands, [listed], T0).find(r => r.routeId === 'tpe:A')!.time.kind).toBe('every');
+  });
+
   it('never shows a stale live time as live', () => {
     const rows = busRows(NET, cands, [row('tpe:A', 300, { sourceUpdatedAt: T0 - 10 * 60_000 })], T0);
     expect(rows[0]!.time.kind).toBe('every');

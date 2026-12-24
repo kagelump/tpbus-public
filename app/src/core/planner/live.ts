@@ -11,16 +11,16 @@ import { stopsNear, type TransitNetwork } from './network';
 import type { Itinerary } from './router';
 import { RAIL_PREFIX } from './rail';
 import { NIGHT_END_MIN } from './departures';
-import { headwayWait, taipeiLocal, type WaitProvider } from './timing';
+import { headwayWait, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
   Arrival,
-  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'fallback'
+  'routeId' | 'stopId' | 'status' | 'etaSeconds' | 'sourceUpdatedAt' | 'predictionExpiresAt' | 'tier' | 'scheduledAt' | 'siteListed'
 >;
 
 /** The departure a live site itself lists for a bus not on its way yet ("22:50"): a timetable's time, though the site is live. */
-const siteDeparture = (a: LiveArrival): number | null => (a.tier === 'scheduled' && a.fallback === 'none' ? (a.scheduledAt ?? null) : null);
+export const siteDeparture = (a: LiveArrival): number | null => (a.siteListed ? (a.scheduledAt ?? null) : null);
 
 /** Whether a row says something the planner does not already have: a live row, or a departure its site lists (not the app's timetable). */
 export const newsRow = (a: LiveArrival): boolean => (a.tier === 'scheduled' ? siteDeparture(a) !== null : a.status !== 'no_data');
@@ -47,7 +47,7 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     if (listed) {
       if (listed < readyAt) return fallback(pattern, pos, readyAt, { ...ctx, goneAt: listed });
       const waitS = (listed - readyAt) / 1000;
-      return { waitS, maxS: waitS, source: 'timetable' };
+      return waitS > MAX_LISTED_WAIT_S ? fallback(pattern, pos, readyAt, ctx) : { waitS, maxS: waitS, source: 'timetable' };
     }
     if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt, ctx);
     const clock = a.sourceUpdatedAt;
@@ -113,7 +113,7 @@ export function accessLocations(net: TransitNetwork, from: { lat: number; lon: n
 
 /**
  * `wait` as it could turn out once the live sites are asked: an unknown wait is none, and so is a bus of a pattern still to ask about
- * (`asks`) that `wait` rules out (at night, one with no published hours: its site may show it running). Only for choosing which buses to
+ * (`asks`) that `wait` rules out though nothing published says when it runs (at night: its site may show it running). Only for choosing which buses to
  * ask about (`ridesToAsk`), never for a plan shown.
  */
 export const hopeful =
@@ -121,7 +121,9 @@ export const hopeful =
   (pattern, pos, readyAt, ctx) => {
     const w = wait(pattern, pos, readyAt, ctx);
     if (w) return w.guess ? { ...w, waitS: 0 } : w;
-    return !pattern.rail && asks(patternKey(pattern.routeId, pattern.direction)) ? { waitS: 0, guess: true, source: 'unknown' } : null;
+    return !publishesHours(pattern) && asks(patternKey(pattern.routeId, pattern.direction))
+      ? { waitS: 0, guess: true, source: 'unknown' }
+      : null;
   };
 
 /** A bus to ask the live sites about: its pattern (core/intercity patternKey) and the stop it is boarded at. */
