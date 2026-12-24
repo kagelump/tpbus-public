@@ -1704,14 +1704,6 @@ body.riding.ride-search #q-back {
 .app-page .lab[aria-checked='true']::after {
   background: radial-gradient(circle 11px at 31px 50%, #fff 10px, #0000 11px) var(--accent);
 }
-#labs-debug {
-  padding-top: 8px;
-}
-#labs-debug .lab {
-  padding-left: 2px;
-  padding-right: 2px;
-  border-top: 1px solid #0000001a;
-}
 .app-page .lab[aria-disabled='true'] {
   opacity: 0.45;
 }
@@ -3825,11 +3817,6 @@ html.native-map #fabs {
   font-weight: 700;
   font-size: 15px;
 }
-#mapcard .mc-sub {
-  color: var(--sub);
-  font-size: 12px;
-  margin-top: 1px;
-}
 #mapcard .mc-close {
   flex: none;
   width: 44px;
@@ -3857,54 +3844,6 @@ html.native-map #fabs {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
-#mapcard .mc-now,
-#mapcard .mc-axis {
-  margin: 6px 0 4px;
-}
-#mapcard .mc-axis {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin: 4px 0;
-}
-#mapcard .mc-chip {
-  display: inline-block;
-  font-weight: 800;
-  font-size: 15px;
-  padding: 2px 12px;
-  border-radius: 999px;
-  color: #fff;
-  background: #89939b;
-}
-#mapcard .mc-green {
-  background: #1d9a63;
-}
-#mapcard .mc-red {
-  background: #d0443f;
-}
-#mapcard .mc-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
-  border-top: 1px solid #0000000f;
-}
-#mapcard .mc-row span {
-  color: var(--sub);
-}
-#mapcard .mc-row b {
-  font-weight: 600;
-  text-align: right;
-}
-#mapcard .mc-expl {
-  margin: 4px 0;
-  color: var(--sub);
-}
-#mapcard .mc-note {
-  margin-top: 6px;
-  font-size: 11px;
-  color: var(--sub);
-}
 #mapcard .mc-opt {
   display: flex;
   align-items: center;
@@ -3931,149 +3870,6 @@ html.native-map #fabs {
   display: block;
   color: var(--sub);
   font-size: 12px;
-}
-#mapcard .mc-amber,
-#mapcard .mc-flashing-amber {
-  background: #e0a100;
-}
-#mapcard .mc-flashing-red {
-  background: #d0443f;
-}
-#mapcard .mc-edge {
-  animation: mc-pulse 1s steps(2) infinite;
-}
-@keyframes mc-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  #mapcard .mc-edge {
-    animation: none; /* its "on" frame */
-  }
-}
-#mapcard .mc-mv {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 6px 0 2px;
-}
-#mapcard .mc-mv small {
-  color: var(--sub);
-  font-size: 12px;
-  flex: 1;
-}
-#mapcard .mc-mv.mc-mine .mc-glyph {
-  outline: 2px solid var(--ink);
-  border-radius: 6px;
-}
-#mapcard .mc-glyph {
-  width: 24px;
-  text-align: center;
-  font-weight: 800;
-  font-size: 17px;
-}
-#mapcard .mc-mv .mc-chip {
-  font-size: 13px;
-  padding: 1px 10px;
-}
-#mapcard .mc-cd {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-#mapcard .mc-bar {
-  position: relative;
-  display: flex;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-  margin: 0 0 6px 32px;
-}
-#mapcard .mc-bar i {
-  display: block;
-  height: 100%;
-}
-#mapcard .mc-mark {
-  position: absolute;
-  top: -1px;
-  bottom: -1px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--ink);
-  box-shadow: 0 0 0 1px #fff;
-}
-#mapcard .mc-route {
-  margin: 4px 0;
-  font-weight: 600;
-  color: #146d50;
-}
-#mapcard .mc-strip {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 6px 0 2px;
-}
-#mapcard .mc-stage {
-  margin: 0;
-  flex: none;
-  text-align: center;
-  border-radius: 8px;
-  padding: 2px;
-  border: 2px solid transparent;
-}
-#mapcard .mc-stage.mc-cur {
-  border-color: var(--ink);
-}
-#mapcard .mc-stage figcaption {
-  font-size: 11px;
-  color: var(--sub);
-}
-#mapcard .mc-progress {
-  height: 4px;
-  border-radius: 2px;
-  background: #0000001a;
-  margin: 2px 0 6px;
-}
-#mapcard .mc-progress i {
-  display: block;
-  height: 100%;
-  width: 0;
-  border-radius: 2px;
-  background: var(--ink);
-}
-#mapcard .mc-appr {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 3px 0;
-  border-top: 1px solid #0000000f;
-}
-#mapcard .mc-appr small {
-  color: var(--sub);
-}
-#mapcard .mc-dot {
-  display: inline-grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-left: 3px;
-  border-radius: 50%;
-  color: #fff;
-  font-size: 13px;
-  background: #89939b;
-}
-#mapcard .mc-dot.mc-green {
-  background: #1d9a63;
-}
-#mapcard .mc-dot.mc-red {
-  background: #d0443f;
-}
-#mapcard .mc-dot.mc-amber,
-#mapcard .mc-dot.mc-flashing-amber {
-  background: #e0a100;
-}
-#mapcard .mc-dot.mc-flashing-red {
-  background: #d0443f;
 }
 
 /* Follow-a-bus view (docs/bus-follow-view-design.md): the FAB stacks above #route-recenter (bootstrap.ts sets bottom/right). */
