@@ -28,7 +28,7 @@ import type { Itinerary, Leg, RideLeg } from '../planner/router';
 import type { TransitNetwork } from '../planner/network';
 import type { VehicleKey } from '../prediction/types';
 import type { Direction, Id } from '../types';
-import { beforeEnd, beyondEnd, comesByFirst, PAST, type Past } from './past';
+import { alongRoute, beforeEnd, beyondEnd, comesByFirst, PAST, type Past } from './past';
 import { toSegment } from './segment';
 
 export type TripStage = 'armed' | 'walk' | 'wait' | 'ride' | 'getOff' | 'finalWalk' | 'arrived';
@@ -100,7 +100,10 @@ export interface TripState {
    * looked passed, which positions that jump back do not start again, and `from`: how far beyond it that was. `end`: no stop is left there to get off at.
    */
   beyond?: { fix: TripFix; m: number; since: number; from: number; end?: true } | null;
-  /** On board: a silence was long enough for the bus to have come by the get-off stop and on to where it was seen next. */
+  /**
+   * A silence was long enough for the bus to have come by the get-off stop and on to where the rider was seen next: on board, or begun on
+   * the way to the boarding stop or at it, and ended farther from it (the phone was put away before the ride).
+   */
   unseen?: boolean;
   /** On board, near the get-off stop (`now`), and it was the ride's end by the stops left to go (`end`): a route can drive by it before. */
   by?: { now: boolean; end: boolean };
@@ -110,7 +113,10 @@ export interface TripState {
   leaving?: readonly TripFix[];
   /** The first fix after a silence (TRIP.upGapMs, or none before it): where a rider comes up from below ground. */
   upFrom?: TripFix | null;
-  /** On board and not yet placed along the way since boarding or a gap in the fixes (TRIP.gapMs): how many metres it may have come. */
+  /**
+   * On board and not yet placed along the way since boarding or a gap in the fixes (TRIP.gapMs): how many metres it may have come. Before
+   * the ride: a silence may hide its start, and this many metres.
+   */
   unplaced?: number | null;
   /** Before a train: the fix that first placed the rider away from the boarding station (a second one confirms the ride). */
   railAway?: TripFix | null;
@@ -148,6 +154,8 @@ export const TRIP = {
   walkMps: 2.2,
   /** Over a few seconds a walker's position can seem to go this fast. */
   offBusMps: 3,
+  /** A rider no farther from the boarding stop than this when the phone went silent may have boarded unseen. */
+  boardWalkM: 1000,
   /** Away from the stop this far at vehicle speed: on a bus. */
   leftStopM: 150,
   /** Fixes worse than this are ignored. */
@@ -538,6 +546,7 @@ function alight(s: TripState, f: TripFix): TripState {
     past: null,
     beyond: null,
     unseen: false,
+    unplaced: null,
     by: { now: false, end: false },
     stage: bus < 0 ? 'finalWalk' : 'walk',
   };
@@ -597,17 +606,28 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       if (!first) n = { ...n, railAway: f };
     } else n = { ...n, railAway: null };
   }
+  if (b?.kind === 'bus' && (n.stage === 'walk' || n.stage === 'wait')) n = hiddenRide(n, b, f, s.last);
+  /** On the bus, whichever it is; seen for the first time where the ride may be over already. */
+  const boarded = () => {
+    const on = ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
+    return on.unseen ? pastStop(on, b!, f, n, net) : on;
+  };
   switch (n.stage) {
     case 'walk': {
       if (b && (near(f, b.from, TRIP.passedM) || near(f, street(b.from), TRIP.passedM))) n = { ...n, nearBoard: true };
       // Never placed at the stop (its point off the pole, poor fixes), but left its area at bus speed: on a bus.
-      if (n.nearBoard && left()) return ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null });
+      if (n.nearBoard && left()) return boarded();
+      // Nor seen near it: the phone was put away on the walk there, and now goes at bus speed along the route.
+      if (n.unplaced != null && left()) {
+        const p = net ? patternOf(net, b!.routeId, b!.direction) : null;
+        if (p !== null && alongRoute(net!, p, b!.boarding, b!.alighting, f)) return boarded();
+      }
       return arriveChecks(n, f);
     }
     case 'finalWalk':
       return arriveChecks(n, f);
     case 'wait': {
-      return left() ? ride(n, { routeId: null, direction: null, boarding: null, alighting: null, vehicle: null }) : n;
+      return left() ? boarded() : n;
     }
     case 'ride':
     case 'getOff': {
@@ -621,7 +641,7 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
         const dNext = rideDistance(net, next, f);
         const dHere = Math.min(distM(f.lat, f.lon, b.to.lat, b.to.lon), distM(f.lat, f.lon, street(b.to).lat, street(b.to).lon));
         if (dNext <= TRIP.railStationM && dNext < dHere) {
-          const moved = ride({ ...n, bus: nextTrain }, onTrain(next));
+          const moved = ride({ ...n, bus: nextTrain, unplaced: null }, onTrain(next));
           return tripFix({ ...moved, last: s.last }, f, net);
         }
       }
@@ -688,6 +708,19 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
     }
   }
   return n;
+}
+
+/** Before the ride (`n`, at `f`): whether the silence since `last` may hide its start, or all of it (`unseen`). */
+function hiddenRide(n: TripState, b: RideLeg, f: TripFix, last: TripFix | null): TripState {
+  const toBoard = (p: TripFix) => distM(p.lat, p.lon, b.from.lat, b.from.lon);
+  if (toBoard(f) <= TRIP.leftStopM) return n.unseen || n.unplaced != null ? { ...n, unseen: false, unplaced: null } : n;
+  const quiet = last ? f.at - last.at : 0;
+  const least = n.stage === 'wait' || n.nearBoard ? TRIP.gapMs : TRIP.upGapMs;
+  if (!last || quiet < least || toBoard(last) > TRIP.boardWalkM || toBoard(f) <= toBoard(last)) return n;
+  const far = (TRIP.gapMps * quiet) / 1000;
+  if (toBoard(last) + toBoard(f) > far) return n;
+  const by = toBoard(last) + distM(b.from.lat, b.from.lon, b.to.lat, b.to.lon) + distM(f.lat, f.lon, b.to.lat, b.to.lon) <= far;
+  return { ...n, unplaced: far, ...(by ? { unseen: true } : {}) };
 }
 
 /** Standing where the trip goes after this ride: at the next boarding stop, or the place. */
@@ -759,13 +792,14 @@ function ride(s: TripState, bus: OnBus): TripState {
     stage: 'ride',
     onBus: bus,
     reached: bus.boarding,
-    unplaced: 0,
+    // Put away before the ride, the phone may have come any part of it.
+    unplaced: s.unplaced ?? 0,
     atGetOff: false,
     atPole: false,
     slow: null,
     past: null,
     beyond: null,
-    unseen: false,
+    unseen: !!s.unseen,
     by: { now: false, end: false },
     railAway: null,
   };
@@ -848,7 +882,11 @@ export function tripBoarded(
 /** Replace the plan (a silent re-plan while walking or waiting): same place, the new way, from its start. */
 export function tripReplan(s: TripState, itinerary: Itinerary): TripState {
   if (s.stage !== 'walk' && s.stage !== 'wait') return s;
-  const fresh = { ...startTrip(s.destination, itinerary, null), ...(s.leaving ? { leaving: s.leaving } : {}) };
+  const fresh = {
+    ...startTrip(s.destination, itinerary, null),
+    ...(s.leaving ? { leaving: s.leaving } : {}),
+    ...(s.unplaced != null ? { unplaced: s.unplaced, unseen: !!s.unseen } : {}),
+  };
   // Still waiting at the same stop: GPS drift must not send the rider back to "walk".
   const was = currentBus(s),
     now = currentBus(fresh);

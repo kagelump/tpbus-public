@@ -310,6 +310,21 @@ it('unlocked beyond the stop, with one position and no more: checks for 20 s, th
   expect(t.buzzed()).toBe(0);
 });
 
+it('locked at the boarding stop, or before it, and unlocked past the get-off stop: says so', async () => {
+  for (const [x, at0] of [
+    [4400, 0],
+    [4400, -300],
+  ] as const) {
+    const t = await start(EVERY, () => ({ min: 14 }), 9);
+    await t.pass(MIN, () => at0);
+    t.show(false);
+    await t.pass(12 * MIN, null);
+    t.show(true);
+    await t.pass(50_000, s => x + 8 * s);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', title: expect.stringMatching(/past your stop|passed/) });
+  }
+});
+
 describe('what is left of a ride', () => {
   const metro = parseMetroNetwork(JSON.parse(readFileSync('public/geo/metro.json').toString('utf8')))!;
   const net = buildTransitNetwork({ ...SILENT, routes: {}, sequences: {}, visitsByLocation: {}, locations: {} }, metro);

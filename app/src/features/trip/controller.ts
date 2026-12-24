@@ -625,6 +625,8 @@ export class TripController {
     const leg = s && currentBus(s);
     if (!s || !here || !leg || !(s.stage === 'walk' || s.stage === 'wait')) return;
     const now = this.d.now();
+    // Just unlocked where the bus may have taken the rider: the next positions tell. From there, the plan would be another one.
+    if (s.unplaced != null && now - this.wokeAt < WAKE_MS) return;
     // Only from a fix good enough to say where the rider is (as tripFix takes them).
     if ((here.accuracy ?? 0) > TRIP.maxAccuracyM || now - here.at > REPLAN_FIX_MAX_AGE_MS) return;
     const isRide = (l: Leg): l is RideLeg => l.kind !== 'walk';
