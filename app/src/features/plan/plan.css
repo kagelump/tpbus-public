@@ -421,6 +421,12 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 :is(#plan-sheet, #trip-sheet) .pl-dur {
   font-size: 17px;
 }
+:is(#plan-sheet, #trip-sheet) .pl-dur.is-open {
+  white-space: normal;
+}
+:is(#plan-sheet, #trip-sheet) .pl-dur span {
+  white-space: nowrap;
+}
 :is(#plan-sheet, #trip-sheet) .pl-arrive {
   font-size: 13px;
   color: var(--muted, #5b6670);

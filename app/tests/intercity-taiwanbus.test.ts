@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTbDirection, tbCode, tbKey, tbPath, tbServerTime } from '../src/core/tb-eta';
-import { FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
+import { CARDS_RESERVE, FEED_HOLD_MS, IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
 import { TY_SOON_S } from '../src/core/ty-eta';
@@ -124,6 +124,8 @@ describe('IntercityService with a TaiwanBus direction', () => {
     expect(liveKey(path)).toBe(`tb:${tbPath('030101')}:0`);
     const r = await svc.augment(empty(), idx, ['hua:L3']);
     expect(r.arrivals).toEqual([expect.objectContaining({ routeId: 'hua:R301', status: 'eta', etaSeconds: 180, tier: 'mid' })]);
+    // A departure time of the site's own is marked so, unlike the app's timetable.
+    expect((await svc.augment(empty(), idx, ['hua:L0'])).arrivals[0]).toMatchObject({ tier: 'scheduled', siteListed: true });
   });
 
   it('shows the timetable, naming the county, when the site fails', async () => {
@@ -146,6 +148,7 @@ describe('IntercityService with a TaiwanBus direction', () => {
     await settle();
     const r = await svc.augment(empty(), idx, ['hua:L3']);
     expect(r.arrivals[0]).toMatchObject({ tier: 'scheduled', fallback: 'stale' });
+    expect(r.arrivals[0]!.siteListed).toBeUndefined();
     const notices = presentLocation({ result: r, locationId: 'hua:L3', now, lang: 'zh-Hant' }).notices.map(n => n.text);
     expect(notices).toContain('花蓮縣公車即時資料暫停更新，顯示時刻表');
   });
@@ -172,6 +175,58 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
     await svc.augment(empty(), idx, ['hua:L3']);
     await settle();
     expect(asked).toBe(60); // a new minute: 30 more
+  });
+
+  it('leaves the stop cards a share of the minute when the trip planner asks', async () => {
+    let asked = 0;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: async () => (asked++, { body: hualien301, receivedAt: T0 }),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    const idx = index(many);
+    await svc.ask(idx, ['hua:R301:0'], 1000);
+    expect(asked).toBe(30 - CARDS_RESERVE);
+    expect(svc.canAsk(idx, 'hua:R301:0')).toBe(false);
+    await svc.augment(empty(), idx, ['hua:L3']);
+    await settle();
+    expect(asked).toBe(30);
+  });
+
+  it('stops sending for a plan whose time is up, or that a newer plan replaced', async () => {
+    let asked = 0;
+    const answers: (() => void)[] = [];
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: () => (asked++, new Promise(r => answers.push(() => r({ body: hualien301, receivedAt: T0 })))),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    await svc.ask(index(many), ['hua:R301:0'], 5); // nothing answers in time
+    const sent = asked;
+    expect(sent).toBeLessThan(30 - CARDS_RESERVE);
+    answers.forEach(a => a());
+    await settle();
+    expect(asked).toBe(sent);
+  });
+
+  it('stops sending what is left of a plan once a newer one asks', async () => {
+    const asked: string[] = [];
+    const answers: (() => void)[] = [];
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: (_, route) => (asked.push(String(route)), new Promise(r => answers.push(() => r({ body: hualien301, receivedAt: T0 })))),
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => T0 }, mode: () => 'auto' });
+    const old = many.slice(0, 10),
+      newer = many.slice(10, 11);
+    void svc.ask(index(old), ['hua:R301:0'], 1000);
+    void svc.ask(index(newer), ['hua:R301:0'], 1000);
+    const sent = asked.length;
+    expect(sent).toBeLessThan(11);
+    answers.forEach(a => a());
+    await settle();
+    expect(asked).toHaveLength(sent);
+    expect(asked).toContain(String(newer[0]!.path));
   });
 
   it('shows a direction over the budget as the plain timetable, not loading', async () => {

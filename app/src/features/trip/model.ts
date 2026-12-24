@@ -11,7 +11,7 @@ import { withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { StaticIndex } from '../../core/types';
-import type { Itinerary, RideLeg } from '../../core/planner/router';
+import { unsure, type Itinerary, type RideLeg } from '../../core/planner/router';
 import { isPaleLine, LAST_NEAR_MS, LAST_SOON_MS } from '../../core/planner/rail';
 
 export interface Badge {
@@ -269,7 +269,9 @@ export function tripView(
   const target = tripTarget(s);
   const away = here ? distM(here.lat, here.lon, target.lat, target.lon) : null;
   const before = s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait';
-  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : `~${taipeiClock(s.itinerary.arriveAt)}`;
+  // No arrival time where a bus has an unknown wait, as its option said. Nor once it is boarded: the time still counts the guess.
+  const open = unsure(s.itinerary);
+  const arrive = s.arrivedAt !== null ? taipeiClock(s.arrivedAt) : open ? '' : `~${taipeiClock(s.itinerary.arriveAt)}`;
   const steps = before ? (ctx.steps ?? []) : [];
   const { missed } = ctx;
   if (missed?.gone && !missed.ahead) {

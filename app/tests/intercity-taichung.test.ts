@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTcDirection, tcCode, tcQuery } from '../src/core/tc-eta';
+import { newsRow } from '../src/core/planner/live';
 import { IntercityService, type KlTransport } from '../src/services/intercity';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import { presentLocation } from '../src/core/present';
@@ -136,6 +137,36 @@ describe('IntercityService with a Taichung direction', () => {
     expect(liveKey(path)).toBe('tc:300:0');
     const r = await svc.augment(empty(), idx, ['txg:L3']);
     expect(r.arrivals).toEqual([expect.objectContaining({ routeId: 'txg:R300', status: 'eta', etaSeconds: 120, tier: 'mid' })]);
+  });
+
+  it('answers the planner: asks about the patterns named, waits for them, and reads rows without asking', async () => {
+    let asked = 0;
+    let late = false;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: T0 }),
+      fetchFeed: async () => {
+        asked++;
+        if (late) await new Promise(() => {});
+        return { body: route300, receivedAt: T0 };
+      },
+    };
+    const make = (t: KlTransport | null, mode: 'auto' | 'schedule' = 'auto') =>
+      new IntercityService({ transport: t, clock: { now: () => T0 }, mode: () => mode });
+    const idx = index();
+    const svc = make(transport);
+    expect(svc.canAsk(idx, 'txg:R300:0')).toBe(true);
+    expect(svc.canAsk(idx, 'txg:R1:0')).toBe(false);
+    expect(make(null).canAsk(idx, 'txg:R300:0')).toBe(false);
+    expect(make(transport, 'schedule').canAsk(idx, 'txg:R300:0')).toBe(false);
+    expect(svc.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toEqual([]);
+    expect(asked).toBe(0);
+    await svc.ask(idx, ['txg:R300:0', 'txg:R1:0'], 1000);
+    expect(asked).toBe(1);
+    expect(svc.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toMatchObject([{ routeId: 'txg:R300', etaSeconds: 120 }]);
+    late = true;
+    const slow = make(transport);
+    await slow.ask(idx, ['txg:R300:0'], 5); // a site that never answers holds nobody up
+    expect(slow.rowsHeld(idx, ['txg:L3']).filter(newsRow)).toEqual([]);
   });
 
   it('shows the timetable, saying Taichung live times stopped, when the site fails', async () => {
