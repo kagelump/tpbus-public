@@ -54,6 +54,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       const following = busAt + h.headwayS * 1000;
       if (following < readyAt) return h;
       const waitS = (following - readyAt) / 1000;
+      if (h.lastInS !== undefined && waitS > h.lastInS) {
+        // No bus follows by the published hours but the last one, unless the bus missed is that one: due within half a headway of it.
+        const lastAt = readyAt + h.lastInS * 1000;
+        return lastAt - busAt <= h.headwayS * 500 ? null : { ...h, waitS: h.lastInS, maxS: h.lastInS };
+      }
       return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
     }
     const waitS = (busAt - readyAt) / 1000;

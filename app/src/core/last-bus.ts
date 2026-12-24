@@ -34,9 +34,9 @@ export const onDay = (day: number, min: number): number => day * DAY_MS - TAIPEI
 
 /**
  * Whether the latest of `departures` at or before `at` was the last of its service day: a later one that day (however far off), or one of
- * the next day within NIGHT_GAP_MS, and it was not. False with none at or before `at`.
+ * the next day within NIGHT_GAP_MS, and it was not. False with none at or before `at`, or with another one by `until`.
  */
-export function dayOver(departures: Iterable<Departure>, at: number): boolean {
+export function dayOver(departures: Iterable<Departure>, at: number, until = at): boolean {
   let latest: Departure | null = null;
   let next: Departure | null = null;
   for (const d of departures) {
@@ -44,7 +44,7 @@ export function dayOver(departures: Iterable<Departure>, at: number): boolean {
       if (!latest || d.at > latest.at) latest = d;
     } else if (!next || d.at < next.at) next = d;
   }
-  if (!latest) return false;
+  if (!latest || (next && next.at <= until)) return false;
   return !next || (next.day > latest.day && next.at - latest.at >= NIGHT_GAP_MS);
 }
 
@@ -77,8 +77,11 @@ export function lastHasLeft(s: RouteService | undefined, now: number): boolean {
       hours.push({ at: onDay(day, first), day }, { at: onDay(day, last < first ? last + 24 * 60 : last), day });
     }
   }
-  return dayOver(hours, now - LEFT_MS);
+  return dayOver(hours, now - LEFT_MS, now);
 }
+
+/** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */
+export const lastListedAt = (departures: Iterable<Departure>, at: number): boolean => dayOver(departures, at, at + NIGHT_GAP_MS);
 
 /**
  * What a feed says at one stop: seconds to the next bus; `none`: no more buses today; `coming`: a bus that has still to leave; `unknown`:
@@ -112,14 +115,14 @@ export function lastOnTheWay(says: (j: number) => StopSays, i: number): boolean 
 
 /**
  * What the feed says of one route direction's last bus, for the stops along it: `isLast(i)`, the bus coming to stop `i` is the last one;
- * `isGone(i)`, no bus is on its way to it any more. Both false until `over` (the last departure is gone); `isGone` also needs the feed to
- * know the route: some stop of it says that its last bus has gone, or has a bus coming.
+ * `isGone(i)`, no bus is on its way to it any more. Both false until `over` (the last departure is gone). A stop the feed says nothing of is
+ * gone when no stop before it has a bus coming and the next one that answers has none either: a bus timed there may still be before this one.
  */
 export function lastBusOf(over: boolean, stops: number, says: (i: number) => StopSays) {
   const all = over ? Array.from({ length: stops }, (_, i) => says(i)) : [];
-  const known = all.some(s => typeof s === 'number' || s === 'none');
   return {
     isLast: (i: number): boolean => over && lastOnTheWay(j => all[j]!, i),
-    isGone: (i: number): boolean => known && all.slice(0, i + 1).every(s => typeof s !== 'number' && s !== 'coming'),
+    isGone: (i: number): boolean =>
+      all.slice(0, i + 1).every(s => typeof s !== 'number' && s !== 'coming') && all.slice(i).find(s => s !== 'unknown') === 'none',
   };
 }

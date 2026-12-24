@@ -116,17 +116,29 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
 
 /**
  * Every published time at sequence index `i` on yesterday's, today's and tomorrow's service day, and the end of each headway window there
- * (buses may still come until then): what core/last-bus `dayOver` tells the day's last bus by.
+ * (buses may still come until then): what core/last-bus `dayOver` tells the day's last bus by. Many trips are timed only at their first
+ * stops: such a trip counts here too, by its last time before this stop and how long other trips take from the first one.
  */
 export function departuresAt(tt: IntercityTimetable, i: number, now: number): Departure[] {
   const out: Departure[] = [];
-  const off = offsetAt(tt, i) ?? 0;
+  const offsets = new Map<number, number>();
+  const offset = (j: number) => {
+    let o = offsets.get(j);
+    if (o === undefined) offsets.set(j, (o = offsetAt(tt, j) ?? 0));
+    return o;
+  };
+  const off = offset(i);
   for (const ms of [now - DAY_MS, now, now + DAY_MS]) {
     const d = taipeiDay(ms),
       day = Math.floor((ms + TAIPEI_OFFSET_MS) / DAY_MS);
     if (tt.noService.includes(d.date)) continue;
     const add = (min: number) => out.push({ at: d.midnight + min * 60_000, day });
-    for (const t of tt.trips) if (runs(t, d) && t.at[i] != null) add(t.at[i]!);
+    for (const t of tt.trips) {
+      if (!runs(t, d)) continue;
+      let j = i;
+      while (j >= 0 && t.at[j] == null) j--;
+      if (j >= 0) add(t.at[j]! + (j < i ? Math.max(0, off - offset(j)) : 0));
+    }
     for (const h of tt.headways) if (runs(h, d)) [h.start, h.end].forEach(m => add(m + off));
   }
   return out;

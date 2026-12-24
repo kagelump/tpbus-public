@@ -37,7 +37,7 @@ export interface HomeEta {
   label?: EtaLabel;
   /** The pill's route when it differs from `route`: an English 307 Xizang Sanmin is "307", the number painted on the bus. */
   pill?: string;
-  /** Where it goes, named where the same number leaves from another side listed here for somewhere else (`EtaContext.ends`). */
+  /** Where it goes, named where the same number leaves from another card of this stop for somewhere else (`splitNumbers`). */
   to?: string;
 }
 /**
@@ -163,8 +163,8 @@ export interface EtaContext {
   deviceClock?: DeviceClockEstimate | null;
   /** The sides `result` was fetched for; a side outside it reads as not loaded, never as "no estimate". */
   covered?: ReadonlySet<string> | null;
-  /** The numbers whose buses name their end (`splitNumbers`). */
-  ends?: ReadonlySet<string>;
+  /** The cards shown together: one names its buses' ends where another card of the same stop could be taken for it (`splitNumbers`). */
+  beside?: readonly HomeSide[];
   /** The last poll failed: a side with no times says they are unavailable instead of loading, and older times say how old they are. */
   failed?: boolean;
   /** Straight-line metres from the person to a side, or null without a fix (default: the sheet's own distance, from its origin). */
@@ -179,14 +179,15 @@ const BUS_LOGO =
 /** One carousel card: name, direction and distance, then the next buses. A tap opens the stop view on that side. */
 export function homeCard(s: HomeSide, c: EtaContext): string {
   const { lang, failed = false } = c,
-    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock, c.ends);
+    ends = splitNumbers(c.beside?.filter(x => x.name === s.name) ?? [], c.result),
+    etas = homeEtas(s.locationId, c.result, c.now, lang, 3, c.covered, c.deviceClock, ends);
   return `<button type="button" class="hc${s.starred ? ' starred' : ''}" data-loc="${esc(s.locationId)}" data-focus-key="home:card:${esc(s.locationId)}">${buttonNameHtml(spoken(s, etas, c, failed))}<span class="hc-name" aria-hidden="true"><span class="hc-pin">${BUS_LOGO}</span><span class="hc-title">${s.starred ? '<span class="star">★</span>' : ''}${esc(s.name)}</span></span><span class="hc-sub" aria-hidden="true">${subLine(s, c)}</span><span class="hc-etas" aria-hidden="true">${etaStrip(etas, lang, failed)}</span></button>`;
 }
 
 /** One list row: name, direction and distance, and the next bus. `unstar` adds a ★ button that removes the favourite. */
 export function homeRow(s: HomeSide, c: EtaContext, unstar = false): string {
   const { lang, failed = false } = c,
-    etas = homeEtas(s.locationId, c.result, c.now, lang, 1, c.covered, c.deviceClock, c.ends),
+    etas = homeEtas(s.locationId, c.result, c.now, lang, 1, c.covered, c.deviceClock),
     first = etas?.[0];
   const eta =
     etas === null
@@ -383,7 +384,7 @@ const oldTimesNote = ({ failed, result, covered, now, lang }: HomeView, sides: r
 /** Peek and mid: the note, the carousel (with its position dots), then the nearby sides the carousel does not show. */
 export function renderHomeGlance(view: HomeView): string {
   const { model, lang } = view;
-  const v = { ...view, ends: splitNumbers([...model.carousel, ...model.more], view.result) };
+  const v = { ...view, beside: model.carousel };
   const starHint =
     !model.starred.length && model.carousel.length
       ? `<p class="home-hint">${tr(lang, '在站牌頁點 ☆ 加星號，常用的站位就會排在最前面。', 'Tap ☆ on a stop to keep it first here.')}</p>`
@@ -423,7 +424,7 @@ export function renderHomeTabBar(tab: HomeTab, lang: Lang): string {
 /** The selected tab's panel content. */
 export function renderHomePanel(view: HomeView): string {
   const { model, lang } = view;
-  const v = view.tab === 'nearby' ? { ...view, ends: splitNumbers(model.nearby, view.result) } : view;
+  const v = view;
   if (v.tab === 'starred') {
     const missing = model.missingStarred
       .map(

@@ -424,7 +424,14 @@ const loopRow = (s: RouteStopVisit, loopDir: Direction, position: number, arriva
 };
 
 /** At peek, an unselected candidate stop shows its confidence and distance. */
-const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: RouteSheetArrivals | null, now: number, lang: Lang) => {
+const pinnedCard = (
+  dir: RouteDirectionDetail,
+  state: ResolvedState,
+  arrivals: RouteSheetArrivals | null,
+  now: number,
+  lang: Lang,
+  explained: boolean,
+) => {
   const match = routeDirectionNotice(dir, state.directionMatch, lang);
   const occurrence = state.selectedOccurrence ?? state.contextOccurrence ?? match?.stop.occurrence;
   const s = occurrence !== null && occurrence !== undefined ? dir.stops.find(x => x.occurrence === occurrence) : undefined;
@@ -443,11 +450,11 @@ const pinnedCard = (dir: RouteDirectionDetail, state: ResolvedState, arrivals: R
   const nextBus = isPinnedSelected ? state.nextBus : '';
   const loading = fetching(state.arrivalPhase);
   const eta = arrival
-    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}${lastTag(arrival.last, lang)}</span>`
-    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : tr(lang, '暫無到站資訊', 'No times now'))}</span>`;
+    ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
+    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : explained || state.arrivalPhase || !arrivals ? tr(lang, '暫無到站資訊', 'No times now') : noDataText(lang))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
-    <div class="rd-pin-main"><b>${esc(s.name)}</b><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span></div>
-    ${eta}
+    <div class="rd-pin-main"><b>${esc(s.name)}</b><div class="rd-pin-line"><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span>${lastTag(arrival?.last, lang)}</div></div>
+    ${eta}${arrival?.last ? `<span class="sr-only">${lastSpoken(true, lang)}</span>` : ''}
   </div>`;
 };
 
@@ -629,7 +636,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}${alertsBlock}
-  ${dir.available ? pinnedCard(dir, state, arrivals, now, lang) : noSequence(other, lang)}
+  ${dir.available ? pinnedCard(dir, state, arrivals, now, lang, !!stale) : noSequence(other, lang)}
   <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${listed.length} 站）`, `Stop sequence (${listed.length} stop${listed.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
   ${stops}
   <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">${esc(tr(lang, '部分路段為示意；站序／跨市可能不完整。', 'Some segments are approximate; stop sequences may be incomplete.'))}</span><span class="rd-note approx rd-truth-approx">${esc(geometryCompactNote(lang))}</span><span class="rd-note scope rd-truth-scope">${esc(routeSequenceScopeNote(lang))}</span></p>

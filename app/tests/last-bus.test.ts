@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IntercityTimetable } from '../src/core/intercity';
 import { intercityArrivals, type IntercityLive } from '../src/core/intercity-arrivals';
-import { dayOver, lastBusOf, lastHasLeft, lastOnTheWay, onDay, taipeiDayNumber, type StopSays } from '../src/core/last-bus';
+import { dayOver, lastBusOf, lastHasLeft, lastListedAt, lastOnTheWay, onDay, taipeiDayNumber, type StopSays } from '../src/core/last-bus';
 import { runsLate } from '../src/core/late-routes';
 import late from '../src/core/late-routes.json';
 import { presentLocation } from '../src/core/present';
@@ -35,6 +35,11 @@ describe('dayOver', () => {
     expect(dayOver(day, taipei('02:00', '2026-12-23'))).toBe(true);
     expect(dayOver(day, taipei('06:00', '2026-12-23'))).toBe(true); // the list ends there
   });
+  it('does not take a time just before the first departure for the last of the night', () => {
+    const day = [dep('22:00', today - 1), dep('06:02'), dep('22:00')];
+    expect(lastListedAt(day, taipei('06:00'))).toBe(false);
+    expect(lastListedAt(day, taipei('22:00', '2026-12-21'))).toBe(true);
+  });
   it('is never true for a route that runs all night, nor before any departure', () => {
     expect(dayOver([dep('00:10'), dep('23:40'), dep('00:10', today + 1)], taipei('23:50'))).toBe(false);
     expect(dayOver([dep('06:00')], taipei('05:00'))).toBe(false);
@@ -47,6 +52,7 @@ describe('lastHasLeft', () => {
     expect(lastHasLeft(hours('06:00', '22:00'), taipei('22:14'))).toBe(false);
     expect(lastHasLeft(hours('06:00', '22:00'), taipei('22:15'))).toBe(true);
     expect(lastHasLeft(hours('06:00', '22:00'), taipei('05:59'))).toBe(true);
+    expect(lastHasLeft(hours('06:00', '22:00'), taipei('06:10'))).toBe(false); // the morning's service has begun
     expect(lastHasLeft(hours('06:00', '22:00'), taipei('06:30'))).toBe(false);
     expect(lastHasLeft(hours('06:00', '00:20'), taipei('00:25'))).toBe(false);
     expect(lastHasLeft(hours('06:00', '00:20'), taipei('00:35'))).toBe(true);
@@ -86,9 +92,9 @@ describe('lastOnTheWay', () => {
 describe('lastBusOf', () => {
   const of = (over: boolean, ...says: StopSays[]) => lastBusOf(over, says.length, i => says[i]!);
   it('says a stop’s last bus is gone when none is on its way there', () => {
-    const b = of(true, 'none', 'unknown', 40, 'unknown');
-    expect([0, 1, 2, 3].map(b.isGone)).toEqual([true, true, false, false]);
-    expect([0, 1, 2, 3].map(b.isLast)).toEqual([false, false, true, false]);
+    const b = of(true, 'none', 'unknown', 'none', 'unknown', 40, 'unknown');
+    expect([0, 1, 2, 3, 4, 5].map(b.isGone)).toEqual([true, true, true, false, false, false]); // the bus due at the fifth may be before the fourth
+    expect([0, 1, 2, 3, 4, 5].map(b.isLast)).toEqual([false, false, false, false, true, false]);
   });
   it('says nothing before the last departure, or with no word from the feed at all', () => {
     expect(of(false, 'none', 40).isLast(1)).toBe(false);
@@ -152,8 +158,9 @@ describe('a city feed’s arrivals', () => {
     expect(said(arrivalsAt('22:20', [-3, -3, 60, 300], id))).toEqual(['last_bus_gone', 'last_bus_gone', 'eta', 'eta']);
   });
   it('say the last bus is gone at a stop the feed left out, not that there is no data', () => {
-    expect(said(arrivalsAt('22:20', [-3, null, 60, null]))).toEqual(['last_bus_gone', 'last_bus_gone', 'last', 'no_data']);
-    expect(said(arrivalsAt('21:00', [-3, null, 60, null]))).toEqual(['last_bus_gone', 'no_data', 'eta', 'no_data']);
+    expect(said(arrivalsAt('22:20', [null, -3, 60, null]))).toEqual(['last_bus_gone', 'last_bus_gone', 'last', 'no_data']);
+    expect(said(arrivalsAt('22:20', [-3, null, 60, null]))).toEqual(['last_bus_gone', 'no_data', 'last', 'no_data']);
+    expect(said(arrivalsAt('21:00', [null, -3, 60, null]))).toEqual(['no_data', 'last_bus_gone', 'eta', 'no_data']);
     expect(said(arrivalsAt('23:50', [null, null, null, null]))).toEqual(Array(4).fill('no_data'));
   });
 });
@@ -195,6 +202,9 @@ describe('a coach or another city’s arrivals', () => {
   it('mark the last trip listed, and no other', () => {
     expect(at('21:00', [null, null, null, null], tt({ trips }))).toEqual(Array(4).fill('listed last'));
     expect(at('19:00', [null, null, null, null], tt({ trips }))).toEqual(Array(4).fill('listed'));
+    // A later trip timed only at its first stops still comes.
+    const cut = [trips[0]!, { ...trips[1]!, at: [22 * 60, null, null, null] }];
+    expect(at('19:00', [null, null, null, null], tt({ trips: cut }))).toEqual(Array(4).fill('listed'));
     const headways = [{ days: 0b1111111, start: 22 * 60 + 30, end: 23 * 60, min: 10, max: 10, sub: '' }];
     expect(at('21:00', [null, null, null, null], tt({ trips, headways }))[0]).toBe('listed');
   });

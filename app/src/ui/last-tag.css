@@ -19,6 +19,12 @@
   font-size: 21px;
   text-align: right;
 }
+.bus .time.dueNow:has(.last-bus) {
+  font-size: 17px;
+}
+.bus .time.dueNow:has(.last-bus) .last-bus {
+  margin-right: -4px;
+}
 .bus .time:has(.last-bus) small {
   margin-right: 6px;
 }
@@ -26,4 +32,32 @@
   display: block;
   width: fit-content;
   margin: 2px 0 0 auto;
+}
+/* On the route page's card at peek, beside what says where the bus is, which gives way to it. */
+.rd-pin-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.rd-pin-line > .last-bus {
+  overflow: visible;
+  color: #8a4b00;
+}
+/* Large text: a line of its own under the bus's distance, which it would cut, and a stop's card as tall as it needs. */
+html[data-text] .rd-next-bus:has(.last-bus) {
+  flex-wrap: wrap;
+  height: auto;
+}
+html[data-text='large'] #sheet:not(.is-peek) .bus:has(.last-bus) {
+  height: auto;
+  min-height: 47px;
+  padding-block: 3px;
+}
+/* A narrow phone: the tag leaves the card's name what room it can ("508 Shuttle" is not 508). */
+@media (max-width: 350px) {
+  .bus .time .last-bus {
+    padding: 0 2px;
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
 }

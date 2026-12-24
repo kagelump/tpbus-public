@@ -3,7 +3,7 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { departuresAt, scheduledAt } from '../intercity-schedule';
-import { dayOver, NIGHT_GAP_MS } from '../last-bus';
+import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
 import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
@@ -22,6 +22,8 @@ export interface WaitEstimate {
   maxS?: number;
   /** The published mean headway in seconds (a headway wait's frequency), when known. */
   headwayS?: number;
+  /** By the published hours, the seconds until the day's last bus passes here, when that is within a headway. */
+  lastInS?: number;
   /** A live bus the rider reaches with under CATCH_MARGIN_S to spare, or a listed one about to leave: they may miss it. */
   tight?: boolean;
   /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
@@ -217,7 +219,13 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
     return { waitS: Math.min(guess * 60 * GUESS_SHARE, leftS), maxS: Math.min(guess * 60, leftS), guess: true, source: 'unknown' };
   }
   const headwayS = ((h[0] + h[1]) / 2) * 60;
-  return { waitS: Math.min(headwayS / 2, leftS), maxS: Math.min(h[1] * 60, leftS), headwayS, source: 'headway' };
+  return {
+    waitS: Math.min(headwayS / 2, leftS),
+    maxS: Math.min(h[1] * 60, leftS),
+    headwayS,
+    source: 'headway',
+    ...(leftS < headwayS ? { lastInS: leftS } : {}),
+  };
 };
 
 /**
@@ -317,7 +325,7 @@ function timetableWait(t: NonNullable<Pattern['timetable']>, pos: number, readyA
   switch (s.kind) {
     case 'trip': {
       const waitS = Math.max(0, (s.at - readyAt) / 1000);
-      const last = dayOver(departuresAt(t.tt, t.seq[pos]!, readyAt), s.at);
+      const last = lastListedAt(departuresAt(t.tt, t.seq[pos]!, readyAt), s.at);
       return waitS > MAX_FIRST_BUS_WAIT_S
         ? null
         : { waitS, maxS: waitS, source: 'timetable', ...(s.trip ? { tripAt: s.trip.at } : {}), ...(last ? { last } : {}) };

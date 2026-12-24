@@ -156,7 +156,7 @@ describe('zero-state sheet rows in English', () => {
     expect(shuttle).toContain('<span class="r">265 Shuttle</span>');
   });
 
-  it('names where a bus goes when its number leaves from another side listed for somewhere else', () => {
+  it('names where a bus goes when its number leaves from another card of the same stop for somewhere else', () => {
     const rows = [
       a({ routeName: '307', routeId: 'x', destination: '撫遠街', destinationEn: 'Fuyuan St.', locationId: 'L1' }),
       a({ routeName: '307', routeId: 'x', direction: 1, destination: '板橋', destinationEn: 'Banqiao', locationId: 'L2' }),
@@ -172,6 +172,9 @@ describe('zero-state sheet rows in English', () => {
     expect(ends(html('en'))).toEqual(['to Fuyuan St.', 'to Banqiao']);
     expect(html('en')).toContain('307 to Fuyuan St. 9 min');
     expect(ends(homeCard(sides[0]!, view({ result: result(rows) })))).toEqual([]); // a card on its own
+    const apart = [sides[0]!, side({ locationId: 'L2', name: '別站' })];
+    expect(ends(renderHomeGlance(view({ model: model({ carousel: apart, nearby: apart }), result: result(rows) })))).toEqual([]);
+    expect(ends(renderHomePanel(view({ model: model({ carousel: sides, nearby: sides }), result: result(rows) })))).toEqual([]); // the list
   });
   it('collapses in the pill only the intended look-alikes', () => {
     for (const [name, short] of Object.entries(EXACT)) expect(isIntendedLookalike(short, name)).toBe(true);

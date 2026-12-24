@@ -10,7 +10,7 @@ exports[`route sheet UI state > keeps a stable snapshot for one deterministic ro
   </header>
   
   <div class="rd-pin" data-occurrence="2">
-    <div class="rd-pin-main"><b>丙</b><span>已選取</span></div>
+    <div class="rd-pin-main"><b>丙</b><div class="rd-pin-line"><span>已選取</span></div></div>
     <span class="rd-eta arriving major">即將進站<i class="tier tier-high" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24" width="1em" height="1em" aria-hidden="true" focusable="false"><circle class="tier-dot" cx="6" cy="18" r="2.4" fill="currentColor"/><path d="M5 11.5a7.5 7.5 0 0 1 7.5 7.5M5 5a14 14 0 0 1 14 14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></i></span>
   </div>
   <h3 class="rd-stops-head">站序（3 站）<span class="rd-arrival-caption">各站下一班</span></h3>
