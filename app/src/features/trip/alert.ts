@@ -159,8 +159,9 @@ export class TripAlert {
   /** "Turn on": set it again, or open the settings that refuse it. */
   turnOn(): void {
     const h = this.held;
-    if (this.asks()) {
-      this.agreed = true;
+    const asked = this.asks() && !this.refusal;
+    this.agreed = true;
+    if (asked) {
       this.sync();
       return this.tell();
     }
@@ -516,11 +517,15 @@ export class TripAlert {
           text: tr(lang, '要在下車前提醒您嗎？需要開啟通知', 'Want an alert before your stop? It needs notifications.'),
           action: true,
         };
-      // An alert can only be set at the stop: until then, what the tap did.
+      // An alert can only be set at the stop, with the app on screen: until then, what the rider still has to do.
       if (s.stage === 'walk' && !session.worked)
         return {
           on: false,
-          text: tr(lang, '到站牌後會開啟提醒，手機會問您是否允許通知', 'We’ll set the alert at the stop. Your phone will ask to allow it.'),
+          text: tr(
+            lang,
+            '到站牌後請打開 App，才能設定提醒。手機可能會問您是否允許通知。',
+            'Open the app at the stop to set the alert. Your phone may ask to allow it.',
+          ),
         };
     }
     if (s.stage === 'walk') return null;

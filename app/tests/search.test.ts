@@ -401,6 +401,12 @@ describe('stop rows riders can tell apart', () => {
       expect(plain.join()).not.toMatch(/新竹市/);
     });
 
+    it('in English, a route named as a stop is beside it in the list', () => {
+      const index = { ...none, routes: { 'kin:R1': { id: 'kin:R1', name: '市政府', nameEn: 'MRT City Hall' } } } as unknown as typeof none;
+      const labels = search(buildSearchIndex(index, [taipei, taichung]), 'city hall', 20, 'en', { cityOf, streetEn }).map(h => h.kind);
+      expect(labels.sort()).toEqual(['place', 'place', 'route']);
+    });
+
     it('name no city when every row is in the same one, or the outlines are not loaded', () => {
       const other = at('tpe:L2', '市政府', 'City Hall', 25.0375, 121.5637, '市府路1號(向北)', 'N');
       expect(rows('zh-Hant', taipei, other)).toEqual(['1 個站位 · 北', '1 個站位 · 東']);

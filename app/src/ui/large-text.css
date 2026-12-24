@@ -375,7 +375,7 @@ html[data-text] #plan-sheet .pl-end {
 html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
   font-size: calc(13px * var(--grow-title));
 }
-html[data-text='xl'] :is(#plan-sheet, #trip-sheet) :is(.pl-others, .pl-side, .pl-maps:not(.is-primary)) {
+html[data-text='xl'] :is(#plan-sheet, #trip-sheet) :is(.pl-others, .pl-side, .pl-later, .pl-maps:not(.is-primary)) {
   font-size: calc(13px * var(--grow-title));
 }
 html[data-text] :is(#plan-sheet, #trip-sheet) .pl-wrow {
@@ -392,6 +392,16 @@ html[data-text='xl'] #plan-sheet .pl-rwhen b {
 }
 
 /* ---- a trip under way */
+/* On the way and at the stop, the question about an alert goes above the buses: below them its button is off the screen. */
+html[data-text='xl'] #trip-sheet .tp-alert:not(.is-on) {
+  font-size: calc(15px * var(--grow-title));
+}
+html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box > .tp-alert:not(.is-on) {
+  order: -1;
+}
+html[data-text='xl'] #trip-sheet :is(.is-walk, .is-wait) .tp-now-box > :is(.tp-head, .tp-stop) {
+  order: -2;
+}
 html[data-text='xl'] #trip-sheet :is(.tp-big, .tp-title) {
   font-size: calc(30px * var(--grow-title));
 }

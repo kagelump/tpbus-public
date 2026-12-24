@@ -203,10 +203,36 @@ describe('a trip’s get-off alert', () => {
       t.alert.turnOn();
       await flushMicrotasks();
       expect(t.sim.starts).toHaveLength(0);
-      expect(text(t)).toEqual({ on: false, text: 'We’ll set the alert at the stop. Your phone will ask to allow it.' });
+      expect(text(t)).toEqual({ on: false, text: 'Open the app at the stop to set the alert. Your phone may ask to allow it.' });
       await t.move(GAP - 5, 200);
       expect(t.sim.starts).toHaveLength(1);
       expect(text(t)).toMatchObject({ on: true });
+    });
+
+    it('tapped on the way with the app closed since, is set once the app is open again on the bus', async () => {
+      const t = await setup({ fresh: true });
+      await t.move(0);
+      await t.start();
+      t.alert.turnOn();
+      await t.show(false);
+      for (let x = GAP - 5; x <= 2 * GAP; x += 24) await t.move(x);
+      expect(t.sim.starts).toHaveLength(0);
+      await t.show(true);
+      expect(t.sim.starts).toHaveLength(1);
+      expect(text(t)).toMatchObject({ on: true });
+    });
+
+    it('refused after one had worked, the next trip asks first again', async () => {
+      const t = await setup({ refuse: 'permission-notification' });
+      await t.move(GAP);
+      await t.start();
+      const asked = t.sim.starts.length;
+      expect(t.kv.getItem(WORKED_KEY)).toBeNull();
+      t.c.end();
+      await flushMicrotasks();
+      await t.start();
+      expect(text(t)).toEqual(ASK);
+      expect(t.sim.starts).toHaveLength(asked);
     });
 
     it('not tapped, still offers it on the bus, until one stop is left', async () => {

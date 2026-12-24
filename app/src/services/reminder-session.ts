@@ -227,10 +227,15 @@ export class ReminderSession {
     const result = await this.operate(() => this.d.bridge.start(config));
     if (result && 'reason' in result) this.d.startFailed?.(result.reason);
     if (result && 'status' in result) this.save(WORKED_KEY, '1');
+    // Turned off since: the next trip asks the rider first again, or the phone could ask by itself.
+    else if (result?.reason === 'permission-notification') this.save(WORKED_KEY, null);
     return result;
   }
 
-  /** An alert has been set on this phone before: it may notify, so setting one again asks the rider nothing. */
+  /**
+   * An alert has been set on this phone and none refused for notifications since: setting one again asks the rider nothing, as far as the
+   * page can know (the phone does not tell it when notifications are turned off, so the first start after that may still ask).
+   */
   get worked(): boolean {
     try {
       return this.d.kv.getItem(WORKED_KEY) !== null || reminderActive(this._status);
@@ -239,9 +244,10 @@ export class ReminderSession {
     }
   }
 
-  private save(key: string, value: string): void {
+  private save(key: string, value: string | null): void {
     try {
-      this.d.kv.setItem(key, value);
+      if (value === null) this.d.kv.removeItem(key);
+      else this.d.kv.setItem(key, value);
     } catch {
       /* storage unavailable: the rider is asked again next time */
     }

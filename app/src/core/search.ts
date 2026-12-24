@@ -227,6 +227,8 @@ function routeKey(r: Route): SearchIndex['routes'][number] {
 export const startsWithQuery = (h: SearchHit) => h.score >= (h.kind === 'route' ? 65 : 59.5);
 /** A stop whose name (or another name of it) is the query: a drop-off-only one is ranked 0.5 lower. */
 export const isQuery = (h: SearchHit) => h.score >= 99.5;
+/** The query is, or starts, the stop's own name in either language, the one its row shows, not only another name routes have for it. */
+export const startsName = (p: Place, query: string) => bestScore(norm(p.name), norm(p.nameEn ?? ''), norm(query)) >= 60;
 const score = (k: string, q: string) => (k === q ? 100 : k.startsWith(q) ? 80 - Math.min(20, k.length - q.length) : k.includes(q) ? 50 : 0);
 const bestScore = (zh: string, en: string, q: string) => Math.max(score(zh, q), en ? score(en, q) : 0);
 const count = (s: string) => [...s].length;
@@ -460,7 +462,9 @@ export function search(si: SearchIndex, query: string, limit = 20, lang: Lang = 
     return !said.has(h) && distM(p.lat, p.lon, t.lat, t.lon) > ONE_PLACE_M;
   };
   if (lang === 'en')
-    for (const h of out.filter(h => twins(h).some(o => (o.sub === h.sub || elsewhere(h, o)) && cities.get(o)?.en === cities.get(h)?.en))) {
+    for (const h of out.filter(
+      h => h.kind === 'place' && twins(h).some(o => (o.sub === h.sub || elsewhere(h, o)) && cities.get(o)?.en === cities.get(h)?.en),
+    )) {
       prefix(h, opts.streetEn?.(where.get(h)));
     }
   // Stops in more than one city: each row says which, first.

@@ -816,7 +816,7 @@ export interface StepNames {
 /** The line under a coach's row: what comes after it, and the last one. "之後 21:10、21:20 · 末班 23:00". */
 export function laterText(l: Later, lang: Lang): string {
   const last = l.last === null ? '' : taipeiClock(l.last);
-  if (!l.times.length) return tr(lang, `之後 末班 ${last}`, `Then the last, ${last}`);
+  if (!l.times.length) return tr(lang, `之後只剩末班 ${last}`, `Then the last, ${last}`);
   const times = l.times.map(taipeiClock).join(tr(lang, '、', ', '));
   return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
@@ -922,7 +922,8 @@ export function optionSteps(
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
     // Not at a change at one pole: the rider is standing at it.
     // Beside a time only: a frequency, or a wait nobody can say, has no bus for these to come after.
-    const after = l.kind === 'bus' && ride.when && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
+    // Nor under the day's last bus.
+    const after = l.kind === 'bus' && ride.when && !l.last && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
     const later = after ? laterText(after, lang) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({

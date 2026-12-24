@@ -36,15 +36,18 @@ describe('the picker’s stop rows', () => {
     const [named, park, prison, train, far] = ['Yilan', 'Yilan Park', 'Yilan Prison', 'Yilan Train Station', 'New Yilan'].map((n, i) =>
       at(`n${i}`, n, n, 24.5 + i / 50, 121.75),
     ) as [Place, Place, Place, Place, Place];
+    // Found by a name only some routes have for it.
+    const other = at('n9', 'Ziqiang Bridge', 'Ziqiang Bridge', 24.9, 121.75);
     const found = [
-      { place: named, starts: true, exact: true, routes: 1 },
-      { place: park, starts: true, routes: 18 },
-      { place: prison, starts: true, routes: 10 },
-      { place: train, starts: true, routes: 18 },
-      { place: yilan, starts: true, routes: 51 },
+      { place: other, starts: true, exact: true, routes: 80 },
+      { place: named, starts: true, exact: true, named: true, routes: 1 },
+      { place: park, starts: true, named: true, routes: 18 },
+      { place: prison, starts: true, named: true, routes: 10 },
+      { place: train, starts: true, named: true, routes: 18 },
+      { place: yilan, starts: true, named: true, routes: 51 },
       { place: far, starts: false, routes: 99 },
     ];
-    expect(pickerStops(found, 'en', none).map(r => r.end.locationId)).toEqual(['n0', 'y1', 'n1', 'n3', 'n2', 'n4']);
+    expect(pickerStops(found, 'en', none).map(r => r.end.locationId)).toEqual(['n0', 'y1', 'n1', 'n3', 'n2', 'n9']);
   });
 
   it('names the city only when the rows span more than one, after the road in the name', () => {

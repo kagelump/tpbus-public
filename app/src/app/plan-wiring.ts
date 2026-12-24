@@ -7,7 +7,7 @@ import { WALK_BASE } from '../config';
 import * as routeMapCore from '../core/route-map';
 import type { RouteViewport } from '../core/route-map';
 import type { CameraSnapshot, Detent, PlanFrame } from '../core/navigation';
-import { isQuery, search, startsWithQuery, type SearchIndex } from '../core/search';
+import { isQuery, search, startsName, startsWithQuery, type SearchIndex } from '../core/search';
 import type { Lang } from '../core/i18n';
 import type { Direction, Place, StaticIndex } from '../core/types';
 import type { UserFix } from '../core/user-fix';
@@ -235,7 +235,15 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
         const place = h.kind === 'place' && d.placeOf(h.placeId);
         const at = (id: string) => d.index().visitsByLocation[id]?.map(v => v.routeId) ?? [];
         return place
-          ? [{ place, starts: startsWithQuery(h), exact: isQuery(h), routes: new Set(place.locations.flatMap(l => at(l.id))).size }]
+          ? [
+              {
+                place,
+                starts: startsWithQuery(h),
+                exact: isQuery(h),
+                named: startsName(place, q),
+                routes: new Set(place.locations.flatMap(l => at(l.id))).size,
+              },
+            ]
           : [];
       }),
     metro: d.metro,

@@ -856,14 +856,14 @@ export class PlanController {
       originYou: fromYou || (!!v.from?.you && v.from.lastAt === undefined),
       destination: v.to?.name ?? '',
       destinationStop: !!to.station || !!to.transit || !!to.poles,
-      later: l => this.laterThan(l, l.departAt),
+      later: l => this.laterThan(l, l.departAt, l.wait === 'live'),
     });
   }
 
   /** The departures after a ride's bus, which comes at `shown`, by its published timetable (the started trip's too). */
-  laterThan(l: RideLeg, shown: number): Later | null {
+  laterThan(l: RideLeg, shown: number, live: boolean): Later | null {
     const rides = boardingsOf(this.network(), l);
-    return rides && laterDepartures(rides, shown);
+    return rides && laterDepartures(rides, shown, live);
   }
 
   /** Set the view, with the selected option's timeline worked out. */

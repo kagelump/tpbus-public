@@ -16,6 +16,8 @@ export interface FoundStop {
   starts: boolean;
   /** The query is the whole name. */
   exact?: boolean;
+  /** Its own name starts with the query, the one the row shows: not only another name routes have for it. */
+  named?: boolean;
   /** How many routes can be boarded there. */
   routes?: number;
 }
@@ -40,10 +42,11 @@ export function stopLines(name: string): [string, string] {
 
 /**
  * Best first: the search's order, but of the stops whose name only starts with the query, the ones with more routes first. The search puts
- * the shorter name first, so a town's name ("Yilan") found its park and its prison and not its coach station.
+ * the shorter name first, so a town's name ("Yilan") found its park and its prison and not its coach station. A stop found by another name
+ * than its row shows comes after those: a busy one at the top would look like a mistake.
  */
 function byRoutes(found: readonly FoundStop[]): FoundStop[] {
-  const tier = (f: FoundStop) => (f.exact ? 0 : f.starts ? 1 : 2);
+  const tier = (f: FoundStop) => (f.named ? (f.exact ? 0 : 1) : f.starts ? 2 : 3);
   return [...found].sort((a, b) => tier(a) - tier(b) || (tier(a) === 1 ? (b.routes ?? 0) - (a.routes ?? 0) : 0));
 }
 
