@@ -4,7 +4,8 @@ import { encodePattern } from '../src/core/geometry/roadshapes';
 import { buildTransitNetwork } from '../src/core/planner/network';
 import type { Itinerary, Leg, RideLeg } from '../src/core/planner/router';
 import { buildRouteDetail } from '../src/core/route-detail';
-import type { RideReason, RideServiceResult } from '../src/core/ride-reminder';
+import { minutes } from '../src/core/journey';
+import type { RideReason, RideServiceResult, RideStatus } from '../src/core/ride-reminder';
 import { tripBoarded, type TripFix } from '../src/core/trip/trip';
 import type { ArrivalsResult, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 import { MOVE_MS, RETRY_MS, TripAlert } from '../src/features/trip/alert';
@@ -127,6 +128,16 @@ async function setup(o: { refuse?: RideReason; hidden?: boolean; rail?: boolean;
   return { net, c, sim, journey, alert, clock, move, start, show, opened, state: () => journey.state.get().reminder?.status };
 }
 type T = Awaited<ReturnType<typeof setup>>;
+/** From here on the phone's status is what the test says it is, on top of what it was. */
+const saying = (t: T) => {
+  const { get } = t.journey.state;
+  const was = { ...t.state()! };
+  return (status: Partial<RideStatus>) => {
+    const reminder = { ...get().reminder!, status: { ...was, lastFixAtMs: t.clock.now() + 3000, ...status } };
+    const state = { get: () => ({ ...get(), reminder }), subscribe: () => () => {} };
+    Object.defineProperty(t.journey, 'state', { configurable: true, value: state });
+  };
+};
 const text = (t: T) => t.c.view.get()?.alert;
 
 describe('a trip’s get-off alert', () => {
@@ -182,6 +193,58 @@ describe('a trip’s get-off alert', () => {
       await flushMicrotasks();
     }
     expect(t.c.view.get()!.now).toMatchObject({ kind: 'ride', stops: '2 stops' });
+  });
+
+  it('shows the alert’s minutes and arrives by them, and keeps its pace when the alert loses its place', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    const min = () => {
+      const n = t.c.view.get()!.now;
+      return n.kind === 'ride' ? n.minutes : null;
+    };
+    const arrives = () => Number(t.c.view.get()!.arrive.slice(-2));
+    const planned = arrives();
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    // The plan has 10 minutes for the three stops, with 8 to go here; the alert has seen the bus go twice as fast.
+    const says = saying(t);
+    says({ estimatedSeconds: 250 });
+    await t.move(GAP + 216);
+    expect([min(), minutes(t.journey.state.get().reminder!.status)]).toEqual(['~4 min', 4]);
+    expect((planned - arrives() + 60) % 60).toBeGreaterThanOrEqual(3);
+    const sooner = arrives();
+    // The alert loses its place: on by the trip's own positions, at that pace.
+    says({ state: 'uncertain', confidence: 'low' });
+    await t.move(GAP + 240);
+    expect([min(), arrives()]).toEqual(['~4 min', sooner]);
+    await t.move(2 * GAP + 200, 60);
+    expect(min()).toBe('~3 min');
+  });
+
+  it('a stop once counted is not taken back when the alert has its place again', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    const stops = () => {
+      const n = t.c.view.get()!.now;
+      return n.kind === 'ride' || n.kind === 'getOff' ? (n.title ? 1 : Number(/\d+/.exec(n.stops!)![0])) : null;
+    };
+    for (let x = GAP; x <= GAP + 192; x += 24) await t.move(x);
+    expect(stops()).toBe(3);
+    // The alert has lost its place: the trip counts S2 by itself.
+    const says = saying(t);
+    says({ state: 'uncertain', confidence: 'low' });
+    await t.move(2 * GAP - 20);
+    expect(stops()).toBe(2);
+    // It is back, and still a stop behind at S2.
+    says({});
+    await t.move(2 * GAP + 4);
+    expect(t.alert.stops(t.c.trip!)).toBe(2);
+    expect(stops()).toBe(2);
+    // Well past it, the alert's word stands.
+    says({ lastFixAtMs: t.clock.now() + 15_000 });
+    await t.move(2 * GAP + 150, 15);
+    expect(stops()).toBe(3);
   });
 
   it('ends with the trip', async () => {

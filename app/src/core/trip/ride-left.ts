@@ -1,5 +1,6 @@
 // What is left of a ride: stops and minutes to the get-off stop. From the rider's last position while there is a fresh one; else (underground,
-// or a phone just unlocked) from the clock since then, by the plan's own times between the stops, which is marked as a guess. Pure.
+// or a phone just unlocked) from the clock since then, by the plan's own times between the stops, which is marked as a guess. The get-off
+// alert measures the bus's own pace (native/ride-reminder/matcher.c): where it has one, that corrects the plan's times (`pace`). Pure.
 import { distM } from '../geo';
 import type { TransitNetwork } from '../planner/network';
 import type { RideLeg } from '../planner/router';
@@ -55,13 +56,31 @@ export function onRide(net: TransitNetwork, ride: RideLeg, s: TripState): { left
   return best && { leftS: best.leftS, wholeS };
 }
 
-/** What is left of the ride `s` is on, `ride` its leg with the arrival shown; null: its stops' times are not known. */
-export function rideLeft(net: TransitNetwork, ride: RideLeg, s: TripState, now: number): RideLeft | null {
+/** The minutes a rider reads, on every surface. */
+export const minutesOf = (ms: number): number => Math.max(1, Math.round(ms / 60_000));
+
+/** Nearer the get-off stop than this by the plan, the pace says little: a few seconds more or less would change it. */
+const PACE_FROM_MS = 60_000;
+/**
+ * The pace of a ride with `ms` left by the alert, for the plan's one (within the alert's own limits); null: too near the end to tell, or the
+ * rider is not placed along the way now.
+ */
+export function paceOf(net: TransitNetwork, ride: RideLeg, s: TripState, now: number, ms: number): number | null {
+  const on = s.last && now - s.last.at <= FIX_FRESH_MS ? onRide(net, ride, s) : null;
+  const planMs = on ? (on.leftS / on.wholeS) * (ride.arriveAt - ride.departAt) : 0;
+  return planMs < PACE_FROM_MS ? null : Math.min(2.5, Math.max(0.4, ms / planMs));
+}
+
+/**
+ * What is left of the ride `s` is on, `ride` its leg with the arrival shown; null: its stops' times are not known. `pace`: how long the way
+ * takes, for the plan's one.
+ */
+export function rideLeft(net: TransitNetwork, ride: RideLeg, s: TripState, now: number, pace = 1): RideLeft | null {
   const way = wayOf(net, ride);
   if (!way) return null;
   const { p, wholeS } = way;
   /** Real milliseconds for one of the plan's seconds. */
-  const scale = Math.max(1, ride.arriveAt - ride.departAt) / wholeS;
+  const scale = (pace * Math.max(1, ride.arriveAt - ride.departAt)) / wholeS;
   const age = s.last ? Math.max(0, now - s.last.at) : Infinity;
   const fresh = age <= FIX_FRESH_MS;
   const on = onRide(net, ride, s);
@@ -76,7 +95,7 @@ export function rideLeft(net: TransitNetwork, ride: RideLeg, s: TripState, now: 
     // The clock alone never says that the rider is there, nor more stops than were counted.
     stops: exact ? counted : Math.max(1, Math.min(stops, counted ?? Infinity)),
     stopsAbout: !exact,
-    minutes: Math.max(1, Math.round((leftS * scale) / 60_000)),
-    minutesAbout: !on || !exact,
+    minutes: minutesOf(leftS * scale),
+    minutesAbout: !on || !exact || pace !== 1,
   };
 }

@@ -8,7 +8,7 @@ import { headwayWait, type WaitEstimate } from '../planner/timing';
 import type { Itinerary, Leg, PlannerWalks, RailLeg, RideLeg, WalkInfo, WalkLeg } from '../planner/router';
 import { FIX_FRESH_MS, onRide } from './ride-left';
 import { toSegment } from './segment';
-import { currentBus, street, type TripFix, type TripState } from './trip';
+import { currentBus, nextBus, street, type TripFix, type TripState } from './trip';
 
 /** Within this of the plan's own start, the plan's walk is still the walk. */
 const AT_START_M = 15;
@@ -67,9 +67,17 @@ export class WalkNow {
   missed: Missed | null = null;
 
   /** The trip with the walk to its next stop starting now from the rider's last fix (as it is outside the walk stage, or with no fix), and
-   *  its times moved by what that walk to a train adds to the plan (a bus has its live times: `noBus` says none is left to come). */
-  of(s: TripState, walks: PlannerWalks | undefined, net: TransitNetwork, now = s.last?.at ?? 0, noBus = false): TripState {
-    const shown = this.follow(s, walks, net, now, noBus);
+   *  its times moved by what that walk to a train adds to the plan (a bus has its live times: `noBus` says none is left to come). On board,
+   *  `board` is when the ride ends by the get-off alert, or the bus's pace for the plan's one while the alert says nothing. */
+  of(
+    s: TripState,
+    walks: PlannerWalks | undefined,
+    net: TransitNetwork,
+    now = s.last?.at ?? 0,
+    noBus = false,
+    board: { endAt: number | null; pace: number } = { endAt: null, pace: 1 },
+  ): TripState {
+    const shown = this.follow(s, walks, net, now, noBus, board);
     if (this.trip && s.last && this.trip.fixAt !== s.last.at) {
       this.trip.fixAt = s.last.at;
       this.trip.warned = this.missed?.ride;
@@ -77,7 +85,14 @@ export class WalkNow {
     return shown;
   }
 
-  private follow(s: TripState, walks: PlannerWalks | undefined, net: TransitNetwork, now: number, noBus: boolean): TripState {
+  private follow(
+    s: TripState,
+    walks: PlannerWalks | undefined,
+    net: TransitNetwork,
+    now: number,
+    noBus: boolean,
+    board: { endAt: number | null; pace: number },
+  ): TripState {
     this.missed = null;
     // A bus named by the boarding detector is a new object for the same plan; a re-plan has new times, from where the rider is.
     const same = this.trip?.itinerary.departAt === s.itinerary.departAt && this.trip.itinerary.arriveAt === s.itinerary.arriveAt;
@@ -103,12 +118,16 @@ export class WalkNow {
     if (s.stage === 'armed') return s;
     if (s.stage !== 'walk' || !ride) {
       const moved = this.later(s, trip, net, now, behind, aboard);
-      const end = ride && !boarding ? rideEnd(net, ride, s, Math.max(here.at, Math.min(now, here.at + FIX_FRESH_MS))) : null;
+      const end =
+        ride && !boarding
+          ? (board.endAt ?? rideEnd(net, ride, s, Math.max(here.at, Math.min(now, here.at + FIX_FRESH_MS)), board.pace))
+          : null;
       if (end === null) return moved;
       const by = end - moved.itinerary.legs[s.bus]!.arriveAt;
       if (by < LATER_MS && by > -SOONER_MS) return moved;
-      // Never sooner than planned: what comes after it waits for its own time.
-      trip.left = { leg: s.bus, ms: Math.max(0, end - ride!.arriveAt) };
+      // Sooner than planned only where no ride comes after it, which would wait for its own time.
+      const ms = end - ride!.arriveAt;
+      trip.left = { leg: s.bus, ms: nextBus(s.itinerary, s.bus + 1) < 0 ? ms : Math.max(0, ms) };
       this.missed = null;
       return this.later(s, trip, net, now, behind, aboard);
     }
@@ -328,10 +347,10 @@ function stayedBehind(
   return way.length > 1 && offWayM(here, way) > OFF_WAY_M + (here.accuracy ?? 0);
 }
 
-/** When a rider on board, where their last fix is, reaches the get-off stop, by the plan's own times between the stops; null: unknown. */
-function rideEnd(net: TransitNetwork, ride: RideLeg, s: TripState, at: number): number | null {
+/** When a rider on board, where their last fix is, reaches the get-off stop, by the plan's own times between the stops at `pace`; null: unknown. */
+function rideEnd(net: TransitNetwork, ride: RideLeg, s: TripState, at: number, pace: number): number | null {
   const on = onRide(net, ride, s);
-  return on && at + (on.leftS / on.wholeS) * (ride.arriveAt - ride.departAt);
+  return on && at + pace * (on.leftS / on.wholeS) * (ride.arriveAt - ride.departAt);
 }
 
 /** Metres from a point to a line of [lon, lat] points. */

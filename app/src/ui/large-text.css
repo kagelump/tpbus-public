@@ -173,21 +173,11 @@ html[data-text] .rk-back {
   font-size: calc(16px * var(--grow-key));
 }
 
-/* ---- a plan's Start button and a trip's buses: what does not fit beside goes below, whole */
+/* ---- a plan's Start button: what does not fit beside goes below, whole (a trip's buses do so at every size: trip.css) */
 html[data-text] :is(#plan-sheet, #trip-sheet) .pl-start {
   flex-wrap: wrap;
   row-gap: 4px;
   padding-block: 6px;
-}
-html[data-text] #trip-sheet .tp-row {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-html[data-text] #trip-sheet .tp-badge {
-  max-width: 100%;
-}
-html[data-text] #trip-sheet .tp-row .tp-time {
-  margin-left: auto;
 }
 
 /* A trip's status takes the line, and "Start now" goes below it. */

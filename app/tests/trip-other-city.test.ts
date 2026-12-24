@@ -29,7 +29,7 @@ const visits = Array.from({ length: 12 }, (_, i) => ({
 }));
 const path: IntercityLivePath = { feed: 'tb', path: tbPath('030101'), goback: 0, subRoute: '030101', subs: ['030101'], seq: [] };
 const service = { first: '00:00', last: '23:59', peakHeadway: '1818', offPeakHeadway: '1818', note: null };
-const INDEX = {
+const EVERY = {
   version: 1,
   builtAt: 0,
   sourceUpdatedAt: '',
@@ -48,8 +48,25 @@ const INDEX = {
   stats: {},
 } as unknown as StaticIndex;
 
+/** The same bus with no frequency, only the times it is due at the rider's stop, in minutes from T0. */
+const timed = (...due: number[]) =>
+  ({
+    ...EVERY,
+    routes: { 'hua:R301': { ...EVERY.routes['hua:R301'], service: undefined } },
+    intercity: {
+      ...EVERY.intercity,
+      timetable: {
+        'hua:R301:0': {
+          trips: due.map(m => ({ days: 127, at: visits.map((_, i) => 11 * 60 + m + (i - 1) * 2), sub: '' })),
+          headways: [],
+          noService: [],
+        },
+      },
+    },
+  }) as unknown as StaticIndex;
+
 /** `site`: what the site says of the rider's stop ("進站中", "18分"), or null when it is down. It takes a turn of the event loop. */
-async function start(site: () => string | null, frozen = () => false) {
+async function start(site: () => string | null, frozen = () => false, INDEX = EVERY) {
   let now = T0;
   let fix: TripFix = { ...at(0), at: now, accuracy: 8 };
   let onFix: (f: TripFix) => void = () => {};
@@ -133,6 +150,27 @@ describe("a started trip on another city's bus", () => {
     expect(t.seen()).toEqual({ time: { kind: 'live', min: 6 }, note: undefined });
   });
 
+  it('does not list a coach again that was seen to come and go, early or late, nor the last one', async () => {
+    for (const came of [1, 3, 6])
+      for (const due of [[3, 63], [3]]) {
+        let site = '尚未發車';
+        const t = await start(() => site, undefined, timed(...due));
+        expect(t.seen()).toMatchObject({ time: { kind: 'listed', at: T0 + 3 * MIN } });
+        await t.pass(came * MIN);
+        site = '進站中';
+        await t.pass(30_000);
+        expect(t.seen()).toMatchObject({ time: { kind: 'arriving' } });
+        site = '尚未發車';
+        await t.pass(4 * MIN);
+        const next = due[1] ? { kind: 'listed', at: T0 + 63 * MIN } : undefined;
+        expect(t.seen(), `came ${came}, due ${due.join()}`).toEqual({ time: next, note: 'That bus has left' });
+        if (!next) {
+          await t.pass(3 * MIN);
+          expect(t.seen()).toBe('missed');
+        }
+      }
+  });
+
   it('unlocked with the bus still arriving, never says that it has left', async () => {
     const t = await start(() => '進站中');
     await t.pass(40_000);
@@ -199,7 +237,7 @@ it('knows whether the site has answered: on its way, failed, or read', async () 
   });
   const { arrivals, unread } = tripArrivals(
     svc,
-    () => INDEX,
+    () => EVERY,
     async () => ({ arrivals: [] }) as unknown as ArrivalsResult,
   );
   const key = 'hua:R301:0';
@@ -215,15 +253,15 @@ it('knows whether the site has answered: on its way, failed, or read', async () 
     mode: () => 'auto',
     transport: { fetchPath: async () => ({ body: {}, receivedAt: T0 }), fetchFeed: async () => Promise.reject(new Error('tb HTTP 500')) },
   });
-  await down.settle(INDEX, ['hua:L1'], key, 1000);
-  expect(down.unread(INDEX, key)).toBe('failed');
+  await down.settle(EVERY, ['hua:L1'], key, 1000);
+  expect(down.unread(EVERY, key)).toBe('failed');
 });
 
 it('asks again soon while the site has not answered', async () => {
-  const net = buildTransitNetwork(INDEX);
+  const net = buildTransitNetwork(EVERY);
   const to = at(5000);
   const c = new TripController({
-    index: () => INDEX,
+    index: () => EVERY,
     network: () => net,
     lang: () => 'en',
     now: () => T0,
