@@ -27,7 +27,7 @@ import {
 } from '../../core/planner/router';
 import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
-import { busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
+import { busKey, busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
@@ -131,6 +131,8 @@ export class TripController {
   /** The bus pulling in, its times held until a position says whether the rider is on it (core/trip/hold), and when one last left without them. */
   private hold: Hold | null = null;
   private leftAt = -Infinity;
+  /** When a bus of each route was last seen pulling in at the stop. */
+  private readonly came = new Map<string, number>();
   /** On board: the bus is surely the one waited for, though nobody has named it. */
   private awaited = false;
   private detector: BoardingDetector | null = null;
@@ -384,6 +386,7 @@ export class TripController {
     const key = leg ? `${leg.from.locationId}>${leg.to.locationId}` : '';
     if (key !== this.stopKey) {
       this.stopKey = key;
+      this.came.clear();
       this.pace = 1;
       this.unservedPolls = 0;
       this.arrivals = [];
@@ -406,7 +409,9 @@ export class TripController {
     const leg = s && currentBus(s);
     const waiting = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait');
     const now = this.d.now();
-    this.rows = leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked) : [];
+    this.rows =
+      leg && waiting && this.detector ? busRows(this.d.network(), this.detector.candidates, this.arrivals, now, this.asked, this.came) : [];
+    for (const r of this.rows) if (r.time.kind === 'arriving') this.came.set(busKey(r), now);
     // The bus has gone on only by a newer word of it, not by the last one running out.
     const stopId = leg?.kind === 'bus' && this.d.index().sequences[patternKey(leg.routeId, leg.direction)]?.[leg.boarding]?.stopId;
     const own = stopId && this.arrivals.find(a => a.routeId === leg.routeId && a.stopId === stopId);

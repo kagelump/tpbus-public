@@ -84,6 +84,8 @@ const RARE_MARGIN_MIN = 10;
 const SAME_BUS_MIN = 30;
 /** A bus listed further off than this is no way to make the trip. */
 export const MAX_LISTED_WAIT_S = 3 * 3600;
+/** A bus seen at the stop is the listed one due up to this much later: it came early. */
+export const EARLY_AT_STOP_MS = 3 * 60_000;
 /** A listed bus overdue by no more than this may still be coming. */
 const LATE_MAX_MIN = 10;
 /** The planner does not plan around a first bus further off than this. */
@@ -299,18 +301,25 @@ function leftFirstStop(d: Departures, fromStartS: number, at: number): number | 
  * What the published departures say to a rider already at the stop: when the next bus listed is due (epoch ms, estimated along the
  * route) or how often buses run now. One a little overdue may still be coming: it stays for a tenth of the gap after it, up to ten
  * minutes. A coach or another city's bus goes by its published timetable the same way. Null: none left within MAX_LISTED_WAIT_S.
- * Undefined: nothing listed to go by (or the route publishes its headway).
+ * Undefined: nothing listed to go by (or the route publishes its headway). `cameAt`: when a bus was last seen to come: the one listed for
+ * then is not still to come, nor any before it.
  */
-export function listedNext(pattern: Pattern, pos: number, at: number): { at: number; last?: true } | { everyS: number } | null | undefined {
+export function listedNext(
+  pattern: Pattern,
+  pos: number,
+  at: number,
+  cameAt = -Infinity,
+): { at: number; last?: true } | { everyS: number } | null | undefined {
   const d = pattern.departures;
-  const timetabled = pattern.timetable && timetabledNext(pattern.timetable, pos, at);
+  const timetabled = pattern.timetable && timetabledNext(pattern.timetable, pos, at, cameAt);
   if (timetabled !== undefined) return timetabled;
   const weekday = taipeiLocal(at).weekday;
   const t = busTimetable(pattern, weekday === 0 || weekday === 6);
   if (!d || t.peak || t.offPeak) return undefined;
   const left = leftFirstStop(d, pattern.at[pos]!, at);
   if (left === undefined) return undefined;
-  const i = d.leave.findIndex((x, k) => x >= left - Math.min(LATE_MAX_MIN, ((d.leave[k + 1] ?? Infinity) - x) / 10));
+  const gone = left - (at - cameAt - EARLY_AT_STOP_MS) / 60_000;
+  const i = d.leave.findIndex((x, k) => x > gone && x >= left - Math.min(LATE_MAX_MIN, ((d.leave[k + 1] ?? Infinity) - x) / 10));
   let due = i < 0 ? Infinity : d.leave[i]!;
   for (const w of d.windows) {
     if (w.end < left) continue;
@@ -324,9 +333,11 @@ export function listedNext(pattern: Pattern, pos: number, at: number): { at: num
 }
 
 /** `listedNext` by a published timetable. */
-function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: number): ReturnType<typeof listedNext> {
+function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: number, cameAt: number): ReturnType<typeof listedNext> {
   const seq = t.seq[pos]!;
-  const next = scheduledAt(t.tt, seq, at, 0);
+  const gone = cameAt + EARLY_AT_STOP_MS;
+  let next = scheduledAt(t.tt, seq, at, 0);
+  if (next.kind === 'trip' && next.at <= gone) next = scheduledAt(t.tt, seq, gone + 1, 0);
   if (next.kind === 'unknown') return undefined;
   if (next.kind === 'headway') return { everyS: ((next.min + next.max) / 2) * 60 };
   // The latest one already due.
@@ -337,7 +348,7 @@ function timetabledNext(t: NonNullable<Pattern['timetable']>, pos: number, at: n
     late = s.at;
   }
   const nextAt = next.kind === 'trip' ? next.at : Infinity;
-  const due = at - late <= Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10) ? late : nextAt;
+  const due = late > gone && at - late <= Math.min(LATE_MAX_MIN * 60_000, (nextAt - late) / 10) ? late : nextAt;
   if (due - at > MAX_LISTED_WAIT_S * 1000) return null;
   return { at: due, ...(lastListedAt(departuresAt(t.tt, seq, at), due) ? { last: true as const } : {}) };
 }

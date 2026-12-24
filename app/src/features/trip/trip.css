@@ -243,6 +243,8 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 /* The last bus tag goes before the time, so every row's time keeps the same right edge; without room they go below the number together. */
 #trip-sheet .tp-when {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 12px;
   margin-left: auto;

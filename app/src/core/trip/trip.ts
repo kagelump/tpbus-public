@@ -87,8 +87,8 @@ export interface TripState {
   slow: { since: number; from: TripFix } | null;
   /** The last usable fix, for speed. */
   last: TripFix | null;
-  /** Before a bus: the fixes its speed is measured from (`leaving`): the older one, and the one that takes over from it. */
-  leaving?: { from: TripFix; next: TripFix };
+  /** Before a bus: the latest fixes, which the speed it leaves the stop at is measured from. */
+  leaving?: readonly TripFix[];
   /** The first fix after a silence (TRIP.upGapMs, or none before it): where a rider comes up from below ground. */
   upFrom?: TripFix | null;
   /** On board and not yet placed along the way since boarding or a gap in the fixes (TRIP.gapMs): how many metres it may have come. */
@@ -323,18 +323,21 @@ function speed(a: TripFix | null, b: TripFix): number | null {
 }
 
 /**
- * How fast the rider goes for sure, over TRIP.leaveWindowMs or more: what two positions may be off by comes off the way between them. Null: too
- * soon to tell.
+ * The rider goes at a bus's speed for sure: over some stretch of TRIP.leaveWindowMs or more, what the two positions may be off by taken off the
+ * way between them. Any stretch, not only the latest or longest: a bus in town stops every half minute.
  */
-function leavingAt(l: TripState['leaving'], f: TripFix): number | null {
-  if (!l) return null;
-  const a = f.at - l.from.at <= TRIP.speedWindowMs ? l.from : l.next;
-  const ms = f.at - a.at;
-  if (ms < TRIP.leaveWindowMs || ms > TRIP.speedWindowMs) return null;
-  return (distM(a.lat, a.lon, f.lat, f.lon) - Math.hypot(a.accuracy ?? 0, f.accuracy ?? 0)) / (ms / 1000);
+const busSpeed = (from: readonly TripFix[] | undefined, f: TripFix): boolean =>
+  !!from?.some(a => {
+    const ms = f.at - a.at;
+    if (ms < TRIP.leaveWindowMs || ms > TRIP.speedWindowMs) return false;
+    return (distM(a.lat, a.lon, f.lat, f.lon) - Math.hypot(a.accuracy ?? 0, f.accuracy ?? 0)) / (ms / 1000) >= TRIP.vehicleMps;
+  });
+/** The positions of the last TRIP.speedWindowMs, one every LEAVE_STEP_MS at most. */
+function leavingFrom(from: readonly TripFix[] = [], f: TripFix): readonly TripFix[] {
+  const kept = from.filter(a => f.at - a.at <= TRIP.speedWindowMs);
+  return kept.length && f.at - kept.at(-1)!.at < LEAVE_STEP_MS ? kept : [...kept, f];
 }
-const leavingFrom = (l: TripState['leaving'], f: TripFix): TripState['leaving'] =>
-  !l ? { from: f, next: f } : f.at - l.next.at >= TRIP.leaveWindowMs ? { from: l.next, next: f } : l;
+const LEAVE_STEP_MS = 5_000;
 
 const near = (f: TripFix, p: { lat: number; lon: number }, m: number) => distM(f.lat, f.lon, p.lat, p.lon) <= m;
 const atStopRadius = (f: TripFix) => Math.min(TRIP.atStopMaxM, Math.max(TRIP.atStopM, f.accuracy ?? 0));
@@ -498,10 +501,9 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
   const up = !s.last || (f.at - s.last.at >= TRIP.upGapMs && !near(f, s.last, TRIP.upMovedM));
   let n: TripState = { ...s, last: f, ...(up ? { upFrom: f } : {}) };
   const b = currentBus(n);
-  const leaving = b?.kind === 'bus' && (n.stage === 'walk' || n.stage === 'wait') ? leavingAt(s.leaving, f) : null;
   n.leaving = leavingFrom(s.leaving, f);
   // Left the stop at a bus's speed: on one (which, the feed will say).
-  const left = () => leaving !== null && leaving >= TRIP.vehicleMps && !near(f, b!.from, TRIP.leftStopM);
+  const left = () => b?.kind === 'bus' && !near(f, b.from, TRIP.leftStopM) && busSpeed(s.leaving, f);
   if (n.stage === 'armed') {
     const a = n.armed;
     // Once in position, kept while the rider is on the way: no farther from the stop than the start is (a rider who set off from the
