@@ -137,7 +137,8 @@ export function accessLocations(net: TransitNetwork, from: { lat: number; lon: n
 export const hopeful =
   (wait: WaitProvider, asks: (key: string) => boolean): WaitProvider =>
   (pattern, pos, readyAt, ctx) => {
-    const w = wait(pattern, pos, readyAt, ctx);
+    // A last bus too close to plan on may be a late one: its site would show it.
+    const w = wait(pattern, pos, readyAt, { ...ctx, anyLeft: true });
     if (w) return w.guess ? { ...w, waitS: 0 } : w;
     return !publishesHours(pattern) && asks(patternKey(pattern.routeId, pattern.direction))
       ? { waitS: 0, guess: true, source: 'unknown' }
