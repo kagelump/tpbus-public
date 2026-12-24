@@ -193,7 +193,10 @@ export interface Arrival {
   predictionExpiresAt?: number;
   /** The time's tier (EtaTier). Absent: `high`, a city ETA feed's row. */
   tier?: EtaTier;
-  /** `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. */
+  /**
+   * `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. An `inferred` row's: when
+   * the last bus was due here, where that is published for this very stop.
+   */
   scheduledAt?: number;
   /** `scheduledAt` is the live site's own word for this bus, not the app's timetable. */
   siteListed?: true;

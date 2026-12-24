@@ -52,3 +52,7 @@
 .rd-tag.near-tag {
   font-size: 11px;
 }
+/* How long ago the last bus was due: whole at every text size. */
+.rd-expand-meta.rd-overdue {
+  white-space: normal;
+}
