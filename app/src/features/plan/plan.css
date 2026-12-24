@@ -577,7 +577,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   line-height: 1;
   vertical-align: 1px;
 }
-:is(#plan-sheet, #trip-sheet) .pl-cwalk {
+:is(#plan-sheet, #trip-sheet) :is(.pl-cwalk, .pl-later) {
   color: var(--muted, #5b6670);
   font-size: 13px;
 }

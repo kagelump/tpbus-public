@@ -28,6 +28,8 @@ import type { Clock, SyncKv } from '../ports';
 /** How long End can be undone. */
 export const UNDO_MS = 6000;
 /** The plate kept across a reload or relaunch of the app (core/journey-vehicle `restoredPlate`). */
+/** Set once an alert has started on this phone (`worked`). */
+export const WORKED_KEY = 'tpbus.reminder.worked';
 export const PLATE_KEY = 'tpbus.journeyPlate.v1';
 /** How often the held time is written while the plate shows. */
 const PLATE_HELD_WRITE_MS = 15_000;
@@ -224,7 +226,31 @@ export class ReminderSession {
   async start(config: RideSessionConfig): Promise<RideOperationResult | undefined> {
     const result = await this.operate(() => this.d.bridge.start(config));
     if (result && 'reason' in result) this.d.startFailed?.(result.reason);
+    if (result && 'status' in result) this.save(WORKED_KEY, '1');
+    // Turned off since: the next trip asks the rider first again, or the phone could ask by itself.
+    else if (result?.reason === 'permission-notification') this.save(WORKED_KEY, null);
     return result;
+  }
+
+  /**
+   * An alert has been set on this phone and none refused for notifications since: setting one again asks the rider nothing, as far as the
+   * page can know (the phone does not tell it when notifications are turned off, so the first start after that may still ask).
+   */
+  get worked(): boolean {
+    try {
+      return this.d.kv.getItem(WORKED_KEY) !== null || reminderActive(this._status);
+    } catch {
+      return false;
+    }
+  }
+
+  private save(key: string, value: string | null): void {
+    try {
+      if (value === null) this.d.kv.removeItem(key);
+      else this.d.kv.setItem(key, value);
+    } catch {
+      /* storage unavailable: the rider is asked again next time */
+    }
   }
 
   /** Move the active session's destination to snapshot index `index`. */

@@ -118,7 +118,7 @@ function nowHtml(n: TripNow, lang: Lang, alert?: TripAlertView | null): string {
         n.minutes,
       )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span>${sideHtml(n.side)}</div></div>${noteHtml(n.note)}${
         n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
-      }`;
+      }${alertHtml(alert, lang)}`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
       return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}${alertHtml(alert, lang)}`;
@@ -174,8 +174,10 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   const n = v.now;
   const shown = (n.kind === 'armed' || n.kind === 'walk' || n.kind === 'wait') && (n.rows.some(r => r.time.kind !== 'none') || !!n.train);
   const first = v.steps.findIndex(s => s.kind === 'ride');
-  const steps = v.steps.map((s, i) => {
-    if (i !== first || s.kind !== 'ride') return s;
+  const steps = v.steps.map((step, i) => {
+    if (i !== first || step.kind !== 'ride') return step;
+    // Nor what comes after a bus that may have come and gone since the trip started.
+    const { later: _later, ...s } = step;
     const w = s.ride.when;
     let when: RideWhen | null;
     // Nor a live countdown from when the trip started: "now" has the live times, and once they stop coming nobody knows.

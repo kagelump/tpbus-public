@@ -19,14 +19,15 @@ export interface FareRegistry {
   schemeFor(leg: FareLegInput): FareScheme | undefined;
   schemes: readonly FareScheme[];
 }
-export function fareRegistry(schemes: readonly FareScheme[]): FareRegistry {
+/** `rest`: the scheme for every authority that `schemes` do not name. */
+export function fareRegistry(schemes: readonly FareScheme[], rest?: FareScheme): FareRegistry {
   const byAuthority = new Map<string, FareScheme>();
   for (const s of schemes)
     for (const a of s.authorities) {
       if (byAuthority.has(a)) throw new Error(`fareRegistry: authority ${a} is in two schemes`);
       byAuthority.set(a, s);
     }
-  return { schemes, schemeFor: leg => byAuthority.get(leg.authority) };
+  return { schemes: rest ? [...schemes, rest] : schemes, schemeFor: leg => byAuthority.get(leg.authority) ?? rest };
 }
 
 const NO_SCHEME: LegFare = { status: 'unknown', reasons: ['noScheme'], provenance: null };

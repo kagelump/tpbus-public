@@ -372,6 +372,7 @@ html[data-text] #trip-sheet .tp-alert:not(.is-on) {
   margin-right: 0;
 }
 #trip-sheet .tp-alert > span:not(.tp-bell) {
+  flex: 1 1 auto;
   min-width: 0;
 }
 #trip-sheet .tp-strip {
