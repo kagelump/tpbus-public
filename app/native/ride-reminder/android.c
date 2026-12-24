@@ -31,11 +31,6 @@ JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RideMatcher_markPassBy(JNIEnv *env,
     ride_matcher_mark_pass_by((RideMatcher *)(intptr_t)handle, stop);
 }
 
-JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RideMatcher_useRoadGaps(JNIEnv *env, jobject self, jlong handle) {
-    (void)env; (void)self;
-    ride_matcher_use_road_gaps((RideMatcher *)(intptr_t)handle);
-}
-
 JNIEXPORT jlong JNICALL Java_org_hinoka_tpbus_RideMatcher_createProximity(JNIEnv *env, jobject self,
     jdouble lon, jdouble lat, jdouble from_lon, jdouble from_lat) {
     (void)env; (void)self;

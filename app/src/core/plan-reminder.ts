@@ -27,8 +27,6 @@ import type { Direction } from './types';
 /** What the native runtime said it can do (`getCapabilities`). */
 export interface ReminderCaps {
   stopSequence: boolean;
-  /** It can follow a road shape that is a straight line between some stops. Absent: an older app. */
-  roadGaps?: boolean;
   proximity: boolean;
 }
 
@@ -78,7 +76,6 @@ export function planReminder(
   const { verdict, patterns } = evidence;
   const tracking = buildAdaptiveRideSnapshot(detail, direction, patterns, language, {
     stopSequence: caps.stopSequence,
-    roadGaps: caps.roadGaps,
     verdict,
   });
   // The full displayed road: journey windows slice it and the location alert checks earlier passes against it.
@@ -86,13 +83,11 @@ export function planReminder(
     'reason' in tracking || !validRideDestination(tracking.snapshot, occurrence)
       ? buildRideRoadSnapshot(detail, direction, patterns, language)
       : undefined;
-  const gapped = road && 'reason' in road && caps.roadGaps ? buildRideRoadSnapshot(detail, direction, patterns, language, true) : undefined;
   let journey: string | undefined;
   const result = rideSnapshotForDestination(detail, direction, occurrence, tracking, {
     verdict,
     proximity: caps.proximity,
     displayedRoad: road && 'snapshot' in road ? road.snapshot : undefined,
-    gappedRoad: gapped && 'snapshot' in gapped ? gapped.snapshot : undefined,
     stopSequence: caps.stopSequence,
     language,
     onJourney: resolved => (journey = resolved.kind === 'blocked' ? `blocked:${resolved.detail}` : resolved.kind),

@@ -1,6 +1,6 @@
 /* Line driver for the shared C get-off matcher (app/native/ride-reminder/matcher.c), so a vitest test can run the same rides through it
    and the TypeScript reference matcher (tests/ride-matcher-native.test.ts). Reads commands from stdin, one per line; prints one line each.
-     route <vertices> <stops> <destination> <boarding> <0: road | 1: stop sequence | 2: road with gaps>, then <vertices> lines "lon lat", then <stops> lines "vertex metres"
+     route <vertices> <stops> <destination> <boarding> <stopSequence 0|1>, then <vertices> lines "lon lat", then <stops> lines "vertex metres"
                                                    -> "ok" or "refused"
      passby <stop>                                 -> "ok"
      proximity <lon> <lat> <fromLon> <fromLat>     -> "ok" or "refused"
@@ -32,8 +32,7 @@ int main(void) {
                 if (scanf("%d %lf", &vertices[i], &metres[i]) != 2) return 2;
             if (m) ride_matcher_destroy(m);
             m = ride_matcher_create(coords, n, vertices, metres, stops, destination, boarding);
-            if (m && sequence == 1) ride_matcher_use_stop_sequence(m);
-            if (m && sequence == 2) ride_matcher_use_road_gaps(m);
+            if (m && sequence) ride_matcher_use_stop_sequence(m);
             free(coords);
             free(metres);
             free(vertices);

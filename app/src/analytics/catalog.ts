@@ -19,7 +19,7 @@ const catalogStates = ['loading', 'ready', 'failed', 'unknown'] as const;
 const watchEnds = ['user', 'unavailable', 'replaced', 'failed', 'other'] as const satisfies OpenList;
 const journeyEnds = ['arrived', 'cancelled', 'expired', 'unavailable', 'missed', 'failed', 'other'] as const satisfies OpenList;
 // Get-off reminder field telemetry (measurement/reminder-telemetry.ts): bucketed, never a place, a route, a stop or a time of day.
-const reminderModes = ['road', 'stop_sequence', 'road_gaps', 'proximity', 'unknown'] as const;
+const reminderModes = ['road', 'stop_sequence', 'proximity', 'unknown'] as const;
 const reminderEndCauses = ['none', ...reminderCauses] as const satisfies OpenList;
 const alertKinds = ['next', 'qualified', 'unknown'] as const;
 const stopsLeft = ['0', '1', '2', '3_plus', 'unknown'] as const;
