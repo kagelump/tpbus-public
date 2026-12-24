@@ -46,9 +46,12 @@ export function searchResultsStatus(
   return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`) + more;
 }
 
-/** A row's directions button, after the row's own: plans a trip to `name` (features/search/controller reads which row it is in). */
-export const goButtonHtml = (name: string, key: string, lang: Lang) =>
-  `<button type="button" class="hit-go" data-focus-key="go:${esc(key)}">${buttonNameHtml(`${tr(lang, '到這裡的路線，', 'Routes to here, ')}${name}`)}${ICON_DIRECTIONS}</button>`;
+/**
+ * A row's directions button, after the row's own: plans a trip to `name`, or from it when the rider is there (`label` says which;
+ * features/plan/doors). features/search/controller reads which row it is in.
+ */
+export const goButtonHtml = (name: string, key: string, lang: Lang, label = '') =>
+  `<button type="button" class="hit-go" data-focus-key="go:${esc(key)}">${buttonNameHtml(`${label || tr(lang, '到這裡的路線', 'Routes to here')}${tr(lang, '，', ', ')}${name}`)}${ICON_DIRECTIONS}</button>`;
 
 /** What the list shows beside the hits. */
 export interface ResultExtras {
@@ -58,8 +61,8 @@ export interface ResultExtras {
   places?: string;
   /** The place data's credit, at the very end, with the hits' own source note. */
   credit?: string;
-  /** Stop rows have a directions button. */
-  directions?: boolean;
+  /** Stop rows have a directions button, called this ("": the usual name). Null: they have none. */
+  directions?: ((placeId: string) => string) | null;
 }
 
 /** `walkMin`: minutes on foot to each hit, from the search session's fix; rows without one show none. */
@@ -69,7 +72,7 @@ export function renderSearchResultsHtml(
   lang: Lang = DEFAULT_LANG,
   walkMin?: WalkMinutesFor,
   none: NoResults = { q: '' },
-  { among = [], places = '', credit = '', directions = false }: ResultExtras = {},
+  { among = [], places = '', credit = '', directions = null }: ResultExtras = {},
 ): string {
   if (!hits.length)
     return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.')}</small>`}</li>`;
@@ -78,7 +81,7 @@ export function renderSearchResultsHtml(
     const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
     const w = walkMin?.(h) ?? null;
     walked ||= w !== null;
-    const go = directions && h.kind === 'place' ? goButtonHtml(h.label, h.placeId, lang) : '';
+    const go = directions && h.kind === 'place' ? goButtonHtml(h.label, h.placeId, lang, directions(h.placeId)) : '';
     return `<li${h.kind === 'route' ? ' class="r"' : go && ' class="go"'}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}${h.kind === 'place' && h.dropOffOnly ? ' dropoff' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button>${go}</li>`;
   });
   for (const g of [...among].reverse()) rows.splice(g.at, 0, g.html);

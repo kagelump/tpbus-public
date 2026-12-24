@@ -2864,7 +2864,8 @@ export function bootstrap(env: AppEnv): void {
     stopView,
     places: placeSource,
     metro: { section: q => metroMap.searchSection(q), choose: i => metroMap.searchChoose(i), plan: i => metroMap.searchPlan(i) },
-    planToStop: (id, leave) => withDoors(doors => (leave(), doors.toStop(id))),
+    planToStop: (id, leave) => withDoors(doors => (leave(), doors.stopRow(id))),
+    planStopLabel: id => planDoors?.stopRowLabel(id) ?? '',
     choosePlace: row => {
       if (row.inArea) return openPlan(placeEndpoint(row));
       // Outside Taipei and New Taipei: no planner (v1), the map goes to the place.
@@ -3924,6 +3925,7 @@ export function bootstrap(env: AppEnv): void {
       planAt: {
         go: p => withDoors(doors => doors.station({ kind: 'place', ...p })),
         label: p => planDoors?.label([p]) ?? '',
+        row: p => (planDoors ? planDoors.row({ kind: 'place', ...p }) : openPlan({ kind: 'place', ...p })),
       },
       fix: userFix,
       opened: at => homeCtl.station(at), // the sheet ranks around the station the map shows; its stop's highlight stays off the station

@@ -109,8 +109,9 @@ export interface SearchScreenDeps {
     choose(i: number): void;
     plan(i: number): void;
   };
-  /** Plan a trip to a stop (a stop row's directions button). `leave` closes search, once the planner can open. */
+  /** Plan a trip to a stop, or from it (a stop row's directions button). `leave` closes search, once the planner can open. */
   planToStop?(placeId: string, leave: () => void): void;
+  planStopLabel?(placeId: string): string;
 }
 
 export class SearchScreenController {
@@ -179,6 +180,7 @@ export class SearchScreenController {
       enterNavigation: () => this.enterNavigation(),
       choose: h => this.chooseHit(h),
       planTo: () => (!d.planToStop || d.follow.riding ? null : h => d.planToStop!(h.placeId, () => this.leaveForPlan())),
+      planLabel: id => d.planStopLabel?.(id) ?? '',
       escape: focusInput => d.searchEscape(focusInput),
       onScroll: () => {
         if (d.router.nav.current.kind !== 'search') return;

@@ -1,5 +1,5 @@
 // Large text: an Android rider raises the system's text size to 1.3, or to 2 (the largest), with the app open (the app stays open,
-// MainActivity), then opens a stop, a route and a plan. The next times show without a drag, and on each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
+// MainActivity), then opens an MRT station's card, a stop, a route and a plan. The next times show without a drag, and on each, at every height the sheet rests at, no time is cut off; the side tabs keep whole lines above their
 // times, and a plan's routes stay clear of its stop count. On ?fixture data, on a narrow phone (360 px), in both languages,
 // at 08:00 on a weekday whatever the time is: the plan then leads with a long route name and "every 5 min", the widest line it has here.
 //   CHROME=... node e2e/large-text.mjs http://127.0.0.1:5199
@@ -172,8 +172,24 @@ async function check(locale, scale) {
   await page.waitForTimeout(400); // the results have faded in
   await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-search.png`, outDir).pathname });
   assert.deepEqual(await outOfBox('#results .ms-disc'), [], `${run}: a line's letters are inside its disc`);
-  await page.locator('#q-back').tap();
+  // An MRT station's card: whole between the search bar and the sheet with its buttons, and no word of its lines broken.
+  await page.locator('#q').fill(locale === 'en-US' ? 'Taipei Main' : '台北車站');
+  await page.locator('#results .metro-hit').first().tap();
+  await page.locator('#mapcard .ms-rows').waitFor({ timeout: 15_000 });
   await page.waitForFunction(() => !/search-(full|text|leaving)|keys-up/.test(document.body.className));
+  await page.waitForTimeout(600); // the card has risen
+  await page.screenshot({ path: new URL(`large-text-${locale}-${scale}-station.png`, outDir).pathname });
+  const hidden = await page.evaluate(() => {
+    const bar = document.getElementById('searchbox').getBoundingClientRect().bottom;
+    return ['.ms-name', '.ms-plan', '.mc-close', '.ms-row'].filter(s => {
+      const r = document.querySelector(`#mapcard ${s}`).getBoundingClientRect();
+      return r.top < bar || !document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)?.closest('#mapcard');
+    });
+  });
+  assert.deepEqual(hidden, [], `${run}: the station card's name, buttons and first line are in sight`);
+  assert.deepEqual(await outOfBox('#mapcard .ms-ends', true), [], `${run}: the station card's lines keep their words whole`);
+  await page.locator('#mapcard .mc-close').tap();
+  await page.locator('#mapcard').waitFor({ state: 'hidden' });
 
   // ---- a stop
   await page.evaluate(() => {

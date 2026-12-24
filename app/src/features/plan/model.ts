@@ -440,16 +440,19 @@ export function presentPlan(
     );
     if (!similar || showAll || it === always) kept.push(it);
   }
-  // The options whose times are known, then those with an unknown wait. In each, sooner first; within SIMILAR_S, the one with fewer
-  // guessed waits first.
+  // The options whose times are known, then those with an unknown wait, but for one that is sooner than every known one even at its longest
+  // wait: that one leads. In each, sooner first; within SIMILAR_S, the one with fewer guessed waits first.
+  const soonestKnown = Math.min(...all.filter(it => !unsure(it)).map(time));
+  const surely = (it: Itinerary) => !byThen && unsure(it) && latest(it) < soonestKnown - SIMILAR_S * 1000;
+  const rank = (it: Itinerary) => (!unsure(it) ? 1 : surely(it) ? 0 : 2);
   kept.sort((a, b) =>
-    unsure(a) !== unsure(b)
-      ? Number(unsure(a)) - Number(unsure(b))
+    rank(a) !== rank(b)
+      ? rank(a) - rank(b)
       : Math.abs(time(a) - time(b)) <= SIMILAR_S * 1000 && guesses(a) !== guesses(b)
         ? guesses(a) - guesses(b)
         : time(a) - time(b),
   );
-  bestFirst(kept, time, Math.min(...all.filter(it => !unsure(it)).map(time)));
+  bestFirst(kept, time, soonestKnown);
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
   // It takes the place of the slowest shown option with as many changes or more, never one with fewer.
@@ -466,7 +469,7 @@ export function presentPlan(
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
   const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
-  // The first is not the best when one with an unknown wait, though listed after it, is sooner even at its longest wait.
+  // A known one is not the best when one with an unknown wait (shown, or folded away) is sooner even at its longest wait.
   const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
   const several = !beaten && (shown.length > 1 || !!leaving);
   // One that leaves on another day than the one to be there: each says its day.
@@ -487,7 +490,7 @@ export function presentPlan(
   // comes after every option whose times are known; with none it stays second even below an unknown wait, for the first is what Start takes.
   if (leaving) {
     const row = optionRow(leaving, index, lang, null, fareOf(leaving));
-    const at = unsure(leaving) ? Math.max(1, shown.filter(it => !unsure(it)).length) : 1;
+    const at = unsure(leaving) ? Math.max(1, shown.filter(it => rank(it) < 2).length) : 1;
     options.splice(at, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
   }
   return {

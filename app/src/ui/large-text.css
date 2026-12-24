@@ -55,6 +55,57 @@ html[data-text] .ms-disc:is(.is-small, .is-hit) {
   font-size: calc(10px * var(--grow-title));
 }
 
+/* ---- an MRT station's card: a line's ends keep the row, with how often it runs below them, and the card stays between the
+   search bar (36 px and its line) and the sheet, its buttons in sight above rows that scroll */
+html[data-text] #mapcard:has(.ms-rows) {
+  display: flex;
+  flex-direction: column;
+  max-height: max(
+    180px,
+    calc(
+      100vh - var(--safe-top) - 36px - 20px * var(--text-scale) - 20px - var(--sheet-h, 0px) - var(--jb, 0px) - env(safe-area-inset-bottom)
+    )
+  );
+  box-sizing: border-box;
+}
+html[data-text] #mapcard[hidden] {
+  display: none;
+}
+html[data-text] #mapcard .ms-head {
+  flex: none;
+}
+html[data-text] #mapcard .ms-rows {
+  min-height: 0;
+  overflow-y: auto;
+}
+html[data-text] #mapcard .ms-name {
+  font-size: calc(17px * var(--grow-title));
+}
+html[data-text] #mapcard .ms-rows {
+  font-size: calc(13px * var(--grow-title));
+}
+html[data-text] .ms-row .ms-vis {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 2px 8px;
+}
+html[data-text] .ms-row .ms-vis > .ms-when {
+  grid-column: 2;
+}
+html[data-text] .ms-dir {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+html[data-text] .ms-dir .ms-ends {
+  flex-basis: 100%;
+}
+html[data-text] .ms-when {
+  white-space: normal;
+}
+
 /* ---- the get-off alert's bus badge: its box is drawn for the name at normal size (ui/journey-bar) */
 html[data-text] .jl .jl-bus text {
   font-size: calc(var(--bus-px, 12px) / var(--text-scale));

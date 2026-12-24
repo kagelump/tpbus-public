@@ -231,6 +231,15 @@ describe('SearchController', () => {
       search(d, '敦化');
       expect(d.results.querySelector('li:not(.m) .hit-go')).toBeNull();
     });
+    it('calls the arrow what the stop will be: where to go, or where to start', () => {
+      const { d, ctl } = setup({
+        planTo: () => () => {},
+        planLabel: id => (id === (ctl.hits[0] as { placeId: string }).placeId ? '從這裡出發' : ''),
+      });
+      search(d, '信義敦化');
+      const go = d.results.querySelector<HTMLElement>('li:has([data-i="0"]) .hit-go')!;
+      expect(go.textContent).toBe(`從這裡出發，${ctl.hits[0]!.label}`);
+    });
     it('gives a route row no arrow', () => {
       const { d } = setup({ planTo: () => () => {} });
       search(d, '307');
