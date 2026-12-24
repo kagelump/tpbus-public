@@ -4,7 +4,7 @@ import { matchRouteArrivals, routeArrivalRequest } from '../src/core/route-arriv
 import { FRESH_MS, STALE_MS, SKEW_TOLERANCE_MS, etaLabel } from '../src/core/status';
 import type { Arrival, ArrivalsResult, Direction, RouteVisit, StaticIndex } from '../src/core/types';
 import { parseArrivals, type Feed, type RawEta } from '../src/data/taipei-parse';
-import { renderRouteSheetHtml, type RouteSheetArrivals } from '../src/ui/route-detail';
+import { renderRouteSheetHtml, type RouteArrivalPhase, type RouteSheetArrivals } from '../src/ui/route-detail';
 
 const t0 = Date.UTC(2026, 10, 20, 12);
 const routeId = 'tpe:R1',
@@ -131,14 +131,37 @@ describe('route ETA presentation', () => {
     expect(en).toContain('rd-eta minutes">7 min<');
     expect(en).toContain('rd-eta skipped">Skipped<');
     for (const [html, labels] of [
-      [en, ['Not departed', 'Last bus gone', 'Not operating today']],
-      [zh, ['即將進站', '7 分', '未發車', '不停靠', '末班已過', '今日未營運']],
+      [en, ['Not departed', 'Last bus gone', 'Not operating today', 'No data']],
+      [zh, ['即將進站', '7 分', '未發車', '不停靠', '末班已過', '今日未營運', '無資料']],
     ] as const) {
       for (const text of labels) expect(html).toContain(`>${text}<`);
-      expect(html).not.toMatch(/No data|無資料|<s>|rd-rail.*arriving|🚌/);
+      expect(html).not.toMatch(/<s>|rd-rail.*arriving|🚌/);
     }
     expect(en).toContain('Next arrivals by stop');
     expect(zh).toContain('模擬到站時間');
+  });
+
+  it('says why a row has no time: no data, or the grey placeholder while times are on their way', () => {
+    const now = t0 + 10 * 60_000;
+    const old: RouteSheetArrivals = { now, sourceUpdatedAt: t0, fetchedAt: t0, byOccurrence: { 0: { status: 'eta', etaSeconds: 420 } } };
+    const html = (arrivalPhase?: RouteArrivalPhase, arrivals = old) =>
+      renderRouteSheetHtml(detail, { direction: 0, contextOccurrence: 0, selectedOccurrence: 1, arrivalPhase }, arrivals, 'zh-Hant');
+    // After the phone was locked: what is held is old, and new times are coming.
+    expect(html('refreshing').match(/rd-eta-skeleton/g)).toHaveLength(8);
+    expect(html('refreshing')).not.toContain('無資料');
+    const fresh: RouteSheetArrivals = { ...old, sourceUpdatedAt: now };
+    expect(html(undefined, fresh).match(/rd-eta status">無資料</g)).toHaveLength(7);
+    expect(html(undefined, fresh)).toContain('第 3 站，Stop 2，無資料');
+    // A notice above says why for the whole list.
+    for (const h of [html(), html('error'), html('offline'), html(undefined, { ...fresh, noTimes: true })])
+      expect(h).not.toContain('無資料');
+  });
+
+  it('tags the last bus on the next-bus line, the pinned card and the rider’s own stop, and says it on every row', () => {
+    const last = { status: 'eta' as const, etaSeconds: 420, last: true as const };
+    const html = view({ now: t0, sourceUpdatedAt: t0, byOccurrence: { 0: last, 1: last, 2: last } });
+    expect(html.match(/class="last-bus"/g)).toHaveLength(3);
+    expect(html).toContain('Stop 3, Stop 2, 7 min, last bus');
   });
 
   it('ages ETAs from each source clock and hides them for stale, absent or implausible timestamps', () => {

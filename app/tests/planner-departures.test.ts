@@ -164,6 +164,7 @@ describe('headwayWait with published departures', () => {
     return headwayWait(p, pos, taipei(hhmm), ctx);
   };
   const timetabled = (min: number) => ({ waitS: min * 60, maxS: min * 60, listed: true, source: 'timetable' });
+  const theLast = (min: number) => ({ ...timetabled(min), last: true });
 
   it('waits for the next bus listed, a scheduled time', () => {
     expect(of(half, '10:05')).toEqual(timetabled(25));
@@ -180,8 +181,8 @@ describe('headwayWait with published departures', () => {
     expect(of(rare, '10:12')).toEqual(timetabled(8));
     expect(of(rare, '10:18')).toBeNull(); // too close to count on, and the next is four hours off
     expect(of(rare, '10:05', 0, undefined, { rides: 1 })).toEqual(timetabled(15));
-    expect(of(leaves('10:20', '12:20'), '10:12', 0, undefined, { rides: 1 })).toEqual(timetabled(128));
-    expect(of(leaves('08:00', '10:20'), '10:12', 0, late)).toEqual(timetabled(8));
+    expect(of(leaves('10:20', '12:20'), '10:12', 0, undefined, { rides: 1 })).toEqual(theLast(128));
+    expect(of(leaves('08:00', '10:20'), '10:12', 0, late)).toEqual(theLast(8));
     expect(of(leaves('08:00', '10:20'), '10:12', 0, late, { rides: 1 })).toBeNull();
   });
   it('waits for the listed bus after the live one the rider misses, not that one again or a whole gap after it', () => {
@@ -198,10 +199,10 @@ describe('headwayWait with published departures', () => {
   });
   it('counts buses after midnight as the end of the day', () => {
     const night = leaves('00:10', '06:00', '23:40');
-    expect(of(night, '23:45')).toEqual(timetabled(25));
+    expect(of(night, '23:45')).toEqual(theLast(25));
     expect(of(night, '05:50')).toEqual(timetabled(10));
     const p = network(loop(), { 1: night }).patterns[0]!; // of the 23rd
-    expect(headwayWait(p, 0, taipei('00:02', '2026-12-24'))).toEqual(timetabled(8));
+    expect(headwayWait(p, 0, taipei('00:02', '2026-12-24'))).toEqual(theLast(8));
     expect(headwayWait(p, 0, taipei('00:02', '2026-12-23'))?.source).not.toBe('timetable');
     const w: TimetableItem[] = [{ kind: 'window', start: '22:00', end: '00:30', min: 20, max: 40 }];
     expect(of(w, '23:45')).toMatchObject({ headwayS: 30 * 60, source: 'headway' });

@@ -2,6 +2,7 @@
 // now. Times are Taipei wall-clock (UTC+8, no daylight saving) whatever the device's zone. A service day's trips can run past midnight
 // (minutes of 1440 and over), so the day before still counts early in the morning. Pure.
 import { isPublicHoliday } from './holidays';
+import type { Departure } from './last-bus';
 import type { IntercityTimetable, IntercityTrip } from './intercity';
 
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
@@ -111,4 +112,36 @@ export function scheduledAt(tt: IntercityTimetable | undefined, i: number, now: 
     }
   if (next !== null) return { kind: 'trip', at: next, ...(nextTrip ? { trip: nextTrip } : {}) };
   return ranToday && !tt!.noService.includes(today.date) ? { kind: 'done' } : { kind: 'none' };
+}
+
+/**
+ * Every published time at sequence index `i` on yesterday's, today's and tomorrow's service day, and the end of each headway window there
+ * (buses may still come until then): what core/last-bus `dayOver` tells the day's last bus by. Many trips are timed only at their first
+ * stops: such a trip counts here too, by its last time before this stop and how long other trips take from the first one. None at all where
+ * no trip is timed at this stop: when they pass it is not known.
+ */
+export function departuresAt(tt: IntercityTimetable, i: number, now: number): Departure[] {
+  const out: Departure[] = [];
+  const offsets = new Map<number, number>();
+  const offset = (j: number) => {
+    let o = offsets.get(j);
+    if (o === undefined) offsets.set(j, (o = offsetAt(tt, j) ?? 0));
+    return o;
+  };
+  if (tt.trips.length && tt.trips.every(t => t.at[i] == null)) return [];
+  const off = offset(i);
+  for (const ms of [now - DAY_MS, now, now + DAY_MS]) {
+    const d = taipeiDay(ms),
+      day = Math.floor((ms + TAIPEI_OFFSET_MS) / DAY_MS);
+    if (tt.noService.includes(d.date)) continue;
+    const add = (min: number) => out.push({ at: d.midnight + min * 60_000, day });
+    for (const t of tt.trips) {
+      if (!runs(t, d)) continue;
+      let j = i;
+      while (j >= 0 && t.at[j] == null) j--;
+      if (j >= 0) add(t.at[j]! + (j < i ? Math.max(0, off - offset(j)) : 0));
+    }
+    for (const h of tt.headways) if (runs(h, d)) [h.start, h.end].forEach(m => add(m + off));
+  }
+  return out;
 }

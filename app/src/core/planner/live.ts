@@ -26,6 +26,7 @@ export type LiveArrival = Pick<
   | 'scheduledAt'
   | 'siteListed'
   | 'fallback'
+  | 'last'
 >;
 
 /** The departure a live site itself lists for a bus not on its way yet ("22:50"): a timetable's time, though the site is live. */
@@ -54,9 +55,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     const a = byKey.get(`${pattern.routeId}|${pattern.stopIds[pos]}`);
     const listed = a && siteDeparture(a);
     if (listed) {
-      if (listed < readyAt) return fallback(pattern, pos, readyAt, { ...ctx, goneAt: listed });
+      if (listed < readyAt) return a.last ? null : fallback(pattern, pos, readyAt, { ...ctx, goneAt: listed });
       const waitS = (listed - readyAt) / 1000;
-      return waitS > MAX_LISTED_WAIT_S ? fallback(pattern, pos, readyAt, ctx) : { waitS, maxS: waitS, source: 'timetable' };
+      return waitS > MAX_LISTED_WAIT_S
+        ? fallback(pattern, pos, readyAt, ctx)
+        : { waitS, maxS: waitS, source: 'timetable', ...(a.last ? { last: true } : {}) };
     }
     if (!a || a.tier === 'scheduled') return fallback(pattern, pos, readyAt, ctx);
     const clock = a.sourceUpdatedAt;
@@ -67,6 +70,7 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
     if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
+      if (a.last) return null; // the bus the rider misses is the last one
       // The rider gets there after the next bus. The feed says nothing about the one after it, but where the route publishes a
       // headway, that bus is about one headway behind: wait for it (as a headway estimate, never as live) rather than half a headway
       // from now, which would assume the bus just missed is still to come.
@@ -76,10 +80,15 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       const following = busAt + h.headwayS * 1000;
       if (following < readyAt) return h;
       const waitS = (following - readyAt) / 1000;
+      if (h.lastInS !== undefined && waitS > h.lastInS) {
+        // No bus follows by the published hours but the last one, unless the bus missed is that one: due within half a headway of it.
+        const lastAt = readyAt + h.lastInS * 1000;
+        return lastAt - busAt <= h.headwayS * 500 ? null : { ...h, waitS: h.lastInS, maxS: h.lastInS };
+      }
       return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
     }
     const waitS = (busAt - readyAt) / 1000;
-    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}) };
+    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}), ...(a.last ? { last: true } : {}) };
   };
 }
 
@@ -128,7 +137,8 @@ export function accessLocations(net: TransitNetwork, from: { lat: number; lon: n
 export const hopeful =
   (wait: WaitProvider, asks: (key: string) => boolean): WaitProvider =>
   (pattern, pos, readyAt, ctx) => {
-    const w = wait(pattern, pos, readyAt, ctx);
+    // A last bus too close to plan on may be a late one: its site would show it.
+    const w = wait(pattern, pos, readyAt, { ...ctx, anyLeft: true });
     if (w) return w.guess ? { ...w, waitS: 0 } : w;
     return !publishesHours(pattern) && asks(patternKey(pattern.routeId, pattern.direction))
       ? { waitS: 0, guess: true, source: 'unknown' }

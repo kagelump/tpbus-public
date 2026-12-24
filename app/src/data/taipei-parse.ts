@@ -15,6 +15,7 @@ import type {
 } from '../core/types';
 import { isScheduledId } from '../core/intercity';
 import { STATIC_I18N_VERSION } from '../core/types';
+import { lastBusOf, lastHasLeft } from '../core/last-bus';
 import { statusFromEstimate } from '../core/status';
 import { parseBearingFromAddress } from '../core/geo';
 import type { NtpcEtaSnapshot, TaipeiEtaHistory } from '../core/eta-history';
@@ -374,6 +375,8 @@ export function parseArrivals(
   ntpc?: NtpcEtaSnapshot | null,
   scope?: ArrivalScope,
   tpeHistory?: TaipeiEtaHistory | null,
+  /** Route directions whose buses run on after their published hours (core/late-routes): passed in, so the launch script has no list. */
+  runsLate: (key: string) => boolean = () => false,
 ): ArrivalsResult {
   const byKey = new Map<string, number>();
   for (const e of eta?.BusInfo ?? []) {
@@ -413,14 +416,33 @@ export function parseArrivals(
     }
     return served;
   };
+  /** The last bus of each route direction asked about (core/last-bus). A stop without a usable row says nothing about it. */
+  const lastBuses = new Map<string, ReturnType<typeof lastBusOf>>();
+  const lastBusFor = (v: RouteVisit) => {
+    const k = `${v.routeId}:${v.direction}`;
+    let last = lastBuses.get(k);
+    if (!last) {
+      const seq = idx.sequences[k] ?? [];
+      last = lastBusOf(!runsLate(k) && lastHasLeft(idx.routes[v.routeId]?.service?.[v.direction], fetchedAt), seq.length, i => {
+        const { status, etaSeconds } = resolve(seq[i]!).status;
+        if (status === 'eta') return etaSeconds!;
+        return status === 'last_bus_gone' ? 'none' : status === 'not_departed' ? 'coming' : 'unknown';
+      });
+      lastBuses.set(k, last);
+    }
+    return last;
+  };
   const arrivals: Arrival[] = [];
-  const append = (v: RouteVisit, lid: Id, next: RouteVisit | undefined) => {
+  /** `i`: the visit's place in its route direction's sequence. */
+  const append = (v: RouteVisit, lid: Id, i: number, next: RouteVisit | undefined) => {
     const r = idx.routes[v.routeId]!;
     const destination = v.direction === 0 ? r.destination : r.departure,
       destinationEn = v.direction === 0 ? r.destinationEn : r.departureEn;
     const nextStopEn = next?.nameEn ?? (next?.locationId ? idx.locations[next.locationId]?.nameEn : undefined) ?? null;
     const newTaipei = v.routeId.startsWith('ntpc:');
-    const { status, estimate } = resolve(v);
+    const { status: said, estimate } = resolve(v);
+    // A stop the feed left out reads as the others do once the last bus is gone.
+    const status = said.status === 'no_data' && lastBusFor(v).isGone(i) ? { status: 'last_bus_gone' as const, etaSeconds: null } : said;
     arrivals.push({
       key: `${provider}|${v.routeId}|${v.stopId}`,
       routeId: v.routeId,
@@ -435,6 +457,7 @@ export function parseArrivals(
       direction: v.direction,
       ...status,
       ...(status.status === 'not_in_service' && routeServedToday(v) ? { routeServedToday: true as const } : {}),
+      ...(status.status === 'eta' && lastBusFor(v).isLast(i) ? { last: true as const } : {}),
       ...(newTaipei
         ? { sourceUpdatedAt: estimate?.sourceUpdatedAt ?? ntpc?.sourceUpdatedAt ?? null }
         : estimate
@@ -452,7 +475,7 @@ export function parseArrivals(
       seq = idx.sequences[`${scope.routeId}:${scope.direction}`] ?? [];
     for (const [i, v] of seq.entries()) {
       if (v?.routeId === scope.routeId && v.direction === scope.direction && ids.has(v.locationId) && !isScheduledId(v.routeId))
-        append(v, v.locationId, seq[i + 1]);
+        append(v, v.locationId, i, seq[i + 1]);
     }
     return {
       provider,
@@ -468,7 +491,7 @@ export function parseArrivals(
       if (isScheduledId(v.routeId)) continue; // intercity rows come from their own layer (core/intercity-arrivals)
       const seq = idx.sequences[`${v.routeId}:${v.direction}`] ?? [],
         i = seq.findIndex(x => x.stopId === v.stopId);
-      append(v, lid, seq[i + 1]);
+      append(v, lid, i, seq[i + 1]);
     }
   const allVisitKeys = visitKeysOf(idx);
   let unmatched = 0;
