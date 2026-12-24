@@ -274,9 +274,14 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   fill: currentColor;
 }
 /* An old time: its age goes below it before the route is cut. */
+/* An aged time is long: next to a long route name it takes its own line. */
+#trip-sheet .tp-row.is-old {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
 #trip-sheet .tp-row.is-old .tp-badge {
   flex: 0 1 auto;
-  min-width: min-content;
+  max-width: 100%;
   white-space: normal;
 }
 #trip-sheet .tp-num {
@@ -285,7 +290,7 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
 #trip-sheet .tp-row.is-old .tp-time {
   flex-wrap: wrap;
   justify-content: flex-end;
-  min-width: 0;
+  margin-left: auto;
 }
 /* The bus may leave before the rider gets there: said under its time. */
 #trip-sheet .tp-row:has(.tp-tight) {
