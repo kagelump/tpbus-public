@@ -86,7 +86,13 @@ async function journey(locale, lang) {
     assert.match(await text(sourceLabel), source);
     assert.equal(await page.locator('#results .scope-note').count(), 0);
     assert.ok(
-      await page.locator(sourceLabel).evaluate(el => !!el.previousElementSibling?.querySelector('.search-hit')),
+      await page
+        .locator(sourceLabel)
+        .evaluate(el =>
+          [...document.querySelectorAll('#results .search-hit, #results .place-loading')].every(
+            r => r.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING,
+          ),
+        ),
       'the source label follows the results',
     );
     assert.match(await text('#searchstatus'), RESULTS_STATUS[en ? 'en' : 'zh']);

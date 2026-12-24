@@ -251,6 +251,31 @@ export class IntercityService {
     late = true;
   }
 
+  /** Ask what is due at these stops, pattern `first` before the rest, and wait for the answers, at most `ms`. Never rejects. */
+  async settle(index: StaticIndex, locationIds: readonly Id[], first: string, ms: number): Promise<void> {
+    if (this.d.mode() === 'schedule') return;
+    const own = this.refresh([...(index.intercity?.live[first] ?? [])]);
+    const all = Promise.all([own, this.refresh(this.pathsFor(index, locationIds))]);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([all, new Promise<void>(r => (timer = setTimeout(r, ms)))]);
+    clearTimeout(timer);
+  }
+
+  /**
+   * Whether the rows held for a pattern are older than the last try to read its site: an answer is on its way (`waiting`), or the try
+   * failed or could not be sent (`failed`). Null: they are from its site's latest answer, or it has no live site to ask.
+   */
+  unread(index: StaticIndex, key: string): 'waiting' | 'failed' | null {
+    if (this.d.mode() === 'schedule') return null;
+    const now = this.d.clock.now();
+    const paths = (index.intercity?.live[key] ?? []).filter(p => IntercityService.reaches(this.d.transport, p));
+    const states = paths.map(p => this.paths.get(liveKey(p)));
+    if (states.some(s => s?.inflight)) return 'waiting';
+    if (states.some(s => s?.failed || s?.capped) || paths.some(p => this.held(p, now))) return 'failed';
+    // Due, and still queued behind the others.
+    return states.some(s => !s || s.fetchedAt === null || now - s.fetchedAt > 2 * REUSE_MS) ? 'waiting' : null;
+  }
+
   /** The rows at these stops from the answers already here. Asks nothing. */
   rowsHeld(index: StaticIndex, locationIds: readonly Id[]) {
     if (!index.intercity || this.d.mode() === 'schedule') return [];

@@ -31,6 +31,7 @@ import type { LocationState } from '../../ports/location';
 import type { Router } from '../../shell/router';
 import type { UserFix } from '../../core/user-fix';
 import { SearchController, type MetroSectionAt } from './controller';
+import type { PlaceListHtml } from './place-list';
 import { wantsPlaces, type PlaceRow, type PlaceState } from './places';
 import { RouteKeypad } from './keypad';
 import { DUR } from '../../ui/motion';
@@ -96,14 +97,20 @@ export interface SearchScreenDeps {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
     search(q: string, lang: Lang, from: { lat: number; lon: number } | null): PlaceRow[];
-    html(rows: readonly PlaceRow[], lang: Lang): string;
+    html(rows: readonly PlaceRow[], lang: Lang, lead: boolean): PlaceListHtml;
     refine(q: string): Promise<boolean>;
     retry(): void;
   };
   /** A place row was chosen (search has closed): plan to it, or show it when it is outside the planning area. */
   choosePlace?(row: PlaceRow): void;
   /** MRT stations in search (features/metro): the section for a query, and the station sheet for a chosen row (search has closed). */
-  metro?: { section(q: string): { html: string; count: number; at: MetroSectionAt } | null; choose(i: number): void };
+  metro?: {
+    section(q: string): { html: string; count: number; at: MetroSectionAt } | null;
+    choose(i: number): void;
+    plan(i: number): void;
+  };
+  /** Plan a trip to a stop (a stop row's directions button). `leave` closes search, once the planner can open. */
+  planToStop?(placeId: string, leave: () => void): void;
 }
 
 export class SearchScreenController {
@@ -171,6 +178,7 @@ export class SearchScreenController {
       onOpen: () => d.syncBrowserBackArmed(), // the transient results overlay is a consumable Back target
       enterNavigation: () => this.enterNavigation(),
       choose: h => this.chooseHit(h),
+      planTo: () => (!d.planToStop || d.follow.riding ? null : h => d.planToStop!(h.placeId, () => this.leaveForPlan())),
       escape: focusInput => d.searchEscape(focusInput),
       onScroll: () => {
         if (d.router.nav.current.kind !== 'search') return;
@@ -193,7 +201,7 @@ export class SearchScreenController {
           const rows = d.places!.search(q, d.uiLang(), f ? { lat: f.lat, lon: f.lon } : null);
           return this.cities.apart?.(rows, f ? null : d.searchIndex().places, d.uiLang()) ?? rows;
         },
-        html: rows => d.places!.html(rows, d.uiLang()),
+        html: (rows, lead) => d.places!.html(rows, d.uiLang(), lead),
         refine: q => d.places!.refine(q),
         retry: () => d.places!.retry(),
         choose: row => this.choosePlace(row),
@@ -204,6 +212,10 @@ export class SearchScreenController {
           // Search ends (as Back would leave it), then the map opens the station's sheet.
           this.exitSearch();
           d.metro!.choose(i);
+        },
+        plan: i => {
+          this.leaveForPlan();
+          d.metro!.plan(i);
         },
       },
       focusScope: [$('searchbox'), $('routekeys')],
@@ -423,6 +435,11 @@ export class SearchScreenController {
   }
   /** A place row: search closes as for a stop, and the planner opens to it (Ryan, 2026-12-11). */
   choosePlace(row: PlaceRow) {
+    this.leaveForPlan();
+    this.d.choosePlace?.(row);
+  }
+  /** Search closes for the planner; Back from it returns to the results. */
+  private leaveForPlan() {
     const { d, qi } = this;
     this.keypad.collapse();
     if (d.follow.riding) d.follow.suspend();
@@ -430,7 +447,6 @@ export class SearchScreenController {
     this.searchCtl.setOpen(false);
     qi.blur();
     d.setText(d.$('searchstatus'), '');
-    d.choosePlace?.(row);
   }
   chooseHit(h: SearchHit) {
     const { d, qi } = this;

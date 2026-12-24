@@ -612,7 +612,7 @@ export { RAIL_KEEP_S };
 export const unsure = (it: Pick<Itinerary, 'legs'>): boolean => it.legs.some(l => l.kind === 'bus' && !!l.guess);
 
 /** When an itinerary arrives if each guessed wait is as long as it is taken to get (`maxWaitS`). */
-const latest = (it: Itinerary): number =>
+export const latest = (it: Itinerary): number =>
   it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
 
 /**

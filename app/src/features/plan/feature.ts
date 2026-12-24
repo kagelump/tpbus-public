@@ -2,7 +2,7 @@
 // router, the network build and the sheet stay out of the launch bundle (scripts/launch-budget.mjs).
 import './plan.css';
 import '../trip/trip.css';
-export { liveSites } from './live-sites';
+export { liveSites, tripArrivals } from './live-sites';
 export { PlanController } from './controller';
 export { PlanScreen } from './screen';
 export { PlanSheetView, mapsTarget } from './view';

@@ -6,6 +6,7 @@
 // without a live row the time is the next listed departure (with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes none has no time at
 // all, and late at night, with no live row either, no row (timing.ts).
 import { FRESHNESS } from '../freshness';
+import { PAST_CLOCK_MS } from '../intercity-arrivals';
 import { etaUnconfirmed } from '../status';
 import { siteDeparture, type LiveArrival } from '../planner/live';
 import type { TransitNetwork } from '../planner/network';
@@ -71,12 +72,20 @@ export interface BusRow {
 
 /** A live ETA at or under this reads 進站 (the bus is pulling in). */
 export const ARRIVING_S = 60;
+/** A live time this long past its bus is no time any more. */
+const GONE_S = 30;
 /** An overdue listed bus sorts as one this far off. */
 const OVERDUE_SORT_S = 10 * 60;
 /** A live number is shown with its age up to this old. */
 const OLD_MAX_MS = 10 * 60_000;
 
 const NOT_HERE: ReadonlySet<LiveArrival['status']> = new Set(['last_bus_gone', 'not_in_service', 'skipped']);
+
+/** The row is still a reading whose time ran out (or its place taken by the timetable since): no word on where its bus is now. */
+export const ranOut = (a: LiveArrival, now: number): boolean =>
+  a.tier === 'scheduled'
+    ? a.fallback === 'stale'
+    : a.status === 'eta' && a.etaSeconds != null && a.sourceUpdatedAt != null && now > a.sourceUpdatedAt + (a.etaSeconds + GONE_S) * 1000;
 
 /** The feed says, now, that the route does not run here. Not from an old row: last night's 末班已過 says nothing this morning. */
 const notHere = (a: LiveArrival | undefined, now: number): boolean =>
@@ -124,26 +133,26 @@ export function busRows(
       const age = now - clock;
       const s = a.etaSeconds! - age / 1000;
       if (Math.abs(age) > FRESHNESS.planEtaMs) {
-        if (age > 0 && age <= OLD_MAX_MS && s >= -30) {
+        if (age > 0 && age <= OLD_MAX_MS && s >= -GONE_S) {
           const time: BusTime = { kind: 'old', min: Math.max(1, Math.round(a.etaSeconds! / 60)), ageMin: Math.round(age / 60_000) };
           rows.push({ row: { ...base, time }, sort: s });
           continue;
         }
       }
       // A bus whose time ran out with no newer row may have left: fall back to the frequency rather than show 0.
-      else if (s >= -30) {
+      else if (s >= -GONE_S) {
         rows.push({ row: { ...base, time: s <= ARRIVING_S ? { kind: 'arriving' } : { kind: 'live', min: Math.round(s / 60) } }, sort: s });
         continue;
       }
     }
-    if (live && now > clock && asked === 'waiting') {
-      rows.push({ row: { ...base, time: { kind: 'updating' } }, sort: Math.max(0, a.etaSeconds! - (now - clock) / 1000) });
+    // Not on its way yet, but its live site lists when it comes; often some minutes late, and then not above a bus on its way.
+    const listed = a && siteDeparture(a);
+    if (listed && listed >= now - PAST_CLOCK_MS && listed - now <= MAX_LISTED_WAIT_S * 1000) {
+      rows.push({ row: { ...base, time: { kind: 'listed', at: listed } }, sort: listed >= now ? (listed - now) / 1000 : OVERDUE_SORT_S });
       continue;
     }
-    // Not on its way yet, but its live site lists when it comes.
-    const listed = a && siteDeparture(a);
-    if (listed && listed >= now && listed - now <= MAX_LISTED_WAIT_S * 1000) {
-      rows.push({ row: { ...base, time: { kind: 'listed', at: listed } }, sort: (listed - now) / 1000 });
+    if (live && now > clock && asked === 'waiting') {
+      rows.push({ row: { ...base, time: { kind: 'updating' } }, sort: Math.max(0, a.etaSeconds! - (now - clock) / 1000) });
       continue;
     }
     const every = (s: number): BusTime => ({ kind: 'every', min: Math.max(1, Math.round(s / 60)) });

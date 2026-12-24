@@ -6,6 +6,7 @@
 import { tr, type Lang } from '../../core/i18n';
 import { esc } from '../../ui/cards';
 import type { PlanView } from './controller';
+import { unsure } from '../../core/planner/router';
 import {
   clampLeaveAt,
   dayChip,
@@ -31,7 +32,7 @@ import { exitRingHtml, ICON, othersText, paletteColor, rideCompactHtml, routeChi
 
 /** With no way to be there by a time this close, the time is what is short; later, it is what runs. */
 const TOO_SOON_MS = 2 * 3600_000;
-/** Every way there arrives longer than this before the time: it is not the waits allowed for that make it early. */
+/** Every way there arrives longer than this before the time: a later one could not be counted on. */
 const LONG_BEFORE_MS = 3600_000;
 
 /** The time panel's draft: null = 現在出發; `arrive`: the time is when to be there by. */
@@ -52,11 +53,11 @@ export interface PlanSheetUi {
   now: number;
 }
 
-/** The headline, with one place to break: before "＋候車" / "+ wait", which on large text does not fit beside the minutes. */
+/** The headline, with one place to break: before "＋候車" / "+ wait" or after "07:52 出發 ·", as large text does not fit both on a line. */
 const durationHtml = (text: string): string => {
-  const [, about, wait] = /^(.*?)(＋.*|\s\+.*)?$/.exec(text)!;
-  return wait
-    ? `<b class="pl-dur is-open"><span>${esc(about!)}</span>${wait.startsWith(' ') ? ' ' : '<wbr>'}<span>${esc(wait.trim())}</span></b>`
+  const [, start, end] = /^(.*?)(＋.*|\s\+.*)$/.exec(text) ?? /^(.*? ·)(\s.*)$/.exec(text) ?? [];
+  return end
+    ? `<b class="pl-dur is-open"><span>${esc(start!)}</span>${end.startsWith(' ') ? ' ' : '<wbr>'}<span>${esc(end.trim())}</span></b>`
     : `<b class="pl-dur">${esc(text)}</b>`;
 };
 
@@ -269,9 +270,11 @@ function endRowHtml(end: 'from' | 'to', v: PlanView, lang: Lang): string {
 
 function liveNoteText(v: PlanView, lang: Lang): string {
   if (v.trip.arrive && v.rows.length) {
-    const early = v.trip.departAt! - Math.max(...v.itineraries.map(it => it.arriveAt));
+    const known = v.itineraries.filter(it => !unsure(it));
+    if (!known.length) return tr(lang, '候車時間不明，不一定能準時到', 'The wait is unknown, so you might not get there in time');
+    const early = v.trip.departAt! - Math.max(...known.map(it => it.arriveAt));
     return early > LONG_BEFORE_MS
-      ? tr(lang, '之後沒有趕得上的班次，最晚要搭這些', 'Nothing later gets there in time. These are the last ones')
+      ? tr(lang, '之後的班次不一定趕得上', 'Later trips might not get there in time')
       : tr(lang, '已預留等車最久的時間，所以可能提早到', 'Allows for the longest waits, so you may arrive early');
   }
   switch (v.liveNote) {
@@ -653,6 +656,7 @@ export class PlanSheetView {
     const fresh = this.el.querySelector<HTMLElement>('.pl-live-note');
     if (liveNote && fresh) {
       if (liveNote.textContent !== fresh.textContent) liveNote.textContent = fresh.textContent;
+      liveNote.className = fresh.className;
       fresh.replaceWith(liveNote);
     }
     // The rider's place in the list survives the live pass and a tap on an option.

@@ -142,6 +142,14 @@ describe('tripCandidates and busRows', () => {
       at,
     });
     expect(busRows(NET, cands, [listed], T0).find(r => r.routeId === 'tpe:A')!.time.kind).toBe('every');
+    // Some minutes late it still stands, but below a bus on its way.
+    const late = busRows(
+      NET,
+      cands,
+      [{ ...listed, siteListed: true }, row('tpe:B', 300, { sourceUpdatedAt: at + 5 * 60_000 })],
+      at + 5 * 60_000 - 1,
+    );
+    expect(late.at(-1)).toMatchObject({ routeId: 'tpe:A', time: { kind: 'listed', at } });
   });
 
   it('never shows a stale live time as live', () => {

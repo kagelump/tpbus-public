@@ -68,6 +68,7 @@
 }
 /* Just after the alert goes on, the bar says when it comes and how (features/journey/reminder-ui `HOW_MS`). */
 #journey-bar .jb-how {
+  text-wrap: balance; /* no single letter on a line of its own */
   font-size: 13px;
   font-weight: 700;
   line-height: 1.3;

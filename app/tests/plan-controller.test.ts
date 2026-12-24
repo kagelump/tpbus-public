@@ -1263,6 +1263,10 @@ describe('planSheetHtml', () => {
     expect(v.rows[0]!.arriveText).toMatch(/^約 \d+ 分$/);
     expect(planSheetHtml(v, 'zh-Hant', UI)).toContain('11:30 前抵達 ▾');
     expect(planSheetHtml(v, 'en', UI)).toContain('Arrive by 11:30 ▾');
+    // Too long for a line in large text: it breaks between the two times only.
+    expect(planSheetHtml(v, 'en', UI)).toMatch(/is-open"><span>\d\d:\d\d 出發 ·<\/span> <span>\d\d:\d\d 到<\/span>/);
+    const open = v.itineraries.map(it => ({ ...it, legs: it.legs.map(l => (l.kind === 'bus' ? { ...l, guess: true as const } : l)) }));
+    expect(planSheetHtml({ ...v, itineraries: open }, 'en', UI)).toContain('The wait is unknown, so you might not get there in time');
     expect(planSheetHtml(v, 'en', UI)).toContain('Allows for the longest waits, so you may arrive early');
     // Both ways round, the time is kept.
     expect(c.swapped()).toMatchObject({ departAt: by, arrive: true });
@@ -1300,6 +1304,11 @@ describe('planSheetHtml', () => {
     tap('[data-mode="by"]');
     tap('[data-mode="at"]');
     tap('.pl-time-done');
+    // The line above the cards keeps its element (it is read out as it changes), with the look of what it says now.
+    expect(el.querySelector('.pl-live-note')!.className).toBe('pl-live-note');
+    view.render({ ...c.view.get(), trip: { ...TRIP, departAt: at, arrive: true } }, 'en');
+    expect(el.querySelector('.pl-live-note')!.className).toBe('pl-live-note is-arrive');
+    view.render(c.view.get(), 'en');
     // Chosen for arriving, then turned to leaving: it stays.
     tap('.pl-time-chip');
     tap('[data-mode="by"]');

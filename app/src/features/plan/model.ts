@@ -11,6 +11,7 @@ import { inCoverage } from '../../core/nearby';
 import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import type { FirstRide } from '../../core/planner/first';
 import {
+  latest,
   unsure,
   type BusLeg,
   type Itinerary,
@@ -429,9 +430,9 @@ export function presentPlan(
         k.transfers <= it.transfers &&
         walkM(k) <= walkM(it) + SIMILAR_WALK_M &&
         !(allRail(it) && !allRail(k)) &&
-        // Nor one they can catch behind one they may miss, or one whose times are known behind one whose times are not.
+        // Nor one they can catch behind one they may miss. One with an unknown wait and one whose times are known are never alike.
         !(mayMiss(k) && !mayMiss(it)) &&
-        !(unsure(k) && !unsure(it)),
+        unsure(k) === unsure(it),
     );
     if (!similar || showAll || it === always) kept.push(it);
   }
@@ -461,7 +462,11 @@ export function presentPlan(
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
   const labels = optionLabels(shown, Math.min(...all.map(shortest)), leaving);
-  const several = shown.length > 1 || !!leaving;
+  // The first is not the best when one with an unknown wait, though listed after it, is sooner even at its longest wait.
+  const beaten = !byThen && shown.length > 0 && all.some(it => unsure(it) && latest(it) < shown[0]!.arriveAt - SIMILAR_S * 1000);
+  const several = !beaten && (shown.length > 1 || !!leaving);
+  // One that leaves on another day than the one to be there: each says its day.
+  const otherDay = byThen && shown.some(it => taipeiMidnight(it.departAt) !== taipeiMidnight(plan.arriveBy!));
   const options = shown.map((it, i) => ({
     row: optionRow(
       it,
@@ -470,14 +475,16 @@ export function presentPlan(
       labels[i] ?? null,
       fareOf(it),
       several && i === 0,
-      byThen ? leaveDay(it, plan.arriveBy!, now, lang) : null,
+      byThen ? (otherDay ? leaveDay(it, now, lang) : '') : null,
     ),
     itinerary: it,
   }));
-  // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS.
+  // The bus the rider may just miss: second, below the best they can count on, and beyond MAX_OPTIONS. With an unknown wait later on it
+  // comes after every option whose times are known; with none it stays second even below an unknown wait, for the first is what Start takes.
   if (leaving) {
     const row = optionRow(leaving, index, lang, null, fareOf(leaving));
-    options.splice(1, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
+    const at = unsure(leaving) ? Math.max(1, shown.filter(it => !unsure(it)).length) : 1;
+    options.splice(at, 0, { row: { ...row, key: row.key + LEAVING_KEY }, itinerary: leaving });
   }
   return {
     options,
@@ -485,11 +492,8 @@ export function presentPlan(
   };
 }
 
-/** The day it leaves (今天, 明天 週五), when that is not the day to be there by: "" on the same one. */
-function leaveDay(it: Itinerary, by: number, now: number, lang: Lang): string {
-  if (taipeiMidnight(it.departAt) === taipeiMidnight(by)) return '';
-  return dayChip(leaveAtParts(it.departAt, now).dayOffset, now, lang).text;
-}
+/** The day it leaves: 今天, 明天 週五. */
+const leaveDay = (it: Itinerary, now: number, lang: Lang): string => dayChip(leaveAtParts(it.departAt, now).dayOffset, now, lang).text;
 
 /** The rider may miss its first bus. */
 const mayMiss = (it: Itinerary): boolean => {
