@@ -813,11 +813,16 @@ export interface StepNames {
   later?: (l: BusLeg) => Later | null;
 }
 
-/** The line under a coach's row: what comes after it, and the last one. "之後 21:10、21:20 · 末班 23:00". */
-export function laterText(l: Later, lang: Lang): string {
+/**
+ * The line under a coach's row: what comes after it, and the last one. "之後 21:10、21:20 · 末班 23:00". `further`: there may be others
+ * before the last of the times ("…").
+ */
+export function laterText(l: Later, lang: Lang, further = false): string {
   const last = l.last === null ? '' : taipeiClock(l.last);
   if (!l.times.length) return tr(lang, `之後只剩末班 ${last}`, `Then the last, ${last}`);
-  const times = l.times.map(taipeiClock).join(tr(lang, '、', ', '));
+  const clocks = l.times.map(taipeiClock);
+  const end = further ? ` … ${clocks.pop()}` : '';
+  const times = clocks.join(tr(lang, '、', ', ')) + end;
   return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
 

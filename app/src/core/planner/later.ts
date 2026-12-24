@@ -61,7 +61,9 @@ export function laterDepartures(rides: readonly Boarding[], shown: number, live:
   if (near.day > taipeiDayNumber(shown)) sure = false;
   // One time a minute: two coaches that leave together are one line's worth. Never one before the time shown.
   const after = Math.max(near.at, shown);
-  const same = live ? maybeSame(own, shown) : [];
+  // A live site lists times of its own, minutes off the timetable's: as unsure as a live one.
+  const exact = !live && own.some(d => Math.abs(d.at - shown) < MINUTE);
+  const same = exact ? [] : maybeSame(own, shown);
   const today = all.filter(d => d.day === near.day && d.at > after && !same.includes(d)).map(d => d.at);
   const times = [...new Set(today.map(at => Math.floor(at / MINUTE) * MINUTE))].filter(at => at > after);
   const end = times.at(-1);
