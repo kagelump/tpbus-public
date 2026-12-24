@@ -23,7 +23,7 @@ import {
   type JourneyState,
   type StopPlan,
 } from '../core/journey-controller';
-import { reminderActive } from '../core/journey';
+import { freshJourneyProgress, reminderActive } from '../core/journey';
 import type { EncodedPattern, RoadBundle } from '../core/geometry/roadshapes';
 import { planReminder, reminderNeeds, reminderPatternKey, reminderSessionConfig } from '../core/plan-reminder';
 import type { Batch, SourceId } from '../core/prediction/types';
@@ -32,7 +32,9 @@ import {
   type RideOperationResult,
   type RideReason,
   type RideReminderBridge,
+  type RideRouteSnapshot,
   type RideServiceResult,
+  type RideSessionConfig,
   type RideStatus,
 } from '../core/ride-reminder';
 import type { RouteDetail } from '../core/route-detail';
@@ -100,6 +102,11 @@ export const PREFLIGHT_BACKOFF_MS = 45_000;
 export class JourneyRuntime {
   /** The page's mirror of the native session: `connect`, `reconcile` and the page's visibility (the UI calls them), the plate, Undo. */
   readonly session: ReminderSession;
+  /**
+   * How a trip's alert (features/trip/alert, loaded late) reads the native ride. From here, not by its own imports: those would cut this
+   * code out of the entry chunk into one of its own, at the cost of the launch budget.
+   */
+  readonly read = { active: reminderActive, fresh: freshJourneyProgress, shown: rideDisplayedOccurrence };
   private readonly store;
   private target: RouteTarget | undefined;
   /** The preflight of a stop, started when its bell shows so a tap starts at once. */
@@ -110,7 +117,7 @@ export class JourneyRuntime {
   /** After the alert, what watches the rider leave the stop. */
   private leaving?: { sessionId: string; watch: Promise<RideLeftWatch> };
 
-  constructor(private readonly d: JourneyDeps) {
+  constructor(readonly d: JourneyDeps) {
     let dismissed: string | undefined;
     try {
       dismissed = d.kv.getItem(DISMISSED_KEY) || undefined;
@@ -208,47 +215,22 @@ export class JourneyRuntime {
       case 'reminder.start': {
         const { plan, route, index, key } = effect;
         let result: RideOperationResult | undefined;
-        const owned = this.store.get().owned;
-        const sessionId = this.d.newId();
         try {
-          const previous = this.session.status && reminderActive(this.session.status) ? this.session.status : undefined;
-          const config = reminderSessionConfig({
-            route,
-            occurrence: plan.occurrence,
-            index,
-            detail: plan.detail,
-            direction: plan.direction,
-            context: plan.context,
-            riderFix: this.d.riderFix(),
-            now: this.d.clock.now(),
-            sessionId,
-            language: this.d.language(),
-            replaceSessionId: previous?.sessionId,
-            alertVia: this.d.alertVia?.(),
-            trace: this.d.trace?.(),
-          });
+          const config = this.config(plan, route, index);
           this.prepared = undefined;
-          this.d.telemetry?.replacing(previous?.sessionId);
-          if (effect.own) void this.dispatch({ type: 'own', sessionId }); // before its first status draws a bar
+          this.d.telemetry?.replacing(config.replaceSessionId);
           result = await this.session.start(config); // a refusal is counted there
         } catch {
           result = { reason: 'start-failed' };
           this.d.telemetry?.startFailed(result.reason);
         }
-        // A refusal is the trip's to say, not a route list's.
-        if (effect.own && !(result && 'status' in result)) {
-          void this.dispatch({ type: 'own', sessionId: owned });
-          void this.dispatch({ type: 'operated' });
-          return result ?? { reason: 'start-failed' };
-        }
-        const started = this.dispatch({
+        return this.dispatch({
           type: 'started',
           key,
           occurrence: plan.occurrence,
           plan,
           ...(result && 'reason' in result ? { reason: result.reason } : {}),
         });
-        return effect.own ? { sessionId } : started;
       }
       case 'reminder.update':
         try {
@@ -288,6 +270,26 @@ export class JourneyRuntime {
         this.d.demand?.(effect.candidates);
         return;
     }
+  }
+
+  /** The session to ask the phone for, in place of the one that runs. A trip builds its own with it (features/trip/alert). */
+  config(plan: StopPlan, route: RideRouteSnapshot, index?: number): RideSessionConfig {
+    const previous = this.session.status;
+    return reminderSessionConfig({
+      route,
+      occurrence: plan.occurrence,
+      index,
+      detail: plan.detail,
+      direction: plan.direction,
+      context: plan.context,
+      riderFix: this.d.riderFix(),
+      now: this.d.clock.now(),
+      sessionId: this.d.newId(),
+      language: this.d.language(),
+      replaceSessionId: reminderActive(previous) ? previous.sessionId : undefined,
+      alertVia: this.d.alertVia?.(),
+      trace: this.d.trace?.(),
+    });
   }
 
   // ---- the actions the reminder UI calls
