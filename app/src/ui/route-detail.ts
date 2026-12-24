@@ -1,4 +1,5 @@
 // Pure HTML renderer for route content hosted by the existing bottom sheet. All source strings pass through esc().
+import { isScheduledId } from '../core/intercity';
 import type { RouteContextMatch } from '../core/route-direction';
 import type { RouteArrival, RouteArrivals } from '../core/route-arrivals';
 import type { Direction, EtaTier } from '../core/types';
@@ -328,6 +329,7 @@ const stopRow = (
   now: number,
   lang: Lang,
   explained: boolean,
+  routeId: string,
 ) => {
   const context =
     state.contextOccurrence !== null && state.contextOccurrence !== undefined ? state.contextOccurrence === s.occurrence : false;
@@ -340,7 +342,9 @@ const stopRow = (
   const arrival = arrivals ? arrivalView(arrivals.byOccurrence?.[s.occurrence], arrivals, now, lang) : null;
   const eta = arrival?.kind === 'arriving' || arrival?.kind === 'minutes' ? arrival : null;
   // Nothing usable came for this stop. Not where nobody boards, nor where a notice above says why for all of them.
-  const noData = !arrival && !!arrivals && !explained && !s.dropOffOnly && !state.arrivalPhase;
+  // Offline, only a route whose timetable is on the phone was asked at all.
+  const asked = !state.arrivalPhase || (state.arrivalPhase === 'offline' && isScheduledId(routeId));
+  const noData = !arrival && !!arrivals && !explained && !s.dropOffOnly && asked;
   const repeat = s.repeated ? repeatVisitLabel(s.visitNumber, lang) : null;
   const nextBus = selected && state.nextBus ? tr(lang, `下一班公車：${state.nextBus}`, `Next bus: ${state.nextBus}`) : null;
   const hasLocation = !!(s.location && s.locationId);
@@ -631,7 +635,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
       ? `<span class="rd-arrival-caption">${arrivals.simulated ? tr(lang, '模擬到站時間', 'Simulated arrivals') : tr(lang, '各站下一班', 'Next arrivals by stop')}</span>`
       : '';
   const stopList = dir.available
-    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${listed.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${listed.length} stops`))}">${listed.map((s, i) => stopRow(s, i + 1, listed.length, dir, state, arrivals, now, lang, !!stale)).join('')}${(
+    ? `<ol class="rd-stop-list" aria-label="${esc(tr(lang, `${detail.name} ${directionName(dir.direction, lang)}站序，共 ${listed.length} 站`, `${detail.name} ${directionName(dir.direction, lang)} stop sequence, ${listed.length} stops`))}">${listed.map((s, i) => stopRow(s, i + 1, listed.length, dir, state, arrivals, now, lang, !!stale, detail.routeId)).join('')}${(
         dir.loop?.stops ?? []
       )
         .filter(s => !s.passBy)

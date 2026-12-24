@@ -969,6 +969,13 @@ describe('route sheet failure note', () => {
     expect(due).toContain('<span class="rd-retry-countdown">Retrying automatically</span>');
   });
 
+  it('offline, a stop without a time says so only where the timetable is on the phone', () => {
+    const none = { ...kept, byOccurrence: {} };
+    const at = (routeId: string) => renderRouteSheetHtml({ ...d(), routeId }, { direction: 0, arrivalPhase: 'offline' }, none, 'zh-Hant');
+    expect(at('hsz:R1')).toContain('<span class="rd-eta status">無資料</span>');
+    expect(at('tpe:R1')).not.toContain('無資料');
+  });
+
   it('offline and healthy states carry no failure note', () => {
     expect(renderRouteSheetHtml(d(), { direction: 0, arrivalPhase: 'offline' }, kept, 'zh-Hant')).toContain('離線中');
     const ok = renderRouteSheetHtml(d(), { direction: 0 }, { ...kept, now: t0 + 1000 }, 'zh-Hant');
