@@ -76,6 +76,33 @@ function controller(over: Partial<PlanControllerDeps> = {}, clock = { now: T0 })
   });
 }
 
+describe('the last way there', () => {
+  /** Leaving at `T0` + `min`, with the route's last bus 25 minutes after `T0`. */
+  const ending = (clock: { now: number }) => {
+    const idx = index();
+    idx.routes['tpe:R']!.service = { 0: { ...ALL_DAY, last: '10:25' } };
+    return controller({ index: () => idx, online: () => false }, clock);
+  };
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('stays on screen, and turns from "leave by" to "leave now" when that time comes', async () => {
+    const clock = { now: T0 };
+    const c = ending(clock);
+    void c.start(TRIP);
+    await vi.advanceTimersByTimeAsync(2000);
+    const { lastStart } = c.view.get();
+    expect(lastStart).toMatchObject({ now: false });
+    expect(lastStart!.at).toBeGreaterThan(T0);
+    clock.now = lastStart!.at;
+    await vi.advanceTimersByTimeAsync(lastStart!.at - T0);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+    clock.now += 10 * 60_000;
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(c.view.get().lastStart).toEqual({ at: lastStart!.at, now: true });
+  });
+});
+
 /**
  * Another city, no headways and no timetables: route 79 A→C, then 305 C→E, the only way there; and routes nobody would ride from A
  * (`idle` of them, off the other way).
@@ -1090,7 +1117,42 @@ describe('planSheetHtml', () => {
     steps: [],
     fareSummary: null,
     withMetro: false,
+    gaps: { metro: null, busOnly: false },
+    lastStart: null,
   };
+  it('says above the options that they may be the last ways there, and when to leave', () => {
+    const at = Date.parse('2026-12-24T23:49:30+08:00');
+    const ready = { ...base, status: 'ready' as const, rows: [ROW] };
+    const html = (now: boolean, lang: 'en' | 'zh-Hant', ms = at) => planSheetHtml({ ...ready, lastStart: { at: ms, now } }, lang, UI);
+    expect(html(true, 'en')).toContain('Maybe the last way there tonight. Leave now.</p>');
+    expect(html(true, 'zh-Hant')).toContain('這可能是今晚最後的走法，請現在出發。');
+    expect(html(false, 'en')).toContain('Maybe the last way there tonight. Leave by 23:49.');
+    expect(html(false, 'zh-Hant', at - 8 * 3600_000)).toContain('這可能是今天最後的走法，請在 15:49 前出發。');
+    expect(planSheetHtml(ready, 'en', UI)).not.toContain('last way');
+  });
+  it('says which metro is missing above the options, and where there are none, that only buses were looked at', () => {
+    const gaps = { metro: 'khh' as const, busOnly: true };
+    const at = (hhmm: string) => ({ ...UI, now: Date.parse(`2026-12-09T${hhmm}:00+08:00`) });
+    const ready = { ...base, status: 'ready' as const, withMetro: true, gaps };
+    const row = { ...ROW, closingText: '92 末班 22:45 發車，可能已經過站' };
+    const some = planSheetHtml({ ...ready, rows: [row] }, 'zh-Hant', UI);
+    expect(some).toMatch(/只查公車。高雄捷運和輕軌還沒加入搭巴啦！<\/p><ol class="pl-options"/);
+    expect(some).toContain('可能已經過站</span></button>');
+    // From or to a city whose metro was looked at too, only what is missing.
+    const mixed = planSheetHtml({ ...ready, gaps: { metro: 'khh', busOnly: false }, rows: [row] }, 'en', UI);
+    expect(mixed).toMatch(/<p class="pl-gap">Kaohsiung's MRT/);
+    expect(mixed).not.toContain('Buses only');
+    const empty: PlanView = { ...ready, plan: { itineraries: [], empty: 'noRoute' } };
+    expect(planSheetHtml(empty, 'en', at('23:33'))).toMatch(/No bus route found.*The Kaohsiung MRT may still be running/s);
+    // In the small hours no metro runs.
+    expect(planSheetHtml(empty, 'en', at('03:00'))).not.toContain('MRT');
+    const first = { leaveAt: T0, ride: { routes: ['90'], colorIndex: 0, when: null }, day: '', clock: '05:31', stop: 'A', arrive: '' };
+    const night = planSheetHtml({ ...empty, first }, 'en', at('23:33'));
+    expect(night).toMatch(/No good bus there at this hour<\/p><p class="pl-state-line">The Kaohsiung MRT may still/);
+    const taipei = planSheetHtml({ ...empty, first, gaps: { metro: null, busOnly: false } }, 'en', at('23:33'));
+    expect(taipei).toContain('No good way there at this hour');
+    expect(taipei).not.toContain('Kaohsiung');
+  });
   it('shows the from / to box, swap and the time chip, and that it is planning', () => {
     const html = planSheetHtml(base, 'zh-Hant', UI);
     expect(html).toMatch(/data-end="from"[^>]*aria-label="出發地：你的位置，按兩下更改"/);

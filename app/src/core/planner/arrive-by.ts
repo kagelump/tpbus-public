@@ -2,7 +2,19 @@
 // same trip from a few departures before the deadline and keeps, for each way of going, the latest one that is still in time. Pure.
 import type { TransitNetwork } from './network';
 import { allRail, RAIL_KEEP_S } from './rail';
-import { plan, rideS, unsure, type Itinerary, type Leg, type Plan, type PlannerWalks, type PlanRequest, type RideLeg } from './router';
+import {
+  closes,
+  othersFor,
+  plan,
+  rideS,
+  unsure,
+  type Itinerary,
+  type Leg,
+  type Plan,
+  type PlannerWalks,
+  type PlanRequest,
+  type RideLeg,
+} from './router';
 import { headwayWait, type WaitEstimate, type WaitProvider } from './timing';
 import { distM } from '../geo';
 
@@ -79,8 +91,14 @@ export function leaveAt(it: Itinerary, departAt: number, net: TransitNetwork, wa
       ...(w.headwayS !== undefined ? { headwayS: w.headwayS } : {}),
     };
     if (ride.kind === 'bus') {
-      const { guess: _g, tight: _t, last: _z, ...bus } = ride;
-      legs.push({ ...bus, ...times, ...(w.last ? { last: true as const } : {}), ...(w.guess ? { guess: true as const } : {}) });
+      const { guess: _g, tight: _t, last: _z, closing: _c, lastBusAt: _b, maybeLast: _n, alsoRoutes: _a, ...bus } = ride;
+      legs.push({
+        ...bus,
+        ...times,
+        ...(w.last ? { last: true as const } : {}),
+        ...(w.guess ? { guess: true as const } : {}),
+        ...othersFor(net, ride, wait, at, rides, w),
+      });
     } else {
       const { lastTrainAt: _l, ...train } = ride;
       legs.push({ ...train, ...times, ...(w.lastAt !== undefined ? { lastTrainAt: w.lastAt } : {}) });
@@ -102,7 +120,7 @@ function patternOf(net: TransitNetwork, l: RideLeg) {
 /** Options no other beats on leaving late, changes and walking at once. An all-rail one is beaten by a bus only as in router.ts. */
 function best(its: readonly Itinerary[]): Itinerary[] {
   const beats = (a: Itinerary, b: Itinerary) => {
-    if (unsure(a) && !unsure(b)) return false;
+    if ((unsure(a) && !unsure(b)) || (closes(a) && !closes(b))) return false;
     const leaves = a.departAt - (allRail(b) && !allRail(a) && a.transfers >= b.transfers ? RAIL_KEEP_S * 1000 : 0);
     return (
       leaves >= b.departAt &&

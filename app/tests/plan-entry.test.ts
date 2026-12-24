@@ -135,6 +135,14 @@ describe('the trip end picker', () => {
     expect(html.match(/aria-disabled="true"/g)).toHaveLength(1);
     expect(pickerRowsHtml([], { ...typing, places: [], stops: [], placeState: 'loading' }, 'zh-Hant')).toContain('地點資料載入中');
     expect(pickerRowsHtml([], { ...typing, places: [], stops: [], placeState: 'ready' }, 'zh-Hant')).toContain('找不到「台北」');
+    // Where the map is, places cannot be searched: said under what matched, or with what to try.
+    const none = { ...typing, places: [], stops: [], placeState: 'ready' as const, noPlaces: true };
+    expect(pickerRowsHtml([], none, 'en')).toContain(
+      'Nothing found for “台北”. Places and addresses can be searched only in Taipei and New Taipei so far. Try a stop name.',
+    );
+    expect(pickerRowsHtml(rows, { ...typing, noPlaces: true }, 'zh-Hant')).toMatch(
+      /市政府.*這裡還不能搜尋地點和地址<\/span><\/li>.*台北101/s,
+    );
   });
   const RED = { id: 'R', nameZh: '淡水信義線', nameEn: 'Tamsui-Xinyi Line', colour: '#e3002c', operator: 'TRTC' };
   const STATION: MetroSearchRow = {

@@ -20,6 +20,7 @@ import { tellApart } from '../search/rows-apart';
 import { metroHitHtml } from '../metro/station';
 import { endpointKey, type PlanEndpoint, type PlanPoint } from '../../core/navigation';
 import { esc } from '../../ui/cards';
+import { noPlacesLine, placesOnlyIn } from '../../ui/search';
 import { composingIn, type Composing } from '../../ui/focus';
 import { numbersLoading, placeEndpoint, placeFailedHtml, placeNote, type PlaceRow, type PlaceState } from '../search/places';
 import { pickerStops, type FoundStop, type PickStop } from './picker-stops';
@@ -60,6 +61,8 @@ export interface PickerInput {
   placeState: PlaceState | 'idle' | null;
   /** The bus stop a point is near, as the pin's name says it (木柵市場附近, "Near Muzha Market"); '' when none is. */
   near?(lat: number, lon: number): string;
+  /** Places and addresses cannot be searched where the map is (core/city-gaps). */
+  noPlaces?: boolean;
   /** MRT stations matching the query, best first (absent: none, or the network is not in yet). */
   stations?: readonly MetroSearchRow[];
 }
@@ -171,8 +174,14 @@ export function pickerRowsHtml(rows: readonly PickRow[], i: PickerInput, lang: L
     items.push(`<li class="pk-note"><span role="status">${placeFailedHtml(lang, i.placeState as PlaceState)}</span></li>`);
   else if (q && i.places.some(r => r.numbers === 'loading') && !rows.some(r => r.kind === 'end' && r.pending))
     items.push(`<li class="pk-note"><span role="status">${numbersLoading(lang)}</span></li>`);
-  else if (q && !rows.length)
-    items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`))}</span></li>`);
+  else if (q && !rows.length) {
+    const more = i.noPlaces ? tr(lang, '。', '. ') + placesOnlyIn(lang) + tr(lang, '請試試站名。', 'Try a stop name.') : '';
+    items.push(`<li class="pk-note"><span role="status">${esc(tr(lang, `找不到「${q}」`, `Nothing found for “${q}”`) + more)}</span></li>`);
+  } else if (q && i.noPlaces && i.placeState === 'ready') {
+    // Above the far-off places, as in search.
+    const far = rows.findIndex(r => r.kind === 'end' && (r.chip === 'place' || r.chip === 'address'));
+    items.splice(far < 0 ? rows.length : far, 0, `<li class="pk-note"><span role="status">${esc(noPlacesLine(lang))}</span></li>`);
+  }
   return items.join('');
 }
 
@@ -225,6 +234,8 @@ export interface PlanPickerDeps {
   metro?(): Promise<MetroNetwork | null>;
   /** The rider's location, when known: of stations matching equally well the nearest come first. */
   here?(): { lat: number; lon: number } | null;
+  /** Places and addresses cannot be searched where the map is (core/city-gaps). */
+  noPlacesHere?(): boolean;
   places?: {
     readonly state: PlaceState | 'idle';
     ensure(): Promise<void>;
@@ -348,9 +359,13 @@ export class PlanPicker {
     const lang = this.d.lang();
     const from = start && `<p class="pk-from" id="pk-from">${esc(tr(lang, `從 ${start} 出發`, `From ${start}`))}</p>`;
     this.el.innerHTML = `${from}<div class="pk-head"><button type="button" class="pk-back" aria-label="${tr(lang, '返回路線規劃', 'Back to the trip')}">‹</button><input class="pk-input" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="${
-      end === 'from'
-        ? tr(lang, '出發地：站牌、地點或地址', 'From: stop, place or address')
-        : tr(lang, '目的地：站牌、地點或地址', 'To: stop, place or address')
+      this.d.noPlacesHere?.()
+        ? end === 'from'
+          ? tr(lang, '出發地：站牌', 'From: stop')
+          : tr(lang, '目的地：站牌', 'To: stop')
+        : end === 'from'
+          ? tr(lang, '出發地：站牌、地點或地址', 'From: stop, place or address')
+          : tr(lang, '目的地：站牌、地點或地址', 'To: stop, place or address')
     }" aria-label="${end === 'from' ? tr(lang, '搜尋出發地', 'Search for a start') : tr(lang, '搜尋目的地', 'Search for a destination')}"${from && ' aria-describedby="pk-from"'}></div><ul class="pk-list" aria-label="${tr(lang, '選項', 'Choices')}"></ul>`;
     this.input = this.el.querySelector<HTMLInputElement>('.pk-input')!;
     this.list = this.el.querySelector<HTMLElement>('.pk-list')!;
@@ -541,6 +556,7 @@ export class PlanPicker {
       places: placeRows,
       placeState,
       stations: q ? this.stations(q, lang) : [],
+      noPlaces: !!this.d.noPlacesHere?.(),
       // A stop out of service still marks the spot; its note would read as the shop's.
       near: (lat, lon) => this.d.nameAt(lat, lon).name.replace(/\(暫時裁撤\)/, ''),
     };

@@ -9,7 +9,7 @@ import { CATCH_MARGIN_S } from '../../core/planner/live';
 import { busAt, type BusRow, type BusTime } from '../../core/trip/buses';
 import { armedFrom, currentBus, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
 import type { Later } from '../../core/planner/later';
-import { dayChip, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
+import { closingWords, dayChip, lastBusText, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
 import { distM } from '../../core/geo';
 import type { RideLeft } from '../../core/trip/ride-left';
@@ -37,6 +37,8 @@ export interface RowView {
   counted?: { at: string; arrive: string };
   /** The day's last bus (core/last-bus). */
   last?: true;
+  /** The trip's own bus, with no time for it: that it is the route's last by its hours, and may be gone (features/plan `closingWords`). */
+  closing?: string;
   /** "6 分", "進站", "每 12 分", "無資料" (nothing known). */
   timeText: string;
   /** Spoken: "信義幹線, 6 分鐘後到站". */
@@ -373,7 +375,11 @@ export function tripView(
       const tight = mayMiss(s, leg, r, ctx.now);
       const next = tight ? nextOf(leg, r) : null;
       const nextClock = next && taipeiClock(next.at);
+      const own = leg?.kind === 'bus' && r.routeId === leg.routeId && r.direction === leg.direction;
+      const untimed = r.time.kind === 'none' || r.time.kind === 'every' || !!r.byHours;
+      const closing = own && untimed && ctx.now !== undefined ? closingWords(leg, index, lang, ctx.now, false) : '';
       const after = laterOf(s, leg, r, next, ctx, lang, !unsure(s.itinerary) && !ctx.missed && !ctx.notServed);
+      if (!after.later && !closing) after.later = lastBusText(r.lastAt, r.maybeLast, lang) || undefined;
       return {
         badge: { label: name, main: r.routeId === leg?.routeId },
         time: r.time,
@@ -389,6 +395,7 @@ export function tripView(
           : {}),
         ...(r.last ? { last: true as const } : {}),
         ...after,
+        ...(closing ? { closing } : {}),
         label:
           spoken(name, r.time, lang) +
           lastSpoken(r.last, lang) +
@@ -399,7 +406,8 @@ export function tripView(
           (next
             ? tr(lang, `，下一班時刻表約 ${nextClock}`, `, the next is timetabled about ${nextClock}`) + lastSpoken(next.last, lang)
             : '') +
-          (after.later ? tr(lang, `，${after.later.replace(' · ', '，')}`, `, ${after.later.replace(' · ', ', ')}`) : ''),
+          (after.later ? tr(lang, `，${after.later.replace(' · ', '，')}`, `, ${after.later.replace(' · ', ', ')}`) : '') +
+          (closing && tr(lang, '，', '. ') + closing),
       };
     });
   const here = s.last;

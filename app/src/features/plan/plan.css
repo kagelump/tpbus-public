@@ -585,6 +585,29 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   font-size: 13px;
 }
+/* What the app leaves out in this city, above the options. */
+#plan-sheet .pl-gap {
+  margin: 0;
+  color: var(--muted, #5b6670);
+  font-size: 13px;
+}
+/* The options are the last ways there tonight, above them. */
+#plan-sheet .pl-lastway {
+  margin: 0;
+  text-wrap: balance;
+  color: #8a5a00;
+  font-size: 15px;
+  font-weight: 700;
+}
+#plan-sheet .pl-lastway:empty {
+  display: none;
+}
+/* A last bus that may have gone already: under its option's rides, and under its step. */
+:is(#plan-sheet, #trip-sheet) .pl-closing {
+  color: #8a5a00;
+  font-size: 13px;
+  text-align: start;
+}
 :is(#plan-sheet, #trip-sheet) .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
 }

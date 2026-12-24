@@ -80,6 +80,7 @@ export interface PlanDeps {
   readonly snapshotCamera: () => CameraSnapshot;
   readonly searchIndex: () => SearchIndex;
   readonly placeOf: (placeId: string) => Place | undefined;
+  readonly noPlacesHere: () => boolean;
   readonly places: Pick<PlaceSource, 'state' | 'ensure' | 'search' | 'refine' | 'retry' | 'district'>;
   readonly storage: ConstructorParameters<typeof PlanPicker>[1]['storage'];
   readonly analytics: Parameters<typeof wirePlanTelemetry>[1];
@@ -254,6 +255,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       }),
     metro: d.metro,
     here: d.userFix,
+    noPlacesHere: d.noPlacesHere,
     places: {
       get state() {
         return d.places.state;
