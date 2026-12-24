@@ -219,6 +219,14 @@ describe('optionRow', () => {
       ['Arrive 11:28', undefined],
       ['Arrive 11:44', undefined],
     ]);
+    // With no known one, a bus the rider may miss stays second, below what Start takes.
+    const leaving = { ...open, legs: open.legs.map(l => (l.kind === 'bus' ? { ...l, tight: true } : l)) };
+    const none = presentPlan(
+      { itineraries: [open, { ...open, transfers: 1, arriveAt: open.arriveAt + 20 * 60_000 }], leaving },
+      INDEX,
+      'en',
+    );
+    expect(none.options.map(o => o.itinerary === leaving)).toEqual([false, true, false]);
     expect(shown([open, later(62)])[0]).toEqual(['Arrive 11:26', true]);
     expect(shown([open, later(64), later(20)])[0]).toEqual(['Arrive 10:44', true]); // not sooner than all of them
   });

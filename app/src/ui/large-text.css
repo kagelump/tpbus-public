@@ -61,7 +61,7 @@ html[data-text] #mapcard:has(.ms-rows) {
   display: flex;
   flex-direction: column;
   max-height: max(
-    180px,
+    112px,
     calc(
       100vh - var(--safe-top) - 36px - 20px * var(--text-scale) - 20px - var(--sheet-h, 0px) - var(--jb, 0px) - env(safe-area-inset-bottom)
     )

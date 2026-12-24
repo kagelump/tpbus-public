@@ -443,7 +443,7 @@ export function presentPlan(
   // The options whose times are known, then those with an unknown wait, but for one that is sooner than every known one even at its longest
   // wait: that one leads. In each, sooner first; within SIMILAR_S, the one with fewer guessed waits first.
   const soonestKnown = Math.min(...all.filter(it => !unsure(it)).map(time));
-  const surely = (it: Itinerary) => !byThen && unsure(it) && latest(it) < soonestKnown - SIMILAR_S * 1000;
+  const surely = (it: Itinerary) => !byThen && soonestKnown < Infinity && unsure(it) && latest(it) < soonestKnown - SIMILAR_S * 1000;
   const rank = (it: Itinerary) => (!unsure(it) ? 1 : surely(it) ? 0 : 2);
   kept.sort((a, b) =>
     rank(a) !== rank(b)
