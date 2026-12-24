@@ -344,6 +344,39 @@ describe('trip stages', () => {
     expect(s.stage).toBe('wait');
   });
 
+  it('does not take a walker whose positions jump about for a rider, a position a second', () => {
+    // Repeatable noise, about as far off as the accuracy says.
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const jump = (m: number) => m * 0.66 * Math.sqrt(-2 * Math.log(random())) * Math.cos(2 * Math.PI * random());
+    for (const accuracy of [5, 10, 15])
+      for (let walk = 0; walk < 10; walk++) {
+        let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+        for (let i = 1; i <= 240; i++) {
+          const f = { ...at(i * 1.3 + jump(accuracy), jump(accuracy)), at: T0 + i * 1000, accuracy };
+          s = tripFix(s, f, NET);
+          if (i % 20 === 0) s = tripReplan(s, s.itinerary); // as each reading of the stop's times does
+        }
+        expect(s.stage, `accuracy ${accuracy}, walk ${walk}`).toBe('wait');
+      }
+  });
+
+  it('still sees a bus leave as soon as it is away from the stop, at any rate of positions', () => {
+    for (const every of [1, 3, 10, 20])
+      for (const accuracy of [5, 20]) {
+        let s = tripFix(tripTo(2150, -5), fix(-5, T0), NET);
+        let t = 0;
+        while (s.stage === 'wait' && t < 120) {
+          t += every;
+          s = tripFix(s, fix(t * 7, T0 + t * 1000, accuracy), NET);
+          if (t % 20 === 0) s = tripReplan(s, s.itinerary);
+        }
+        expect(s.stage).toBe('ride');
+        // 150 m at 7 m/s, and the next position after that.
+        expect(t, `every ${every} s, accuracy ${accuracy}`).toBeLessThanOrEqual(150 / 7 + every + 1);
+      }
+  });
+
   it('ignores inaccurate and out-of-order fixes', () => {
     let s = tripTo(2150);
     s = tripFix(s, fix(0, T0 + 60_000, TRIP.maxAccuracyM + 1), NET);

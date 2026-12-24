@@ -3,8 +3,9 @@
 // so the rider takes whichever comes first and the app follows (core/trip/boarding). Pure.
 //
 // Honesty (AGENTS.md): a time is a live number only when the city feed's row is fresh and confirmed; a bus at the stop reads 進站;
-// without a live row the time is the next listed departure (with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes none has no time at
-// all, and late at night, with no live row either, no row (timing.ts).
+// without a live row the time is the next listed departure (from the city's list, or the published timetable of a coach or another city's
+// bus, with its clock mark) or the published frequency (每 N 分, never "~"), both muted; a route that publishes neither reads 無資料, and late
+// at night, with no live row either, has no row (timing.ts).
 import { FRESHNESS } from '../freshness';
 import { PAST_CLOCK_MS } from '../intercity-arrivals';
 import { etaUnconfirmed } from '../status';

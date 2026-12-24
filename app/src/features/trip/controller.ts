@@ -29,7 +29,7 @@ import type { Batch, SourceId } from '../../core/prediction/types';
 import { BoardingDetector } from '../../core/trip/boarding';
 import { busRows, noneServed, ranOut, tripCandidates, type Asked, type BusRow } from '../../core/trip/buses';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
-import { rideLeft, type RideLeft } from '../../core/trip/ride-left';
+import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
 import {
   ARMED_EXPIRE_MS,
   nextBus,
@@ -149,7 +149,14 @@ export class TripController {
   private planned: Itinerary | null = null;
   private walkNow = new WalkNow();
   /** The get-off alert the trip sets for its rides (features/trip/alert), when wired. */
-  alert?: { view(s: TripState, lang: Lang): TripAlertView | null; follow(s: TripState): TripState; stops(s: TripState): number | null };
+  alert?: {
+    view(s: TripState, lang: Lang): TripAlertView | null;
+    follow(s: TripState, was?: TripState | null): TripState;
+    stops(s: TripState): number | null;
+    left(s: TripState): number | null;
+  };
+  /** On board: the bus's pace for the plan's, as the alert last measured it. Kept while the alert has lost its place: no jump back. */
+  private pace = 1;
 
   constructor(private readonly d: TripControllerDeps) {}
 
@@ -349,7 +356,7 @@ export class TripController {
 
   private set(to: TripState): void {
     const prev = this.state;
-    const next = this.alert?.follow(to) ?? to;
+    const next = this.alert?.follow(to, prev) ?? to;
     this.state = next;
     // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
     if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
@@ -377,6 +384,7 @@ export class TripController {
     const key = leg ? `${leg.from.locationId}>${leg.to.locationId}` : '';
     if (key !== this.stopKey) {
       this.stopKey = key;
+      this.pace = 1;
       this.unservedPolls = 0;
       this.arrivals = [];
       this.asked = 'waiting';
@@ -416,8 +424,13 @@ export class TripController {
     const before = s && (s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait') && s.bus === nextBus(s.itinerary, 0);
     // A bus that just left takes its row with it, before the rider's speed says they are on it.
     const noBus = this.noBusAt !== null && now - this.noBusAt >= NO_BUS_MS;
+    const riding = s && (s.stage === 'ride' || s.stage === 'getOff') ? currentBus(s) : null;
+    // The alert's minutes, by the pace it measures, are the trip's: the same as its notification says, and the arrival by them.
+    const alertMs = (riding && this.alert?.left(s!)) ?? null;
+    if (alertMs !== null) this.pace = paceOf(this.d.network(), riding!, s!, now, alertMs) ?? this.pace;
+    const board = { endAt: alertMs !== null ? now + alertMs : null, pace: this.pace };
     // Walking: the walk from here, in "now" and in the timeline alike.
-    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), now, noBus);
+    const shown = s && this.walkNow.of(s, this.d.walks?.(), this.d.network(), now, noBus, board);
     if (shown) this.shownArriveAt = shown.itinerary.arriveAt;
     // Its timeline starts at the rider, not at the plan's start: after a re-plan, or on a walk from where they are.
     const fromYou =
@@ -429,7 +442,7 @@ export class TripController {
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now,
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,
-            left: ride && this.left(ride, shown, now),
+            left: ride && this.left(ride, shown, now, alertMs),
             awaited: this.awaited,
             busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
@@ -442,11 +455,15 @@ export class TripController {
     );
   }
 
-  /** What is left of the ride; the alert's own count while it is sure of it (just unlocked, it knows before the trip has a position). */
-  private left(ride: RideLeg, s: TripState, now: number): RideLeft | null {
-    const left = rideLeft(this.d.network(), ride, s, now);
+  /**
+   * What is left of the ride; the alert's own count and minutes while it is sure of them (just unlocked, it knows before the trip has a
+   * position). The minutes stay "about": an estimate, as the notification says too.
+   */
+  private left(ride: RideLeg, s: TripState, now: number, alertMs: number | null): RideLeft | null {
+    const left = rideLeft(this.d.network(), ride, s, now, this.pace);
     const stops = this.alert?.stops(s) ?? null;
-    return left && stops !== null ? { ...left, stops, stopsAbout: false, minutesAbout: true } : left; // the minutes are the plan's
+    if (!left || stops === null) return left;
+    return { ...left, stops, stopsAbout: false, minutesAbout: true, ...(alertMs !== null ? { minutes: minutesOf(alertMs) } : {}) };
   }
 
   /** Poll again after `ms`; not while hidden (`wake` does). */
