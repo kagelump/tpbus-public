@@ -8,7 +8,7 @@ import { tierMark } from '../../ui/icons';
 import { rideSpoken, type RideWhen } from '../plan/model';
 import { ICON } from '../plan/ride-view';
 import { openOthers, planStepsHtml, type PlanSheetUi } from '../plan/view';
-import { tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
+import { ageText, tripMessage, type Badge, type RowView, type StripDot, type TrainView, type TripNow, type TripView } from './model';
 
 /** The planned route's badge wears its line's colour on the map (the first palette slot, as the plan draws it). */
 const badge = (b: Badge, big = false) =>
@@ -35,19 +35,25 @@ const LIVE_MARK = '<span class="tp-live" aria-hidden="true"></span>';
 function rowHtml(r: RowView, first: boolean, lang: Lang): string {
   const t = r.time;
   const live = t.kind === 'live' || t.kind === 'arriving';
+  const unit = () => esc(r.timeText.replace(String('min' in t ? t.min : ''), '').trim());
   const num =
     t.kind === 'live'
-      ? `<b>${t.min}</b><small>${esc(r.timeText.replace(String(t.min), '').trim())}</small>`
-      : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
-  return `<li class="tp-row${first ? ' is-first' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
+      ? `<b>${t.min}</b><small>${unit()}</small>`
+      : t.kind === 'old'
+        ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
+        : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' ? tierMark('scheduled') : ''}</b>`;
+  return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first)}<span class="tp-time${
     live ? '' : ' is-muted'
-  }${t.kind === 'every' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
+  }${t.kind === 'every' || t.kind === 'updating' ? ' is-every' : ''}" aria-hidden="true">${live ? LIVE_MARK : ''}${t.kind === 'none' ? '' : num}</span>${
     r.tight ? `<span class="tp-tight" aria-hidden="true">${ICON.run}${esc(tr(lang, '可能趕不上', 'might miss it'))}</span>` : ''
   }</li>`;
 }
 
 const rowsHtml = (rows: readonly RowView[], lang: Lang) =>
   rows.length ? `<ol class="tp-rows">${rows.map((r, i) => rowHtml(r, i === 0, lang)).join('')}</ol>` : '';
+
+const sideHtml = (s: string | undefined) => (s ? `<span class="tp-side">${esc(s)}</span>` : '');
+const noteHtml = (s: string | undefined) => (s ? `<p class="tp-note">${esc(s)}</p>` : '');
 
 const PIN = '<span class="tp-pin" aria-hidden="true"></span>';
 const WALKER = '<span class="tp-walk" aria-hidden="true">🚶</span>';
@@ -74,7 +80,9 @@ function nowHtml(n: TripNow, lang: Lang): string {
       const sub = n.countdown ?? n.distance;
       const status = n.action
         ? `<button type="button" class="tp-status is-action" data-act="${n.action}">${esc(n.status)}&nbsp;<span class="tp-chev" aria-hidden="true">›</span></button>`
-        : `<p class="tp-status">${esc(n.status)}${sub ? `<span class="tp-count-down">${esc(sub)}</span>` : ''}</p>`;
+        : `<p class="tp-status">${esc(n.status)}${sub ? `<span class="tp-count-down">${esc(sub)}</span>` : ''}${
+            n.note ? `<span class="tp-note">${esc(n.note)}</span>` : ''
+          }</p>`;
       // The first stop's own line only where the status does not name it already (or for its station exit).
       const stop = n.reason !== 'origin' || n.exit ? `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>` : '';
       return `<div class="tp-armed">${status}<button type="button" class="tp-now" data-act="now">${ICON.play}<span>${esc(
@@ -84,12 +92,12 @@ function nowHtml(n: TripNow, lang: Lang): string {
     case 'walk':
       return `<div class="tp-head">${WALKER}<div><b class="tp-big">${esc(n.distance)}</b><span class="tp-mins">${esc(
         n.minutes,
-      )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span></div></div>${
+      )}</span><span class="tp-place">${esc(n.place)}${exitRing(n.exit)}</span>${sideHtml(n.side)}</div></div>${noteHtml(n.note)}${
         n.train ? trainHtml(n.train, 'small', lang) : rowsHtml(n.rows, lang)
       }`;
     case 'wait':
       // In the station: the direction is the big thing (what the rider checks on the platform); no number is large.
-      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}</p>${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}`;
+      return `<p class="tp-stop">${PIN}${esc(n.place)}${exitRing(n.exit)}${sideHtml(n.side)}</p>${noteHtml(n.note)}${n.train ? trainHtml(n.train, 'big', lang) : rowsHtml(n.rows, lang)}`;
     case 'ride':
     case 'getOff': {
       // What follows. A next train shows its direction (underground there is no fix to move the sheet to its platform, so this hint is
@@ -110,13 +118,13 @@ function nowHtml(n: TripNow, lang: Lang): string {
               ? `<span class="tp-next" aria-label="${esc(tr(lang, '接著步行', 'Then walk'))}">→ ${WALKER}</span>`
               : '';
       const top = `<div class="tp-ridehead">${n.train ? trainHtml(n.train, 'small', lang, false) : n.badge ? badge(n.badge) : ''}${next}</div>`;
-      // A train: the plan's count and ride time on one baseline, static (no fix underground to move them by).
+      // The stops and minutes left, on one baseline.
       const main = n.title
         ? `<b class="tp-title">${esc(n.title)}</b>`
         : n.stops
-          ? n.minutes
-            ? `<p class="tp-count"><b class="tp-big">${esc(n.stops)}</b><span class="tp-every">${esc(n.minutes)}</span></p>`
-            : `<b class="tp-big">${esc(n.stops)}</b>`
+          ? `<p class="tp-count"><span class="sr-only">${esc(n.spoken)}</span><b class="tp-big" aria-hidden="true">${esc(
+              n.stops,
+            )}</b><span class="tp-every" aria-hidden="true">${esc(n.minutes)}</span></p>`
           : '';
       return `${top}${main}<p class="tp-getoff"><span class="tp-bell" aria-hidden="true">🔔</span>${esc(n.getOff)}${exitRing(n.exit)}</p>${stripHtml(
         n.strip,
@@ -160,10 +168,19 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
   )}</h2>${planStepsHtml(steps, lang, ui, true)}</section>`;
 }
 
+/** On board, what a screen reader is told as it changes: the stops left or "get off", where, and a warning; null in the other stages. */
+export function rideNews(v: TripView): string | null {
+  const n = v.now;
+  if (n.kind !== 'ride' && n.kind !== 'getOff') return null;
+  return [n.title ?? n.stops?.replace('~', ''), n.getOff, v.late].filter(Boolean).join(' · ');
+}
+
 /** The sheet's "now", and the trip's steps below it before the first ride. */
 export function tripSheetHtml(v: TripView, lang: Lang, ui?: PlanSheetUi): string {
   // Only "now" is announced: the timeline below it is reading matter.
-  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box" role="status" aria-live="polite">${nowHtml(v.now, lang)}${
+  // On board its minutes move all the time: TripSheetView says what counts there.
+  const live = rideNews(v) === null ? ' role="status" aria-live="polite"' : '';
+  return `<div class="tp-panel is-${v.now.kind}"><div class="tp-now-box"${live}>${nowHtml(v.now, lang)}${
     v.late ? `<div class="tp-late"><span>${ICON.run}${esc(v.late)}</span>${againHtml(lang)}</div>` : ''
   }</div>${stepsHtml(v, lang, ui)}</div>`;
 }
@@ -240,6 +257,8 @@ export class TripSheetView {
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
+    const news = rideNews(v) ?? '';
+    if (news !== this.status.textContent) this.status.textContent = news;
   }
   /** The pill alone, over another screen (null: the trip is over). `focus`: a keyboard or a screen reader was in the trip. */
   away(v: TripView | null, lang: Lang, focus = false): void {

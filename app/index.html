@@ -15,6 +15,28 @@
       <img id="loadpin" src="/loading-pin.png" width="241" height="360" alt="" aria-hidden="true" />
       <div id="loadtext"><b id="loadtitle">搭巴啦！</b><br /><span id="loadmsg">載入地圖與站牌資料…</span></div>
     </div>
+    <script>
+      // The loading screen in the rider's language before the app's code is in: the same choice as core/i18n `resolveLang` (the saved
+      // language, else the first one the phone lists that the app has, else Chinese). Kept equal by tests/loading-lang.test.ts.
+      (function () {
+        var tags = [navigator.language].concat(navigator.languages || []);
+        try {
+          tags.unshift(localStorage.getItem('tpbus.locale.v1'));
+        } catch (e) {}
+        var tag = tags
+          .map(function (t) {
+            return String(t).trim().toLowerCase().replace(/_/g, '-');
+          })
+          .find(function (t) {
+            return /^(en|zh)(-|$)/.test(t);
+          });
+        if (!tag || tag.slice(0, 2) !== 'en') return;
+        document.documentElement.lang = 'en';
+        document.title = 'Dabala!';
+        document.getElementById('loadtitle').textContent = 'Dabala!';
+        document.getElementById('loadmsg').textContent = 'Loading map and stop data…';
+      })();
+    </script>
     <div id="top">
       <div id="searchbox">
         <button id="q-back" type="button" aria-label="離開搜尋" title="離開搜尋">

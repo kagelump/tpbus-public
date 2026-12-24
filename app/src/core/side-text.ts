@@ -28,7 +28,7 @@ export function sideText(index: Partial<StaticIndex>, ride: SideRide, lang: Lang
   const next = at < 0 ? undefined : seq.find((v, i) => i > at && !isPassBy(v));
   if (!next) return '';
   const en = lang === 'en' ? englishName(next.nameEn ?? (next.locationId ? index.locations?.[next.locationId]?.nameEn : undefined)) : null;
-  const name = short(en || next.name);
+  const name = short(en || next.name) || next.name;
   const way = COMPASS[index.locations?.[ride.from.locationId]?.bearing ?? ''];
   return way ? tr(lang, `往${way[0]} · 下一站 ${name}`, `${way[1]} · next stop ${name}`) : tr(lang, `下一站 ${name}`, `Next stop ${name}`);
 }
