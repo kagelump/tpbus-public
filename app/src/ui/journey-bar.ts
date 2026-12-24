@@ -64,7 +64,7 @@ export function journeyLineSvg(line: JourneyLine, route: string): string {
   if (busX !== undefined) {
     const bx = Math.min(Math.max(busX, x0 + busW / 2 - 6), x1 - busW / 2);
     parts.push(
-      `<g class="jl-bus"><rect x="${bx - busW / 2}" y="${y - 10}" width="${busW}" height="20" rx="6"/><text x="${bx}" y="${y + 4.5}" text-anchor="middle"${px < 12 ? ` style="font-size:${px.toFixed(1)}px"` : ''}>${esc(name)}</text></g>`,
+      `<g class="jl-bus"><rect x="${bx - busW / 2}" y="${y - 10}" width="${busW}" height="20" rx="6"/><text x="${bx}" y="${y + 4.5}" text-anchor="middle"${px < 12 ? ` style="--bus-px:${px.toFixed(1)}px"` : ''}>${esc(name)}</text></g>`,
     );
   }
   return `<svg class="jl" viewBox="0 0 ${W} 32" preserveAspectRatio="none" aria-hidden="true">${parts.join('')}</svg>`;

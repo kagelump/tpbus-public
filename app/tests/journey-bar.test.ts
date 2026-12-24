@@ -101,7 +101,7 @@ describe('journeyLineSvg', () => {
   it('fits a long route name in the bus badge: wider for Chinese, then smaller letters', () => {
     const badge = (route: string) => {
       const svg = journeyLineSvg({ passed: true, ahead: 2, hidden: 0, bus: 0.5 }, route);
-      const size = Number(/font-size:([\d.]+)px/.exec(svg)?.[1] ?? 12);
+      const size = Number(/--bus-px:([\d.]+)px/.exec(svg)?.[1] ?? 12);
       const name = />([^<]*)<\/text>/.exec(svg)![1]!;
       const text = [...name].reduce((w, c) => w + (c > '\u2e7f' ? 1 : /\d/.test(c) ? 0.62 : 0.53) * size, 0);
       return { name, width: Number(/<rect [^>]*width="([\d.]+)"/.exec(svg)![1]), text, size };

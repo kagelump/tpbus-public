@@ -4190,7 +4190,7 @@ body.jb-bottom #home {
 }
 .jl .jl-bus text {
   font:
-    800 12px -apple-system,
+    800 var(--bus-px, 12px) -apple-system,
     'PingFang TC',
     sans-serif;
   fill: #2b2118;
