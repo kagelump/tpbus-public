@@ -209,6 +209,7 @@ export class JourneyRuntime {
         const { plan, route, index, key } = effect;
         let result: RideOperationResult | undefined;
         const owned = this.store.get().owned;
+        const sessionId = this.d.newId();
         try {
           const previous = this.session.status && reminderActive(this.session.status) ? this.session.status : undefined;
           const config = reminderSessionConfig({
@@ -220,7 +221,7 @@ export class JourneyRuntime {
             context: plan.context,
             riderFix: this.d.riderFix(),
             now: this.d.clock.now(),
-            sessionId: this.d.newId(),
+            sessionId,
             language: this.d.language(),
             replaceSessionId: previous?.sessionId,
             alertVia: this.d.alertVia?.(),
@@ -228,7 +229,7 @@ export class JourneyRuntime {
           });
           this.prepared = undefined;
           this.d.telemetry?.replacing(previous?.sessionId);
-          if (effect.own) void this.dispatch({ type: 'own', sessionId: config.sessionId }); // before its first status draws a bar
+          if (effect.own) void this.dispatch({ type: 'own', sessionId }); // before its first status draws a bar
           result = await this.session.start(config); // a refusal is counted there
         } catch {
           result = { reason: 'start-failed' };
@@ -240,13 +241,14 @@ export class JourneyRuntime {
           void this.dispatch({ type: 'operated' });
           return result ?? { reason: 'start-failed' };
         }
-        return this.dispatch({
+        const started = this.dispatch({
           type: 'started',
           key,
           occurrence: plan.occurrence,
           plan,
           ...(result && 'reason' in result ? { reason: result.reason } : {}),
         });
+        return effect.own ? { sessionId } : started;
       }
       case 'reminder.update':
         try {

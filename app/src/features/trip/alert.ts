@@ -70,6 +70,9 @@ interface Held {
   failures: number;
   /** The phone said that this stop can have none. */
   never?: true;
+  /** "Turn on" was tapped: what it said, until there is an answer. */
+  said?: Phase;
+  why?: RideReason;
   /** The alert has seen the rider go at a bus's speed, not a walk along the road (`from`: where it last measured, metres and time). */
   driven?: true;
   from?: { m: number; at: number };
@@ -159,6 +162,7 @@ export class TripAlert {
     const h = this.held;
     if (h?.phase === 'refused' && this.refusal) {
       this.asked = true;
+      h.why = this.refusal;
       this.d.journey()?.openSettings(this.refusal);
     } else if (h?.phase === 'off') {
       const journey = this.d.journey();
@@ -174,6 +178,7 @@ export class TripAlert {
   }
 
   private again(h: Held): void {
+    h.said = h.phase;
     h.phase = 'idle';
     h.failures = 0;
     h.at = -Infinity;
@@ -235,19 +240,18 @@ export class TripAlert {
       h.phase = 'off';
       return this.tell();
     }
-    const [refused] = (await Promise.all(
+    const [answer] = (await Promise.all(
       journey.dispatch({ type: 'tripStart', plan: { ...plan, key: KEY, context: leg.boarding }, route }),
-    )) as [{ reason: RideReason } | undefined];
-    const reason = refused?.reason,
-      { owned } = journey.state.get();
+    )) as [{ reason?: RideReason; sessionId?: string } | undefined];
+    const { reason, sessionId } = answer ?? { reason: 'start-failed' as const };
     if (run !== this.run) {
       // The trip ended, or the rider got off, while it started.
-      if (!reason && owned) this.end(journey, owned);
+      if (sessionId) this.end(journey, sessionId);
       return;
     }
     if (!reason) {
       this.trail = undefined; // replaced
-      Object.assign(h, { sessionId: owned, shown: false, failures: 0, phase: 'on', driven: undefined, from: undefined, never: undefined });
+      Object.assign(h, { sessionId, shown: false, failures: 0, phase: 'on', driven: undefined, from: undefined, never: undefined });
       return this.follows();
     }
     if (REFUSALS.includes(reason)) {
@@ -295,8 +299,9 @@ export class TripAlert {
     }
     this.follows();
     // A lost alert's card gives its place to the rider's next one.
-    const { owned, busy } = journey.state.get();
-    if (owned && r && r.sessionId !== owned && !busy && ![this.held?.sessionId, this.trail?.id].includes(owned) && !this.ending.has(owned))
+    const { owned } = journey.state.get(),
+      gone = this.held?.phase === 'lost' || this.held?.phase === 'refused';
+    if (gone && !this.held?.sessionId && owned && r && r.sessionId !== owned && !this.ending.has(owned))
       void journey.dispatch({ type: 'own' });
     // A start that waited for another operation.
     if (this.held?.phase === 'idle' && !journey.state.get().busy && !journey.state.get().starting) this.sync();
@@ -442,11 +447,12 @@ export class TripAlert {
     const none = { on: false, text: tr(lang, '這班車無法通知，請留意站名', 'No alert on this bus. Watch the stop names.') };
     const h = this.held;
     if (!h || h.ride !== rideOf(leg)) return null;
-    switch (h.phase) {
+    const waiting = h.phase === 'idle' || h.phase === 'starting';
+    switch (waiting && !h.sessionId && !h.failures && h.said ? h.said : h.phase) {
       case 'done':
         return { on: true, text: '' };
       case 'refused':
-        return { on: false, text: refusalText(this.refusal, lang), action: true };
+        return { on: false, text: refusalText(this.refusal ?? h.why, lang), action: true };
       case 'off':
         return { on: false, text: tr(lang, '已關閉下車提醒', 'Alert turned off'), action: true };
       case 'lost':

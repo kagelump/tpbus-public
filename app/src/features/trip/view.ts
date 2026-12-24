@@ -193,7 +193,7 @@ function stepsHtml(v: TripView, lang: Lang, ui: PlanSheetUi | undefined): string
 export function rideNews(v: TripView): string | null {
   const n = v.now;
   if (n.kind !== 'ride' && n.kind !== 'getOff') return null;
-  return [n.title ?? n.stops?.replace('~', ''), n.getOff, v.late].filter(Boolean).join(' · ');
+  return [n.title ?? n.stops?.replace('~', 'about '), n.getOff, v.late].filter(Boolean).join(' · ');
 }
 
 /** The sheet's "now", and the trip's steps below it before the first ride. */
@@ -278,7 +278,10 @@ export class TripSheetView {
       this.sheet.innerHTML = this.sheetHtml = sheet;
       if (again) this.sheet.querySelector<HTMLElement>('[data-act="again"]')?.focus({ preventScroll: true });
       // "Turn on" worked: its line says so.
-      if (alert) this.sheet.querySelector<HTMLElement>('[data-act="alert"], .tp-alert')?.focus({ preventScroll: true });
+      if (alert)
+        (this.sheet.querySelector<HTMLElement>('[data-act="alert"]') ?? this.sheet.querySelector<HTMLElement>('.tp-alert'))?.focus({
+          preventScroll: true,
+        });
     }
     if (pill !== this.pillHtml) this.pill.innerHTML = this.pillHtml = pill;
     // On board, a new word on the alert is said once, not again at every stop.

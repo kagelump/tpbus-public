@@ -137,7 +137,7 @@ export type JourneyEvent =
   /** The preflight answered (`plan`) or threw. */
   | { type: 'planned'; key: string; occurrence: number; plan: StopPlan }
   | { type: 'planFailed'; key: string; occurrence: number }
-  /** A trip sets the alert for its ride, whatever route view is open; a refusal is its promise's answer (`{ reason }`), no stop's problem. */
+  /** A trip sets the alert for its ride, whatever route view is open; a refusal is its promise's answer (`{ reason }`, else `{ sessionId }`), no stop's problem. */
   | { type: 'tripStart'; plan: StopPlan; route: RideRouteSnapshot }
   | { type: 'own'; sessionId?: string }
   /** The rider confirmed the draft under the stop. */

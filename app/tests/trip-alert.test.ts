@@ -571,4 +571,45 @@ describe('a trip’s get-off alert', () => {
     expect(t.sim.starts).toHaveLength(1);
     expect(t.state()).toMatchObject({ sessionId: 's1', destinationOccurrence: 3 });
   });
+
+  it('knows its new session when it replaces one, before the page has read it', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    const { getRouteSnapshot } = t.sim;
+    let read = () => {};
+    let calls = 0;
+    t.sim.getRouteSnapshot = async o => {
+      const call = ++calls;
+      if (call === 2) t.sim['publish']();
+      if (call >= 3) await new Promise<void>(r => (read = r));
+      return getRouteSnapshot(o);
+    };
+    t.c.trip!.itinerary.legs[0] = { ...(t.c.trip!.itinerary.legs[0] as RideLeg), routeId: 'tpe:B' };
+    await t.move(GAP, MOVE_MS / 1000);
+    for (let i = 0; i < 5; i++) await flushMicrotasks();
+    expect(t.sim.starts.at(-1)).toMatchObject({ sessionId: 's2', replaceSessionId: 's1' });
+    expect(t.state()!.sessionId).toBe('s1'); // the page still shows the one before
+    expect(t.journey.state.get().owned).toBe('s2');
+    t.c.end();
+    for (let i = 0; i < 9; i++) {
+      read();
+      await flushMicrotasks();
+    }
+    expect(t.state()).toMatchObject({ sessionId: 's2', state: 'cancelled' });
+    expect(t.journey.state.get().owned).toBeUndefined();
+  });
+
+  it('keeps its words after "Turn on" until there is an answer', async () => {
+    const t = await setup();
+    await t.move(GAP);
+    await t.start();
+    await t.sim.stop({ sessionId: 's1' });
+    await flushMicrotasks();
+    t.alert.turnOn();
+    t.c.relabel();
+    expect(text(t)?.text).toBe('Alert turned off');
+    await flushMicrotasks();
+    expect(text(t)?.on).toBe(true);
+  });
 });

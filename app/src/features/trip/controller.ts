@@ -417,14 +417,9 @@ export class TripController {
       shown
         ? tripView(shown, this.rows, this.d.index(), lang, {
             now,
-<<<<<<< HEAD
-            side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor.from.locationId, lang) : null,
-            left: ride && this.left(ride, shown, now),
-=======
             side: waitsFor?.kind === 'bus' ? sideText(this.d.index(), waitsFor, lang) : null,
-            left: ride && rideLeft(this.d.network(), ride, shown, now),
+            left: ride && this.left(ride, shown, now),
             awaited: this.awaited,
->>>>>>> origin/main
             busLeft: now - this.leftAt < HOLD.ms,
             missed: this.walkNow.missed,
             notServed: !this.holding && (s!.stage === 'walk' || s!.stage === 'wait') && this.unservedPolls >= UNSERVED_POLLS,
