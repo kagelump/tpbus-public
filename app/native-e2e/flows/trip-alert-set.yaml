@@ -2,6 +2,10 @@
 appId: org.hinoka.tpbus
 name: trip-alert-set
 ---
+# iPhone asks here, the first time the trip needs it.
+- tapOn:
+    text: 'Allow'
+    optional: true
 - extendedWaitUntil:
     visible: '.*We’ll alert you before your stop.*'
     timeout: 45000
