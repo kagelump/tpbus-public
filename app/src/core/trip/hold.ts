@@ -22,6 +22,8 @@ export const HOLD = {
   graceMs: 90_000,
   /** A live time this short may still be the same bus, held up on its last metres: shown as it is. */
   sameMin: 4,
+  /** Not read for this long (the phone slept): another bus may have come and gone. */
+  unseenMs: 60_000,
 } as const;
 
 export interface Hold {
@@ -86,8 +88,9 @@ export function holdFix(h: Hold, leg: RideLeg, net: TransitNetwork, f: TripFix, 
   if (!away) return { ...h, away: { fix: f, m } };
   const since = f.at - away.fix.at;
   if (since >= HOLD.confirmMs && m >= away.m + HOLD.confirmM) {
-    const quick = (a: TripFix) => f.at > a.at && distM(a.lat, a.lon, f.lat, f.lon) / ((f.at - a.at) / 1000) > TRIP.walkMps;
-    if ((seen && quick(seen)) || quick(away.fix)) return 'aboard';
+    // Since the stop, or since the first fix away less what the two may be off by: a walker's fixes jump too.
+    const quick = (a: TripFix, off = 0) => f.at > a.at && (distM(a.lat, a.lon, f.lat, f.lon) - off) / ((f.at - a.at) / 1000) > TRIP.walkMps;
+    if ((seen && quick(seen)) || quick(away.fix, (away.fix.accuracy ?? 0) + (f.accuracy ?? 0))) return 'aboard';
   }
   return late && since >= HOLD.graceMs ? 'over' : h;
 }

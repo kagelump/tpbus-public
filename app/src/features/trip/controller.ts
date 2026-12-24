@@ -219,6 +219,8 @@ export class TripController {
     if (!this.state) return;
     this.wokeAt = this.d.now();
     this.asked = 'waiting';
+    // Which of several buses the rider got on meanwhile, nobody saw.
+    if (this.hold && this.detector?.candidates.length !== 1 && this.wokeAt - this.hold.at > HOLD.unseenMs) this.hold.alone = false;
     this.refreshRows();
     this.publish();
     void this.poll(this.run);

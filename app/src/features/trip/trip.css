@@ -273,7 +273,6 @@ html[data-text='xl'] #trip-pill:not(.is-away) .tp-eta {
   align-self: center;
   fill: currentColor;
 }
-/* An old time: its age goes below it before the route is cut. */
 /* An aged time is long: next to a long route name it takes its own line. */
 #trip-sheet .tp-row.is-old {
   flex-wrap: wrap;
