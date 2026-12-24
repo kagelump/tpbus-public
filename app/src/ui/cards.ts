@@ -9,7 +9,7 @@ import type { PresentRow, Presentation } from '../core/present';
 import type { Arrival } from '../core/types';
 import { type Lang, tr, nameFor, routeNameText, DEFAULT_LANG } from '../core/i18n';
 import { type ShortName, shortRouteName, fitsThreeColumns, plainLabel } from '../core/short-name';
-import { tierSuffix, type EtaLabel } from '../core/status';
+import { overdueSpoken, tierSuffix, type EtaLabel } from '../core/status';
 import { isScheduledId } from '../core/intercity';
 import { tierMark } from './icons';
 import { lastSpoken, lastTag } from './last-tag';
@@ -146,7 +146,7 @@ const departedCard = (row: PresentRow, lang: Lang, alert = false) => {
 /** A route without a usable ETA, shown with its own source status as the "time". */
 const statusCard = ({ arrival: a, label: e, visit }: PresentRow, lang: Lang, alert = false) => {
   const n = nameHtml(a, lang); // status text is wide, so status cards never request the three-column grid
-  const c = cardParts(a, lang, e.text, visit, alert);
+  const c = cardParts(a, lang, e.text + overdueSpoken(e.overdue, lang), visit, alert);
   return `<button type="button" class="bus status"${c.attrs}>${c.name}<span class="who" aria-hidden="true">${n.html}${destLine(a, lang, visit)}</span><span class="time" aria-hidden="true">${esc(e.text)}</span></button>`;
 };
 
