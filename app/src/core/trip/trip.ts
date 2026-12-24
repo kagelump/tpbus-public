@@ -180,7 +180,7 @@ export const TRIP = {
   /** ...steadily for this long, at this pace (m/s): nothing else tells it from a bus in a long queue. */
   strayStrideMs: 60_000,
   strayMps: 0.8,
-  /** Without a known route, the get-off warning comes this close to the stop. */
+  /** Without a known route, the get-off warning comes this close to the stop, once the stop before it is behind. */
   getOffUnknownM: 500,
   rideMovedM: 500,
   /** Another stop of the trip's own route must bring the rider there at least this much sooner. */
@@ -682,12 +682,25 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       }
       if (n.past) return { ...n, stage: 'getOff' };
       const toGo = stopsLeft(n, noStopsIn(net));
-      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM);
+      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM) && !stopBetween(net, b, f);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
       return n;
     }
   }
   return n;
+}
+
+/** Whether the ride still has a stop to make before its last: the rider is not at that one yet, and no nearer the end than it is. */
+function stopBetween(net: TransitNetwork | null, b: RideLeg, f: TripFix): boolean {
+  const p = net ? patternOf(net, b.routeId, b.direction) : null;
+  if (p === null || near(f, b.to, TRIP.getOffM)) return false;
+  // Points a bus only drives past are no stops (-1).
+  const before = net!.patterns[p]!.stops.subarray(b.boarding + 1, b.alighting)
+    .filter(s => s >= 0)
+    .at(-1);
+  if (before === undefined) return false;
+  const stop = { lat: net!.lat[before]!, lon: net!.lon[before]! };
+  return !near(f, stop, TRIP.atStopPassM) && distM(f.lat, f.lon, b.to.lat, b.to.lon) >= distM(stop.lat, stop.lon, b.to.lat, b.to.lon);
 }
 
 /** Standing where the trip goes after this ride: at the next boarding stop, or the place. */
