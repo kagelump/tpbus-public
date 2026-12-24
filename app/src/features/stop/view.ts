@@ -159,6 +159,7 @@ export class StopSheetView {
       $('tabs').querySelector<HTMLElement>('.tab[aria-pressed="true"]'),
       $('peek-switch'),
       $('stoprefresh'),
+      $('stopplan'),
       $('closeplace'),
     );
   }
@@ -398,6 +399,7 @@ export class StopSheetView {
     const age = result ? ageLabel(view.sourceUpdatedAt, now, d.uiLang(), d.deviceClock()) : { text: '', stale: false },
       ageEl = $('refreshage');
     d.setText(ageEl, age.text);
+    ageEl.classList.toggle('is-now', !!result && now - (view.sourceUpdatedAt ?? 0) < 60_000);
     if (age.stale) ageEl.dataset.stale = '';
     else delete ageEl.dataset.stale;
     const feedback = refreshStatusText(stopRefresh, now, clock, d.uiLang()),

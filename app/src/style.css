@@ -321,6 +321,44 @@ body.search-full #q-back {
   margin-top: -22px;
   color: #a7b6ad;
 }
+/* Directions: the trip planner, in the search bar while search is not in use, in a stop's header and at the end of a result's row. */
+#q-plan,
+.hit-go {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+:is(#q-plan, .hit-go, #stopplan, .place-trail) .icon {
+  display: block;
+  width: 24px; /* not em: the system's text size leaves it, as its button */
+  height: 24px;
+}
+#q-plan {
+  margin: -2px -8px -2px -4px;
+}
+body.search-full #q-plan {
+  display: none;
+}
+li.go {
+  display: flex;
+}
+li.go .search-hit {
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+.hit-go {
+  align-self: center;
+  margin-right: 4px;
+}
 body.search-text #q-clear {
   display: flex;
 }
@@ -3031,6 +3069,21 @@ button.bus.soon:focus-visible {
   place-items: center;
   cursor: pointer;
   transform: translateY(-5px);
+}
+#title #stopplan {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--c);
+  flex: none;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transform: translateY(-5px);
+}
+#stopplan:focus-visible {
+  outline: 3px solid var(--c);
+  outline-offset: -3px;
 }
 #savestop[aria-pressed='true'] {
   color: #b47600;

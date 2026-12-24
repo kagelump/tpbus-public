@@ -11,7 +11,7 @@ appId: org.hinoka.tpbus
       - retry:
           maxRetries: 2
           commands:
-            - tapOn: 'Search stops or routes.*'
+            - tapOn: 'Search stops, routes or places.*'
             - extendedWaitUntil:
                 visible: 'Leave search'
                 timeout: 10000

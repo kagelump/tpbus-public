@@ -73,6 +73,15 @@ export function placeEndpoint(r: PlaceRow): PlanPoint {
   };
 }
 
+/** Which row the query names: its name is the query, else the first whose name starts with it; -1 for none. Marks and spaces aside.
+ *  `noStations`: not a train station itself. */
+export function namedPlace(rows: readonly Pick<PlaceRow, 'name' | 'transit'>[], q: string, noStations = false): number {
+  const n = norm(q);
+  const names = rows.slice(0, MAX_PLACE_ROWS).map(r => (noStations && r.transit ? '' : norm(r.name)));
+  const whole = names.indexOf(n);
+  return whole >= 0 ? whole : names.findIndex(x => x.startsWith(n));
+}
+
 /** Where place data stands for the 地點 section. */
 export type PlaceState = 'loading' | 'ready' | 'failed';
 

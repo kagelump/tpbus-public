@@ -7,7 +7,7 @@ appId: org.hinoka.tpbus
     when:
       platform: iOS
     commands:
-      - tapOn: 'Search stops or routes.*'
+      - tapOn: 'Search stops, routes or places.*'
       - tapOn: 'Clear search'
 - runFlow:
     when:

@@ -15,7 +15,11 @@ import {
 import { metroMarks, type MetroMark } from '../../core/metro-style';
 import type { HitTarget, MetroSelection } from '../../renderer-api';
 import { METRO_DIRECT_PT } from '../../renderer-api/interaction';
+import { goButtonHtml } from '../../ui/search';
 import { CARD_REFRESH_MS, STATION_ZOOM, metroAnnounce, metroCardHtml, metroHitHtml, metroSelection } from './station';
+
+/** A station as one end of a trip. */
+export type StationEnd = { name: string; lat: number; lon: number; station: string; anyPlatform?: boolean };
 
 export interface MetroStationsDeps {
   lang(): Lang;
@@ -35,7 +39,7 @@ export interface MetroStationsDeps {
   reveal(center: [number, number], zoom: number): void;
   announce(text: string): void;
   /** Plan a trip to a point (null: the planner is not available, so no button). */
-  planTo: ((p: { name: string; lat: number; lon: number; station: string; anyPlatform?: boolean }) => void) | null;
+  planTo: ((p: StationEnd) => void) | null;
   /** The rider's fix, for the nearest exit. */
   fix(): { lat: number; lon: number } | null;
   /** A station's card opened (search or a tap): where it is, for the home sheet to rank around; null: it closed. */
@@ -51,8 +55,12 @@ export interface MetroStations {
   openFromSearch(i: number): void;
   /** The search section for `q`, or null. */
   section(q: string): { html: string; count: number; at: 'first' | 'near' | 'last' } | null;
+  /** Plan a trip to the `i`th row of the last section. */
+  planFromSearch(i: number): void;
   /** The open card's station (null: none). */
   readonly open: string | null;
+  /** The open card's station as a trip end (null: no card). */
+  end(): StationEnd | null;
   /** Close the card (a stop or route opened, the layer hidden). */
   close(): void;
   /** The card went away on its own (its ✕, an empty-map tap, another card): drop the ring and exits. */
@@ -160,6 +168,15 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     closed();
   };
 
+  const end = (): StationEnd | null =>
+    open && {
+      name: metroFullName(open.name, d.lang()),
+      lat: open.mark.lat,
+      lon: open.mark.lon,
+      station: open.mark.stations[0]!,
+      ...(open.byName ? { anyPlatform: true } : {}),
+    };
+
   return {
     hitsAt: coordinate => {
       const z = d.camera().zoom;
@@ -182,6 +199,10 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       const m = r && marks.find(x => x.stations.includes(r.station));
       if (r && m) show(r.complex, m, true);
     },
+    planFromSearch: i => {
+      const r = rows[i];
+      if (r) d.planTo?.({ name: metroFullName(r.name, d.lang()), lat: r.lat, lon: r.lon, station: r.station, anyPlatform: true });
+    },
     section: q => {
       if (!wantsMetro(q)) return ((rows = []), null);
       const lang = d.lang();
@@ -189,7 +210,8 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
       if (!rows.length) return null;
       const items = rows
         .map(
-          (r, i) => `<li class="m"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button></li>`,
+          (r, i) =>
+            `<li class="m go"><button type="button" class="search-hit metro-hit" data-m="${i}">${metroHitHtml(r, lang)}</button>${goButtonHtml(metroFullName(r.name, lang), `metro:${r.complex}`, lang)}</li>`,
         )
         .join('');
       return { html: items, count: rows.length, at: metroSectionAt(rows) };
@@ -197,18 +219,12 @@ export function createMetroStations(net: MetroNetwork, d: MetroStationsDeps): Me
     get open() {
       return open?.complex ?? null;
     },
+    end,
     close,
     closed,
     click: t => {
-      if (!open || !d.planTo || !t.closest('.ms-plan')) return;
-      const { mark, byName } = open;
-      const to = {
-        name: metroFullName(open.name, d.lang()),
-        lat: mark.lat,
-        lon: mark.lon,
-        station: mark.stations[0]!,
-        ...(byName ? { anyPlatform: true } : {}),
-      };
+      const to = t.closest('.ms-plan') && end();
+      if (!to || !d.planTo) return;
       close();
       d.planTo(to);
     },

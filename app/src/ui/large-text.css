@@ -29,15 +29,11 @@ html[data-text] #route-sheet .rd-back {
 
 /* ---- the search boxes' hints; what a rider types keeps the full size */
 html[data-text] #q:placeholder-shown {
-  font-size: calc(16px * var(--grow-title));
+  font-size: calc(16px / var(--text-scale)); /* it fills its box at normal size */
 }
 html[data-text] #q {
   box-sizing: content-box;
   height: calc(20px * var(--text-scale)); /* the same with the hint in it, or the bar would jump at the first letter */
-}
-/* beside the keypad's button */
-html[data-text] :is(#searchbox:focus-within #q, body.keys-up #q):placeholder-shown {
-  font-size: calc(16px * var(--grow-map));
 }
 /* the planner's hint is longer: it fills its box at normal size */
 html[data-text] #plan-picker .pk-input:placeholder-shown {
@@ -158,6 +154,10 @@ html[data-text='xl'] #direction {
 }
 html[data-text='xl'] #banner {
   font-size: calc(12px * var(--grow-title));
+}
+/* The header's buttons need the room: ↻ says how old the times are, not that they are new. */
+html.text-tight #refreshage.is-now {
+  display: none;
 }
 html[data-text='xl'] #refreshage {
   font-size: calc(10px * var(--grow-title));

@@ -60,14 +60,13 @@
   place-items: center;
   color: #fff;
 }
-#mapcard .ms-plan .ms-ic {
+#mapcard .ms-plan .icon {
   width: 32px;
   height: 32px;
   padding: 6px;
   box-sizing: border-box;
   border-radius: 50%;
   background: var(--ink);
-  fill: currentColor;
 }
 #mapcard .ms-plan:focus-visible {
   outline: 3px solid var(--ink);

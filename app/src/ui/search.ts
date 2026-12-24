@@ -7,6 +7,7 @@ import { resultSourceLabel } from '../core/scope';
 import { esc } from './cards';
 import { walkHtml, walkNote, walkWords } from './walk-label';
 import { buttonNameHtml } from './button-name';
+import { ICON_DIRECTIONS } from './icons';
 
 /** Minutes on foot to a hit (core/walk), or null to show none. */
 export type WalkMinutesFor = (h: SearchHit) => number | null;
@@ -45,15 +46,30 @@ export function searchResultsStatus(
   return tr(lang, `找到 ${hits.length} 個結果`, `${hits.length} result${hits.length === 1 ? '' : 's'} found`) + more;
 }
 
+/** A row's directions button, after the row's own: plans a trip to `name` (features/search/controller reads which row it is in). */
+export const goButtonHtml = (name: string, key: string, lang: Lang) =>
+  `<button type="button" class="hit-go" data-focus-key="go:${esc(key)}">${buttonNameHtml(`${tr(lang, '到這裡的路線，', 'Routes to here, ')}${name}`)}${ICON_DIRECTIONS}</button>`;
+
+/** What the list shows beside the hits. */
+export interface ResultExtras {
+  /** Rows of other kinds (a station's, the place that is the query), each group drawn before the hit at `at`, in the order given. */
+  among?: readonly { html: string; at: number }[];
+  /** The other places' section, under the hits. */
+  places?: string;
+  /** The place data's credit, at the very end, with the hits' own source note. */
+  credit?: string;
+  /** Stop rows have a directions button. */
+  directions?: boolean;
+}
+
 /** `walkMin`: minutes on foot to each hit, from the search session's fix; rows without one show none. */
-/** `stations`: the MRT stations' rows, drawn before the hit at `at`. */
 /** `none`: the query, for the one line and hint shown when nothing matched, or the line under the results while other cities load. */
 export function renderSearchResultsHtml(
   hits: readonly SearchHit[],
   lang: Lang = DEFAULT_LANG,
   walkMin?: WalkMinutesFor,
   none: NoResults = { q: '' },
-  stations?: { html: string; at: number },
+  { among = [], places = '', credit = '', directions = false }: ResultExtras = {},
 ): string {
   if (!hits.length)
     return `<li class="none">${esc(noResultsLine(none, lang))}${none.loading ? '' : `<small>${tr(lang, '試試路線號碼或站名的一部分。', 'Try a route number or part of a stop name.')}</small>`}</li>`;
@@ -62,11 +78,12 @@ export function renderSearchResultsHtml(
     const kind = h.kind === 'route' ? tr(lang, '路線', 'Route') : tr(lang, '站牌', 'Stop');
     const w = walkMin?.(h) ?? null;
     walked ||= w !== null;
-    return `<li${h.kind === 'route' ? ' class="r"' : ''}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}${h.kind === 'place' && h.dropOffOnly ? ' dropoff' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button></li>`;
+    const go = directions && h.kind === 'place' ? goButtonHtml(h.label, h.placeId, lang) : '';
+    return `<li${h.kind === 'route' ? ' class="r"' : go && ' class="go"'}><button type="button" class="search-hit${h.kind === 'route' ? ' r' : ''}${h.kind === 'place' && h.dropOffOnly ? ' dropoff' : ''}" data-i="${i}" data-focus-key="search:${esc(h.kind === 'place' ? h.placeId : h.routeId)}:${i}">${buttonNameHtml(searchHitLabel(h, lang, w))}<em aria-hidden="true">${esc(kind)}</em><span class="search-hit-text" aria-hidden="true">${esc(h.label)}<small>${esc(h.sub)}</small></span>${w === null ? '' : walkHtml(w, lang, 'search-walk')}</button>${go}</li>`;
   });
-  if (stations) rows.splice(stations.at, 0, stations.html);
+  for (const g of [...among].reverse()) rows.splice(g.at, 0, g.html);
   const note = walked ? tr(lang, '。', '. ') + walkNote(lang) : '';
   // Some matched, but a city still loading may hold more (and better) ones.
   const more = none.loading ? `<li class="none">${esc(noResultsLine(none, lang))}</li>` : '';
-  return rows.join('') + more + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>`;
+  return rows.join('') + more + places + `<li class="scope-label">${esc(resultSourceLabel(lang) + note)}</li>` + credit;
 }

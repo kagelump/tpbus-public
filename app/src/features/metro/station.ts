@@ -19,12 +19,10 @@ import type { MetroSelection } from '../../renderer-api';
 import { buttonNameHtml } from '../../ui/button-name';
 import { esc } from '../../ui/cards';
 import { isPaleLine } from '../../core/planner/rail';
-import { ICON_CLOSE } from '../../ui/icons';
+import { ICON_CLOSE, ICON_DIRECTIONS } from '../../ui/icons';
 
 const EVERY =
   '<svg class="ms-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>';
-const DIRECTIONS =
-  '<svg class="ms-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21.71 11.29l-9-9a.996.996 0 0 0-1.41 0l-9 9a.996.996 0 0 0 0 1.41l9 9c.39.39 1.02.39 1.41 0l9-9a.996.996 0 0 0 0-1.41zM14 14.5V12h-4v3H8v-4c0-.55.45-1 1-1h5V7.5l3.5 3.5-3.5 3.5z"/></svg>';
 
 /** The operators' order on the card: Taipei Metro first, the Airport MRT last. */
 const OPERATOR_ORDER = ['TRTC', 'NTMC', 'NTDLRT', 'NTALRT', 'TYMC'];
@@ -75,7 +73,7 @@ export function metroCardHtml(sheet: MetroStationSheet, lang: Lang, canPlan: boo
       `${title}${tr(lang, '，', ', ')}${spokenLines.join(tr(lang, '、', ', '))}`,
     )}<span aria-hidden="true">${esc(sheet.name)}</span></div>${discs}</div><span class="ms-actions">` +
     (canPlan
-      ? `<button class="ms-plan" type="button" aria-label="${esc(tr(lang, '到這裡的路線', 'Routes to here'))}">${DIRECTIONS}</button>`
+      ? `<button class="ms-plan" type="button" aria-label="${esc(tr(lang, '到這裡的路線', 'Routes to here'))}">${ICON_DIRECTIONS}</button>`
       : '') +
     `<button class="mc-close" type="button" aria-label="${esc(tr(lang, '關閉', 'Close'))}">${ICON_CLOSE}</button></span></div>`;
   h += '<ul class="ms-rows">';

@@ -92,7 +92,7 @@ describe('SearchController', () => {
     let at: 'first' | 'near' | 'last' = 'near';
     const section = () => ({ html: '<li class="m"><button class="search-hit" data-m="0">信義安和</button></li>', count: 1, at });
     const { ctl, d } = setup({
-      metro: { section, choose: () => {} },
+      metro: { section, choose: () => {}, plan: () => {} },
       analytics: { track: (e: { properties: { rank: string } }) => void ranks.push(e.properties.rank) } as never,
     });
     const rowAt = (where: typeof at) => {
@@ -110,6 +110,96 @@ describe('SearchController', () => {
     expect(hit.textContent).toContain(ctl.hits[0]!.label);
     d.results.querySelector<HTMLElement>('[data-m="0"]')!.click();
     expect(ranks).toEqual([rowAt('near') < 1 ? '1' : rowAt('near') < 3 ? '2_3' : '4_plus']);
+  });
+
+  describe('names and directions', () => {
+    const place = (name: string) =>
+      ({
+        key: name,
+        kind: 'poi',
+        name,
+        sub: '',
+        lat: 25,
+        lon: 121.5,
+        approx: false,
+        pending: false,
+        inArea: true,
+        distM: null,
+        credit: '© X',
+      }) as PlaceRow;
+    const places = (names: string[], chosen: PlaceRow[] = []): Partial<SearchControllerDeps> => ({
+      places: {
+        wants: () => true,
+        state: () => 'ready',
+        ensure: () => {},
+        rows: () => names.map(place),
+        html: (rows, lead) => placeRowsHtml(rows, 'zh-Hant', lead),
+        refine: () => Promise.resolve(false),
+        retry: () => {},
+        choose: r => chosen.push(r),
+      },
+    });
+    const goRow = '<li class="m go"><button class="search-hit" data-m="0">敦化</button><button class="hit-go">x</button></li>';
+    const metro = (at: 'first' | 'near' | 'last', planned: number[] = []) => ({
+      metro: { section: () => ({ html: goRow, count: 1, at }), choose: () => {}, plan: (i: number) => void planned.push(i) },
+    });
+    const search = (d: SearchControllerDeps, q: string) => {
+      type(d.input, q);
+      vi.advanceTimersByTime(SEARCH_INPUT_DEBOUNCE_MS);
+      return [...d.results.querySelectorAll<HTMLElement>('.search-hit')].map(b =>
+        b.dataset.m ? 'station' : b.dataset.p ? `place ${b.dataset.p}` : b.matches('.r') ? 'route' : 'stop',
+      );
+    };
+    const once = (kinds: string[]) => kinds.filter((k, i) => k !== kinds[i - 1]);
+
+    it('puts the station and the place the query names first, then stops, then routes, then other places; notes last', () => {
+      const chosen: PlaceRow[] = [];
+      const { d } = setup({ ...metro('first'), ...places(['大敦化', '敦化書局'], chosen) });
+      expect(once(search(d, '敦化'))).toEqual(
+        ['station', 'place 0', 'stop', 'route', 'place 1'].filter(k => k !== 'route' || d.results.querySelector('.r')),
+      );
+      const last = [...d.results.children].slice(-2).map(li => li.className);
+      expect(last).toEqual(['scope-label', 'scope-label place-credit']);
+      d.results.querySelector<HTMLElement>('[data-p="0"]')!.click();
+      expect(chosen.map(r => r.name)).toEqual(['敦化書局']); // the row drawn first opens its own place
+    });
+    it('puts the place first when the station only holds the query', () => {
+      const { d } = setup({ ...metro('last'), ...places(['敦化書局']) });
+      expect(once(search(d, '敦化')).slice(0, 2)).toEqual(['place 0', 'stop']);
+    });
+    it('leaves the order alone on the route keypad, and when no place is named', () => {
+      const keys = setup({ ...places(['敦化書局']), options: () => ({ routesFirst: true }) });
+      expect(search(keys.d, '敦化').at(-1)).toBe('place 0');
+      expect(search(setup(places(['大敦化'])).d, '敦化').at(-1)).toBe('place 0');
+    });
+    it('plans to a stop or a station from its arrow, and to nothing while riding; the row still opens it', () => {
+      const planned: SearchHit[] = [];
+      const stations: number[] = [];
+      let riding = false;
+      const { d, calls, ctl } = setup({ ...metro('last', stations), planTo: () => (riding ? null : h => void planned.push(h)) });
+      search(d, '信義敦化');
+      const go = d.results.querySelector<HTMLElement>('li:has([data-i="0"]) .hit-go')!;
+      expect(go.textContent).toBe(`到這裡的路線，${ctl.hits[0]!.label}`);
+      go.click();
+      expect(planned).toEqual([ctl.hits[0]]);
+      expect(calls.chosen).toEqual([]);
+      d.results.querySelector<HTMLElement>('.m .hit-go')!.click();
+      expect(stations).toEqual([0]);
+      d.results.querySelector<HTMLElement>('[data-i="0"]')!.click();
+      expect(calls.chosen).toEqual([ctl.hits[0]]);
+      // The arrow keys go on from the row whose arrow has the focus.
+      go.focus();
+      key(go, 'ArrowDown');
+      expect(document.activeElement).toBe(d.results.querySelectorAll('.search-hit')[1]);
+      riding = true;
+      search(d, '敦化');
+      expect(d.results.querySelector('li:not(.m) .hit-go')).toBeNull();
+    });
+    it('gives a route row no arrow', () => {
+      const { d } = setup({ planTo: () => () => {} });
+      search(d, '307');
+      expect(d.results.querySelector('li.r .hit-go')).toBeNull();
+    });
   });
 
   it('searches the committed text when an input method ends its composition (no input event follows compositionend)', async () => {

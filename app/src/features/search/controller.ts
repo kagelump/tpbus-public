@@ -8,7 +8,8 @@ import { search, startsWithQuery, type SearchHit, type SearchIndex, type SearchO
 import { type Lang, tr } from '../../core/i18n';
 import { renderSearchResultsHtml, searchResultsStatus, type WalkMinutesFor } from '../../ui/search';
 import { focusControl, snapshotFocus, restoreFocus, isImeKey, composingIn, type Composing } from '../../ui/focus';
-import { MAX_PLACE_ROWS, placeNote, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
+import type { PlaceListHtml } from './place-list';
+import { MAX_PLACE_ROWS, namedPlace, placeNote, placeSectionHtml, type PlaceRow, type PlaceState } from './places';
 
 /** Place search inside the search box (features/search/places): which queries it answers, its rows, and choosing one. */
 export interface SearchPlacesDeps {
@@ -18,8 +19,8 @@ export interface SearchPlacesDeps {
   /** Start loading the place data (the first place search). */
   ensure(): void;
   rows(q: string): PlaceRow[];
-  /** The rows, drawn. */
-  html(rows: readonly PlaceRow[]): string;
+  /** The rows, drawn; `lead`: the first is the one the query names, drawn apart. */
+  html(rows: readonly PlaceRow[], lead: boolean): PlaceListHtml;
   /** Load house numbers the query is waiting for; true when any loaded or failed. */
   refine(q: string): Promise<boolean>;
   /** Load again what failed to. */
@@ -35,6 +36,8 @@ export interface SearchMetroDeps {
   section(q: string): { html: string; count: number; at: MetroSectionAt } | null;
   /** The `i`th row of the last section was chosen. */
   choose(i: number): void;
+  /** Its directions button. */
+  plan(i: number): void;
 }
 
 export type MetroSectionAt = 'first' | 'near' | 'last';
@@ -74,6 +77,8 @@ export interface SearchControllerDeps {
   /** Hits for a non-empty query were shown: record Search as a destination (or update the current one). */
   enterNavigation(): void;
   choose(hit: SearchHit): void;
+  /** A stop row's directions button: plan a trip to it. Null, or no answer: rows have none (while riding). */
+  planTo?(): ((hit: SearchHit & { kind: 'place' }) => void) | null;
   /** Escape in the input (focusInput false) or the list (true). The caller decides between ride search, dismissing and Back. */
   escape(focusInput: boolean): void;
   /** The results list scrolled. */
@@ -109,8 +114,6 @@ export class SearchController {
   placeRows: PlaceRow[] = [];
   /** Station rows the list shows now. */
   private metroCount = 0;
-  /** How many bus results are drawn above the station section. */
-  private metroAt = 0;
   private tm: ReturnType<typeof setTimeout> | undefined;
   private attempt: Attempt | undefined;
   private composing: Composing = 0;
@@ -179,7 +182,8 @@ export class SearchController {
     });
     results.addEventListener('keydown', e => {
       const buttons = [...results.querySelectorAll<HTMLButtonElement>('.search-hit')];
-      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      // From a row's directions button too: its row's place in the list.
+      const i = buttons.findIndex(b => b.closest('li')!.contains(document.activeElement));
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
         if (!buttons.length) return;
@@ -213,23 +217,31 @@ export class SearchController {
         d.places?.retry();
         return this.render();
       }
-      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.search-hit');
+      const hit = (e.target as HTMLElement).closest('.search-hit, .hit-go');
+      const btn = hit?.closest('li')?.querySelector<HTMLButtonElement>('.search-hit');
       if (!btn) return;
+      const go = hit!.matches('.hit-go');
+      // Ranks count rows as drawn.
+      const rank = rankBucket([...results.querySelectorAll('.search-hit')].indexOf(btn));
       if (btn.dataset.m !== undefined) {
-        this.endAttempt('chose', 'metro', rankBucket(this.metroAt + +btn.dataset.m));
-        d.metro?.choose(+btn.dataset.m);
+        this.endAttempt('chose', 'metro', rank);
+        d.metro?.[go ? 'plan' : 'choose'](+btn.dataset.m);
         return;
       }
       if (btn.dataset.p !== undefined) {
         const r = this.placeRows[+btn.dataset.p];
         if (r && !r.pending) {
-          this.endAttempt('chose', 'place', rankBucket(this.hits.length + this.metroCount + +btn.dataset.p));
+          this.endAttempt('chose', 'place', rank);
           d.places?.choose(r);
         }
         return;
       }
       const h = btn.dataset.i !== undefined ? this.hits[+btn.dataset.i] : undefined;
-      if (h) this.choose(h);
+      if (!h) return;
+      // The search attempt ends before navigation closes the overlay.
+      this.endAttempt('chose', h.kind === 'route' ? 'route' : 'stop', rank);
+      if (go && h.kind === 'place') d.planTo?.()?.(h);
+      else d.choose(h);
     });
   }
   /** The on-screen route keypad changes the value without an input event. */
@@ -259,17 +271,6 @@ export class SearchController {
         name: 'search_ended',
         properties: { mode: attempt.mode, outcome, chosen, rank, last: attempt.last, saw_empty: attempt.sawEmpty ? 'yes' : 'no' },
       });
-  }
-  private choose(hit: SearchHit) {
-    // Choosing a visible hit completes the search attempt before navigation closes the overlay.
-    const index = this.hits.indexOf(hit);
-    // Ranks count rows as drawn: the station section may be above this one.
-    this.endAttempt(
-      'chose',
-      hit.kind === 'route' ? 'route' : 'stop',
-      index < 0 ? 'none' : rankBucket(index + (index < this.metroAt ? 0 : this.metroCount)),
-    );
-    this.d.choose(hit);
   }
   get isOpen() {
     return !this.d.results.hidden;
@@ -348,7 +349,8 @@ export class SearchController {
       return;
     }
     const snap = snapshotFocus(results);
-    this.hits = search(this.d.index(), q, 20, lang, this.d.options?.());
+    const options = this.d.options?.();
+    this.hits = search(this.d.index(), q, 20, lang, options);
     this.setOpen(true);
     // Places: their own section after the bus results, loaded on the first place search; bus results never wait for them.
     const places = this.d.places?.wants(q) ? this.d.places : undefined;
@@ -365,27 +367,43 @@ export class SearchController {
         });
       }
     }
-    const placeHtml = places && placeState ? placeSectionHtml(placeState, places.html(this.placeRows), lang) : '';
     // MRT stations: their own section, among or after the buses (`at`).
     const metro = this.d.metro?.section(q) ?? null;
-    const none = { q, loading: !!this.d.regionsLoading?.() };
     this.metroCount = metro?.count ?? 0;
+    // Typed as a name (not on the route keypad), and a station or a place has it: those first, then stops, then routes.
+    // (The place data's own entry for a station is not said twice: its MRT row is there.)
+    const byStation = metro?.at === 'first';
+    const named = !options?.routesFirst && places ? namedPlace(this.placeRows, q, byStation) : -1;
+    const lead = named >= 0;
+    if (lead) this.placeRows.unshift(...this.placeRows.splice(named, 1));
+    const byName = lead || (!options?.routesFirst && !!places && byStation);
+    const stops = this.hits.filter(h => h.kind === 'place');
+    if (byName) this.hits = [...stops, ...this.hits.filter(h => h.kind === 'route')];
+    const list = places?.html(this.placeRows, lead);
+    const placeHtml = placeState ? placeSectionHtml(placeState, list!.rest, lang) : '';
+    const none = { q, loading: !!this.d.regionsLoading?.() };
     /** Why places, or an address's house numbers, are missing from the list. */
     const problem = placeState === 'failed' || this.placeRows.some(r => r.numbers === 'failed') ? placeNote(lang, placeState!) : '';
     /** The places are not in: with no other match, that is what the list says, not "no match". */
     const unread = placeState === 'loading' || (placeState === 'failed' && !none.loading);
-    const near = this.hits.map(startsWithQuery).lastIndexOf(true) + 1;
-    const at = (this.metroAt = metro?.at === 'first' ? 0 : metro?.at === 'near' ? near : this.hits.length);
-    const among = !!metro && at < this.hits.length;
-    // No bus result: show the places and stations alone (or the places' loading or failed line) rather than "no match";
-    // under places or stations, still that other cities are loading.
-    const busHtml =
-      !this.hits.length && (unread || (!none.loading && (this.placeRows.length || this.metroCount)))
-        ? ''
-        : renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none, among ? { html: metro.html, at } : undefined);
-    const metroHtml = metro?.html ?? '';
-    // With no bus result, `busHtml` is one line: under the matches there are, so they do not move when it goes.
-    results.innerHTML = !this.hits.length ? metroHtml + placeHtml + busHtml : among ? busHtml + placeHtml : busHtml + metroHtml + placeHtml;
+    const near = (byName ? stops : this.hits).map(startsWithQuery).lastIndexOf(true) + 1;
+    const metroRows = metro && { html: metro.html, at: metro.at === 'first' ? 0 : metro.at === 'near' ? near : this.hits.length };
+    const leadRow = lead && { html: list!.lead, at: 0 };
+    const among = (byStation ? [metroRows, leadRow] : [leadRow, metroRows]).filter(x => !!x);
+    if (this.hits.length)
+      results.innerHTML = renderSearchResultsHtml(this.hits, lang, this.d.walkMinutes, none, {
+        among,
+        places: placeHtml,
+        credit: list?.credit,
+        directions: !!this.d.planTo?.(),
+      });
+    else {
+      // No bus result: show the places and stations alone (or the places' loading or failed line) rather than "no match"; under places or
+      // stations, still that other cities are loading. That one line goes under the matches there are, so they do not move when it goes.
+      const line =
+        unread || (!none.loading && (this.placeRows.length || this.metroCount)) ? '' : renderSearchResultsHtml([], lang, undefined, none);
+      results.innerHTML = among.map(g => g.html).join('') + placeHtml + line + (list?.credit ?? '');
+    }
     this.d.setMapContext(this.hits.flatMap(h => (h.kind === 'place' ? [h.placeId] : [])));
     setText(
       status,
