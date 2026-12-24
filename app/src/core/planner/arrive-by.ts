@@ -30,7 +30,7 @@ const GRID_MS = 15 * MIN;
 const WINDOW_MS = 30 * MIN;
 /** How far back at least: past the night's gap, or a long one between rare buses. */
 const BACK_MS = 10 * 60 * MIN;
-/** And on to the noon or midnight before that, so that a deadline a few minutes later doesn't end the search just short of the only way. */
+/** And on to the noon or midnight before that, so that a deadline a few minutes later rarely ends the search just short of the only way. */
 const END_MS = 12 * 60 * MIN;
 const TAIPEI_MS = 8 * 60 * MIN;
 /** With only ways whose waits nobody knows, this long before them for a surer one; one that leaves sooner still is not worth showing. */
