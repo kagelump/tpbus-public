@@ -76,7 +76,7 @@ export class MapCard {
   }
   private open(html: string, kind: 'signal' | 'chooser' | 'metro') {
     cancelLeave(this.el);
-    this.waiting = null;
+    this.dropWaiting();
     // Another card replaces a signal's: that light is no longer the open one (its ring and refresh end, as when its card closes).
     if (this.kind === 'signal' && kind !== 'signal') this.onClose?.();
     if (this.kind === 'metro' && kind !== 'metro') this.onMetroClose?.();
@@ -89,6 +89,16 @@ export class MapCard {
   private sigKey = '';
   /** The tap whose card waits for its renderers. */
   private waiting: PickedLight | null = null;
+  /** A tapped light's card is on its way. */
+  get loading() {
+    return this.waiting !== null;
+  }
+  /** The light whose card never opened is let go of, as when its card closes. */
+  private dropWaiting() {
+    if (!this.waiting) return;
+    this.waiting = null;
+    this.onClose?.();
+  }
   showSignal(p: PickedLight, lang: Lang) {
     const c = signalCard;
     this.waiting = c ? null : p;
@@ -96,7 +106,10 @@ export class MapCard {
       // Unless another card opened, this one closed or another light was tapped meanwhile.
       loadSignalCard().then(
         () => this.waiting === p && this.showSignal(p, lang),
-        e => console.warn('[tpbus] signal card:', String(e)),
+        e => {
+          console.warn('[tpbus] signal card:', String(e));
+          if (this.waiting === p) this.dropWaiting();
+        },
       );
       return;
     }
@@ -169,7 +182,7 @@ export class MapCard {
     this.open(renderChooserHtml(opts, lang), 'chooser');
   }
   close() {
-    this.waiting = null;
+    this.dropWaiting();
     if (!this.isOpen()) return;
     clearInterval(this.tick);
     // It sinks away (style.css), its content still in it; then it goes.
