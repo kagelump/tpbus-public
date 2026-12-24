@@ -372,7 +372,7 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
     if (typeof phase !== 'string') {
       if (phase.drive) {
         out += `[runner ${clock()}] drive ${phase.drive.length} points at ${phase.speed} m/s\n`;
-        await driver.drive(dev, phase.drive, phase.speed);
+        await driver.drive(dev, phase.drive, phase.speed, phase.measured);
       } else if (phase.waitMs) {
         out += `[runner ${clock()}] wait ${phase.waitMs} ms\n`;
         await new Promise(r => setTimeout(r, phase.waitMs));

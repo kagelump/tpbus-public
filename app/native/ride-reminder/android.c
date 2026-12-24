@@ -1,4 +1,5 @@
 #include "matcher.h"
+#include "passed.h"
 #include <jni.h>
 #include <stdint.h>
 
@@ -88,4 +89,26 @@ JNIEXPORT jdouble JNICALL Java_org_hinoka_tpbus_RideMatcher_secondsLeft(JNIEnv *
 JNIEXPORT jdoubleArray JNICALL Java_org_hinoka_tpbus_RideMatcher_silent(JNIEnv *env, jobject self, jlong handle, jdouble now) {
     (void)self;
     return pack(env, ride_matcher_silent((RideMatcher *)(intptr_t)handle, now));
+}
+
+JNIEXPORT jlong JNICALL Java_org_hinoka_tpbus_RidePassed_create(JNIEnv *env, jobject self, jdoubleArray stops, jint destination) {
+    (void)self;
+    jsize length = (*env)->GetArrayLength(env, stops);
+    if (length % 2 || length > 2000) return 0;
+    jdouble *s = (*env)->GetDoubleArrayElements(env, stops, NULL);
+    if (!s) return 0;
+    RidePassed *passed = ride_passed_create(s, length / 2, destination);
+    (*env)->ReleaseDoubleArrayElements(env, stops, s, JNI_ABORT);
+    return (jlong)(intptr_t)passed;
+}
+
+JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RidePassed_destroy(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    ride_passed_destroy((RidePassed *)(intptr_t)handle);
+}
+
+JNIEXPORT jint JNICALL Java_org_hinoka_tpbus_RidePassed_fix(JNIEnv *env, jobject self, jlong handle,
+    jdouble lon, jdouble lat, jdouble accuracy, jdouble timestamp, jdouble speed) {
+    (void)env; (void)self;
+    return ride_passed_fix((RidePassed *)(intptr_t)handle, lon, lat, accuracy, timestamp, speed);
 }

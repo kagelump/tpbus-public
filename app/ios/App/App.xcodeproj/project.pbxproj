@@ -22,6 +22,7 @@
         202612220000000000000401 /* DeviceDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202612220000000000000402 /* DeviceDot.swift */; };
         202612040000000000000003 /* RideReminderPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 202612040000000000000004 /* RideReminderPolicy.swift */; };
         202611280000000000000002 /* matcher.c in Sources */ = {isa = PBXBuildFile; fileRef = 202611280000000000000004 /* matcher.c */; };
+        202612250000000000000001 /* passed.c in Sources */ = {isa = PBXBuildFile; fileRef = 202612250000000000000002 /* passed.c */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		202612240000000000000001 /* ride-alert.wav in Resources */ = {isa = PBXBuildFile; fileRef = 202612240000000000000002 /* ride-alert.wav */; };
 		5C7A0C0A2F00000000000001 /* stop-catalog.json in Resources */ = {isa = PBXBuildFile; fileRef = 5C7A0C0A2F00000000000002 /* stop-catalog.json */; };
@@ -88,6 +89,7 @@
         202612220000000000000402 /* DeviceDot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceDot.swift; sourceTree = "<group>"; };
         202612040000000000000004 /* RideReminderPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RideReminderPolicy.swift; sourceTree = "<group>"; };
         202611280000000000000004 /* matcher.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../../native/ride-reminder/matcher.c"; sourceTree = "<group>"; };
+        202612250000000000000002 /* passed.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = "../../../native/ride-reminder/passed.c"; sourceTree = "<group>"; };
         202611280000000000000005 /* RideReminder-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "RideReminder-Bridging-Header.h"; sourceTree = "<group>"; };
         202611280000000000000006 /* RideReminder.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = RideReminder.entitlements; sourceTree = "<group>"; };
 		5A1B2C3D4E5F60718293A4B5 /* InfoPlist.strings */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = InfoPlist.strings; path = "zh-Hans.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
@@ -204,6 +206,7 @@
                 202612220000000000000402 /* DeviceDot.swift */,
                 202612040000000000000004 /* RideReminderPolicy.swift */,
                 202611280000000000000004 /* matcher.c */,
+                202612250000000000000002 /* passed.c */,
                 202611280000000000000005 /* RideReminder-Bridging-Header.h */,
                 202611280000000000000006 /* RideReminder.entitlements */,
 				CCE59679FCD49A6E91E71CD0 /* PrivacyInfo.xcprivacy */,
@@ -426,6 +429,7 @@
                 202612220000000000000401 /* DeviceDot.swift in Sources */,
                 202612040000000000000003 /* RideReminderPolicy.swift in Sources */,
                 202611280000000000000002 /* matcher.c in Sources */,
+                202612250000000000000001 /* passed.c in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

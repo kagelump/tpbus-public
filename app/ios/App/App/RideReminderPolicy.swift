@@ -241,6 +241,14 @@ enum RideReminderPolicy {
         [alertPrefix + session] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).\($0 + 2)" }
     }
 
+    /// The same for the second alert, that the bus has carried the rider past the stop.
+    static func pastIds(session: String) -> [String] {
+        ["\(alertPrefix)\(session).past"] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).past.\($0 + 2)" }
+    }
+
+    /// How long after the alert the app follows the bus at most, for a rider who has not answered it.
+    static let pastWatchMs = 10 * 60_000.0
+
     /// The identifier of the notification that gives a GPS alert's early "get ready" step.
     static func readyId(session: String) -> String { "\(alertPrefix)\(session).ready" }
 
@@ -259,6 +267,15 @@ enum RideReminderPolicy {
     struct Text: Equatable {
         var title: String
         var body: String
+    }
+
+    /// The second alert, once the bus has carried the rider past the stop. `next`: the stop it comes to, when its name is known; `left`:
+    /// whether one is left at all.
+    static func pastText(chinese zh: Bool, destination: String, next: String?, left: Bool) -> Text {
+        let title = zh ? "已過站：\(destination)" : "You’ve passed \(destination)"
+        guard left else { return .init(title: title, body: zh ? "請儘快下車。" : "Get off as soon as you can.") }
+        guard let next else { return .init(title: title, body: zh ? "請在下一站下車。" : "Get off at the next stop.") }
+        return .init(title: title, body: zh ? "請在下一站「\(next)」下車。" : "Get off at the next stop, \(next).")
     }
 
     /// The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.

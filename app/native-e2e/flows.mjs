@@ -27,6 +27,13 @@ export const ROUTE_22_TO_HSNU = [
   [25.0334, 121.54336],
   [25.0334, 121.543],
 ];
+/** The same ride going on: past HSNU, to 90 m short of XinYi & JianGuo. */
+export const ROUTE_22_PAST_HSNU = [
+  [25.0334, 121.543],
+  [25.0334, 121.54247],
+  [25.03345, 121.54144],
+  [25.03347, 121.53935],
+];
 /** From the flows' start to Xinyi & Dunhua's eastbound side, on foot. */
 export const WALK_TO_EASTBOUND = [XINYI_DUNHUA, [25.03328, 121.54821]];
 /**
@@ -61,6 +68,9 @@ const ALERT_TITLE = /Get off at the next stop!|Your stop may be approaching/;
 
 /** The notice that no alert will come, by its title; the tracking card, whose words change, by its id (FOREGROUND_ID in RideReminder.kt). */
 const STOPPED_TITLE = /Tracking stopped/;
+/** The alert for a rider carried past HSNU, and the stop it tells them to get off at. */
+const PASSED_TITLE = /You’ve passed HSNU/;
+const PASSED_NEXT = /Get off at the next stop, XinYi & JianGuo/;
 const RIDE_CARD = /NotificationRecord\(.*\bid=1421\b/;
 
 /**
@@ -392,6 +402,30 @@ export const FLOWS = [
     covers:
       'native get-off reminder: start from the route list, simulated ride along route 22, "Get off next" alert, its two repeats (Android counts them), Dismiss',
     platforms: ['ios', 'android'],
+    permissions: { location: 'granted', notifications: 'granted' },
+    at: XINYI_DUNHUA,
+  },
+  {
+    name: 'reminder-passed',
+    file: 'reminder.yaml',
+    phases: [
+      'reminder.yaml',
+      'home.yaml',
+      { drive: ROUTE_22_TO_HSNU, speed: 8 },
+      { alerts: 3 },
+      { notifications: posted => (PASSED_TITLE.test(posted) ? 'told that the stop is passed before it is' : undefined) },
+      // The bus drives on with the rider, who has not answered: the second alert comes as strongly, in the first one's place.
+      { drive: ROUTE_22_PAST_HSNU, speed: 8, measured: true },
+      { alerts: 6 },
+      { notifications: posted => (PASSED_TITLE.test(posted) && PASSED_NEXT.test(posted) ? undefined : 'no alert that the stop is passed') },
+      { notifications: posted => (ALERT_TITLE.test(posted) ? 'still told to get off next' : undefined) },
+      { waitMs: 3_000 },
+      { notifications: posted => (RIDE_CARD.test(posted) ? 'the service is still there after the last alert' : undefined) },
+    ],
+    covers:
+      'the get-off alert unanswered and the bus gone on past the stop: a second alert names the next stop, twice repeated, then the service ends',
+    platforms: ['android'],
+    unsupported: { ios: 'the simulator has no command-line view of delivered notifications' },
     permissions: { location: 'granted', notifications: 'granted' },
     at: XINYI_DUNHUA,
   },

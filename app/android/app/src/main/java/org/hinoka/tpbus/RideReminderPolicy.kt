@@ -180,6 +180,23 @@ internal object RideReminderPolicy {
         return Text(title, body)
     }
 
+    /**
+     * The second alert, once the bus has carried the rider past the stop. `next`: the stop it comes to, when its name is known; `left`:
+     * whether one is left at all.
+     */
+    fun pastText(zh: Boolean, destination: String, next: String?, left: Boolean) = Text(
+        if (zh) "已過站：$destination" else "You’ve passed $destination",
+        if (!left) { if (zh) "請儘快下車。" else "Get off as soon as you can." }
+        else if (next == null) { if (zh) "請在下一站下車。" else "Get off at the next stop." }
+        else if (zh) "請在下一站「$next」下車。" else "Get off at the next stop, $next.",
+    )
+
+    /** How long after the alert the service follows the bus at most, for a rider who has not answered it. */
+    const val PAST_WATCH_MS = 10 * 60_000L
+
+    /** How long that second alert's notification stays. */
+    const val PAST_NOTICE_MS = 15 * 60_000L
+
     /** The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before. */
     fun readyText(zh: Boolean, destination: String) =
         if (zh) Text("快到了：$destination", "約 1～2 分鐘後到站，請準備下車，並留意站名")

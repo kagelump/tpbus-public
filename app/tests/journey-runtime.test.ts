@@ -55,7 +55,12 @@ function setup(over: Partial<JourneyDeps> = {}) {
 }
 
 /** The scenario's route as the start flow sees it: only its id is read when no stop was opened from. */
-const scenarioDetail = { routeId: route.routeId } as RouteDetail;
+// Services that part ways, so no stops are sent for the alert after the stop.
+const scenarioDetail = {
+  routeId: route.routeId,
+  variants: ['1', '2'],
+  directions: [{ stops: [] }, { stops: [] }],
+} as unknown as RouteDetail;
 
 describe('JourneyRuntime', () => {
   it('remembers a closed final state across starts', () => {

@@ -1,0 +1,6 @@
+# The app put away with a ride on, as in a pocket: the runner goes on from the phone's home screen.
+appId: org.hinoka.tpbus
+name: home
+---
+- pressKey: Home
+- waitForAnimationToEnd
