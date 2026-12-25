@@ -346,6 +346,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font-size: 13px;
   font-weight: 600;
 }
+:is(#plan-sheet, #trip-sheet) .pl-unknown {
+  font-size: 13px;
+  color: var(--muted, #5b6670);
+}
 :is(#plan-sheet, #trip-sheet) .pl-fare-line {
   margin: 6px 0 0;
   font-size: 13px;
@@ -429,7 +433,7 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
 :is(#plan-sheet, #trip-sheet) .pl-fare {
   white-space: nowrap;
 }
-:is(#plan-sheet, #trip-sheet) .pl-sub .pl-arrive + .pl-fare::before {
+:is(#plan-sheet, #trip-sheet) .pl-sub :is(.pl-arrive, .pl-unknown) + :is(.pl-unknown, .pl-fare)::before {
   content: '·';
   display: inline-block;
   width: 14px;
