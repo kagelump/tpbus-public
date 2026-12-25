@@ -188,7 +188,7 @@ export const TRIP = {
   /** ...steadily for this long, at this pace (m/s): nothing else tells it from a bus in a long queue. */
   strayStrideMs: 60_000,
   strayMps: 0.8,
-  /** Without a known route, the get-off warning comes this close to the stop. */
+  /** Without a known route, the get-off warning comes this close to the stop, once the stop before it is behind. */
   getOffUnknownM: 500,
   rideMovedM: 500,
   /** Another stop of the trip's own route must bring the rider there at least this much sooner. */
@@ -704,12 +704,27 @@ export function tripFix(s: TripState, f: TripFix, net: TransitNetwork | null): T
       }
       if (n.past) return { ...n, stage: 'getOff' };
       const toGo = stopsLeft(n, noStopsIn(net));
-      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM);
+      const soon = toGo !== null ? toGo <= 1 : near(f, b.to, TRIP.getOffUnknownM) && !stopBetween(net, b, f, s.last);
       if (soon && n.stage === 'ride') n = { ...n, stage: 'getOff' };
       return n;
     }
   }
   return n;
+}
+
+/** Whether the ride still has a stop to make before its last: the rider is not at that one yet, and no nearer the end than it is. */
+function stopBetween(net: TransitNetwork | null, b: RideLeg, f: TripFix, last: TripFix | null): boolean {
+  const p = net ? patternOf(net, b.routeId, b.direction) : null;
+  if (p === null || near(f, b.to, TRIP.getOffM)) return false;
+  // Points a bus only drives past are no stops (-1).
+  const before = net!.patterns[p]!.stops.subarray(b.boarding + 1, b.alighting)
+    .filter(s => s >= 0)
+    .at(-1);
+  if (before === undefined) return false;
+  const stop = { lat: net!.lat[before]!, lon: net!.lon[before]! };
+  // Few or poor positions: it can be behind by the next one.
+  const at = Math.max(atStopRadius(f), last ? Math.min(TRIP.leftStopM, distM(last.lat, last.lon, f.lat, f.lon)) : 0);
+  return !near(f, stop, at) && distM(f.lat, f.lon, b.to.lat, b.to.lon) >= distM(stop.lat, stop.lon, b.to.lat, b.to.lon);
 }
 
 /** Before the ride (`n`, at `f`): whether the silence since `last` may hide its start, or all of it (`unseen`). */
