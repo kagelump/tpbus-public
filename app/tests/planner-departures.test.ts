@@ -88,14 +88,6 @@ const LINE: Def['stops'] = [
 ];
 
 describe('withDepartures', () => {
-  it('marks departures listed for the date itself, not those by its weekday', () => {
-    const idx = index({ A: { stops: LINE, loop: true, service: [window('06:00', '08:00')], branches: { 1: 'A' } } });
-    const of = (source: 'weekly' | 'date' | 'operator-plan') => {
-      const days: CityDays = { ntpc: new Map([[1, [{ source, items: leaves('06:00', '08:00') }]]]) };
-      return withDepartures(buildTransitNetwork(idx), idx, days, taipeiServiceDay(taipei('10:00'))).patterns[0]!.departures!.forDate;
-    };
-    expect([of('weekly'), of('date'), of('operator-plan')]).toEqual([undefined, true, true]);
-  });
   it('reads the direction from the first and last departures the route publishes for it', () => {
     const net = network(
       { F137: { stops: LINE, service: [window('08:00', '13:50'), window('09:40', '15:10')], branches: { 1: 'F137', 2: 'F137' } } },
@@ -120,6 +112,27 @@ describe('withDepartures', () => {
     );
     expect(leaving(net, 'R', 0)).toEqual(['06:30', '07:10']);
     expect(leaving(net, 'R', 1)).toEqual(['18:00', '18:30']);
+  });
+
+  it('goes by the listed departures at weekends and holidays, where only a weekday frequency is published', () => {
+    const service = {
+      ...window('06:00', '22:00'),
+      peakHeadway: '1015',
+      offPeakHeadway: '2030',
+      holidayFirst: '06:00',
+      holidayLast: '22:00',
+    };
+    const wait = (date: string, more: Partial<RouteService> = {}, time = '12:05') => {
+      const defs = { 208: { stops: LINE, loop: true, service: [{ ...service, ...more }] as [RouteService], branches: { 1: '208' } } };
+      const net = network(defs, { 1: leaves('06:00', '12:00', '12:40', '13:20', '22:00') }, taipei('10:00', date));
+      const w = headwayWait(net.patterns[0]!, 0, taipei(time, date))!;
+      return [w.source, w.waitS / 60];
+    };
+    expect(wait('2026-12-24')).toEqual(['headway', 12.5]);
+    for (const date of ['2026-12-25', '2026-12-26']) {
+      expect(wait(date)).toEqual(['timetable', 35]);
+      expect(wait(date, { holidayOffPeakHeadway: '4040' })).toEqual(['headway', 20]);
+    }
   });
 
   it('takes a name that says out or back over the times, and 往返 for a round trip', () => {

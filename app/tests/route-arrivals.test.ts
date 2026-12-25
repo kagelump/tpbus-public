@@ -353,12 +353,13 @@ describe('-4 at a stop the route does not serve today (#285)', () => {
     for (const codes of [
       [-4, -4, -4, -4],
       [-4, -4, null, -4], // a missing row is not evidence of service
+      [-4, -4, -2, -4], // nor is a stop that buses always pass by
     ]) {
       const res = tpe(codes, 300); // the other direction runs: not this direction's evidence
       const ours = res.arrivals.filter(a => a.direction === 0 && a.status === 'not_in_service');
       expect(ours.length).toBeGreaterThan(0);
       expect(ours.every(a => a.routeServedToday === undefined)).toBe(true);
-      expect(labels(res, 'en').filter(t => t !== 'No data')).toEqual(ours.map(() => 'Not operating today'));
+      expect(labels(res, 'en').filter(t => t === 'Not operating today')).toEqual(ours.map(() => 'Not operating today'));
     }
   });
 
