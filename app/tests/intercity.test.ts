@@ -313,6 +313,37 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
     expect(at(two)).toMatchObject({ etaSeconds: 310 });
   });
 
+  it('on a public holiday, a time Keelung eBus lists gives way to a timetable that says what runs then', () => {
+    const holiday = Date.parse('2026-12-25T08:00:00+08:00');
+    const key = 'kl:R1813:0';
+    const marked = (hol?: 0 | 1) => {
+      const tt = idx.intercity!.timetable[key]!;
+      const trips = [
+        { at: [505, 535], days: 0b0111110, sub: '1', ...(hol === undefined ? {} : { hol: 0 as const }) },
+        { at: [520, 550], days: 0b1000001, sub: '1', ...(hol === undefined ? {} : { hol }) },
+      ];
+      return { ...idx, intercity: { ...idx.intercity!, timetable: { [key]: { ...tt, trips, headways: [], noService: [] } } } };
+    };
+    const first = (index: typeof idx, code: number, info: string, feed?: string, now = holiday) =>
+      intercityArrivals(
+        index,
+        ['tpe:L1'],
+        () => ({ state: 'ok', rows: [[{ code, info, plate: null, clock: now - 30_000, ...(feed ? { feed } : {}) }]] }),
+        now,
+      )[0]!;
+    const clock = (time: string) => Date.parse(`2026-12-25T${time}:00+08:00`);
+    expect(first(marked(1), -1, '08:25')).toMatchObject({ tier: 'scheduled', scheduledAt: clock('08:40') });
+    expect(first(marked(1), -1, '08:25', 'tb')).toMatchObject({ scheduledAt: clock('08:25') });
+    expect(first(marked(1), 300, '5分鐘')).toMatchObject({ tier: 'mid', etaSeconds: 300 - KL_ETA_LEAD_S });
+    // by the day of the departure: the evening before lists the holiday's, and the night after still belongs to it
+    const eve = Date.parse('2026-12-24T23:50:00+08:00'),
+      after = Date.parse('2026-12-26T00:05:00+08:00');
+    expect(first(marked(1), -1, '08:25', undefined, eve)).toMatchObject({ status: 'last_bus_gone' }); // tonight's
+    expect(first(marked(1), -1, '23:55', undefined, eve)).toMatchObject({ scheduledAt: Date.parse('2026-12-24T23:55:00+08:00') });
+    expect(first(marked(1), -1, '00:20', undefined, after).scheduledAt).not.toBe(Date.parse('2026-12-26T00:20:00+08:00'));
+    expect(first(marked(), -1, '08:25')).toMatchObject({ scheduledAt: clock('08:25') });
+  });
+
   it('"not departed" with a time is that scheduled time; without one, the timetable', () => {
     expect(at(ok(-1, '08:45'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 45), fallback: 'none' });
     expect(at(ok(-1, '尚未發車'))).toMatchObject({ tier: 'scheduled', scheduledAt: tpe(8, 30), fallback: 'none' });
