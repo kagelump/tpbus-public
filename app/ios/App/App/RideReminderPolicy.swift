@@ -286,8 +286,8 @@ enum RideReminderPolicy {
 
     /// The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.
     static func readyText(chinese zh: Bool, destination: String) -> Text {
-        zh ? .init(title: "快到了：\(destination)", body: "約 1～2 分鐘後到站，請準備下車，並留意站名")
-            : .init(title: "Almost there: \(destination)", body: "About 1–2 minutes to your stop. Get ready, and check the stop name.")
+        zh ? .init(title: "快到了：\(destination)", body: "約 1～2 分鐘後到站，請留意站名，準備下車")
+            : .init(title: "Almost there: \(destination)", body: "In 1–2 minutes. Check the stop name and get ready.")
     }
 
     static func alertText(_ kind: AlertKind, proximity: Bool, chinese zh: Bool, destination: String) -> Text {

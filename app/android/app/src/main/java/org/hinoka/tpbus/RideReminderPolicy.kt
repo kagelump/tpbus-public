@@ -203,10 +203,11 @@ internal object RideReminderPolicy {
     /** How long that second alert's notification stays. */
     const val PAST_NOTICE_MS = 15 * 60_000L
 
-    /** The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before. */
+    /** The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.
+     *  To check the stop name comes early in the line: a folded card on the Lock Screen cuts it after some 17 Chinese characters. */
     fun readyText(zh: Boolean, destination: String) =
-        if (zh) Text("快到了：$destination", "約 1～2 分鐘後到站，請準備下車，並留意站名")
-        else Text("Almost there: $destination", "About 1–2 minutes to your stop. Get ready, and check the stop name.")
+        if (zh) Text("快到了：$destination", "約 1～2 分鐘後到站，請留意站名，準備下車")
+        else Text("Almost there: $destination", "In 1–2 minutes. Check the stop name and get ready.")
 
     /** How it vibrates: one long pulse. */
     val READY_VIBRATION = longArrayOf(0, 800)
