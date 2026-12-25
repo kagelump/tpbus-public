@@ -212,6 +212,33 @@ describe('trip stages', () => {
     expect(remainingLegs(s)).toEqual([]);
   });
 
+  it('on a bus nobody has named, "next stop" waits for the stop before it, where stops are close', () => {
+    // Stops 300 m apart, and a point the bus only drives past just before the last.
+    const ids = ['P0', 'P1', 'P2', 'P3', '虛擬站', 'P4', 'P5'];
+    const net = buildTransitNetwork(index({ P0: 0, P1: 300, P2: 600, P3: 900, 虛擬站: 1100, P4: 1200, P5: 1500 }, { P: ids }));
+    const it = plan(net, { from: at(-100), to: at(1200), departAt: T0 }).itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
+    let s = startTrip({ name: 'Place', ...at(1200) }, it, null);
+    let t = T0;
+    const stageAt = (x: number) => (s = tripFix(s, fix(x, (t += 10_000)), net)).stage;
+    for (const x of [-20, 0, 0, 100, 200]) stageAt(x);
+    expect([s.stage, s.onBus?.routeId]).toEqual(['ride', null]);
+    // 500 m from the get-off stop P4 is 200 m short of P3.
+    const riding = s;
+    expect([400, 600, 710, 780, 830, 860].map(stageAt)).toEqual(['ride', 'ride', 'ride', 'ride', 'ride', 'ride']);
+    expect([880, 960, 1100].map(stageAt)).toEqual(['getOff', 'getOff', 'getOff']);
+    // Few positions: the next one could be beyond both stops.
+    s = riding;
+    expect([600, 780].map(stageAt)).toEqual(['ride', 'getOff']);
+  });
+  it('...and where the next stop is far, comes 500 m before it', () => {
+    const net = buildTransitNetwork(index({ P0: 0, P1: 300, P2: 2300, P3: 2600 }, { P: ['P0', 'P1', 'P2', 'P3'] }));
+    const it = plan(net, { from: at(-100), to: at(2300), departAt: T0 }).itineraries.find(i => i.legs.some(l => l.kind === 'bus'))!;
+    let s = startTrip({ name: 'Place', ...at(2300) }, it, null);
+    let t = T0;
+    const stageAt = (x: number) => (s = tripFix(s, fix(x, (t += 10_000)), net)).stage;
+    expect([-20, 0, 0, 100, 200, 500, 1000, 1700, 1850].map(stageAt).slice(-4)).toEqual(['ride', 'ride', 'ride', 'getOff']);
+  });
+
   describe('past the get-off stop', () => {
     // Off at S3 (1500), with S4 and S5 after it on the route.
     const riding = () => {
