@@ -99,7 +99,7 @@ describe('planReminder and reminderOutcome', () => {
       const branched = { ...buildRouteDetail(moved, routeId, 'en')!, servicePathCount: 2 };
       const patterns = { [`${routeId}:0`]: encodePattern(line, vertices, stops, [3 - gaps.length, 3]) };
       const { result } = planReminder(branched, 0, 3, { patterns }, { ...caps, roadGaps }, 'en');
-      return 'snapshot' in result ? result.snapshot.getReadyWithinM : result.reason;
+      return 'snapshot' in result ? result.snapshot.getReadyWithinM : 'reason' in result ? result.reason : result;
     };
     const straight: [number, number][] = [[0, 0], [700, 0], [1400, 0], [1800, 0]]; // prettier-ignore
 
