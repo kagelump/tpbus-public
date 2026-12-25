@@ -102,7 +102,8 @@ describe('RideLeftWatch', () => {
     ];
     const ride: Xy[] = [...line(20, 880, 40), ...line(870, 750, 40).map(([x]): Xy => [x, 15])];
     expect(run(uTurn, ride, { over: { alertDistanceM: 1240 } })).toBeNull();
-    expect(run([uTurn[0]!, uTurn[3]!], ride, { mode: 'stop-sequence', over: { alertDistanceM: undefined } })).toBeNull();
+    for (const mode of ['stop-sequence', 'road-gaps'] as const)
+      expect(run([uTurn[0]!, uTurn[3]!], ride, { mode, over: { alertDistanceM: undefined } })).toBeNull();
   });
   it('tells a rider carried past the stop from one who walks away', () => {
     for (const [step, riding] of [

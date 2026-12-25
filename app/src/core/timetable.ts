@@ -7,13 +7,14 @@
 //   minutes, either order).
 // - `DateType` "0" rows are weekly: `DateValue` 1–7 is Sunday–Saturday (Taipei 紅3 runs Saturdays only and is listed under 7; 通勤26
 //   runs Wednesdays only and is listed under 4). `DateType` "1" rows are one date, `DateValue` "YYYYMMDD"; a branch with rows for
-//   today's date uses those rows instead of its weekly ones.
+//   today's date uses those rows instead of its weekly ones. No row speaks of a public holiday on a weekday: it runs Saturday's (core/holidays).
 // - GetSpecTimeTable (Taipei only, TDX-shaped JSON): 業者機動預排班表, the operator's concrete plan for the next few dates, per branch
 //   (`subRouteID` = `pathAttributeId`) with its first stop's name and time. Where it lists a branch for today it replaces that branch's
 //   fixed and frequency rows (it is the same day's service written out departure by departure).
 //
 // Times are Taipei wall-clock times. Nothing here is a live estimate, and none of it may stand in for one.
 import type { Id, RouteServicePaths } from './types';
+import { isPublicHoliday } from './holidays';
 import { nameFor, type Lang } from './i18n';
 
 /** "HH:MM" in Taipei time. */
@@ -50,6 +51,8 @@ export interface ServiceDay {
   /** "YYYYMMDD", as `DateType` "1" rows write it. */
   compact: string;
   weekday: number;
+  /** The weekday whose weekly rows run: Saturday's on a public holiday (core/holidays). */
+  runsAs: number;
 }
 const TAIPEI_OFFSET_MS = 8 * 3600_000;
 export function taipeiServiceDay(now: number): ServiceDay {
@@ -57,7 +60,13 @@ export function taipeiServiceDay(now: number): ServiceDay {
   const y = t.getUTCFullYear(),
     m = String(t.getUTCMonth() + 1).padStart(2, '0'),
     d = String(t.getUTCDate()).padStart(2, '0');
-  return { date: `${y}-${m}-${d}`, compact: `${y}${m}${d}`, weekday: t.getUTCDay() + 1 };
+  const weekday = t.getUTCDay() + 1;
+  return {
+    date: `${y}-${m}-${d}`,
+    compact: `${y}${m}${d}`,
+    weekday,
+    runsAs: isPublicHoliday(Math.floor(t.getTime() / 86_400_000)) ? 7 : weekday,
+  };
 }
 /** Minutes since Taipei midnight. */
 export const taipeiMinutes = (now: number): number => Math.floor(((now + TAIPEI_OFFSET_MS) % 86_400_000) / 60_000);
@@ -97,7 +106,7 @@ export interface RawWindowRow {
 function rowDay(row: { DateType?: unknown; DateValue?: unknown }, day: ServiceDay): 'weekly' | 'date' | null {
   const type = String(row.DateType ?? '').trim(),
     value = String(row.DateValue ?? '').trim();
-  if (type === '0') return value === String(day.weekday) ? 'weekly' : null;
+  if (type === '0') return value === String(day.runsAs) ? 'weekly' : null;
   if (type === '1') return value === day.compact ? 'date' : null;
   return null;
 }
@@ -107,7 +116,7 @@ const byTime = (a: TimetableItem, b: TimetableItem): number =>
 
 /**
  * Today's rows of a city's fixed and frequency timetables, per branch. A branch with one-date rows for today keeps only those
- * (from both tables); otherwise its weekly rows for today's weekday. Rows that do not parse are dropped, never guessed.
+ * (from both tables); otherwise its weekly rows for the weekday that runs today (`runsAs`). Rows that do not parse are dropped, never guessed.
  */
 export function parseCityDay(fixed: readonly RawFixedRow[], windows: readonly RawWindowRow[], day: ServiceDay): CityDay {
   const acc = new Map<number, { weekly: TimetableItem[]; date: TimetableItem[] }>();

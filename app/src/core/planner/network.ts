@@ -82,6 +82,8 @@ export interface Pattern {
   legacyHeadway: string | null;
   /** A rail service (core/planner/rail.ts): its stops are MRT stations, its times the timetable's. Absent for a bus route. */
   rail?: RailPatternInfo;
+  /** The live feed says that it does not run on this service day (core/planner/off-today.ts). */
+  offDay?: number;
   /** Observed minutes between buses at this time of day (core/planner/ride-times.ts), for routes that publish no headway. */
   measuredHeadwayMin?: number;
   /** The day's published departures of a city route (core/planner/departures.ts): its waits, where it publishes no headway. */
