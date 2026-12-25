@@ -159,7 +159,7 @@ try {
   await later(5 * 60000 - 22500);
   await feed({ hold: true, minutes: 9 });
   await page.evaluate(() => window.__hide(false));
-  await says(zh ? /14 分 · 5 分鐘前/ : /14 min · 5 min ago/);
+  await says(zh ? /約 9 分\s*5 分鐘前更新/ : /~9 min\s*updated 5 min ago/);
   assert.equal(await page.evaluate(() => window.__feed.asked), asked + 1, 'back, it asks at once');
   await shot('2-unlocked');
   await page.evaluate(() => {
