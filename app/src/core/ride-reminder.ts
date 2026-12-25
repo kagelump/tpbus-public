@@ -437,6 +437,7 @@ export function buildAdaptiveRideSnapshot(
   };
 }
 
+/** `road`: may have gaps, as straight lines. */
 export function buildProximityRideSnapshot(
   detail: RouteDetail,
   direction: Direction,
@@ -484,6 +485,25 @@ export function buildProximityRideSnapshot(
     }
     return clear;
   };
+  /**
+   * How far off the last gap in the road ends. The builder leaves one mostly where the way between two stops is a long detour, so on it
+   * the distance does not say how soon the bus is there. A gap is a straight line to the stop's own place; a road runs past it.
+   */
+  const sinceGap = () => {
+    if (road?.mode !== 'road-gaps') return Infinity;
+    for (let i = occurrence; i > 0; i--) {
+      const { vertex } = road.stops[i]!;
+      const { location } = stops[i]!;
+      const [lon, lat] = road.coordinates[vertex!]!;
+      if (
+        vertex! - road.stops[i - 1]!.vertex! === 1 &&
+        location &&
+        Math.hypot(frame.x(lon) - frame.x(location.lon), frame.y(lat) - frame.y(location.lat)) < 2
+      )
+        return distance(location);
+    }
+    return Infinity;
+  };
   /** The road as far as an earlier stop; none when the road does not have it. */
   const roadTo = (stop: number) => road?.coordinates.slice(0, (road.stops[stop]?.vertex ?? -1) + 1);
   // GPS alone cannot distinguish a second occurrence or a different platform at the same place.
@@ -511,7 +531,9 @@ export function buildProximityRideSnapshot(
   const wayKnown =
     !detail.directions[direction].duplicateSeq && (!!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail)));
   const ready =
-    previous && wayKnown ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30) : 0;
+    previous && wayKnown
+      ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30, sinceGap() - 30)
+      : 0;
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
@@ -785,7 +807,7 @@ export function rideSnapshotForDestination(
     if (!servedByAll) return { reason: 'ambiguous-branch' };
   } else if (verdict && !isRideServiceFailure(verdict) && verdict.occurrences[occurrence] === 'not-all-branches')
     return { reason: 'ambiguous-branch' };
-  if (options.proximity) return buildProximityRideSnapshot(detail, direction, occurrence, options.displayedRoad);
+  if (options.proximity) return buildProximityRideSnapshot(detail, direction, occurrence, options.displayedRoad ?? options.gappedRoad);
   if (isRideServiceFailure(verdict)) return { reason: verdict.reason };
   return 'reason' in tracking ? tracking : { reason: 'missing-stops' };
 }

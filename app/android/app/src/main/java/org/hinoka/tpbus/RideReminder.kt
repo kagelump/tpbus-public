@@ -738,6 +738,8 @@ class RideReminderService : Service() {
         val since = SystemClock.elapsedRealtime()
         var sent = 0
         val stop = if (past) null else ride.destinationPoint()
+        /** The phone was locked when the alert first came. */
+        var locked = false
         /** How near the stop the bus has come, in metres. */
         var nearest = Float.POSITIVE_INFINITY
     }
@@ -745,6 +747,8 @@ class RideReminderService : Service() {
     /** After the get-off alert, for a rider who has not answered it: whether the bus carries them past the stop. */
     private class Past(val ride: Ride, val stops: List<JSONObject>, val handle: Long) {
         val until = SystemClock.elapsedRealtime() + RideReminderPolicy.PAST_WATCH_MS
+        /** The phone was locked when the alert came. */
+        var locked = false
     }
     private var past: Past? = null
     private val endPast = Runnable { stopPast() }
@@ -765,7 +769,8 @@ class RideReminderService : Service() {
         RideRuntime.service = this
         ensureChannels(this)
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
-        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Exported: this one comes from System UI, which is an app of its own to Android. No other app may send it.
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -1206,7 +1211,7 @@ class RideReminderService : Service() {
         val (stops, destination) = ride.way() ?: return
         val points = runCatching { stops.flatMap { listOf(it.getDouble("lon"), it.getDouble("lat")) }.toDoubleArray() }.getOrNull() ?: return
         val handle = RidePassed.create(points, destination).takeIf { it != 0L } ?: return
-        past = Past(ride, stops, handle)
+        past = Past(ride, stops, handle).also { it.locked = locked() }
         RideRuntime.main.postDelayed(endPast, RideReminderPolicy.PAST_WATCH_MS)
         runCatching {
             getSystemService(AlarmManager::class.java)
@@ -1223,6 +1228,8 @@ class RideReminderService : Service() {
         val past = past ?: return
         val left = past.until - SystemClock.elapsedRealtime()
         if (left <= 0) return stopPast()
+        // Unlocked since the alert: the rider has seen it.
+        if (past.locked && !locked()) return endRepeats()
         // No position any more (indoors, underground): off the bus, as far as can be told.
         RideRuntime.main.removeCallbacks(endPast)
         RideRuntime.main.postDelayed(endPast, minOf(left, RideReminderPolicy.PAST_QUIET_MS))
@@ -1274,6 +1281,7 @@ class RideReminderService : Service() {
      */
     private fun repeatAlert(repeat: Repeat) {
         this.repeat = repeat
+        repeat.locked = locked()
         val ride = repeat.ride
         val seen = seenIntent(ride)
         val card = NotificationCompat.Builder(this, TRACKING).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
@@ -1304,6 +1312,8 @@ class RideReminderService : Service() {
         // The alarm and the timer both come here: whichever is second finds the next time still ahead.
         val due = RideReminderPolicy.ALERT_REPEATS_MS.getOrNull(repeat.sent - 1) ?: return endRepeat()
         if (SystemClock.elapsedRealtime() < repeat.since + due) return
+        // Unlocked since, should the system not have said so.
+        if (repeat.locked && !locked()) return endRepeats()
         if (post(repeat)) scheduleRepeat(repeat) else endRepeat()
     }
 
@@ -1311,6 +1321,8 @@ class RideReminderService : Service() {
         checkPassed(fixes)
         fixes.forEach(::checkPast)
     }
+
+    private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun checkPassed(fixes: List<Location>) {
         val repeat = repeat ?: return
