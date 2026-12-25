@@ -33,6 +33,12 @@ RideMatcher *ride_matcher_create_proximity(double lon, double lat, double from_l
 /* How far out, in metres, a location-only alert may go: the page knows how near the bus comes on the way to the stop before. Kept between 20 and 400;
    130 when not told, or NaN. Once the bus was seen to leave the stop before, at least 130. */
 void ride_matcher_warn_within(RideMatcher *matcher, double metres);
+/* How far out, in metres, the location-only ride's early "get ready" step may go: within it the bus comes only on its way to the
+   destination (the page knows). 600 at most; none under 300, or when not told. */
+void ride_matcher_ready_within(RideMatcher *matcher, double metres);
+/* Whether, as of the latest fix, the bus is about a minute away: time for "get ready", which the runtime gives once. It is no alert of
+   the matcher's, and changes nothing about the one that follows. */
+bool ride_matcher_ready(const RideMatcher *matcher);
 void ride_matcher_destroy(RideMatcher *matcher);
 bool ride_matcher_change(RideMatcher *matcher, int destination, double now_ms);
 RideMatchResult ride_matcher_fix(RideMatcher *matcher, double lon, double lat, double accuracy,

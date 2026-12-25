@@ -52,6 +52,16 @@ JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RideMatcher_warnWithin(JNIEnv *env,
     ride_matcher_warn_within((RideMatcher *)(intptr_t)handle, metres);
 }
 
+JNIEXPORT void JNICALL Java_org_hinoka_tpbus_RideMatcher_readyWithin(JNIEnv *env, jobject self, jlong handle, jdouble metres) {
+    (void)env; (void)self;
+    ride_matcher_ready_within((RideMatcher *)(intptr_t)handle, metres);
+}
+
+JNIEXPORT jboolean JNICALL Java_org_hinoka_tpbus_RideMatcher_ready(JNIEnv *env, jobject self, jlong handle) {
+    (void)env; (void)self;
+    return ride_matcher_ready((RideMatcher *)(intptr_t)handle);
+}
+
 JNIEXPORT jboolean JNICALL Java_org_hinoka_tpbus_RideMatcher_change(JNIEnv *env, jobject self, jlong handle, jint destination, jdouble now) {
     (void)env; (void)self;
     return ride_matcher_change((RideMatcher *)(intptr_t)handle, destination, now);

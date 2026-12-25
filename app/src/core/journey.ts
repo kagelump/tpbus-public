@@ -15,7 +15,7 @@ import { estimateRider, reminderEvidence } from './rider-estimate';
 
 /**
  * How the get-off alert comes, which depends on the installed app and the ride. `steps`: one ordinary notification, a strong one that
- * repeats, or (a GPS alert only) an early "Get ready" about a minute out and then the repeated one. `short`: a GPS alert that may come less
+ * repeats, or (a GPS alert only) an early "Get ready" a minute or two out and then the repeated one. `short`: a GPS alert that may come less
  * than 20 seconds before the stop.
  */
 export interface AlertPlan {
@@ -230,11 +230,15 @@ export function journeyView(
   // A place alone has no stops to draw, and its alert is on only while there is a position.
   const waiting = status.mode === 'proximity' ? noLine : destinationOnly;
   if (status.state === 'acquiring') return view('finding', tr(lang, '正在確認位置', 'Finding your position'), waiting);
+  if (gpsOn(status, now) && status.getReady)
+    return view('location', tr(lang, '快到了，請準備下車', 'Almost there. Get ready'), noLine, {
+      when: tr(lang, '到站前會再提醒', 'we’ll alert you again'),
+    });
   if (gpsOn(status, now))
     return view('location', tr(lang, 'GPS 提醒已開啟', 'GPS alert on'), noLine, {
       when:
         plan.steps === 'ready-first'
-          ? tr(lang, '到站前約 1 分鐘通知', 'about 1 minute before')
+          ? tr(lang, '到站前約 1～2 分鐘通知', 'about 1–2 minutes before')
           : plan.short
             ? tr(lang, '到站前不到 20 秒通知', 'less than 20 seconds before the stop')
             : tr(lang, '到站前約 20 秒通知', 'about 20 seconds before the stop'),

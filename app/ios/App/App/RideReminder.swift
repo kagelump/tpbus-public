@@ -4,6 +4,7 @@ import UIKit
 import UserNotifications
 
 private let rideAlertCategory = "ride-alert"
+private let rideReadyCategory = "ride-ready"
 private let rideAlertSound = UNNotificationSound(named: UNNotificationSoundName(RideReminderPolicy.alertSound))
 private func rideNow() -> Double { Date().timeIntervalSince1970 * 1000 }
 
@@ -111,6 +112,7 @@ private final class RideSession {
             let from = coords.count == 2 ? coords[1] : [.nan, .nan]
             matcher = ride_matcher_create_proximity(first[0], first[1], from[0], from[1])
             if let matcher, let metres = route["alertWithinM"] as? Double { ride_matcher_warn_within(matcher, metres) }
+            if let matcher, let metres = route["getReadyWithinM"] as? Double { ride_matcher_ready_within(matcher, metres) }
         } else {
             matcher = makeRouteMatcher(coords, stops, destination, boarding ?? config["boardingOccurrence"] as? Int ?? -1)
         }
@@ -267,6 +269,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         session.status["endedAtMs"] = rideNow()
         session.status["notificationSubmission"] = RideReminderPolicy.submissionAtEnd(given: submission, current: session.submission)
         clearProgress(session)
+        clearReady(session)
         session.releaseMatcher()
         session.trace?.write(["k": "end", "at": rideNow(), "state": state, "reason": (reason as Any?) ?? NSNull(),
                               "submission": (session.submission as Any?) ?? NSNull()])
@@ -471,7 +474,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if let previous = ride { disarmSilentAlert(previous) }
         ride?.releaseMatcher()
         // A new ride makes the last one's notification (its alert, or that it ended without one) out of date.
-        if let previous = ride { notifications.removeDeliveredNotifications(withIdentifiers: previous.notificationIds) }
+        if let previous = ride {
+            notifications.removeDeliveredNotifications(withIdentifiers: previous.notificationIds)
+            clearReady(previous)
+        }
         ride = candidate
         resumePending = false
         candidate.startedAt = rideNow()
@@ -495,7 +501,8 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         notifications.setNotificationCategories([UNNotificationCategory(
             identifier: rideAlertCategory,
             actions: [UNNotificationAction(identifier: "got-it", title: session.zh ? "知道了" : "Got it", options: [])],
-            intentIdentifiers: [], options: [.customDismissAction, .hiddenPreviewsShowTitle])])
+            intentIdentifiers: [], options: [.customDismissAction, .hiddenPreviewsShowTitle]),
+            UNNotificationCategory(identifier: rideReadyCategory, actions: [], intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])])
         expiryTimer?.invalidate()
         expiryTimer = Timer.scheduledTimer(withTimeInterval: max(0, session.expiry - rideNow()) / 1000, repeats: false) { [weak self] _ in
             self?.checkExpiry()
@@ -640,7 +647,29 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
         if RideReminderPolicy.persistAfterFix(stateChanged: changed, now: rideNow(), lastWrite: lastWrite) { _ = persist(ride) }
         showLiveActivity(ride)
         plugin?.publish(ride.status)
-        if alerting != nil { alert(ride) } else { armSilentAlert(ride) }
+        if alerting != nil { alert(ride); return }
+        armSilentAlert(ride)
+        if ride_matcher_ready(matcher), ride.status["getReady"] as? Bool != true { getReady(ride) }
+    }
+
+    /// The early step of a GPS alert, about a minute out: once, and gone when the alert comes or the ride ends.
+    private func getReady(_ session: RideSession) {
+        session.status["getReady"] = true
+        _ = persist(session) // a ride that resumes does not give it again
+        plugin?.publish(session.status)
+        notificationSettings { settings in
+            guard self.ride === session, session.active, session.submission == "none", self.notificationsAllowed(settings) else { return }
+            let text = RideReminderPolicy.readyText(chinese: session.zh, destination: session.status["destinationName"] as? String ?? "")
+            let content = self.alertContent(session, text, settings)
+            content.categoryIdentifier = rideReadyCategory
+            content.sound = .default // short, so that it is told from the alert's
+            self.notifications.add(UNNotificationRequest(identifier: RideReminderPolicy.readyId(session: session.id), content: content, trigger: nil))
+            session.trace?.write(["k": "ready", "at": rideNow()])
+        }
+    }
+
+    private func clearReady(_ session: RideSession) {
+        notifications.removeDeliveredNotifications(withIdentifiers: [RideReminderPolicy.readyId(session: session.id)])
     }
 
     /**
@@ -889,6 +918,7 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
             let next = kind == .next
             guard self.notificationsAllowed(settings) else { self.terminal(session, "failed", "permission-notification"); return }
             self.disarmSilentAlert(session)
+            self.clearReady(session)
             session.status["notificationSubmission"] = "pending"
             guard self.persist(session) else { self.terminal(session, "failed", "notification-failed", "failed"); return }
             let destination = session.status["destinationName"] as? String ?? ""
@@ -952,10 +982,12 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
     }
 
     func didReceive(response: UNNotificationResponse) {
-        guard let id = RideReminderPolicy.session(ofNotification: response.notification.request.identifier) else { return }
+        let notification = response.notification.request.identifier
+        guard let id = RideReminderPolicy.session(ofNotification: notification) else { return }
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         DispatchQueue.main.async {
-            if let ride = self.ride, ride.id == id { self.seen(ride) }
+            // "Get ready" is not the alert, which is still to come.
+            if let ride = self.ride, ride.id == id, notification != RideReminderPolicy.readyId(session: id) { self.seen(ride) }
             if tapped { self.openReminder(id) }
         }
     }
@@ -1008,7 +1040,7 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func getCapabilities(_ call: CAPPluginCall) {
         call.resolve(["version": 1, "backgroundTracking": true, "stopSequence": true, "roadGaps": true, "proximity": true,
-                      "repeatedAlert": true])
+                      "repeatedAlert": true, "getReady": true])
     }
     @objc func getStatus(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.status() ?? [:]) } }
     @objc func getRouteSnapshot(_ call: CAPPluginCall) { run { call.resolve(RideReminderRuntime.shared.route(for: call.getString("sessionId")) ?? [:]) } }

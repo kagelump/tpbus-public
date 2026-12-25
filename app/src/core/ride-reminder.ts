@@ -139,6 +139,8 @@ export interface RideStatus {
   remainingDistanceM?: number;
   estimatedSeconds?: number;
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
+  /** A GPS alert's early "Get ready" step has gone off. */
+  getReady?: boolean;
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
   /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */
@@ -423,6 +425,26 @@ export function buildProximityRideSnapshot(
     });
     return nearest;
   };
+  /**
+   * How far out these lines, which end at the stop, lead to it by a fairly straight way: farther out they may turn away and come back
+   * (by 40 m or more), or go around it, and then the distance does not say how soon the bus is there.
+   */
+  const onlyApproach = (path: readonly RideCoordinate[] = []) => {
+    let clear = Infinity;
+    let farthest = 0;
+    let way = 0;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const [lon, lat] = path[i]!;
+      const [nextLon, nextLat] = path[i + 1] ?? path[i]!;
+      const away = distance({ lon, lat });
+      const nearest = passing(path.slice(i, i + 2));
+      way += Math.hypot(frame.x(lon) - frame.x(nextLon), frame.y(lat) - frame.y(nextLat));
+      if (nearest < farthest - 40 && farthest > 300) clear = Math.min(clear, nearest);
+      if (way > 1.5 * away + 150) clear = Math.min(clear, away);
+      farthest = Math.max(farthest, away);
+    }
+    return clear;
+  };
   /** The road as far as an earlier stop; none when the road does not have it. */
   const roadTo = (stop: number) => road?.coordinates.slice(0, (road.stops[stop]?.vertex ?? -1) + 1);
   // GPS alone cannot distinguish a second occurrence or a different platform at the same place.
@@ -443,11 +465,20 @@ export function buildProximityRideSnapshot(
   const before = stops.slice(0, occurrence).flatMap(({ location: l }) => (l ? [[l.lon, l.lat] as const] : []));
   // A stop before without a known place could be anywhere on the way: 130 m at most.
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
+  // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
+  // Where that order is not sure the road helps: drawn through the stops as listed, it does not prove the order, but a wrong one
+  // nearly always shows as a detour, which cuts the distance. Without it, all stops must be known, in an order that is sure.
+  const lastRoad = roadTo(occurrence);
+  const wayKnown =
+    !detail.directions[direction].duplicateSeq && (!!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail)));
+  const ready =
+    previous && wayKnown ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30) : 0;
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
       mode: 'proximity',
       alertWithinM: Math.round(Math.min(400, Math.max(approach ? 20 : 60, nearest - 30))),
+      ...(ready >= 300 && { getReadyWithinM: Math.round(ready) }),
       proximityOccurrence: occurrence,
       routeId: detail.routeId,
       direction,

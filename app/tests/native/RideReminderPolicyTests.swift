@@ -179,6 +179,7 @@ struct RideReminderPolicyTests {
     precondition(ids == ["tpbus.ride.0b7c-1", "tpbus.ride.0b7c-1.2", "tpbus.ride.0b7c-1.3"])
     precondition(ids.count == P.alertRepeatsMs.count + 1)
     for id in ids { precondition(P.session(ofNotification: id) == "0b7c-1") }
+    precondition(P.session(ofNotification: P.readyId(session: "0b7c-1")) == "0b7c-1" && !ids.contains(P.readyId(session: "0b7c-1")))
     precondition(P.session(ofNotification: "someone.else") == nil)
   }
 
@@ -275,6 +276,9 @@ struct RideReminderPolicyTests {
     for c in cases("alertText") {
       let kind: P.AlertKind = c["kind"] as! String == "next" ? .next : .qualified
       check(P.alertText(kind, proximity: c["proximity"] as! Bool, chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)
+    }
+    for c in cases("readyText") {
+      check(P.readyText(chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)
     }
     for c in cases("endText") {
       check(P.endText(missed: c["missed"] as! Bool, chinese: c["zh"] as! Bool, destination: c["destination"] as! String) == text(c["expect"]), c)

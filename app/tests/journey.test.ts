@@ -188,7 +188,13 @@ describe('journeyView', () => {
     expect(within(60)).toBe('less than 20 seconds before the stop');
     expect(within(160)).toBe('about 20 seconds before the stop');
     const early = journeyView(tracking({ mode: 'proximity' }), snapshot, NOW, 'zh-Hant', undefined, false, { steps: 'ready-first' })!;
-    expect(early).toMatchObject({ headline: 'GPS 提醒已開啟', when: '到站前約 1 分鐘通知' });
+    expect(early).toMatchObject({ headline: 'GPS 提醒已開啟', when: '到站前約 1～2 分鐘通知' });
+    // Once "Get ready" has come, and while there is a position, it says that the alert is still to come.
+    const ready = (over: Parameters<typeof tracking>[0]) =>
+      journeyView(tracking({ mode: 'proximity', getReady: true, ...over }), snapshot, NOW, 'zh-Hant')!;
+    expect(ready({})).toMatchObject({ phase: 'location', headline: '快到了，請準備下車', when: '到站前會再提醒' });
+    expect(ready({ state: 'uncertain', reason: 'location-inaccurate' }).headline).toBe('位置尚不確定');
+    expect(ready({ state: 'alerted', alert: 'qualified' }).phase).toBe('alerted');
     // On only while there is a position.
     const place = (over: Parameters<typeof tracking>[0]) => journeyView(tracking({ mode: 'proximity', ...over }), snapshot, NOW, 'en')!;
     expect(place({ state: 'acquiring' })).toMatchObject({ headline: 'Finding your position', line: { ahead: 0 } });
