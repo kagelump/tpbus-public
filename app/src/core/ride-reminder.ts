@@ -398,6 +398,7 @@ export function buildAdaptiveRideSnapshot(
   };
 }
 
+/** `road`: may have gaps, as straight lines. */
 export function buildProximityRideSnapshot(
   detail: RouteDetail,
   direction: Direction,
@@ -467,7 +468,7 @@ export function buildProximityRideSnapshot(
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
   // Where that order is not sure the road helps: drawn through the stops as listed, it does not prove the order, but a wrong one
-  // nearly always shows as a detour, which cuts the distance. Without it, all stops must be known, in an order that is sure.
+  // nearly always shows as a detour, which cuts the distance (over a gap in the road, the straight line shows it too). Without it, all stops must be known, in an order that is sure.
   const lastRoad = roadTo(occurrence);
   const wayKnown =
     !detail.directions[direction].duplicateSeq && (!!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail)));
@@ -718,7 +719,7 @@ export function rideSnapshotForDestination(
     if (!servedByAll) return { reason: 'ambiguous-branch' };
   } else if (verdict && !isRideServiceFailure(verdict) && verdict.occurrences[occurrence] === 'not-all-branches')
     return { reason: 'ambiguous-branch' };
-  if (options.proximity) return buildProximityRideSnapshot(detail, direction, occurrence, options.displayedRoad);
+  if (options.proximity) return buildProximityRideSnapshot(detail, direction, occurrence, options.displayedRoad ?? options.gappedRoad);
   if (isRideServiceFailure(verdict)) return { reason: verdict.reason };
   return 'reason' in tracking ? tracking : { reason: 'missing-stops' };
 }

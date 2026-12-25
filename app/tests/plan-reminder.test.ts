@@ -84,6 +84,20 @@ describe('planReminder and reminderOutcome', () => {
     expect(cut.snapshot.stops.map(stop => [stop.vertex, Math.round(stop.distanceM! / 10)])).toEqual([[0, 0], [1, 15], [2, 30]]); // prettier-ignore
   });
 
+  it('judges how far out a GPS alert’s "Get ready" may come by a road with a gap too, where the stop order is not sure', () => {
+    const at = [0, 700, 1400, 2100].map((x): [number, number] => [frame.lon(x), 25]);
+    const apart = index();
+    stops.forEach((id, i) => Object.assign(apart.locations[id]!, { lon: at[i]![0], lat: at[i]![1] }));
+    const branched = { ...buildRouteDetail(apart, routeId, 'en')!, servicePathCount: 2 };
+    const gapped = { [`${routeId}:0`]: encodePattern(at, [0, 1, 2, 3], stops, [2, 3]) };
+    const ready = (roadGaps: boolean) => {
+      const { result } = planReminder(branched, 0, 3, { patterns: gapped }, { ...caps, roadGaps }, 'en');
+      return 'snapshot' in result ? [result.snapshot.mode, result.snapshot.getReadyWithinM] : result;
+    };
+    expect(ready(true)).toEqual(['proximity', 600]);
+    expect(ready(false)).toEqual(['proximity', undefined]);
+  });
+
   it('without a road or stop-sequence tracking, offers the location alert as a draft to confirm', () => {
     const plan = planReminder(detail, 0, 2, {}, { stopSequence: false, proximity: true }, 'en');
     expect(plan.tracking).not.toBe('available');
