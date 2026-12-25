@@ -29,7 +29,7 @@ import {
   type RouteHours,
   type RouteStopVisit,
 } from '../core/route-detail';
-import { restDay } from '../core/holidays';
+import { isPublicHoliday, restDay } from '../core/holidays';
 import { taipeiDayNumber } from '../core/last-bus';
 import { esc } from './cards';
 import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
@@ -84,25 +84,35 @@ const restOnlyText = (lang: Lang) => tr(lang, '僅假日行駛', 'Weekends and h
 /** The hours of the day it is at `now`: at weekends and public holidays the 假日 ones, named so where they differ from the weekdays'. */
 const todayHours = ({ service: s }: RouteDirectionDetail, now: number, lang: Lang): string => {
   // Before 04:00 the buses are still the day before's.
-  if (!restDay(taipeiDayNumber(now - 4 * 3600_000))) return s.restOnly ? tr(lang, '僅假日行駛', 'Weekends only') : windowText(s, lang);
-  if (s.rest === 'none') return weekdaysOnlyText(lang);
+  const day = taipeiDayNumber(now - 4 * 3600_000);
+  if (!restDay(day)) return s.restOnly ? tr(lang, '僅假日行駛', 'Weekends only') : windowText(s, lang);
+  // A holiday on a Friday is a weekday too in English: "Weekdays only" would read as running.
+  const holiday = isPublicHoliday(day);
+  if (s.rest === 'none') return holiday ? tr(lang, '僅平日行駛', 'No holiday service') : weekdaysOnlyText(lang);
   const hours = windowText(s.rest ?? s, lang);
-  return hours === windowText(s, lang) || (s.rest ?? s).windowVaries ? hours : tr(lang, `假日 ${hours}`, `Weekend ${hours}`);
+  if (hours === windowText(s, lang) || (s.rest ?? s).windowVaries) return hours;
+  return tr(lang, `假日 ${hours}`, `${holiday ? 'Holiday' : 'Weekend'} ${hours}`);
 };
-/** Weekday and weekend values side by side, or one where they are the same. */
-const bothDays = (weekday: string, rest: string, lang: Lang): string =>
-  weekday === rest ? weekday : tr(lang, `平日 ${weekday}；假日 ${rest}`, `Weekdays ${weekday}; weekends and holidays ${rest}`);
 const allHours = ({ service: s }: RouteDirectionDetail, lang: Lang): string => {
-  if (!s.rest) return windowText(s, lang);
-  if (s.rest === 'none') return `${windowText(s, lang)}${tr(lang, '，', '. ')}${weekdaysOnlyText(lang)}`;
+  const weekday = windowText(s, lang);
+  if (!s.rest) return weekday;
+  if (s.rest === 'none') return tr(lang, `${weekday}，僅平日行駛`, `Weekdays ${weekday}; no weekend or holiday service`);
   const rest = windowText(s.rest, lang);
-  return s.restOnly ? `${rest}${tr(lang, '，', '. ')}${restOnlyText(lang)}` : bothDays(windowText(s, lang), rest, lang);
+  if (s.restOnly) return `${rest}${tr(lang, '，', '. ')}${restOnlyText(lang)}`;
+  return weekday === rest ? weekday : tr(lang, `平日 ${weekday}；假日 ${rest}`, `Weekdays ${weekday}; weekends and holidays ${rest}`);
 };
 const allFrequencies = ({ service: s }: RouteDirectionDetail, lang: Lang): string => {
   const weekday =
     s.frequency ?? (s.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided'));
-  if (!s.restFrequency) return s.frequency && s.rest && s.rest !== 'none' ? tr(lang, `平日 ${weekday}`, `Weekdays ${weekday}`) : weekday;
-  return s.restOnly ? s.restFrequency : bothDays(weekday, s.restFrequency, lang);
+  if (s.restOnly && s.restFrequency) return s.restFrequency;
+  const rest = s.restFrequency;
+  if (weekday === rest || (!rest && (!s.frequency || !s.rest || s.rest === 'none'))) return weekday;
+  // Within a sentence: "peak 5–8 min, off-peak 10–15 min".
+  const inline = (x: string) => x.replace('Peak ', 'peak ').replace('Off-peak ', 'off-peak ').replace(' · ', ', ');
+  return (
+    tr(lang, `平日：${weekday}`, `Weekdays: ${inline(weekday)}`) +
+    (rest ? tr(lang, `；假日：${rest}`, `; weekends and holidays: ${inline(rest)}`) : '')
+  );
 };
 export const formatDestination = (destination: string, lang: Lang) =>
   tr(lang, `往 ${destination}`, /^to\b/i.test(destination) ? destination : `to ${destination}`);

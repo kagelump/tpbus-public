@@ -558,13 +558,15 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
   const pick = (a: string | null | undefined, b: string | null | undefined, c: string | null | undefined) => parseHeadway(a || b || c);
   const weekdayWindow = clockMinute(svc?.first) !== null || clockMinute(svc?.last) !== null;
   const holidayWindow = clockMinute(svc?.holidayFirst) !== null || clockMinute(svc?.holidayLast) !== null;
+  // A holiday headway without a window still says that it runs then (綠2左 back).
+  const own = pick(svc?.holidayOffPeakHeadway, svc?.holidayPeakHeadway, null);
+  const holidayRuns = holidayWindow || !!own;
   const read =
     svc?.holidayFirst !== undefined && !svc.varies?.some(f => f === 'first' || f === 'last' || f === 'holidayFirst' || f === 'holidayLast');
-  if (svc && weekend && read && holidayWindow) {
+  if (svc && weekend && read && holidayRuns) {
     // Holiday headways where published, else the weekday off-peak (weekends have no peak). A window end published only for weekdays
     // bounds the weekend too.
     // Those are often too short: 208 runs every 20 to 30 minutes by them, and every 40 by its Saturday departures.
-    const own = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null);
     const h = own ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
     return {
       first: clockMinute(svc.holidayFirst) ?? clockMinute(svc.first),
@@ -583,6 +585,6 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
     peak,
     offPeak,
     byList: !peak && !offPeak,
-    off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayWindow : holidayWindow && !weekdayWindow)),
+    off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayRuns : holidayWindow && !weekdayWindow)),
   };
 }

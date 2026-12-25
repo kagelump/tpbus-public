@@ -461,6 +461,10 @@ describe('headwayWait', () => {
     expect(headwayWait(p, 0, at('25T00:10'))).toBeNull(); // still Thursday's
     expect(headwayWait({ ...pattern, service: { ...ALL_DAY, holidayFirst: null, holidayLast: null } }, 0, at('25T10:00'))).toBeNull();
   });
+  it('plans a weekend with a frequency but no hours of its own by the weekday hours', () => {
+    const service = { ...ALL_DAY, holidayFirst: null, holidayLast: null, holidayPeakHeadway: '2020', holidayOffPeakHeadway: '3030' };
+    expect(headwayWait({ ...pattern, service }, 0, Date.UTC(2026, 11, 12, 2, 0))?.headwayS).toBe(1800);
+  });
   it('bounds a weekend with only one published holiday end by the weekday one', () => {
     const half = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '22:00', holidayFirst: '06:30', holidayLast: null } };
     expect(headwayWait(half, 0, Date.UTC(2026, 11, 11, 19, 0))).toBeNull(); // Sat 03:00

@@ -147,15 +147,16 @@ describe('route detail model (issue #5)', () => {
     };
     const own = { ...weekdays, ...none, holidayFirst: '06:00', holidayLast: '22:00', holidayOffPeakHeadway: '4040' };
     expect(texts(own, THU).head).toBe('05:00–22:30');
-    for (const day of [HOLIDAY, SAT, at('26T02:00')]) expect(texts(own, day).head).toBe('Weekend 06:00–22:00');
+    for (const day of [HOLIDAY, at('26T02:00')]) expect(texts(own, day).head).toBe('Holiday 06:00–22:00');
+    expect(texts(own, SAT).head).toBe('Weekend 06:00–22:00');
     expect(texts(own, at('25T02:00')).head).toBe('05:00–22:30'); // still Thursday's buses
     expect(texts(own, HOLIDAY, 'zh-Hant')).toEqual({
       head: '假日 06:00–22:00',
       hours: '平日 05:00–22:30；假日 06:00–22:00',
-      every: '平日 尖峰 5–8 分・離峰 10–15 分；假日 離峰 約 40 分',
+      every: '平日：尖峰 5–8 分・離峰 10–15 分；假日：約 40 分',
     });
     // Only a weekday frequency is published: it is named so.
-    expect(texts({ ...own, holidayOffPeakHeadway: null }, HOLIDAY).every).toBe('Weekdays Peak 5–8 min · Off-peak 10–15 min');
+    expect(texts({ ...own, holidayOffPeakHeadway: null }, HOLIDAY).every).toBe('Weekdays: peak 5–8 min, off-peak 10–15 min');
     // The same hours need no word.
     expect(texts({ ...own, holidayFirst: '05:00', holidayLast: '22:30' }, SAT)).toMatchObject({
       head: '05:00–22:30',
@@ -165,9 +166,19 @@ describe('route detail model (issue #5)', () => {
     expect(texts({ ...own, holidayFirst: null }, SAT).head).toBe('Weekend 05:00–22:00');
     const weekdayOnly = { ...weekdays, ...none };
     expect(texts(weekdayOnly, HOLIDAY)).toMatchObject({
-      head: 'Weekdays only',
-      hours: '05:00–22:30. Weekdays only',
+      head: 'No holiday service',
+      hours: 'Weekdays 05:00–22:30; no weekend or holiday service',
     });
+    expect(texts(weekdayOnly, HOLIDAY, 'zh-Hant')).toMatchObject({ head: '僅平日行駛', hours: '05:00–22:30，僅平日行駛' });
+    expect(texts(weekdayOnly, SAT).head).toBe('Weekdays only');
+    // Weekend frequencies without hours: it runs, and the source leaves its hours out.
+    const every = (peak: string, off: string) => ({ ...weekdayOnly, holidayPeakHeadway: peak, holidayOffPeakHeadway: off });
+    expect(texts(every('2020', '3030'), SAT)).toEqual({
+      head: '05:00–22:30',
+      hours: '05:00–22:30',
+      every: 'Weekdays: peak 5–8 min, off-peak 10–15 min; weekends and holidays: peak about 20 min, off-peak about 30 min',
+    });
+    expect(texts(every('1020', '1020'), SAT).every).toMatch(/holidays: 10–20 min$/);
     expect(texts(weekdayOnly, THU).head).toBe('05:00–22:30');
     const weekendOnly = { ...own, first: null, last: null, peakHeadway: null, offPeakHeadway: null };
     expect(texts(weekendOnly, THU).head).toBe('Weekends only');
@@ -890,6 +901,7 @@ describe('route detail renderer safety and semantics', () => {
   it('formats headway tokens and leaves unknown tokens as the source wrote them', () => {
     expect(formatHeadway('0508')).toBe('5–8 分');
     expect(formatHeadway('1520')).toBe('15–20 分');
+    expect(formatHeadway('20')).toBe('約 20 分');
     expect(formatHeadway('as needed')).toBe('as needed');
     expect(formatHeadway('')).toBeNull();
   });

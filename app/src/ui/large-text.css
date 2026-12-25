@@ -332,6 +332,10 @@ html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
   html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet :is(.rd-sub, .rd-stops-head) {
     font-size: calc(12px * var(--grow-title));
   }
+  /* Cut off, it would lose the last bus. */
+  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-sub {
+    white-space: normal;
+  }
   html[data-text='xl'] #sheet.is-route.is-peek #route-sheet .rd-sub {
     font-size: calc(10px * var(--grow-title));
   }

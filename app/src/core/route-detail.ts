@@ -140,11 +140,11 @@ const legacyWindow = (s: string | null | undefined): [string | null, string | nu
   const m = /^(.+?)\s*[–-]\s*(.+)$/.exec(v);
   return m ? [clock(m[1]), clock(m[2])] : [null, null];
 };
-/** "0508" = 5–8 minutes; anything unrecognised is shown as the source wrote it. */
+/** "0508" = 5–8 minutes, "20" = 20; anything unrecognised is shown as the source wrote it. */
 export function formatHeadway(raw: string | null | undefined, lang: Lang = DEFAULT_LANG): string | null {
   const s = text(raw);
   if (!s) return null;
-  const m = /^(\d{2})(\d{2})$/.exec(s);
+  const m = /^(\d{2})(\d{2})$/.exec(/^\d{2}$/.test(s) ? s + s : s);
   if (!m) return s;
   const a = Number(m[1]),
     b = Number(m[2]);
@@ -170,6 +170,10 @@ function serviceInfo(route: Route, direction: Direction, lang: Lang): RouteServi
   const restVaries = v.includes('holidayFirst') || v.includes('holidayLast');
   const restRuns = !!(svc?.holidayFirst || svc?.holidayLast);
   const read = svc?.holidayFirst !== undefined;
+  // Weekends have no rush hour: peak and off-peak are told apart only where they differ.
+  const [restPeak, restOff] = [formatHeadway(svc?.holidayPeakHeadway, lang), formatHeadway(svc?.holidayOffPeakHeadway, lang)];
+  const restFrequency =
+    restPeak && restOff && restPeak !== restOff ? every(svc?.holidayPeakHeadway, svc?.holidayOffPeakHeadway) : (restOff ?? restPeak);
   return {
     first,
     last,
@@ -181,11 +185,11 @@ function serviceInfo(route: Route, direction: Direction, lang: Lang): RouteServi
     rest:
       restRuns || restVaries
         ? { first: svc?.holidayFirst ?? first, last: svc?.holidayLast ?? last, windowVaries: restVaries }
-        : read && !windowVaries && (first || last)
+        : read && !windowVaries && (first || last) && !restFrequency // a frequency then says that it runs (綠2左 back)
           ? 'none'
           : null,
     restOnly: restRuns && !restVaries && !windowVaries && !first && !last,
-    restFrequency: every(svc?.holidayPeakHeadway, svc?.holidayOffPeakHeadway),
+    restFrequency,
   };
 }
 function directionDetail(index: StaticIndex, route: Route, direction: Direction, lang: Lang): RouteDirectionDetail {
