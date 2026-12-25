@@ -187,7 +187,7 @@ export async function planArriveBy(
     // The first pass alone says whether anything gets there in time; the others, for other ways to go, only then.
     const soonest = plan(net, { ...req, departAt: at }, { wait, walks, soonest: true });
     const arrives = Math.min(...soonest.itineraries.map(it => it.arriveAt));
-    const p = arrives > by ? soonest : plan(net, { ...req, departAt: at }, { wait, walks });
+    const p = arrives > by ? soonest : plan(net, { ...req, departAt: at }, { wait, walks, noGuessBeside: true });
     empty = p.empty;
     for (const it of p.itineraries) {
       const key = wayKey(it);

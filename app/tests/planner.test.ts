@@ -7,7 +7,7 @@ import { distM } from '../src/core/geo';
 import { accessLocations, liveArrivals, liveWait, type LiveArrival } from '../src/core/planner/live';
 import { buildTransitNetwork, stopsNear, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
 import { candidateKey, plan, unsure, type BusLeg, type PlannerWalks, type WalkLeg } from '../src/core/planner/router';
-import { headwayWait, parseHeadway, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
+import { headwayWait, parseHeadway, publishesWindow, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const LAT0 = 25,
@@ -196,6 +196,60 @@ describe('the same bus at two stops', () => {
   });
   it('is still walked for when it is a sooner bus: one that has left the nearer stop', () => {
     expect(boards([null, 25, 12])).toEqual(['tpe:H2 12', 'tpe:H1 25']); // the shorter walk stands beside it
+  });
+});
+
+describe('the same bus at the rider’s stop and the next one', () => {
+  // The rider stands at H1, H2 is 250 m on. G goes from beside them back to H0, a stop of H before theirs.
+  const stops: Record<string, [number, number]> = { G0: [250, 30], H0: [-900, 0], H1: [250, 0], H2: [500, 0], H3: [3000, 0], X: [5000, 0] };
+  const net = buildTransitNetwork(index(stops, { H: { stops: ['H0', 'H1', 'H2', 'H3', 'X'] }, G: { stops: ['G0', 'H0'] } }));
+  const boards = (h1: number, h2: number) => {
+    const row = (stopId: string, etaSeconds: number) =>
+      ({ routeId: stopId.slice(0, 5), stopId, status: 'eta', etaSeconds, sourceUpdatedAt: WED_10 }) as LiveArrival;
+    const rows = [row('tpe:H:1', h1), row('tpe:H:2', h2), row('tpe:G:0', 120)];
+    const r = plan(net, { from: at(250, 0), to: at(5000, 0), departAt: WED_10 }, { wait: liveWait(rows, WED_10) });
+    return r.itineraries.flatMap(i => buses(i.legs).map(b => b.from.locationId));
+  };
+  it('is boarded at theirs, also when a second ride could start before it', () => {
+    expect(boards(600, 610)).toEqual(['tpe:H1']);
+  });
+});
+
+describe('a direct bus of unknown times beside a long wait', () => {
+  const hours: RouteService = { first: '05:40', last: '22:00', peakHeadway: null, offPeakHeadway: null, note: null };
+  const network = (service: RouteService) =>
+    buildTransitNetwork(
+      index(
+        { A: [0, 0], Z: [5000, 0], A2: [0, 80], Z2: [5000, 80] },
+        { coach: { stops: ['A', 'Z'] }, city: { stops: ['A2', 'Z2'], service } },
+      ),
+    );
+  const got = (coachMin: number, opts = {}, net = network(hours)) => {
+    const wait: WaitProvider = (p, pos, readyAt, ctx) =>
+      p.routeId === 'tpe:coach'
+        ? { waitS: Math.max(0, WED_10 + coachMin * 60_000 - readyAt) / 1000, source: 'timetable' }
+        : headwayWait(p, pos, readyAt, ctx);
+    const r = plan(net, { from: at(0, 0), to: at(5000, 0), departAt: WED_10 }, { wait, ...opts });
+    return r.itineraries.map(i => [buses(i.legs)[0]!.routeId, unsure(i)]);
+  };
+  it('is listed after a coach that comes much later than it might', () => {
+    expect(got(43)).toEqual([
+      ['tpe:coach', false],
+      ['tpe:city', true],
+    ]);
+  });
+  it('is not listed when nothing says that it runs at that hour', () => {
+    expect(got(43, {}, network({ ...hours, first: null, last: null }))).toEqual([['tpe:coach', false]]);
+  });
+  it('goes by the hours of the day: a public holiday has the weekend ones', () => {
+    const route = { ...hours, holidayFirst: null, holidayLast: null };
+    const [p] = network(route).patterns.filter(x => x.routeId === 'tpe:city');
+    expect(publishesWindow(p!, WED_10)).toBe(true);
+    expect(publishesWindow(p!, Date.parse('2026-12-25T10:00:00+08:00'))).toBe(false); // a Friday
+  });
+  it('is not listed beside a coach that comes soon, nor for a time to be there by', () => {
+    expect(got(12)).toEqual([['tpe:coach', false]]);
+    expect(got(43, { noGuessBeside: true })).toEqual([['tpe:coach', false]]);
   });
 });
 

@@ -530,6 +530,12 @@ export const publishesHours = (p: Pattern): boolean =>
   !!p.timetable?.tt.headways.length ||
   [busTimetable(p, false), busTimetable(p, true)].some(t => t.off || t.first !== null || t.last !== null || !!t.peak || !!t.offPeak);
 
+/** Whether a bus pattern publishes its first and last bus for the day of `at`. */
+export function publishesWindow(p: Pattern, at: number): boolean {
+  const t = busTimetable(p, restDay(taipeiDayNumber(at)));
+  return !p.rail && !t.off && t.first !== null && t.last !== null;
+}
+
 /** A bus pattern's service window and headways for one kind of day, parsed once (the router asks for waits many times a plan). */
 interface BusTimetable {
   first: number | null;
