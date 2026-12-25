@@ -101,18 +101,22 @@ export function withDepartures(
   day: ServiceDay,
 ): TransitNetwork {
   const dayAt = Date.parse(`${day.date}T00:00:00+08:00`);
-  const weekend = day.weekday === 1 || day.weekday === 7;
+  const weekend = day.runsAs === 1 || day.runsAs === 7;
   const branches = new Map<string, { items: TimetableItem[]; dir: Direction | null }[]>();
   for (const [path, routeId] of Object.entries(index.routeIdByPath ?? {})) {
     const n = branchNumberOf(path);
     const route = index.routes[routeId];
-    const items = n === null ? undefined : days[path.slice(0, path.indexOf(':')) as City]?.get(n)?.flatMap(d => d.items);
+    const listed = n === null ? undefined : days[path.slice(0, path.indexOf(':')) as City]?.get(n);
+    const items = listed?.flatMap(d => d.items);
     const name = route?.servicePaths?.labels?.[path]?.zh;
     if (!items?.length || !route || (name && PET_BUS.test(name))) continue;
     const list = branches.get(routeId) ?? [];
     branches.set(routeId, list);
     const firstStop = (d: Direction) => index.sequences[`${routeId}:${d}`]?.[0]?.name;
-    list.push({ items, dir: stated(name) ?? byClock(items, route, weekend) ?? byName(name, route, firstStop) });
+    list.push({
+      items,
+      dir: stated(name) ?? byClock(items, route, weekend) ?? byName(name, route, firstStop),
+    });
   }
   const outS = new Map<string, number>();
   for (const p of net.patterns) if (!p.rail && p.direction === 0) outS.set(p.routeId, p.at[p.at.length - 1] ?? 0);
@@ -137,7 +141,12 @@ export function withDepartures(
     const each = leave.filter((x, i) => i === 0 || x.at !== leave[i - 1]!.at);
     return {
       ...p,
-      departures: { dayAt, leave: Float64Array.from(each, x => x.at), outMin: Float64Array.from(each, x => x.out), windows },
+      departures: {
+        dayAt,
+        leave: Float64Array.from(each, x => x.at),
+        outMin: Float64Array.from(each, x => x.out),
+        windows,
+      },
     };
   });
   return { ...net, patterns };

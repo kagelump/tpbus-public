@@ -254,15 +254,22 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   font: inherit;
   font-size: 16px;
 }
+/* The options of the old time, while another is being set. */
+:is(#plan-sheet, #trip-sheet) .pl-stale {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0.5;
+}
 :is(#plan-sheet, #trip-sheet) .pl-time-done {
-  align-self: flex-end;
-  min-height: 40px;
-  padding: 0 18px;
+  width: 100%;
+  min-height: 52px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 14px;
   background: #146d50;
   color: #fff;
   font: inherit;
+  font-size: 17px;
   font-weight: 600;
 }
 :is(#plan-sheet, #trip-sheet) .pl-notice {
@@ -585,6 +592,37 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   color: var(--muted, #5b6670);
   font-size: 13px;
 }
+/* What the app leaves out in this city, above the options. */
+#plan-sheet .pl-gap {
+  margin: 0;
+  color: var(--muted, #5b6670);
+  font-size: 13px;
+}
+/* The options are the last ways there tonight, above them. */
+#plan-sheet .pl-lastway {
+  margin: 0;
+  text-wrap: balance;
+  color: #8a5a00;
+  font-size: 15px;
+  font-weight: 700;
+}
+/* The options may not keep these times on a public holiday. */
+#plan-sheet .pl-holiday {
+  margin: 0;
+  text-wrap: balance;
+  color: #8a5a00;
+  font-size: 13px;
+  font-weight: 700;
+}
+#plan-sheet .pl-lastway:empty {
+  display: none;
+}
+/* A last bus that may have gone already: under its option's rides, and under its step. */
+:is(#plan-sheet, #trip-sheet) .pl-closing {
+  color: #8a5a00;
+  font-size: 13px;
+  text-align: start;
+}
 :is(#plan-sheet, #trip-sheet) .pl-rseg + .pl-rseg {
   box-shadow: inset 1px 0 rgba(255, 255, 255, 0.55);
 }
@@ -635,6 +673,10 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   padding: 0 7px 0 6px;
   font-size: 13px;
   white-space: nowrap;
+}
+:is(#plan-sheet, #trip-sheet) .pl-rbody .pl-rwhen.is-est {
+  min-width: 0;
+  white-space: normal;
 }
 :is(#plan-sheet, #trip-sheet) .pl-rwhen b {
   font-size: 15px;
@@ -789,6 +831,12 @@ body:has(#sheet > #plan-sheet:not([hidden]), #sheet > #plan-picker:not([hidden])
   padding: 2px 8px;
   border-radius: 12px;
   background: #f8efdc;
+}
+:is(#plan-sheet, #trip-sheet) .pl-chead {
+  margin: 4px 0 2px;
+  color: #6f4a00;
+  font-size: 13px;
+  font-weight: 700;
 }
 :is(#plan-sheet, #trip-sheet) .pl-step.is-change .is-alight .pl-node {
   border-color: var(--pl-c0);

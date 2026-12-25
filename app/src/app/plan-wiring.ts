@@ -2,6 +2,7 @@
 // app root loads this module on the first plan (import('./plan-wiring')), so the planner, the router, the network build and this wiring
 // stay out of the launch bundle (scripts/launch-budget.mjs). The sheet's mount and opening move, and navigation, stay in the app root.
 import { endpointName } from '../features/plan/model';
+import type { RouteAt } from '../features/trip/model';
 import { Capacitor } from '@capacitor/core';
 import { WALK_BASE } from '../config';
 import * as routeMapCore from '../core/route-map';
@@ -42,6 +43,7 @@ import type { PageLocationService } from '../services/location';
 import type { Router } from '../shell/router';
 import type { SceneController } from '../ui/controller';
 import { $ } from '../ui/dom';
+import { buzz } from '../ui/haptics';
 import type { MetroMap } from './metro-map';
 import type { PlaceSource } from './place-source';
 
@@ -80,6 +82,7 @@ export interface PlanDeps {
   readonly snapshotCamera: () => CameraSnapshot;
   readonly searchIndex: () => SearchIndex;
   readonly placeOf: (placeId: string) => Place | undefined;
+  readonly noPlacesHere: () => boolean;
   readonly places: Pick<PlaceSource, 'state' | 'ensure' | 'search' | 'refine' | 'retry' | 'district'>;
   readonly storage: ConstructorParameters<typeof PlanPicker>[1]['storage'];
   readonly analytics: Parameters<typeof wirePlanTelemetry>[1];
@@ -135,6 +138,12 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       ...(visit?.locationId === s.fromLocationId ? { contextStopId: visit.stopId } : {}),
     });
   };
+  // From a trip: at the boarding stop as above; on board, at the next stop, which is not the rider's own.
+  const openTripRoute = ({ routeId, direction, occurrence, aboard }: RouteAt) => {
+    const visit = d.index().sequences[`${routeId}:${direction}`]?.[occurrence];
+    if (visit && !aboard) return openPlanRide({ routeId, direction, boarding: occurrence, fromLocationId: visit.locationId });
+    void d.openRoute(routeId, direction, aboard ? { aboard: occurrence } : {});
+  };
   // ── The active trip (features/trip): after Start, the sheet follows the rider (Ryan's v2 design, 2026-12-11) ──
   const tripController = new TripController({
     index: d.index,
@@ -159,6 +168,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     presence: livePresence,
     feedsChanged: d.feedsChanged,
     here: d.here,
+    carriedPast: buzz,
     ended: () => planScreen.tripEnded(),
   });
   const alert = wireTripAlert(tripController, {
@@ -170,38 +180,42 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
   // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
   const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
   const locate = (then: () => void) => d.nearby.locateThen(then);
+  const tripView = new TripSheetView(
+    $('trip-sheet'),
+    $('trip-pill'),
+    {
+      end: () => planScreen.endTrip(),
+      startNow: () => planScreen.startNow(),
+      location: settings => (settings ? openLocationSettings() : locate(() => {})),
+      alert: () => alert.turnOn(),
+      openRoute: r => openTripRoute(r),
+    },
+    sheetUi,
+  );
+  tripView.keepClearOf($('sheet'), document.getElementById('journey-bar'));
+  const planView = new PlanSheetView(
+    $('plan-sheet'),
+    {
+      select: key => planScreen.select(key),
+      close: d.back,
+      showAll: () => planController.showAll(),
+      openRide: s => openPlanRide(s),
+      pick: end => openPicker(end),
+      swap: () => planScreen.swap(),
+      setDepartAt: (ms, arrive) => planScreen.setDepartAt(ms, arrive),
+      locate: () => locate(() => planScreen.replan()),
+      settings: () => openLocationSettings(),
+      replan: () => planScreen.replan(),
+      // Start: the trip, guided now (from your location, leaving now) or armed until the rider is in position.
+      start: () => void planScreen.startTrip(),
+    },
+    sheetUi,
+  );
   const planScreen = new PlanScreen({
     controller: planController,
     trip: tripController,
-    tripView: new TripSheetView(
-      $('trip-sheet'),
-      $('trip-pill'),
-      {
-        end: () => planScreen.endTrip(),
-        startNow: () => planScreen.startNow(),
-        location: settings => (settings ? openLocationSettings() : locate(() => {})),
-        alert: () => alert.turnOn(),
-      },
-      sheetUi,
-    ),
-    view: new PlanSheetView(
-      $('plan-sheet'),
-      {
-        select: key => planScreen.select(key),
-        close: d.back,
-        showAll: () => planController.showAll(),
-        openRide: s => openPlanRide(s),
-        pick: end => openPicker(end),
-        swap: () => planScreen.swap(),
-        setDepartAt: (ms, arrive) => planScreen.setDepartAt(ms, arrive),
-        locate: () => locate(() => planScreen.replan()),
-        settings: () => openLocationSettings(),
-        replan: () => planScreen.replan(),
-        // Start: the trip, guided now (from your location, leaving now) or armed until the rider is in position.
-        start: () => void planScreen.startTrip(),
-      },
-      sheetUi,
-    ),
+    tripView,
+    view: planView,
     lang: d.lang,
     index: d.index,
     shapes: source => d.geo.cityShapes(source),
@@ -224,7 +238,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     openPlan: frame => {
       const focused = $('trip-sheet').contains(document.activeElement);
       d.push({ ...frame, camera: d.snapshotCamera() });
-      if (focused) $('plan-sheet').querySelector<HTMLElement>('.pl-end[data-end="from"]')?.focus({ preventScroll: true });
+      if (focused) planView.focusEnd('from');
     },
     dropTrip: trip => d.router.dropTrip(trip),
     openTrip: frame => {
@@ -254,6 +268,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       }),
     metro: d.metro,
     here: d.userFix,
+    noPlacesHere: d.noPlacesHere,
     places: {
       get state() {
         return d.places.state;

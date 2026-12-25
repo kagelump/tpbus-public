@@ -9,6 +9,12 @@
 .rd-tt-caption b {
   color: #183d33;
 }
+.rd-tt-holiday {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: #8a4b1f;
+}
 .rd-tt-branch-name {
   margin: 4px 0 3px;
   font-size: 12px;

@@ -12,6 +12,8 @@ import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { lastSpoken } from '../../ui/last-tag';
 import type { FirstRide } from '../../core/planner/first';
 import {
+  closes,
+  CLOSING_GAIN_S,
   latest,
   GUESS_GAIN_S,
   unsure,
@@ -66,7 +68,9 @@ export type RideWhen =
   /** By the timetable (along a city route, plus the ride there), so about, and never a live countdown. */
   | { kind: 'sched'; min: number; clock: string; tight?: true }
   /** A train near the end of service: the last one leaves at `clock` (`soon`: within 15 min of the planned platform time). */
-  | { kind: 'last'; clock: string; soon: boolean };
+  | { kind: 'last'; clock: string; soon: boolean }
+  /** The same for a bus: the day's last is due at the stop about `clock`, by the route's published hours. `every`: others are due before it, this often. */
+  | { kind: 'lastBus'; clock: string; soon: boolean; every?: number };
 
 /** The ride primitive: which buses (the planned route first, then interchangeable ones), their colour, and when. */
 export interface Ride {
@@ -110,6 +114,8 @@ export interface OptionRow {
   fareText: string | null;
   /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
   seq: SeqItem[];
+  /** One of its buses is its route's last by its hours, and may be gone (`closingWords`). */
+  closingText?: string;
   /** The whole row as one sentence, for screen readers (the row itself is icons and numbers). */
   aria: string;
 }
@@ -124,6 +130,8 @@ export const SIMILAR_S = 5 * 60;
 const SIMILAR_WALK_M = 200;
 /** This much less walking (seconds) is worth arriving up to SIMILAR_S later. */
 const BEST_WALK_GAIN_S = 5 * 60;
+/** The easiest option keeps a place in the list when it is at most this much later than the soonest one shown. */
+const EASY_KEEP_S = 45 * 60;
 /** Walks this close (seconds) are the same walk. */
 const SAME_WALK_S = 60;
 /** At most this many options are shown. */
@@ -247,6 +255,15 @@ export function rideOf(
             ...(l.tight ? { tight: true as const } : {}),
           }
         : { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
+  else if (l.lastBusAt !== undefined && l.maxWaitS !== undefined)
+    when = {
+      kind: 'lastBus',
+      clock: taipeiClock(l.lastBusAt),
+      soon: l.lastBusAt - l.readyAt <= LAST_SOON_MS,
+      ...(l.headwayS !== undefined && l.lastBusAt - l.readyAt >= l.headwayS * 1000
+        ? { every: Math.max(1, Math.round(l.headwayS / 60)) }
+        : {}),
+    };
   else if (l.headwayS !== undefined) when = { kind: 'every', min: Math.max(1, Math.round(l.headwayS / 60)) };
   // No longest wait: not a frequency or a guess, but the day's first bus, by the route's published hours.
   else if (l.maxWaitS === undefined) when = { kind: 'at', clock: taipeiClock(l.departAt), listed: true };
@@ -339,15 +356,18 @@ export function rideSpoken(r: Ride, lang: Lang): string {
             ? tr(lang, '，班距未公布', ', frequency not published')
             : w.kind === 'last'
               ? tr(lang, `，末班車 ${w.clock}`, `, last train ${w.clock}`)
-              : w.kind === 'sched'
-                ? (w.min < 1
-                    ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
-                    : tr(lang, `，依時刻表約 ${w.min} 分後到站`, `, in about ${w.min} min by the timetable`)) +
-                  (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
-                : w.listed
-                  ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`) +
+              : w.kind === 'lastBus'
+                ? (w.every ? tr(lang, `，約每 ${w.every} 分一班`, `, about every ${w.every} min`) : '') +
+                  tr(lang, `，末班公車約 ${w.clock} 到站`, `, last bus about ${w.clock}`)
+                : w.kind === 'sched'
+                  ? (w.min < 1
+                      ? tr(lang, '，時刻表即將發車', ', scheduled to leave soon')
+                      : tr(lang, `，依時刻表約 ${w.min} 分後到站`, `, in about ${w.min} min by the timetable`)) +
                     (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
-                  : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
+                  : w.listed
+                    ? tr(lang, `，依時刻表約 ${w.clock} 到站`, `, about ${w.clock} by the timetable`) +
+                      (w.tight ? tr(lang, '，可能趕不上', ', you might miss it') : '')
+                    : tr(lang, `，預計約 ${w.clock} 上車`, `, boarding about ${w.clock}`);
   return tr(lang, `搭 ${who}${when}${last}`, `Take ${who}${when}${last}`);
 }
 
@@ -398,7 +418,7 @@ const pickLL = (p: { lat: number; lon: number }) => ({ lat: p.lat, lon: p.lon })
 /** The options a plan shows: near-duplicates hidden, at most MAX_OPTIONS, each with what it is best at. */
 export interface PresentedPlan {
   options: { row: OptionRow; itinerary: Itinerary }[];
-  /** How many options were left out as similar to a shown one. */
+  /** How many options were left out: like a shown one, or beyond MAX_OPTIONS. */
   hidden: number;
 }
 
@@ -438,6 +458,7 @@ export function presentPlan(
         !(allRail(it) && !allRail(k)) &&
         // Nor one they can catch behind one they may miss. One with an unknown wait and one whose times are known are never alike.
         !(mayMiss(k) && !mayMiss(it)) &&
+        !(closes(k) && !closes(it)) &&
         unsure(k) === unsure(it),
     );
     if (!similar || showAll || it === always) kept.push(it);
@@ -454,6 +475,12 @@ export function presentPlan(
         ? guesses(a) - guesses(b)
         : time(a) - time(b),
   );
+  // A last bus that may have passed goes below every way without one that arrives up to CLOSING_GAIN_S later.
+  for (const it of kept.filter(closes).reverse()) {
+    const after = kept.map(o => !closes(o) && time(o) - time(it) <= CLOSING_GAIN_S * 1000).lastIndexOf(true);
+    const i = kept.indexOf(it);
+    if (after > i) kept.splice(after, 0, ...kept.splice(i, 1));
+  }
   bestFirst(kept, time, soonestKnown);
   const shown = showAll ? kept : kept.slice(0, MAX_OPTIONS);
   // The best all-rail option keeps a place when the faster ones fill the list, if it arrives within RAIL_KEEP_S of the soonest shown.
@@ -467,6 +494,32 @@ export function presentPlan(
       shown.splice(i, 1);
       shown.push(train);
     }
+  }
+  // So does the easiest: no more changes than any shown, and BEST_WALK_GAIN_S less on foot than those they can count on. An unknown wait
+  // only when the first has one too.
+  if (!showAll && shown.length === MAX_OPTIONS) {
+    const changes = Math.min(...shown.map(it => it.transfers));
+    const counted = shown.filter(it => !mayMiss(it) && !closes(it));
+    const walkS = Math.min(...(counted.length ? counted : shown).map(it => it.walkS));
+    const easier = kept.filter(
+      it =>
+        !shown.includes(it) &&
+        it.transfers <= changes &&
+        walkS - it.walkS >= BEST_WALK_GAIN_S &&
+        !closes(it) &&
+        (!unsure(it) || unsure(shown[0]!)) &&
+        time(it) - Math.min(...shown.map(time)) <= EASY_KEEP_S * 1000,
+    );
+    // Of those with about the least walking, the soonest, and one they can catch before one they may miss.
+    const least = Math.min(...easier.map(it => it.walkS));
+    const easy = easier
+      .filter(it => it.walkS <= least + SAME_WALK_S)
+      .sort((a, b) => Number(mayMiss(a)) - Number(mayMiss(b)) || time(a) - time(b))[0];
+    // In place of the last one, but for the only train of the list.
+    const only = shown.filter(allRail).length === 1;
+    const i = only && allRail(shown.at(-1)!) ? shown.length - 2 : shown.length - 1;
+    if (easy) shown.splice(i, 1, easy);
+    shown.sort((a, b) => kept.indexOf(a) - kept.indexOf(b));
   }
   if (always && !shown.includes(always)) shown[shown.length - 1] = always;
   const leaving = plan.leaving && beatsIt(plan.leaving) ? plan.leaving : undefined;
@@ -521,7 +574,9 @@ const mayMiss = (it: Itinerary): boolean => {
 function bestFirst(sorted: Itinerary[], time: (it: Itinerary) => number, soonest: number): void {
   const top = sorted[0];
   if (!top || unsure(top)) return;
-  const near = sorted.filter(it => it === top || (!unsure(it) && time(it) - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)));
+  const near = sorted.filter(
+    it => it === top || (!unsure(it) && !closes(it) && time(it) - soonest <= SIMILAR_S * 1000 && guesses(it) <= guesses(top)),
+  );
   const sure = near.filter(it => !mayMiss(it) && (!mayMiss(top) || it.walkS < top.walkS + BEST_WALK_GAIN_S));
   const choice = sure.length ? sure : near;
   const cost = (it: Itinerary) => it.walkS + time(it) / 1000;
@@ -558,9 +613,13 @@ function optionLabels(its: readonly Itinerary[], soonest: number, leaving?: Itin
   // Nor when one with an unknown wait could: such an option is never called the fastest itself.
   const known = (it: Itinerary) => (unsure(it) ? Infinity : it.arriveAt - it.departAt);
   if (Math.min(...its.map(known)) - soonest < 60_000) take('fastest', known);
+  // Much less walking than every other one says more of an option than "direct", which its one bus shows.
+  const walks = (it: Itinerary) => Math.round(it.walkS / 60);
+  const [least, next] = its.map(it => it.walkS).sort((a, b) => a - b);
+  if (next! - least! >= BEST_WALK_GAIN_S) take('leastWalking', walks);
   const fewest = Math.min(...its.map(it => it.transfers));
   take(fewest === 0 && its.some(it => busesOf(it).length > 0) ? 'direct' : 'fewestChanges', it => (busesOf(it).length ? it.transfers : 99));
-  take('leastWalking', it => Math.round(walkM(it) / 50));
+  if (!out.includes('leastWalking')) take('leastWalking', walks);
   return out;
 }
 
@@ -596,7 +655,14 @@ export function optionRow(
   const buses = busesOf(it);
   // "Best" beside "might miss it", or beside a time nobody knows, would contradict itself. A listed bus they may miss takes no label at
   // all: the card says so in its place (view.ts optionHtml).
-  if (open) best = false;
+  const closing = buses.find(l => l.kind === 'bus' && l.closing);
+  const maybe = buses.find(l => l.kind === 'bus' && l.maybeLast);
+  const closingText =
+    (closing?.kind === 'bus' && closingWords(closing, index, lang, it.departAt)) ||
+    (maybe?.kind === 'bus'
+      ? tr(lang, `${routeName(index, maybe.routeId, lang)} 可能是末班`, `This ${routeName(index, maybe.routeId, lang)} may be the last`)
+      : '');
+  if (open || closes(it)) best = false;
   if (mayMiss(it)) {
     best = false;
     if (buses[0]!.wait === 'timetable') label = null;
@@ -618,7 +684,9 @@ export function optionRow(
       return;
     }
     const ride = rideIn(it, l, index, lang, ri);
-    seq.push({ kind: 'ride', ride: ri === 0 ? ride : { ...ride, when: null } });
+    // A later ride's time is in the steps alone, but not that it is the day's last train or bus: known before pressing Start.
+    const ends = ride.when?.kind === 'last' || ride.when?.kind === 'lastBus';
+    seq.push({ kind: 'ride', ride: ri === 0 || ends ? ride : { ...ride, when: null } });
     const stop = withBuilding(endStopName(index, l.from, lang), l.from.locationId, lang);
     spoken.push(rideSpoken(ride, lang) + (stop ? tr(lang, `，在 ${stop} 上車`, `, board at ${stop}`) : ''));
     ri++;
@@ -636,7 +704,7 @@ export function optionRow(
   ]
     .filter(Boolean)
     .join(tr(lang, '，', ', '))
-    .concat(tr(lang, '。', '. '), spoken.join(tr(lang, '；', '; ')));
+    .concat(tr(lang, '。', '. '), spoken.join(tr(lang, '；', '; ')), closingText && tr(lang, '。', '. ') + closingText);
   return {
     key: it.legs.map(legKey).join('|'),
     label,
@@ -647,8 +715,36 @@ export function optionRow(
     arriveText,
     fareText: fareRowText(fare, lang),
     seq,
+    ...(closingText ? { closingText } : {}),
     aria,
   };
+}
+
+/**
+ * That a ride's bus is the route's last by its hours, and may be gone: "92's last bus leaves at 22:45. It may have passed." '' for any other.
+ * `named`: false beside the route's own badge.
+ */
+export function closingWords(l: BusLeg, index: Pick<StaticIndex, 'routes'>, lang: Lang, now: number, named = true): string {
+  if (!l.closing) return '';
+  const at = taipeiClock(l.closing.at);
+  const name = routeName(index, l.routeId, lang);
+  const gone = l.closing.gone || (now >= l.closing.at && !named);
+  // Still to leave: when it is due at the rider's own stop is named instead (`lastBusAt`).
+  if (!gone && l.lastBusAt !== undefined) return '';
+  const left = now >= l.closing.at;
+  // It leaves after now but before the rider is at the stop.
+  const may = !gone
+    ? ''
+    : left
+      ? tr(lang, '，可能已經過站', ' It may have passed.')
+      : tr(lang, '，你到站時可能已經過站', ' It may have passed by the time you get there.');
+  return (
+    tr(
+      lang,
+      `${named ? `${name} ` : ''}末班 ${at} 發車`,
+      `${named ? `${name}'s last` : 'Last'} bus ${left ? 'was due to leave' : 'leaves'} at ${at}.`,
+    ) + may
+  );
 }
 
 /**
@@ -766,6 +862,10 @@ export type PlanStep =
        */
       change: {
         alightName: string;
+        /** Spoken before the walk: "Get off at X, exit 6". */
+        alightAria?: string;
+        /** The station exit to leave by, for a walk on the street to the next ride. */
+        alightExit?: string;
         walk: { min: number; aria: string } | null;
         fromColor: number;
         fromColour?: string;
@@ -780,12 +880,14 @@ export type PlanStep =
       side?: string;
       /** The trip's first train: "捷運" / "MRT" stands before its line's disc. */
       firstTrain?: true;
-      /** The station exit to go in by (a train boarded from the street). */
+      /** The station exit to go in by (a train boarded from the street, also after a bus). */
       fromExit?: string;
       /** A walk to this station's building that the trip does not count (RailLeg.notCounted). */
       note?: string;
       /** The departures after this one (`laterText`); not in `aria`. */
       later?: string;
+      /** Its bus is its route's last by its hours, and may be gone (`closingWords`); not in `aria`. */
+      closing?: string;
       aria: string;
     };
 
@@ -825,6 +927,14 @@ export function laterText(l: Later, lang: Lang, further = false): string {
   const times = clocks.join(tr(lang, '、', ', ')) + end;
   return tr(lang, `之後 ${times}`, `Then ${times}`) + (last && tr(lang, ` · 末班 ${last}`, ` · last ${last}`));
 }
+
+/** Beside a live time near the end of service: that this may be the last bus, or when that one is due at the stop. '' further off. */
+export const lastBusText = (at: number | undefined, maybeLast: true | undefined, lang: Lang): string =>
+  maybeLast
+    ? tr(lang, '可能是末班', 'May be the last bus')
+    : at === undefined
+      ? ''
+      : tr(lang, `末班約 ${taipeiClock(at)}`, `Last bus about ${taipeiClock(at)}`);
 
 export function optionSteps(
   it: Itinerary,
@@ -902,8 +1012,13 @@ export function optionSteps(
       const alightName = endStopName(index, lastRide.to, lang);
       const wmin = walk ? minutesOf((walk.arriveAt - walk.departAt) / 1000) : 0;
       const station = !!walk?.change || (lastRide.kind === 'rail' && l.kind === 'rail' && alightName === from);
+      const alightExit = lastRide.kind === 'rail' && walk && !station ? lastRide.to.exit : undefined;
       change = {
         alightName: withBuilding(alightName, lastRide.to.locationId, lang),
+        ...(alightExit ? { alightExit } : {}),
+        ...(walk && !station
+          ? { alightAria: tr(lang, `在 ${alightName} 下車`, `Get off at ${alightName}`) + exitWords(alightExit, lang) }
+          : {}),
         walk: walk ? { min: wmin, aria: walk.change ? changeSpoken(wmin, walk.change, lang) : walkSpoken(wmin, walk, lang) } : null,
         fromColor: busColor(bi - 1),
         ...(lastColour ? { fromColour: lastColour } : {}),
@@ -913,15 +1028,11 @@ export function optionSteps(
         ? tr(lang, `在 ${from} 站內換車`, `Change trains at ${from}`) +
           (walk ? tr(lang, `，步行約 ${wmin} 分。`, `, about ${wmin} min on foot. `) : tr(lang, '。', '. '))
         : walk
-          ? tr(
-              lang,
-              `換車：在 ${alightName} 下車，步行約 ${wmin} 分到 ${from}。`,
-              `Change: get off at ${alightName}, walk about ${wmin} min to ${from}. `,
-            )
+          ? '' // the get-off stop and the walk have their own lines
           : tr(lang, `同站換車：${from}。`, `Change at ${from}. `);
     }
     const stops = l.alighting - l.boarding - passBysBetween(index.sequences?.[`${l.routeId}:${l.direction}`], l.boarding, l.alighting);
-    const fromExit = l.kind === 'rail' && !lastRide ? l.from.exit : undefined;
+    const fromExit = l.kind === 'rail' && (!lastRide || (change?.walk && !change.station)) ? l.from.exit : undefined;
     const far = l.kind === 'rail' && !names.originYou ? l.notCounted : undefined;
     const farMin = far ? minutesOf(far.s) : 0;
     const farLines = far ? tr(lang, `${far.lines.join('/')} 線`, `the ${far.lines.join('/')} line${far.lines.length > 1 ? 's' : ''}`) : '';
@@ -929,7 +1040,12 @@ export function optionSteps(
     // Beside a time only: a frequency, or a wait nobody can say, has no bus for these to come after.
     // Nor under the day's last bus.
     const after = l.kind === 'bus' && ride.when && !l.last && (l.wait === 'timetable' || l.wait === 'live') ? names.later?.(l) : null;
-    const later = after ? laterText(after, lang) : '';
+    const later = after
+      ? laterText(after, lang)
+      : l.kind === 'bus' && l.wait === 'live' && ride.when
+        ? lastBusText(l.lastBusAt, l.maybeLast, lang)
+        : '';
+    const closing = l.kind === 'bus' ? closingWords(l, index, lang, it.departAt) : '';
     const side = l.kind === 'bus' && (!change || change.walk) ? sideText(index, l, lang) : '';
     out.push({
       kind: 'ride',
@@ -945,6 +1061,7 @@ export function optionSteps(
       ...(l === firstTrain ? { firstTrain: true as const } : {}),
       ...(fromExit ? { fromExit } : {}),
       ...(later ? { later } : {}),
+      ...(closing ? { closing } : {}),
       ...(far ? { note: tr(lang, `從 ${farLines}走來約 ${farMin} 分，未計入`, `~${farMin} min walk from ${farLines}, not included`) } : {}),
       aria:
         changeWords +

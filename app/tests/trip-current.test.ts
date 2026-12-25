@@ -44,16 +44,17 @@ const T0 = Date.UTC(2026, 11, 11, 3, 0);
 const MIN = 60_000;
 
 /** `feed`: the minutes to the next bus at S, the age of that word (ms), or null for a failure. */
-async function start(index: StaticIndex, feed: (now: number) => { min: number; age?: number } | null) {
+async function start(index: StaticIndex, feed: (now: number) => { min: number; age?: number } | null, end = N - 1, x0 = 0) {
   const net = buildTransitNetwork(index);
   let now = T0;
-  let fix: TripFix | null = { ...at(0), at: now, accuracy: 8 };
+  let fix: TripFix | null = { ...at(x0), at: now, accuracy: 8 };
   let onFix: (f: TripFix) => void = () => {};
   let timers: { at: number; fn: () => void }[] = [];
   let hidden = false;
   let tell: (e: PresenceEvent) => void = () => {};
   let asked = 0;
-  const to = at(500 * (N - 2));
+  let buzzed = 0;
+  const to = at(500 * (end - 1));
   const c = new TripController({
     index: () => index,
     network: () => net,
@@ -67,6 +68,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
       return Promise.resolve({ arrivals: [{ ...row, sourceUpdatedAt: now - (f.age ?? 0) }], fetchedAt: now } as unknown as ArrivalsResult);
     },
     fix: () => fix,
+    carriedPast: () => void buzzed++,
     onFix: fn => ((onFix = fn), () => {}),
     after: (ms, fn) => {
       const t = { at: now + ms, fn };
@@ -78,7 +80,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
   const settle = async () => {
     for (let k = 0; k < 8; k++) await Promise.resolve();
   };
-  c.start({ name: 'There', ...to }, plan(net, { from: at(0), to, departAt: now }).itineraries[0]!);
+  c.start({ name: 'There', ...to }, plan(net, { from: at(x0), to, departAt: now }).itineraries[0]!);
   await settle();
   /** `ms` later, the clock moving in steps of 10 s, with a fix at `x` metres along at each (null: none). */
   const pass = async (ms: number, x: ((s: number) => number) | null, accuracy: (s: number) => number = () => 8) => {
@@ -103,6 +105,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
     row,
     now: () => now,
     asked: () => asked,
+    buzzed: () => buzzed,
     show: (v: boolean) => {
       hidden = !v;
       tell(v ? 'visible' : 'hidden');
@@ -268,6 +271,83 @@ describe('getting on', () => {
     await t.pass(MIN, still);
     expect(t.row()).toEqual({ kind: 'live', min: 3 });
   });
+});
+
+it('driven past the stop, the trip says so and buzzes once; not again after a lock', async () => {
+  const t = await start(EVERY, now => ({ min: Math.max(0, Math.round(2 - (now - T0) / MIN)) }), 9);
+  await t.pass(2 * MIN, still);
+  await t.pass(450_000, s => 9.6 * s); // the get-off stop, S9, is at 4000
+  await t.settle();
+  const v = t.c.view.get()!;
+  expect(t.c.trip).toMatchObject({ stage: 'getOff', past: { sure: true } });
+  expect(v.now).toMatchObject({
+    title: 'You’ve passed S9',
+    past: { short: 'Passed your stop, get off at the next one', note: 'Get off at the next stop, S10. About 9\u00a0min walk back.' },
+  });
+  expect(v.arrive).toBe('');
+  expect(t.buzzed()).toBe(1);
+  t.show(false);
+  await t.pass(MIN, null);
+  t.show(true);
+  await t.pass(20_000, () => 4400);
+  expect(t.buzzed()).toBe(1);
+});
+
+it('unlocked beyond the stop, with one position and no more: checks for 20 s, then says that it may be passed', async () => {
+  const t = await start(EVERY, now => ({ min: Math.max(0, Math.round(2 - (now - T0) / MIN)) }), 9);
+  await t.pass(2 * MIN, still);
+  await t.pass(150_000, s => 9.6 * s);
+  t.show(false);
+  await t.pass(6 * MIN, null);
+  t.show(true);
+  const title = () => (t.c.view.get()!.now as { title?: string }).title;
+  await t.pass(10_000, () => 4400);
+  expect(title()).toBe('Checking where you are…');
+  await t.pass(10_000, null);
+  expect(title()).toBe('Checking where you are…');
+  await t.pass(20_000, null);
+  expect(title()).toBe('You may have passed your stop');
+  expect(t.buzzed()).toBe(0);
+});
+
+it('locked at the boarding stop, or on the walk there, and unlocked past the get-off stop: says so', async () => {
+  for (const x0 of [0, -300]) {
+    const t = await start(EVERY, () => ({ min: 14 }), 9, x0);
+    await t.pass(MIN, () => x0);
+    expect(t.c.trip!.stage).toBe(x0 ? 'walk' : 'wait');
+    t.show(false);
+    await t.pass(12 * MIN, null);
+    t.show(true);
+    await t.settle();
+    // At a light first: nothing tells yet, and the walk or wait at the boarding stop may be long over.
+    await t.pass(30_000, () => 4400);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'wait', title: 'Checking where you are…', rows: [] });
+    await t.pass(50_000, s => 4400 + 8 * s);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', title: expect.stringMatching(/past your stop|passed/) });
+  }
+});
+it('looking at it now and then from where the rider stays: the times show, never "Checking"', async () => {
+  const t = await start(EVERY, () => ({ min: 14 }), 9, -300);
+  await t.pass(MIN, () => -300);
+  for (const x of [-301, -340, -301]) {
+    t.show(false);
+    await t.pass(4 * MIN, null);
+    t.show(true);
+    await t.settle();
+    await t.pass(10_000, () => x);
+    expect(t.c.view.get()!.now).not.toHaveProperty('title');
+    expect(t.row()).toBeTruthy();
+  }
+});
+it('unlocked there on foot: checks for a minute at most, then plans from there', async () => {
+  const t = await start(EVERY, () => ({ min: 14 }), 9, -300);
+  await t.pass(MIN, () => -300);
+  t.show(false);
+  await t.pass(12 * MIN, null);
+  t.show(true);
+  await t.settle();
+  await t.pass(90_000, () => 4400);
+  expect(t.c.view.get()!.now).not.toMatchObject({ title: 'Checking where you are…' });
 });
 
 describe('what is left of a ride', () => {

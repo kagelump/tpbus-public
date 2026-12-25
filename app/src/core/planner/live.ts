@@ -11,7 +11,7 @@ import { stopsNear, type TransitNetwork } from './network';
 import type { Itinerary } from './router';
 import { RAIL_PREFIX } from './rail';
 import { NIGHT_END_MIN } from './departures';
-import { headwayWait, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
+import { headwayWait, lastBeside, MAX_LISTED_WAIT_S, publishesHours, taipeiLocal, type WaitProvider } from './timing';
 
 /** The arrival fields a live wait reads. */
 export type LiveArrival = Pick<
@@ -69,7 +69,11 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       return fallback(pattern, pos, readyAt, ctx);
     if (a.inferred) return fallback(pattern, pos, readyAt, ctx); // the last bus may still come (core/last-bus)
     if (NOT_HERE.has(a.status)) return null;
-    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) return fallback(pattern, pos, readyAt, ctx);
+    if (a.status !== 'eta' || a.etaSeconds == null || etaUnconfirmed(a, now)) {
+      const w = fallback(pattern, pos, readyAt, ctx);
+      // Overdue at its first stop, the feed knows that it has still to leave. Before then that says nothing of when the rider is at the stop.
+      return w?.closing && w.closing.at <= now && a.status === 'not_departed' ? { ...w, closing: { ...w.closing, gone: false } } : w;
+    }
     const busAt = clock + a.etaSeconds * 1000;
     if (busAt < readyAt) {
       if (a.last) return null; // the bus the rider misses is the last one
@@ -90,7 +94,12 @@ export function liveWait(arrivals: readonly LiveArrival[], now: number, fallback
       return { ...h, waitS, maxS: Math.max(h.maxS ?? 0, waitS) };
     }
     const waitS = (busAt - readyAt) / 1000;
-    return { waitS, source: 'live', ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}), ...(a.last ? { last: true } : {}) };
+    return {
+      waitS,
+      source: 'live',
+      ...(waitS < CATCH_MARGIN_S ? { tight: true } : {}),
+      ...(a.last ? { last: true } : lastBeside(pattern, pos, readyAt, busAt)),
+    };
   };
 }
 

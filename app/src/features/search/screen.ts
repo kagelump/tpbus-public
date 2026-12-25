@@ -50,6 +50,8 @@ export interface SearchScreenDeps {
   dataReady: Promise<unknown>;
   /** Other cities' routes are still loading (services/sched-regions). */
   regionsLoading?(): boolean;
+  /** Places and addresses cannot be searched where the map is (core/city-gaps). */
+  noPlacesHere?(): boolean;
   routeKeyCatalog(): RouteKeyCatalog | null;
   catIndex(): StaticIndex;
   placeOf(placeId: string): Place | undefined;
@@ -194,6 +196,7 @@ export class SearchScreenController {
       onClose: () => keypad.collapse(),
       walkMinutes: h => this.walkMinutes(h),
       regionsLoading: () => !!d.regionsLoading?.(),
+      noPlacesHere: () => !!d.noPlacesHere?.(),
       places: d.places && {
         wants: q => wantsPlaces(q, d.routeKeyCatalog()?.prefixSet ?? null),
         state: () => d.places!.state,

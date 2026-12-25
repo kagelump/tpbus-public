@@ -324,6 +324,21 @@ describe('features/route/screen: a route from search opens near the rider', () =
     expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 0, contextLocationId: null });
   });
 
+  it('from a trip on this bus, opens at the next stop in its own direction, which is not "your stop"', () => {
+    const { screen, router } = harness({ selLoc: () => 'A' });
+    screen.open('tpe:R1', 1, { aboard: 1 });
+    expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 1, contextLocationId: null });
+  });
+  it('at that very visit, where the route passes the stop twice', () => {
+    const idx = index();
+    idx.sequences['tpe:R1:0'] = visits(0, ['A', 'B', 'C', 'A']);
+    const { screen, router } = harness({ catIndex: () => idx, selLoc: () => null });
+    screen.open('tpe:R1', 0, { aboard: 3 });
+    expect(frame(router)).toMatchObject({ direction: 0, selectedOccurrence: 3, selectedStopId: 'tpe:S0-3' });
+    screen.switchDirection(1);
+    expect(frame(router)).toMatchObject({ direction: 1, selectedOccurrence: 2 });
+  });
+
   it('opens as before with no position, no stop within 1 km, a named direction, or not from search', () => {
     for (const [requested, entry] of [
       [undefined, { source: 'search', near: null }],

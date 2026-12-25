@@ -245,6 +245,25 @@ describe('a ride away and back', () => {
   });
 });
 
+describe('a change far out of the way', () => {
+  // A to Z is 40 km. Coaches meet at a hub behind A and at one far up the island.
+  const got = (hub: number) =>
+    plan(
+      buildTransitNetwork(
+        index({ A: [0, 0], HUB: [0, hub], Z: [0, 40_000] }, { up: { stops: ['A', 'HUB'] }, down: { stops: ['HUB', 'Z'] } }),
+      ),
+      { from: at(0, 0), to: at(0, 40_000), departAt: WED_10 },
+      { wait: () => ({ waitS: 600, source: 'headway' }) },
+    ).itineraries.map(i => buses(i.legs).map(b => b.routeId));
+  it('is not offered: hours up the island and back', () => {
+    expect(got(200_000)).toEqual([]);
+  });
+  it('is fine by a hub behind the start, or some way past the destination', () => {
+    expect(got(-30_000)).toEqual([['tpe:up', 'tpe:down']]);
+    expect(got(75_000)).toEqual([['tpe:up', 'tpe:down']]);
+  });
+});
+
 describe('which routes and options', () => {
   it('leaves sightseeing buses out of the network', () => {
     const idx = index({ A: [0, 0], B: [600, 0] }, { T: { stops: ['A', 'B'] }, R: { stops: ['A', 'B'] } });
@@ -430,6 +449,17 @@ describe('headwayWait', () => {
     // Weekend last bus 00:30, weekday 23:00: Saturday 00:15 follows Friday (done at 23:00), not Saturday's own late night.
     const late = { ...pattern, service: { ...ALL_DAY, last: '23:00', holidayFirst: '06:00', holidayLast: '00:30' } };
     expect(headwayWait(late, 0, Date.UTC(2026, 11, 11, 16, 15))).toBeNull(); // Sat 00:15
+  });
+  it('plans a public holiday on a weekday as a weekend day: its hours, no peak, and the night after it', () => {
+    const at = (s: string) => Date.parse(`2026-12-${s}:00+08:00`);
+    const s = { ...ALL_DAY, first: '06:00', last: '23:00', holidayFirst: '08:00', holidayLast: '00:30', holidayOffPeakHeadway: '2020' };
+    const p = { ...pattern, service: { ...s, peakHeadway: '0404', offPeakHeadway: '1010', holidayPeakHeadway: null } };
+    const every = (when: string) => headwayWait(p, 0, at(when))?.headwayS;
+    expect([every('24T08:30'), every('25T08:30'), every('25T12:00')]).toEqual([240, 1200, 1200]);
+    expect(headwayWait(p, 0, at('25T06:30'))).toBeNull();
+    expect(headwayWait(p, 0, at('26T00:10'))).not.toBeNull();
+    expect(headwayWait(p, 0, at('25T00:10'))).toBeNull(); // still Thursday's
+    expect(headwayWait({ ...pattern, service: { ...ALL_DAY, holidayFirst: null, holidayLast: null } }, 0, at('25T10:00'))).toBeNull();
   });
   it('bounds a weekend with only one published holiday end by the weekday one', () => {
     const half = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '22:00', holidayFirst: '06:30', holidayLast: null } };

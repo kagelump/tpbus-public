@@ -15,6 +15,7 @@ import {
   lastBusOf,
   lastListedAt,
   lastMayCome,
+  latestBy,
   LEFT_MS,
   NIGHT_GAP_MS,
   STOP_RIDE_MS,
@@ -118,6 +119,26 @@ function liveSays(rows: (IntercityLiveRow | undefined)[] | undefined, now: numbe
   return r.code === -3 ? 'none' : 'unknown';
 }
 
+/** Taichung's stop with neither a bus coming nor a time: the listed time is over, or the site never times this stop. */
+const isBlank = (rows: (IntercityLiveRow | undefined)[] | undefined, now: number): boolean => {
+  const r = bestRow(rows ?? [], now);
+  return !!r && r.feed === 'tc' && r.code === -1 && liveClockAt(r, now) === null;
+};
+
+/** A listed time this much further off than the ride to it says nothing of the stops before it. */
+const LISTED_SLACK_MS = 2 * 60_000;
+/**
+ * The first stop after `i` with something to say has a listed time about to come, so a blank stop `i` has just lost its own. Further off,
+ * the bus has yet to reach `i`, which the site then never times.
+ */
+const listedNext = (rows: (IntercityLiveRow | undefined)[][], i: number, now: number): boolean => {
+  let k = i + 1;
+  while (k < rows.length && isBlank(rows[k], now)) k++;
+  const r = bestRow(rows[k] ?? [], now);
+  const at = r ? liveClockAt(r, now) : null;
+  return at !== null && at - now <= (k - i) * STOP_RIDE_MS + LISTED_SLACK_MS;
+};
+
 const LIVE_STATUS: Record<number, ArrivalStatus> = { [-1]: 'not_departed', [-2]: 'skipped', [-3]: 'last_bus_gone', [-4]: 'not_in_service' };
 
 /**
@@ -167,6 +188,7 @@ export function intercityArrivals(
    * What Taichung's mark for a stop that the last bus has passed is worth at stop `i`. `no`: buses run, or the morning's first is near
    * (when the marks go is not known). `gone`: the last departure is well past, and the site has that bus to show for it: the next stop
    * without the mark has a bus coming, or there is none. `late`: not so, for a bus the site has lost leaves its next stops marked too.
+   * A single stop with nothing to say before one that has a bus coming is a stop the site never times, with the bus at it.
    */
   const markSays = (key: string, v: RouteVisit, rows: (IntercityLiveRow | undefined)[][]): 'no' | 'gone' | 'late' => {
     const all = published(key, v);
@@ -177,8 +199,9 @@ export function intercityArrivals(
       for (let j = rows.length - 1; j > 0; j--) next[j - 1] = bestRow(rows[j] ?? [], now)?.code === -3 ? (next[j] ?? rows.length) : j;
     }
     const j = next[v.seq] ?? rows.length;
-    const code = j < rows.length ? bestRow(rows[j] ?? [], now)?.code : 0;
-    return code != null && code >= 0 && ended(all, LEFT_MS) ? 'gone' : 'late';
+    const coming = (k: number) => typeof liveSays(rows[k], now) === 'number';
+    const seen = j >= rows.length || coming(j) || (isBlank(rows[j], now) && coming(j + 1));
+    return seen && ended(all, LEFT_MS) ? 'gone' : 'late';
   };
   for (const { v, lid, next } of intercityVisits(idx, locationIds, o.scope)) {
     const r = idx.routes[v.routeId];
@@ -201,11 +224,21 @@ export function intercityArrivals(
     const here = () => (tt ? departuresAt(tt, v.seq, now) : []);
     /** A published time at this stop with none after it today. */
     const lastListed = (at: number) => (tt && lastListedAt(here(), at) ? { last: true as const } : {});
-    /** The last bus is past its time and may still come. Most timetables time a trip at its first stop only. */
-    const mayCome = () =>
-      tt?.trips.some(t => t.at[v.seq] != null)
-        ? lastMayCome(here(), now)
-        : lastMayCome(published(key, v)[0] ?? [], now, v.seq * STOP_RIDE_MS);
+    /** The last bus is past its time and may still come. Most timetables time a trip at its first stop only: `ride` from there. */
+    const timedHere = !!tt?.trips.some(t => t.at[v.seq] != null);
+    const ride = timedHere ? 0 : v.seq * STOP_RIDE_MS;
+    const lastTimes = () => (timedHere ? here() : (published(key, v)[0] ?? []));
+    const mayCome = () => lastMayCome(lastTimes(), now, ride);
+    /** When that bus was due here, for the row that says so: a time published for this stop, not a worked-out one or a headway's end. */
+    const dueHere = () => {
+      const trips = tt?.trips.filter(t => t.at[v.seq] != null) ?? [];
+      const own = [
+        ...(tt && trips.length ? departuresAt({ ...tt, trips, headways: [] }, v.seq, now) : []),
+        ...(v.seq === 0 ? (hoursAt(r.service?.[v.direction], now) ?? []) : []),
+      ];
+      const at = latestBy([...own, ...here()], now);
+      return own.some(d => d.at === at) ? { scheduledAt: at } : {};
+    };
     const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
@@ -242,7 +275,22 @@ export function intercityArrivals(
         // Taichung marks a stop that its last bus has passed: not by day, and not yet for sure while it has lost the bus.
         const mark = row.code === -3 && row.feed === 'tc' ? markSays(key, v, state.rows) : null;
         const status = (row.code !== null && mark !== 'no' && LIVE_STATUS[row.code]) || 'no_data';
-        const inferred = mark === 'late' && mayCome() ? { inferred: true as const } : {};
+        const inferred = mark === 'late' && mayCome() ? { inferred: true as const, ...dueHere() } : {};
+        // Nothing said here, after the last departure. Once the bus's time here is over, the site has lost it, and it may still be on its
+        // way; before that it is not late. The timetable says more where it has a time to come.
+        const dueLater = () => timedHere && here().some(d => d.at > now && d.at - now < NIGHT_GAP_MS);
+        if (mode !== 'live' && isBlank(state.rows[v.seq], now) && markSays(key, v, state.rows) !== 'no' && !dueLater()) {
+          const over = now >= latestBy(lastTimes(), now) + ride;
+          const blank = { ...base, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid' as const };
+          if ((over && mayCome()) || listedNext(state.rows, v.seq, now)) {
+            out.push({ ...blank, status: 'last_bus_gone', inferred: true, ...dueHere() });
+            continue;
+          }
+          if (!over) {
+            out.push({ ...blank, status: 'no_data' });
+            continue;
+          }
+        }
         // "Not departed" alone says nothing about when: the timetable's next trip says more (below), unless only live is allowed.
         if (status !== 'not_departed' || mode === 'live') {
           out.push({ ...base, status, etaSeconds: null, sourceUpdatedAt: row.clock, tier: 'mid', ...inferred });
@@ -266,7 +314,7 @@ export function intercityArrivals(
     const isGone = () => state.state === 'ok' && lastLive(key, v, state.rows).isGone(v.seq);
     const later = s.kind === 'trip' && s.at > now;
     if ((later || s.kind === 'done' || s.kind === 'none') && here().length && mayCome() && !isGone()) {
-      out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, tier: 'scheduled', fallback, inferred: true });
+      out.push({ ...base, status: 'last_bus_gone', etaSeconds: null, tier: 'scheduled', fallback, inferred: true, ...dueHere() });
       continue;
     }
     if (s.kind === 'trip')

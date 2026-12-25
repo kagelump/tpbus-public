@@ -61,7 +61,7 @@ const minuteOf = (clock: string | null | undefined): number | null => {
 
 /**
  * The ends of a city route's published hours around `now`, at its first stop. At weekends the holiday hours apply where the route publishes
- * them; which hours a weekday holiday keeps is not published, so then both are given. Null where the hours are missing or its branches
+ * them; a weekday holiday runs those too (core/holidays), but not on every route, so then both are given. Null where the hours are missing or its branches
  * disagree on them.
  */
 export function hoursAt(s: RouteService | undefined, now: number): Departure[] | null {
@@ -98,11 +98,11 @@ export const STOP_RIDE_MS = 90_000;
  * Whether the day's last bus by `departures` is past its time and may still come: for LAST_LATE_MS, and where the times are those of
  * another stop, for the `rideMs` from there as well. After midnight too, when the next one listed is the morning's.
  */
-export function lastMayCome(departures: readonly Departure[], now: number, rideMs = 0): boolean {
-  if (!dayOver(departures, now)) return false;
-  const at = departures.reduce((m, d) => (d.at <= now ? Math.max(m, d.at) : m), -Infinity);
-  return now - at <= rideMs + LAST_LATE_MS;
-}
+export const lastMayCome = (departures: readonly Departure[], now: number, rideMs = 0): boolean =>
+  dayOver(departures, now) && now - latestBy(departures, now) <= rideMs + LAST_LATE_MS;
+/** The latest of `departures` at or before `now` (-Infinity: none). */
+export const latestBy = (departures: readonly Departure[], now: number): number =>
+  departures.reduce((m, d) => (d.at <= now ? Math.max(m, d.at) : m), -Infinity);
 
 /** Whether a bus timed `at` at a stop is the last of the day by the `departures` published there: none after it before the next morning. */
 export const lastListedAt = (departures: Iterable<Departure>, at: number): boolean => dayOver(departures, at, at + NIGHT_GAP_MS);

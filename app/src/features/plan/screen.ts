@@ -89,7 +89,12 @@ export class PlanScreen {
     this.framedKey = null;
     this.endsKey = null;
     // A frame of an earlier trip in the history shows its plan, not the trip that runs now.
-    if (frame.trip !== undefined && frame.trip === this.started?.id && d.trip.active) return this.showTrip(frame.detent);
+    if (frame.trip !== undefined && frame.trip === this.started?.id && d.trip.active) {
+      const focused = d.view.focused;
+      this.showTrip(frame.detent);
+      if (focused) d.tripView.focus();
+      return;
+    }
     this.showing = 'plan';
     d.tripView.hidden = true;
     d.view.hidden = false;
@@ -219,8 +224,10 @@ export class PlanScreen {
     const { to } = this.tripPlan().trip;
     if (this.d.trip.view.get()?.now.kind !== 'missed')
       return this.d.openPlan({ kind: 'plan', origin: { kind: 'you' }, destination: to, departAt: null, selectedKey: null, detent: 'half' });
+    const focused = this.d.tripView.focused;
     this.leaveTrip();
     this.replanWith({ from: { kind: 'you' }, to, departAt: null });
+    if (focused) this.d.view.focusEnd('from');
   }
 
   private leaveTrip(): void {
