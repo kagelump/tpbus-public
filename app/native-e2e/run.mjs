@@ -217,6 +217,8 @@ for (const signal of ['SIGINT', 'SIGTERM'])
 const results = [];
 /** How long a `page` or `screen` step waits for its check to hold (a changed setting takes the slow emulator a few seconds to lay out). */
 const PAGE_CHECK_MS = 30_000;
+/** How long an `alerts` step waits for the get-off alert's repeats: the last comes 16 s after the first. */
+const ALERTS_MS = 26_000;
 const env = { ...process.env, MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true' };
 
 // The map's drawing is not in the accessibility tree, and `waitForAnimationToEnd` returns while basemap tiles are still downloading (a
@@ -458,6 +460,19 @@ async function attemptFlow(platform, driver, dev, flow, dir, onLog) {
           r = { status: 1, reason };
           break;
         }
+      } else if (phase.alerts) {
+        // How often the newest get-off alert sounded or vibrated, where the OS says (Android). Then its last banner, over the journey bar, goes.
+        const count = () => driver.alerts?.(dev);
+        const end = Date.now() + ALERTS_MS;
+        while (Date.now() < end && (count() ?? 0) < phase.alerts) await new Promise(res => setTimeout(res, 1000));
+        const n = count();
+        const reason = n === undefined || n === phase.alerts ? undefined : `the alert sounded ${n} times, not ${phase.alerts}`;
+        out += `[runner ${clock()}] alerts: ${reason ?? n ?? 'not counted here'}\n`;
+        if (reason) {
+          r = { status: 1, reason };
+          break;
+        }
+        await new Promise(res => setTimeout(res, 8000));
       } else if (phase.check) {
         // A request the app made during the last Maestro phase may still be in the tunnel (README): let it arrive before reading the log.
         await new Promise(res => setTimeout(res, TUNNEL_FLUSH_MS));

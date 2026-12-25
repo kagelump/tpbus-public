@@ -144,7 +144,7 @@ export function taipeiLocal(ms: number): { minute: number; weekday: number } {
 /** The service day of a bus leaving at `at`, in whole Taipei days since 1970: before 04:00 it is still the day before's. */
 export const serviceDay = (at: number): number => taipeiDayNumber(at - NIGHT_END_MIN * 60_000);
 
-/** "0715" → [7, 15] minutes. Null when unparseable or implausible (the formats core/route-detail.ts formatHeadway accepts). */
+/** "0715" → [7, 15] minutes. Null when unparseable or implausible (formatHeadway in core/route-detail.ts also reads a plain "20"). */
 export function parseHeadway(raw: string | null | undefined): [number, number] | null {
   const m = /^(\d{2})(\d{2})$/.exec((raw ?? '').trim());
   if (!m) return null;
@@ -565,13 +565,15 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
   const pick = (a: string | null | undefined, b: string | null | undefined, c: string | null | undefined) => parseHeadway(a || b || c);
   const weekdayWindow = clockMinute(svc?.first) !== null || clockMinute(svc?.last) !== null;
   const holidayWindow = clockMinute(svc?.holidayFirst) !== null || clockMinute(svc?.holidayLast) !== null;
+  // A holiday headway without a window still says that it runs then, in any format (綠2左 back publishes a plain "20").
+  const own = pick(svc?.holidayOffPeakHeadway, svc?.holidayPeakHeadway, null);
+  const holidayRuns = holidayWindow || !!(svc?.holidayOffPeakHeadway || svc?.holidayPeakHeadway);
   const read =
     svc?.holidayFirst !== undefined && !svc.varies?.some(f => f === 'first' || f === 'last' || f === 'holidayFirst' || f === 'holidayLast');
-  if (svc && weekend && read && holidayWindow) {
+  if (svc && weekend && read && holidayRuns) {
     // Holiday headways where published, else the weekday off-peak (weekends have no peak). A window end published only for weekdays
     // bounds the weekend too.
     // Those are often too short: 208 runs every 20 to 30 minutes by them, and every 40 by its Saturday departures.
-    const own = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null);
     const h = own ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
     return {
       first: clockMinute(svc.holidayFirst) ?? clockMinute(svc.first),
@@ -590,6 +592,6 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
     peak,
     offPeak,
     byList: !peak && !offPeak,
-    off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayWindow : holidayWindow && !weekdayWindow)),
+    off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayRuns : holidayWindow && !weekdayWindow)),
   };
 }

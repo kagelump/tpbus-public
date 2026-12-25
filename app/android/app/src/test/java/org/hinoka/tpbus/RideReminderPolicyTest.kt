@@ -154,6 +154,15 @@ class RideReminderPolicyTest {
         assertEquals("qualified", p.alertKind(false))
     }
 
+    @Test fun alertVibratesInThreeLongPulsesBeforeItComesAgain() {
+        val pattern = RideReminderPolicy.ALERT_VIBRATION
+        val pulses = pattern.filterIndexed { i, _ -> i % 2 == 1 }
+        assertEquals(3, pulses.size)
+        assertTrue(pulses.all { it >= 700 })
+        assertEquals(3000L, pattern.sum())
+        assertTrue(pattern.sum() < RideReminderPolicy.ALERT_REPEATS_MS.first())
+    }
+
     @Test fun alertNoticeOutlastsALongWayToTheStop() {
         assertEquals(15 * 60_000L, p.alertNoticeMs(Double.NaN, Double.NaN))
         assertEquals(15 * 60_000L, p.alertNoticeMs(1500.0, 170.0))

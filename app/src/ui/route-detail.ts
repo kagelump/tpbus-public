@@ -26,8 +26,11 @@ import {
   ROUTE_SOURCE_NOTE_LABEL_EN,
   type RouteDetail,
   type RouteDirectionDetail,
+  type RouteHours,
   type RouteStopVisit,
 } from '../core/route-detail';
+import { isPublicHoliday, restDay } from '../core/holidays';
+import { taipeiDayNumber } from '../core/last-bus';
 import { esc } from './cards';
 import { type Lang, tr, routeNameText, DEFAULT_LANG, reportButtonLabel, longRouteName } from '../core/i18n';
 import { operatorText } from '../core/operator-name';
@@ -69,13 +72,47 @@ export const ROUTE_TEXT_COLOURS = {
 
 const directionName = (d: Direction, lang: Lang) => tr(lang, d === 0 ? '去程' : '返程', d === 0 ? 'Outbound' : 'Inbound');
 const codeOf = (routeId: string) => routeId.replace(/^(?:tpe|ntpc):R/, '');
-const windowText = (d: RouteDirectionDetail, lang: Lang) => {
-  const { first, last } = d.service;
-  if (d.service.windowVaries) return tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown');
+const windowText = ({ first, last, windowVaries }: RouteHours, lang: Lang) => {
+  if (windowVaries) return tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown');
   if (first && last) return `${first}–${last}`;
   if (first) return tr(lang, `首班 ${first}`, `First ${first}`);
   if (last) return tr(lang, `末班 ${last}`, `Last ${last}`);
   return tr(lang, '未提供', 'Not provided');
+};
+const weekdaysOnlyText = (lang: Lang) => tr(lang, '僅平日行駛', 'Weekdays only');
+const restOnlyText = (lang: Lang) => tr(lang, '僅假日行駛', 'Weekends and holidays only');
+/** The hours of the day it is at `now`: at weekends and public holidays the 假日 ones, named so where they differ from the weekdays'. */
+const todayHours = ({ service: s }: RouteDirectionDetail, now: number, lang: Lang): string => {
+  // Before 04:00 the buses are still the day before's.
+  const day = taipeiDayNumber(now - 4 * 3600_000);
+  if (!restDay(day)) return s.restOnly ? tr(lang, '僅假日行駛', 'Weekends only') : windowText(s, lang);
+  // A holiday on a Friday is a weekday too in English: "Weekdays only" would read as running.
+  const holiday = isPublicHoliday(day);
+  if (s.rest === 'none') return holiday ? tr(lang, '僅平日行駛', 'No holiday service') : weekdaysOnlyText(lang);
+  const hours = windowText(s.rest ?? s, lang);
+  if (hours === windowText(s, lang) || (s.rest ?? s).windowVaries) return hours;
+  return tr(lang, `假日 ${hours}`, `${holiday ? 'Holiday' : 'Weekend'} ${hours}`);
+};
+const allHours = ({ service: s }: RouteDirectionDetail, lang: Lang): string => {
+  const weekday = windowText(s, lang);
+  if (!s.rest) return weekday;
+  if (s.rest === 'none') return tr(lang, `${weekday}，僅平日行駛`, `Weekdays ${weekday}; no weekend or holiday service`);
+  const rest = windowText(s.rest, lang);
+  if (s.restOnly) return `${rest}${tr(lang, '，', '. ')}${restOnlyText(lang)}`;
+  return weekday === rest ? weekday : tr(lang, `平日 ${weekday}；假日 ${rest}`, `Weekdays ${weekday}; weekends and holidays ${rest}`);
+};
+const allFrequencies = ({ service: s }: RouteDirectionDetail, lang: Lang): string => {
+  const weekday =
+    s.frequency ?? (s.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided'));
+  if (s.restOnly && s.restFrequency) return s.restFrequency;
+  const rest = s.restFrequency;
+  if (weekday === rest || (!rest && (!s.frequency || !s.rest || s.rest === 'none'))) return weekday;
+  // Within a sentence: "peak 5–8 min, off-peak 10–15 min".
+  const inline = (x: string) => x.replace('Peak ', 'peak ').replace('Off-peak ', 'off-peak ').replace(' · ', ', ');
+  return (
+    tr(lang, `平日：${weekday}`, `Weekdays: ${inline(weekday)}`) +
+    (rest ? tr(lang, `；假日：${rest}`, `; weekends and holidays: ${inline(rest)}`) : '')
+  );
 };
 export const formatDestination = (destination: string, lang: Lang) =>
   tr(lang, `往 ${destination}`, /^to\b/i.test(destination) ? destination : `to ${destination}`);
@@ -508,8 +545,8 @@ const routeInfo = (detail: RouteDetail, dir: RouteDirectionDetail, lang: Lang) =
     <div class="rd-info-body">
       <dl class="rd-service">
         <div><dt>${tr(lang, '營運業者', 'Operator')}</dt><dd>${esc(detail.operator ? operatorText(lang, detail.operator) : tr(lang, '未提供', 'Not provided'))}</dd></div>${tradeRows(detail, lang)}
-        <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(windowText(dir, lang))}</dd></div>
-        <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(dir.service.frequency ?? (dir.service.frequencyVaries ? tr(lang, '各分支不同，未顯示', 'Varies by branch; not shown') : tr(lang, '未提供', 'Not provided')))}</dd></div>
+        <div><dt>${tr(lang, '服務時間', 'Service hours')}</dt><dd>${esc(allHours(dir, lang))}</dd></div>
+        <div><dt>${tr(lang, '班距', 'Headway')}</dt><dd>${esc(allFrequencies(dir, lang))}</dd></div>
         <div><dt>${tr(lang, '來源代碼', 'Source code')}</dt><dd>${esc(codeOf(detail.routeId))}</dd></div>
       </dl>${cityFares(detail, dir)}
       ${dir.service.note ? `<p class="rd-note source-note"><b class="rd-note-label">${esc(tr(lang, ROUTE_SOURCE_NOTE_LABEL, ROUTE_SOURCE_NOTE_LABEL_EN))}</b> ${esc(dir.service.note)}</p>` : ''}
@@ -607,13 +644,13 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
   const other = detail.directions[dir.direction === 0 ? 1 : 0];
   // Points the bus only drives past are in the sequence, not in the list, the count or a row's spoken number.
   const listed = dir.stops.filter(s => !s.passBy);
+  const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
   const title = destinationText(dir, lang);
   const [badge, rname] = headName(detail.name);
   const subtitle =
     dir.available && state.arrivalPhase === 'loading'
       ? tr(lang, '到站時間載入中…', 'Loading arrival times…')
-      : `${tr(lang, `${listed.length} 站`, `${listed.length} stop${listed.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
-  const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
+      : `${tr(lang, `${listed.length} 站`, `${listed.length} stop${listed.length === 1 ? '' : 's'}`)} · ${todayHours(dir, now, lang)}`;
   const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang, state.deviceClock) : null;
   const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
   const loopNotice = dir.available && !state.arrivalPhase ? loopFailureNotice(dir, arrivals, now, lang) : '';
