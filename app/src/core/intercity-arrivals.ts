@@ -8,7 +8,7 @@
 // Pure.
 import type { Arrival, ArrivalScope, ArrivalStatus, Direction, Id, RouteVisit, ScheduleFallback, StaticIndex } from './types';
 import { isScheduledId, patternKey } from './intercity';
-import { clockTimeNear, departuresAt, scheduledAt } from './intercity-schedule';
+import { clockTimeNear, departuresAt, scheduledAt, taipeiDay } from './intercity-schedule';
 import {
   dayOver,
   hoursAt,
@@ -96,6 +96,14 @@ function liveClockAt(r: IntercityLiveRow, now: number): number | null {
 }
 
 /**
+ * On a public holiday Keelung eBus lists the weekday's departures: on 2026-12-25 it gave 22 for 1813's first stop by 10:05, where 11 buses
+ * left, by the weekend timetable. So where the timetable says what a holiday runs, a row's own time is dropped and the timetable's next
+ * trip stands in; countdowns are of real buses and stay.
+ */
+const withoutListed = (rows: (IntercityLiveRow | undefined)[][]): (IntercityLiveRow | undefined)[][] =>
+  rows.map(at => at?.map(r => (r?.code === -1 && !r.feed ? { ...r, info: '' } : r)));
+
+/**
  * The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time still to come, else a status;
  * a row from a fresh or aging path before one from a stale path, so a stale path never hides a live time.
  */
@@ -153,7 +161,8 @@ export function intercityArrivals(
   o: { mode?: IntercityMode; provider?: string; scope?: ArrivalScope } = {},
 ): Arrival[] {
   const mode = o.mode ?? 'auto',
-    provider = o.provider ?? 'kl';
+    provider = o.provider ?? 'kl',
+    holiday = taipeiDay(now).holiday;
   const out: Arrival[] = [];
   // The live last bus of each pattern, once its published departures from the first stop, and its published hours, are over: with neither
   // published there is no telling.
@@ -239,7 +248,9 @@ export function intercityArrivals(
       const at = latestBy([...own, ...here()], now);
       return own.some(d => d.at === at) ? { scheduledAt: at } : {};
     };
-    const state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
+    let state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
+    if (state.state === 'ok' && holiday && tt && [...tt.trips, ...tt.headways].some(t => t.hol !== undefined))
+      state = { state: 'ok', rows: withoutListed(state.rows) };
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
       const row = bestRow(state.rows[v.seq] ?? [], now);
