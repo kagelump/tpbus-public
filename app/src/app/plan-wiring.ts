@@ -156,6 +156,7 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
       const f = d.location.state.get().fix;
       return f && { lat: f.lat, lon: f.lon, at: f.takenAt, accuracy: f.accuracyM };
     },
+    following: () => d.location.state.get().watching,
     onFix: fn =>
       d.location.state.subscribe((now, prev) => {
         const f = now.fix;

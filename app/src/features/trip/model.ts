@@ -7,7 +7,7 @@ import { nameFor, routeNameText, tr, type Lang } from '../../core/i18n';
 import { lastSpoken } from '../../ui/last-tag';
 import { CATCH_MARGIN_S } from '../../core/planner/live';
 import { busAt, type BusRow, type BusTime } from '../../core/trip/buses';
-import { armedFrom, currentBus, maybePast, nextBus, stopsLeft, tripTarget, type TripState } from '../../core/trip/trip';
+import { armedFrom, currentBus, maybePast, nextBus, stopsLeft, TRIP, tripTarget, type TripState } from '../../core/trip/trip';
 import type { Later } from '../../core/planner/later';
 import { closingWords, dayChip, lastBusText, laterText, leaveAtParts, withBuilding, type PlanStep } from '../plan/model';
 import type { Missed } from '../../core/trip/walk-now';
@@ -159,7 +159,7 @@ export type TripNow =
       /** "2 站", "約 9 站" by the clock or before the bus is named; null when not known. */
       stops: string | null;
       getOff: string;
-      /** "下一站下車" on the get-off stage; "已過站：…" or "已過下車站" once the stop is behind. */
+      /** "下一站下車" on the get-off stage, "在這站下車" at the stop; "已過站：…" or "已過下車站" once the stop is behind. */
       title: string | null;
       /**
        * The stop is behind (core/trip/past): what to do, `short` for the pill, and `news`, what a screen reader is told (without the
@@ -302,8 +302,9 @@ export function timeText(t: BusTime, lang: Lang): string {
   switch (t.kind) {
     case 'arriving':
       return tr(lang, '進站', 'Arriving');
-    case 'live':
     case 'old':
+      return tr(lang, `約 ${t.min} 分`, `~${t.min} min`);
+    case 'live':
       return tr(lang, `${t.min} 分`, `${t.min} min`);
     case 'updating':
       return tr(lang, '更新中…', 'Updating…');
@@ -318,8 +319,9 @@ export function timeText(t: BusTime, lang: Lang): string {
   }
 }
 
-/** "5 分鐘前": the age of a time that has not been read again. */
-export const ageText = (t: BusTime & { kind: 'old' }, lang: Lang): string => tr(lang, `${t.ageMin} 分鐘前`, `${t.ageMin} min ago`);
+/** "5 分鐘前更新": the age of a time that has not been read again. */
+export const ageText = (t: BusTime & { kind: 'old' }, lang: Lang): string =>
+  tr(lang, `${t.ageMin} 分鐘前更新`, `updated ${t.ageMin} min ago`);
 
 function spoken(name: string, t: BusTime, lang: Lang): string {
   switch (t.kind) {
@@ -328,7 +330,7 @@ function spoken(name: string, t: BusTime, lang: Lang): string {
     case 'live':
       return tr(lang, `${name}，${t.min} 分鐘後到站`, `${name}, in ${t.min} min`);
     case 'old':
-      return tr(lang, `${name}，${ageText(t, lang)}的資料：${t.min} 分鐘後到站`, `${name}, in ${t.min} min as of ${ageText(t, lang)}`);
+      return tr(lang, `${name}，約 ${t.min} 分鐘後到站，${ageText(t, lang)}`, `${name}, in about ${t.min} min, ${ageText(t, lang)}`);
     case 'updating':
       return tr(lang, `${name}，到站時間更新中`, `${name}, updating its time`);
     case 'listed':
@@ -626,6 +628,13 @@ export function tripView(
       const afterLeg = after >= 0 ? s.itinerary.legs[after] : undefined;
       const train = leg && trainView(leg, lang);
       const nextTrain = afterLeg && afterLeg.kind !== 'walk' ? trainView(afterLeg, lang) : undefined;
+      // Having been at the stop as the ride's end, wherever the bus went on to; else not away from it, for a route can come by it before (a
+      // station's exits can be far from its platform).
+      const there =
+        (s.atPole || left === 0) &&
+        !!leg &&
+        !!here &&
+        (leg.kind === 'rail' || !!s.by?.end || distM(here.lat, here.lon, leg.to.lat, leg.to.lon) <= TRIP.passedM);
       const rideMin = leg ? Math.max(1, Math.round((leg.arriveAt - leg.departAt) / 60_000)) : 0;
       return {
         ...pill,
@@ -654,7 +663,14 @@ export function tripView(
               ? { title: checking }
               : leg && unsettled
                 ? maybeWords(endName(index, leg.to, lang), !!s.beyond?.end, lang)
-                : { title: s.stage === 'getOff' ? tr(lang, '下一站下車', 'Get off next stop') : null }),
+                : {
+                    title:
+                      s.stage !== 'getOff'
+                        ? null
+                        : there
+                          ? tr(lang, '在這站下車', 'Get off here')
+                          : tr(lang, '下一站下車', 'Get off next stop'),
+                  }),
           // Underground there is no fix to place the train, nor a bus by the clock: a static strip, no moving bead.
           strip: past
             ? ['passed', 'getOff', 'here']

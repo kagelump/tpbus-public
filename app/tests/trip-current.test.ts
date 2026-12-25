@@ -51,6 +51,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
   let onFix: (f: TripFix) => void = () => {};
   let timers: { at: number; fn: () => void }[] = [];
   let hidden = false;
+  let followed = true;
   let tell: (e: PresenceEvent) => void = () => {};
   let asked = 0;
   let buzzed = 0;
@@ -69,6 +70,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
     },
     fix: () => fix,
     carriedPast: () => void buzzed++,
+    following: () => followed,
     onFix: fn => ((onFix = fn), () => {}),
     after: (ms, fn) => {
       const t = { at: now + ms, fn };
@@ -106,6 +108,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
     now: () => now,
     asked: () => asked,
     buzzed: () => buzzed,
+    follow: (v: boolean) => (followed = v),
     show: (v: boolean) => {
       hidden = !v;
       tell(v ? 'visible' : 'hidden');
@@ -115,7 +118,7 @@ async function start(index: StaticIndex, feed: (now: number) => { min: number; a
 const still = () => 0;
 
 describe('a locked phone', () => {
-  it('asks for nothing, then at once; until the answer, the last time with its age', async () => {
+  it('asks for nothing, then at once; until the answer, the last time counted down, with its age', async () => {
     const t = await start(SILENT, now => ({ min: Math.round(15 - (now - T0) / MIN) }));
     await t.pass(MIN, still);
     expect(t.row()).toEqual({ kind: 'live', min: 14 });
@@ -125,7 +128,7 @@ describe('a locked phone', () => {
     expect(t.asked()).toBe(before);
     t.show(true);
     expect(t.asked()).toBe(before + 1);
-    expect(t.row()).toMatchObject({ kind: 'old', min: 14, ageMin: 4 });
+    expect(t.row()).toMatchObject({ kind: 'old', min: 10, ageMin: 4 });
     await t.settle();
     expect(t.row()).toEqual({ kind: 'live', min: 10 });
     await t.pass(MIN, still); // and goes on asking, once each time
@@ -152,14 +155,101 @@ describe('a locked phone', () => {
       const t = await start(index, () => (on ? { min: 25 } : null));
       on = false;
       await t.pass(5 * MIN, still);
-      expect(t.row()).toMatchObject({ kind: 'old', min: 25, ageMin: 5 });
+      expect(t.row()).toMatchObject({ kind: 'old', min: 20, ageMin: 5 });
       await t.pass(6 * MIN, still);
       expect(t.row()?.kind).toBe(end);
     }
   });
 });
 
+describe('at the last stop', () => {
+  const END = 500 * (N - 2);
+  /** On board to the last stop at 10 m/s, and there. */
+  const ride = async (end = N - 1) => {
+    const t = await start(EVERY, () => ({ min: 0 }), end);
+    await t.pass(10_000, still);
+    t.c.aboard();
+    await t.pass(50 * (end - 1) * 1000, s => 10 * s);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', title: 'Get off here' });
+    return t;
+  };
+  it('a phone that lies still sends no position: there all the same', async () => {
+    const t = await ride();
+    await t.pass(40_000, null);
+    expect(t.c.view.get()!.now.kind).toBe('arrived');
+  });
+  it('a bus that only waits there and drives on: past the stop, and the trip stays open', async () => {
+    const t = await ride(9);
+    const from = 4_000;
+    await t.pass(35_000, () => from);
+    expect(t.c.view.get()!.now.kind).toBe('arrived');
+    await t.pass(40_000, s => from + 10 * s);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', past: {} });
+    expect(t.buzzed()).toBe(1);
+    await t.pass(3 * MIN, () => from + 400);
+    expect(t.c.view.get()?.now.kind).toBe('getOff');
+    await t.pass(4 * 60 * MIN, null);
+    expect(t.c.view.get()).toBeNull(); // still ends by itself when left open for hours
+  });
+  it('the same after a poor position at the stop', async () => {
+    const t = await ride(9);
+    const from = 4_000;
+    await t.pass(
+      60_000,
+      () => from,
+      s => (s === 30 ? 60 : 8),
+    );
+    expect(t.c.view.get()!.now.kind).toBe('arrived');
+    await t.pass(30_000, s => from + 10 * s);
+    expect(t.c.view.get()!.now).toMatchObject({ kind: 'getOff', past: {} });
+  });
+  it('off there and on foot along the route: no word of having passed it', async () => {
+    const t = await ride(9);
+    const from = 4_000;
+    await t.pass(30_000, () => from);
+    expect(t.c.view.get()!.now.kind).toBe('arrived');
+    for (let k = 0; k < 6 && t.c.view.get(); k++) {
+      const x = from + 25 * k;
+      await t.pass(10_000, s => x + 2.5 * s); // hurrying: past 120 m before the trip closes
+      expect(t.c.view.get()?.now.kind ?? 'arrived').toBe('arrived');
+    }
+    expect(t.buzzed()).toBe(0);
+  });
+  it('off there: the trip closes', async () => {
+    const t = await ride();
+    await t.pass(35_000, () => END);
+    expect(t.c.view.get()!.now.kind).toBe('arrived');
+    await t.pass(100_000, s => END - 1.3 * s);
+    expect(t.c.view.get()).toBeNull();
+  });
+  it('not while the position is not followed: the last one may be old', async () => {
+    const t = await ride();
+    t.follow(false);
+    await t.pass(40_000, null);
+    expect(t.c.view.get()!.now.kind).toBe('getOff');
+  });
+  it('not by a position from before the phone was locked: the bus may have gone on', async () => {
+    const t = await ride();
+    t.show(false);
+    await t.pass(2 * MIN, null);
+    t.show(true);
+    await t.pass(40_000, null);
+    expect(t.c.view.get()!.now.kind).toBe('getOff');
+  });
+});
+
 describe('getting on', () => {
+  it('a bus whose old time runs out has not left the rider behind: nothing newer says so', async () => {
+    for (const min of [2.5, 2.75, 3, 3.25, 3.5, 4]) {
+      const t = await start(EVERY, now => ({ min, age: now - T0 }));
+      for (let i = 0; i < 48; i++) {
+        await t.pass(10_000, still);
+        const { now } = t.c.view.get()!;
+        expect('note' in now ? now.note : undefined, `${min} min`).toBeUndefined();
+      }
+    }
+  });
+
   /** The awaited bus due in 2 min from T0; the next one 18 min after it. */
   const feed = (now: number) => ({ min: Math.max(0, (now - T0) / MIN <= 2.4 ? 2 - (now - T0) / MIN : 20 - (now - T0) / MIN) });
   const arrive = (t: Awaited<ReturnType<typeof start>>) => t.c.trip!.itinerary.arriveAt;

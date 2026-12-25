@@ -21,6 +21,7 @@ import {
   tripBoarded,
   tripFix,
   tripReplan,
+  tripStood,
   TRIP,
   type TripFix,
   type TripState,
@@ -210,6 +211,64 @@ describe('trip stages', () => {
     s = tripFix(s, fix(2140, t + 60_000), NET);
     expect(s.stage).toBe('arrived');
     expect(remainingLegs(s)).toEqual([]);
+  });
+
+  describe('where the trip ends at the get-off stop or beside it', () => {
+    const pole = { poles: [{ id: 'tpe:S4', ...at(2000) }] };
+    /** On board to `via`, then `seconds` around `x` with a fix every `every` seconds. */
+    const standing = (x: number, end: object, seconds: number, { via = x, every = 1, accuracy = 8, jump = 1 } = {}) => {
+      const start = tripTo(2000, -5);
+      let s = tripFix({ ...start, destination: { ...start.destination, ...end } }, fix(-5, T0), NET);
+      s = tripBoarded(s, { routeId: 'tpe:A', direction: 0, boarding: 0, alighting: 4, vehicle: null });
+      let t = T0;
+      for (const y of [500, 1000, 1500, via]) s = tripFix(s, fix(y, (t += 60_000)), NET);
+      for (let i = 1; i <= seconds / every; i++) s = tripFix(s, fix(x + (i % 2) * jump, (t += every * 1000), accuracy), NET);
+      return s.stage;
+    };
+    it.each([
+      ['a stop', pole],
+      ['a place', { place: true }],
+    ])('standing at the stop for 20 s is being there: %s', (_, end) => {
+      expect(standing(2005, end, 15)).toBe('getOff');
+      expect(standing(2005, end, 25)).toBe('arrived');
+      expect(standing(2005, end, 25, { every: 5 })).toBe('arrived');
+      expect(standing(2005, end, 25, { jump: 6 })).toBe('arrived'); // a position that jumps is no bus
+    });
+    it('a light before or after the stop is not, nor a poor position', () => {
+      expect(standing(1960, pole, 40)).toBe('getOff');
+      expect(standing(2060, pole, 30, { via: 2002 })).toBe('getOff');
+      expect(standing(2005, pole, 30, { accuracy: 60 })).toBe('getOff');
+    });
+    it('nor a stop with more to go: a place farther on, a change, a train', () => {
+      const far = { place: true, doors: undefined, ...at(2600) };
+      expect(standing(2005, far, 30)).toBe('getOff');
+      const start = tripTo(2000, -5);
+      const last = fix(2000, T0);
+      const s: TripState = { ...start, stage: 'getOff', destination: { ...start.destination, ...pole }, last, stood: T0, atPole: true };
+      expect(tripStood(s, T0 + 30_000).stage).toBe('arrived');
+      expect(tripStood({ ...s, stage: 'walk' }, T0 + 30_000).stage).toBe('walk');
+      const stoodWith = (o: Partial<TripState>) => tripFix({ ...s, stood: null, ...o }, fix(2001, T0 + 1000), NET).stood;
+      expect(stoodWith({})).toBe(T0 + 1000);
+      const legs = s.itinerary.legs;
+      const bus = legs.find(l => l.kind === 'bus')!;
+      expect(stoodWith({ itinerary: { ...s.itinerary, legs: [...legs, bus] } })).toBeNull();
+      const rail = { ...bus, kind: 'rail' } as unknown as RideLeg;
+      expect(stoodWith({ itinerary: { ...s.itinerary, legs: legs.map(l => (l === bus ? rail : l)) } })).toBeNull();
+    });
+  });
+
+  it('a route that comes by its last stop before: a wait there ends nothing', () => {
+    // Out past D, round a block and back to it.
+    const net = buildTransitNetwork(index({ A: 0, B: 500, C: [1000, 40], E: 1500, F: [1500, 400], G: [900, 400], D: 1000 }, { L: ['A', 'B', 'C', 'E', 'F', 'G', 'D'] })); // prettier-ignore
+    const leg = plan(net, { from: at(0), to: at(1000), departAt: T0 }).itineraries.flatMap(i => i.legs).find(l => l.kind === 'bus') as BusLeg; // prettier-ignore
+    const loop = { ...leg, alighting: 6, to: { ...leg.to, ...at(1000), locationId: 'tpe:D' } };
+    const start = tripTo(2000, -5);
+    const stood = (l: RideLeg) => {
+      const s: TripState = { ...start, destination: { name: 'D', ...at(1000), place: true }, itinerary: { ...start.itinerary, legs: [l] }, bus: 0, stage: 'getOff', last: fix(1000, T0) }; // prettier-ignore
+      return tripFix(s, fix(1001, T0 + 1000), net).stood;
+    };
+    expect(stood(loop)).toBeNull();
+    expect(stood({ ...loop, boarding: 4 })).toBe(T0 + 1000); // boarded after it came by
   });
 
   it('on a bus nobody has named, "next stop" waits for the stop before it, where stops are close', () => {

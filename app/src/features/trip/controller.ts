@@ -62,6 +62,7 @@ import {
   tripExpired,
   tripFix,
   tripReplan,
+  tripStood,
   TRIP,
   type TripFix,
   type TripState,
@@ -95,6 +96,8 @@ export interface TripControllerDeps {
   unread?(key: string): 'waiting' | 'failed' | null;
   /** The rider's latest fix. */
   fix(): TripFix | null;
+  /** The phone's position is being followed: the latest fix is where it is now, though a phone that lies still sends no new one. */
+  following?(): boolean;
   /** Every new rider fix; returns the unsubscribe. */
   onFix(fn: (f: TripFix) => void): () => void;
   /** Run `fn` after `ms`; returns the cancel. */
@@ -397,6 +400,11 @@ export class TripController {
     // Before the feed names it, the bus is the one waited for only where no other that would do can have been boarded.
     if (prev && next.stage === 'ride' && prev.stage !== 'ride' && prev.stage !== 'getOff')
       this.state = { ...next, awaited: (this.awaited = this.detector?.candidates.length === 1 || !!this.hold?.alone) };
+    // On the way again: the bus only waited at the stop.
+    if (prev?.stage === 'arrived' && next.stage !== 'arrived') {
+      this.cancelClose?.();
+      this.cancelClose = null;
+    }
     if (prev?.stage !== next.stage && next.stage === 'arrived') {
       this.cancelClose = this.d.after(ARRIVED_CLOSE_MS, () => {
         this.end();
@@ -577,7 +585,10 @@ export class TripController {
     // A later departure reads no arrivals until its first ride is close (today's times are not its bus's).
     const early = s?.stage === 'armed' && s.armed?.departAt != null && this.d.now() < armedFrom(s);
     if (!s || !leg || leg.kind !== 'bus' || early || !(s.stage === 'armed' || s.stage === 'walk' || s.stage === 'wait')) {
-      if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
+      // Lying still at the trip's last stop. Not from before the phone slept: the bus may have gone on since.
+      const there = s?.last && s.last.at >= this.wokeAt && this.d.following?.() ? tripStood(s, now) : s;
+      if (there && there !== s) this.set(there);
+      else if (s && s.stage !== 'armed' && s.stage !== 'arrived') this.publish(); // standing still, the arrival moves on
       // "Checking where you are…" ends on time, with no position to end it.
       const doubt = s && maybePast(s, now) === 'checking' ? s.beyond!.since + PAST.waitMs - now + 1 : ARRIVALS_POLL_MS;
       if (s && s.stage !== 'arrived') this.later(run, Math.min(ARRIVALS_POLL_MS, doubt));

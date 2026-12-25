@@ -28,6 +28,8 @@ export interface RouteArrivals {
   byOccurrence: Readonly<Record<number, RouteArrival>>;
   /** The direction has neither a live feed nor a timetable: no stop of it ever has a time. */
   noTimes?: boolean;
+  /** The timetable rows are still to come (their code is loading): a stop without a time may have one. */
+  pending?: boolean;
   /** When these rows were downloaded (ms epoch; ArrivalsResult.fetchedAt), for the failure note's fetch age. Not a source clock. */
   fetchedAt?: number;
   /**
@@ -113,6 +115,7 @@ export function matchRouteArrivals(request: RouteArrivalRequest, result: Arrival
     fetchedAt: result.fetchedAt,
     byOccurrence,
     ...(noTimes && { noTimes }),
+    ...(result.intercityPending && !Object.keys(byOccurrence).length && { pending: true }),
   };
 }
 
