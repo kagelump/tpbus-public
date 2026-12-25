@@ -189,8 +189,11 @@ export const FINAL_CARD_MS = 15 * 60_000;
 export function finalCardStale(status: RideStatus, now: number): boolean {
   if (!stageOf(status).ended) return false; // still running
   const endedBy = endedAt(status);
-  return Number.isFinite(endedBy) && now - endedBy > finalCardMs(status);
+  return Number.isFinite(endedBy) && now - saidAt(endedBy, status) > finalCardMs(status);
 }
+
+/** The second alert, that the stop is passed, has its own time from when it came. */
+const saidAt = (ended: number, status: RideStatus) => Math.max(ended, status.carriedPastAtMs ?? 0);
 
 /** `endedAtMs` alone would not do: native ends a ride whose process died only at the next launch, which may be days later. */
 const endedAt = (status: RideStatus) => Math.min(status.endedAtMs ?? Infinity, status.expiresAtMs, status.lastFixAtMs ?? Infinity);
@@ -217,7 +220,7 @@ function cardUntil(s: JourneyState): number | null {
   const r = s.reminder;
   if (!r || r.sessionId === s.dismissed || r.endedAt === undefined || (r.status.state !== 'alerted' && r.status.state !== 'missed'))
     return null;
-  return Math.min(r.endedAt + finalCardMs(r.status), s.leftUntil ?? Infinity);
+  return Math.min(saidAt(r.endedAt, r.status) + finalCardMs(r.status), s.leftUntil ?? Infinity);
 }
 
 export const idleJourney = (now: number): JourneyState => ({

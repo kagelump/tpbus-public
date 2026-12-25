@@ -8,7 +8,7 @@
 import { distM } from '../../core/geo';
 import { tr, type Lang } from '../../core/i18n';
 import { gpsOn, minutes } from '../../core/journey';
-import type { JourneyReminder, StopPlan } from '../../core/journey-controller';
+import { FINAL_CARD_MS, type JourneyReminder, type StopPlan } from '../../core/journey-controller';
 import type { RideReason, RideRouteSnapshot } from '../../core/ride-reminder';
 import { buildRouteDetail, type RouteDetail } from '../../core/route-detail';
 import type { StaticIndex } from '../../core/types';
@@ -95,6 +95,8 @@ export class TripAlert {
   private asked = false;
   private unsub: (() => void) | undefined;
   private seen = '';
+  /** The session whose word that the stop is passed the trip has taken: once, as the trip knows better after that. */
+  private pastOf: string | undefined;
   /** The alert that ran when the trip started ('': none), which the trip's replaces. One the rider sets after that is not touched. */
   private before: string | undefined;
   /** The alert of a ride the trip thinks is over: kept while the rider is not at its stop (a crawling bus can look like a walk). */
@@ -395,6 +397,7 @@ export class TripAlert {
       this.agreed,
       lastPassedOccurrence,
       state,
+      status?.carriedPastAtMs,
       confidence,
       status && minutes(status),
     ].join();
@@ -440,7 +443,7 @@ export class TripAlert {
   }
 
   /** The displayed occurrence of the stop the alert has the bus past, while it is sure of it and the rider has left the boarding stop. */
-  private place(s: TripState): { passed: number | null; alerted: boolean; fixAt: number } | null {
+  private place(s: TripState): { passed: number | null; alerted: boolean; past: { last: boolean } | null; fixAt: number } | null {
     const h = this.held,
       leg = currentBus(s),
       journey = this.d.journey();
@@ -459,7 +462,9 @@ export class TripAlert {
       // Going along the road on foot, to the next stop at most, is not the ride.
       if (s.stage === 'wait' && !h.driven && passed !== null && passed <= leg.boarding + 1) passed = null;
     }
-    return { passed, alerted: status.state === 'alerted', fixAt: status.lastFixAtMs ?? 0 };
+    const { carriedPastAtMs: at, carriedPastLast: last } = status;
+    const past = at !== undefined && r.sessionId !== this.pastOf && this.d.now() - at <= FINAL_CARD_MS ? { last: !!last } : null;
+    return { passed, alerted: status.state === 'alerted', past, fixAt: status.lastFixAtMs ?? 0 };
   }
 
   /**
@@ -470,8 +475,8 @@ export class TripAlert {
   follow(s: TripState, was: TripState | null = null): TripState {
     const at = this.place(s),
       leg = currentBus(s);
-    // Seen past the stop: the alert's last word is from before it.
-    if (s.past) return s;
+    // Seen past the stop: the alert's last word is from before it, unless it has just said so for sure itself.
+    if (s.past && (s.past.sure || !at?.past)) return s;
     if (!at || !leg || (at.passed === null && !at.alerted)) return s;
     const { routeId, direction, boarding, alighting } = leg;
     // The stop only may be behind, by one position a while ago: the alert has seen the bus since, short of it.
@@ -487,6 +492,10 @@ export class TripAlert {
       n = ahead === 1 && this.about(s, leg, shown!) ? { ...n, reached: shown } : by;
       const left = stopsLeft(n, noStops);
       if (left !== null) n = { ...n, stage: left <= 1 ? 'getOff' : 'ride' };
+    }
+    if (at.past) {
+      this.pastOf = this.held!.sessionId;
+      return { ...n, stage: 'getOff', reached: alighting, past: { sure: true, ...(at.past.last ? { next: null } : {}) } };
     }
     return at.alerted ? { ...n, stage: 'getOff' } : n;
   }

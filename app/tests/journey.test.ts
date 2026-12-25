@@ -226,6 +226,19 @@ describe('journeyView', () => {
   });
 });
 
+describe('journeyView after the bus went on past the stop', () => {
+  const says = (extra: Partial<RideStatus>, lang: 'zh-Hant' | 'en', gone = false) =>
+    journeyView(tracking({ state: 'alerted', carriedPastAtMs: NOW, ...extra }), snapshot, NOW, lang, undefined, gone)!;
+
+  it('says what the second alert said, never "Get off next"', () => {
+    expect(says({ carriedPastLast: false }, 'en').headline).toBe('Passed your stop, get off at the next one');
+    expect(says({ carriedPastLast: false }, 'zh-Hant').headline).toBe('已過站，請在下一站下車');
+    expect(says({ carriedPastLast: true }, 'en').headline).toBe('Passed your stop, get off as soon as you can');
+    expect(says({ carriedPastLast: true }, 'zh-Hant', true).headline).toBe('已過站，請儘快下車');
+    expect(says({}, 'en').line).toEqual({ passed: false, ahead: 0, hidden: 0 });
+  });
+});
+
 describe('journeyBusFraction', () => {
   it('places the bus by road distance and clamps it', () => {
     expect(journeyBusFraction(tracking({ remainingDistanceM: 900 }), snapshot)).toBe(0);

@@ -180,11 +180,34 @@ internal object RideReminderPolicy {
         return Text(title, body)
     }
 
+    /**
+     * The second alert, once the bus has carried the rider past the stop. `next`: the stop it comes to, when its name is known; `left`:
+     * whether one is left at all.
+     */
+    fun pastText(zh: Boolean, destination: String, next: String?, left: Boolean) = Text(
+        if (zh) "已過站：$destination" else "You’ve passed $destination",
+        if (!left) { if (zh) "請儘快下車。" else "Get off as soon as you can." }
+        else if (next == null) { if (zh) "請在下一站下車。" else "Get off at the next stop." }
+        else if (zh) "請在下一站「$next」下車。" else "Get off at the next stop, $next.",
+    )
+
+    /** How long after the alert the service follows the bus at most, for a rider who has not answered it. */
+    const val PAST_WATCH_MS = 10 * 60_000L
+
+    /** The same once positions have stopped coming. */
+    const val PAST_QUIET_MS = 3 * 60_000L
+
+    /** Whether that alert names the next stop, `aheadM` metres on: nearer than this the bus may be past it before the rider is up. */
+    fun namesNext(aheadM: Double) = aheadM >= 150
+
+    /** How long that second alert's notification stays. */
+    const val PAST_NOTICE_MS = 15 * 60_000L
+
     /** The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.
-     *  To check the stop name comes early in the line: a folded card on the Lock Screen cuts it after some 17 Chinese characters. */
+     *  To check the stop name comes first: a folded card on the Lock Screen cuts the line, after some 17 Chinese characters and sooner at large text. */
     fun readyText(zh: Boolean, destination: String) =
-        if (zh) Text("快到了：$destination", "約 1～2 分鐘後到站，請留意站名，準備下車")
-        else Text("Almost there: $destination", "In 1–2 minutes. Check the stop name and get ready.")
+        if (zh) Text("快到了：$destination", "請留意站名，約 1～2 分鐘後到站")
+        else Text("Almost there: $destination", "Check the stop name. 1–2 min away.")
 
     /** How it vibrates: one long pulse. */
     val READY_VIBRATION = longArrayOf(0, 800)

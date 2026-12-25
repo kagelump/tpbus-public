@@ -1,5 +1,5 @@
 {
-  "_comment": "The get-off reminder's decisions, shared by RideReminderPolicy.swift (tests/native/RideReminderPolicyTests.swift), RideReminderPolicy.kt (RideReminderDecisionsTest.kt) and the TypeScript simulator (src/sim/ride-reminder-policy.ts, tests/ride-reminder-decisions.test.ts). A matcher result is RideMatchResult (native/ride-reminder/matcher.h) as an array: [state, reason, alert, lastPassed, next, remaining, highConfidence (0/1), distance, estimatedSeconds]; -1 is unknown. state: 0 acquiring, 1 uncertain, 2 tracking, 3 approaching, 4 missed. reason: 0 valid, 1 stale, 2 inaccurate, 3 off-route, 4 ambiguous, 5 implausible motion. alert: 0 none, 1 next stop, 2 qualified. Change a decision here and in all three. readyText, alertRepeatsMs, repeats (whether the alert comes again) and passedStop (whether the bus has passed the stop, metres at the nearest before and now) are the two phones' only: the simulator's alert comes once. Not shared: iOS also refuses a start while the active session's alert is on its way to the system (submission pending; RideReminderPolicyTests.swift), which Android never has.",
+  "_comment": "The get-off reminder's decisions, shared by RideReminderPolicy.swift (tests/native/RideReminderPolicyTests.swift), RideReminderPolicy.kt (RideReminderDecisionsTest.kt) and the TypeScript simulator (src/sim/ride-reminder-policy.ts, tests/ride-reminder-decisions.test.ts). A matcher result is RideMatchResult (native/ride-reminder/matcher.h) as an array: [state, reason, alert, lastPassed, next, remaining, highConfidence (0/1), distance, estimatedSeconds]; -1 is unknown. state: 0 acquiring, 1 uncertain, 2 tracking, 3 approaching, 4 missed. reason: 0 valid, 1 stale, 2 inaccurate, 3 off-route, 4 ambiguous, 5 implausible motion. alert: 0 none, 1 next stop, 2 qualified. Change a decision here and in all three. readyText, alertRepeatsMs, repeats (whether the alert comes again), pastText (the second alert, once the bus has passed the stop), namesNext (whether it names the next stop, metres on) and passedStop (whether the bus has passed the stop, metres at the nearest before and now) are the two phones' only: the simulator's alert comes once. Not shared: iOS also refuses a start while the active session's alert is on its way to the system (submission pending; RideReminderPolicyTests.swift), which Android never has.",
   "outcome": [
     {
       "name": "acquiring, nothing known",
@@ -380,9 +380,9 @@
     {
       "zh": false,
       "destination": "Taipei 101",
-      "expect": { "title": "Almost there: Taipei 101", "body": "In 1–2 minutes. Check the stop name and get ready." }
+      "expect": { "title": "Almost there: Taipei 101", "body": "Check the stop name. 1–2 min away." }
     },
-    { "zh": true, "destination": "台北101", "expect": { "title": "快到了：台北101", "body": "約 1～2 分鐘後到站，請留意站名，準備下車" } }
+    { "zh": true, "destination": "台北101", "expect": { "title": "快到了：台北101", "body": "請留意站名，約 1～2 分鐘後到站" } }
   ],
   "alertRepeatsMs": [8000, 16000],
   "repeats": [
@@ -400,6 +400,54 @@
     { "name": "past it", "nearest": 8, "away": 48, "expect": true },
     { "name": "past a stop across a wide road", "nearest": 60, "away": 100, "expect": true },
     { "name": "going away without having been there", "nearest": 61, "away": 300, "expect": false }
+  ],
+  "namesNext": [
+    { "aheadM": 149, "expect": false },
+    { "aheadM": 150, "expect": true }
+  ],
+  "pastText": [
+    {
+      "zh": false,
+      "destination": "Kulun St.",
+      "next": "Taiwan Cement",
+      "left": true,
+      "expect": { "title": "You’ve passed Kulun St.", "body": "Get off at the next stop, Taiwan Cement." }
+    },
+    {
+      "zh": true,
+      "destination": "庫倫街口",
+      "next": "台泥大樓",
+      "left": true,
+      "expect": { "title": "已過站：庫倫街口", "body": "請在下一站「台泥大樓」下車。" }
+    },
+    {
+      "zh": false,
+      "destination": "Kulun St.",
+      "next": null,
+      "left": true,
+      "expect": { "title": "You’ve passed Kulun St.", "body": "Get off at the next stop." }
+    },
+    {
+      "zh": true,
+      "destination": "庫倫街口",
+      "next": null,
+      "left": true,
+      "expect": { "title": "已過站：庫倫街口", "body": "請在下一站下車。" }
+    },
+    {
+      "zh": false,
+      "destination": "Kulun St.",
+      "next": null,
+      "left": false,
+      "expect": { "title": "You’ve passed Kulun St.", "body": "Get off as soon as you can." }
+    },
+    {
+      "zh": true,
+      "destination": "庫倫街口",
+      "next": null,
+      "left": false,
+      "expect": { "title": "已過站：庫倫街口", "body": "請儘快下車。" }
+    }
   ],
   "endText": [
     { "missed": true, "zh": false, "destination": "Taipei 101", "expect": { "title": "Destination passed", "body": "Taipei 101" } },

@@ -241,6 +241,20 @@ enum RideReminderPolicy {
         [alertPrefix + session] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).\($0 + 2)" }
     }
 
+    /// The same for the second alert, that the bus has carried the rider past the stop.
+    static func pastIds(session: String) -> [String] {
+        ["\(alertPrefix)\(session).past"] + alertRepeatsMs.indices.map { "\(alertPrefix)\(session).past.\($0 + 2)" }
+    }
+
+    /// How long after the alert the app follows the bus at most, for a rider who has not answered it.
+    static let pastWatchMs = 10 * 60_000.0
+
+    /// The same once positions have stopped coming.
+    static let pastQuietMs = 3 * 60_000.0
+
+    /// Whether that alert names the next stop, `aheadM` metres on: nearer than this the bus may be past it before the rider is up.
+    static func namesNext(aheadM: Double) -> Bool { aheadM >= 150 }
+
     /// The identifier of the notification that gives a GPS alert's early "get ready" step.
     static func readyId(session: String) -> String { "\(alertPrefix)\(session).ready" }
 
@@ -261,10 +275,19 @@ enum RideReminderPolicy {
         var body: String
     }
 
+    /// The second alert, once the bus has carried the rider past the stop. `next`: the stop it comes to, when its name is known; `left`:
+    /// whether one is left at all.
+    static func pastText(chinese zh: Bool, destination: String, next: String?, left: Bool) -> Text {
+        let title = zh ? "已過站：\(destination)" : "You’ve passed \(destination)"
+        guard left else { return .init(title: title, body: zh ? "請儘快下車。" : "Get off as soon as you can.") }
+        guard let next else { return .init(title: title, body: zh ? "請在下一站下車。" : "Get off at the next stop.") }
+        return .init(title: title, body: zh ? "請在下一站「\(next)」下車。" : "Get off at the next stop, \(next).")
+    }
+
     /// The early step of a GPS alert, about a minute out. It names a time, not a stop: the bus may still be at the stop before.
     static func readyText(chinese zh: Bool, destination: String) -> Text {
-        zh ? .init(title: "快到了：\(destination)", body: "約 1～2 分鐘後到站，請留意站名，準備下車")
-            : .init(title: "Almost there: \(destination)", body: "In 1–2 minutes. Check the stop name and get ready.")
+        zh ? .init(title: "快到了：\(destination)", body: "請留意站名，約 1～2 分鐘後到站")
+            : .init(title: "Almost there: \(destination)", body: "Check the stop name. 1–2 min away.")
     }
 
     static func alertText(_ kind: AlertKind, proximity: Bool, chinese zh: Bool, destination: String) -> Text {

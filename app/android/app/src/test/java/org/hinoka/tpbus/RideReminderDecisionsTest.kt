@@ -117,6 +117,12 @@ class RideReminderDecisionsTest {
             )
         for (c in cases("readyText"))
             assertEquals(c.toString(), text(c.getJSONObject("expect")), p.readyText(c.getBoolean("zh"), c.getString("destination")))
+        for (c in cases("pastText"))
+            assertEquals(
+                c.toString(), text(c.getJSONObject("expect")),
+                p.pastText(c.getBoolean("zh"), c.getString("destination"), if (c.isNull("next")) null else c.getString("next"), c.getBoolean("left")),
+            )
+        for (c in cases("namesNext")) assertEquals(c.toString(), c.getBoolean("expect"), p.namesNext(c.getDouble("aheadM")))
         for (c in cases("endText"))
             assertEquals(c.toString(), text(c.getJSONObject("expect")), p.endText(c.getBoolean("missed"), c.getBoolean("zh"), c.getString("destination")))
     }

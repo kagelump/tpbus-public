@@ -281,6 +281,7 @@ export class JourneyRuntime {
       index,
       detail: plan.detail,
       direction: plan.direction,
+      verdict: plan.verdict,
       context: plan.context,
       riderFix: this.d.riderFix(),
       now: this.d.clock.now(),

@@ -338,14 +338,16 @@ export const android = {
     }
     if (notifications) set('android.permission.POST_NOTIFICATIONS', notifications);
   },
-  location(dev, [lat, lon]) {
-    adb(dev.id, ['emu', 'geo', 'fix', String(lon), String(lat)]); // longitude first
+  /** `speed`: what the GPS says of it, in m/s; it says 0 otherwise. */
+  location(dev, [lat, lon], speed) {
+    const measured = speed === undefined ? [] : ['20', '10', (speed * 1.94384).toFixed(1)]; // altitude, satellites, knots
+    adb(dev.id, ['emu', 'geo', 'fix', String(lon), String(lat), ...measured]); // longitude first
   },
-  /** One emulator GPS fix a second along the path (the emulator has no route playback of its own). */
-  async drive(dev, points, speed) {
+  /** One emulator GPS fix a second along the path (the emulator has no route playback of its own). `measured`: with the speed. */
+  async drive(dev, points, speed, measured = false) {
     for (const p of samplePath(points, speed)) {
       const t = Date.now();
-      this.location(dev, p);
+      this.location(dev, p, measured ? speed : undefined);
       await pause(Math.max(0, 1000 - (Date.now() - t)));
     }
   },

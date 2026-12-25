@@ -5,6 +5,7 @@ import { encodePattern } from '../src/core/geometry/roadshapes';
 import { planReminder, reminderNeeds, reminderOutcome, reminderSessionConfig, REMINDER_SESSION_MS } from '../src/core/plan-reminder';
 import { buildRideRoadSnapshot, buildRideWindowSnapshot } from '../src/core/ride-reminder';
 import { buildRouteDetail } from '../src/core/route-detail';
+import type { RideServiceVerdict } from '../src/core/ride-service-order';
 import type { RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 // A small route with a validated road: A → B → C → D, 150 m apart, one service.
@@ -150,6 +151,7 @@ describe('reminderSessionConfig', () => {
 
   it('names the stop the route was opened from as the boarding stop when the rider stands there', () => {
     const at = { lat: 25, lon: frame.lon(150), at: now - 1_000, accuracy: 10 };
+    expect(reminderSessionConfig({ ...base, detail: undefined, riderFix: at }).route).toBe(route);
     expect(reminderSessionConfig({ ...base, context: 1, riderFix: at })).toEqual({
       sessionId: 's1',
       route,
@@ -172,5 +174,43 @@ describe('reminderSessionConfig', () => {
     expect(reminderSessionConfig({ ...base, riderFix: null, trace: true }).trace).toBe(true);
     expect('trace' in reminderSessionConfig({ ...base, riderFix: null, trace: false })).toBe(false);
     expect('trace' in reminderSessionConfig({ ...base, riderFix: null })).toBe(false);
+  });
+
+  it('sends the stops around the get-off stop, for the alert once the bus has passed it', () => {
+    const way = (o: Partial<Parameters<typeof reminderSessionConfig>[0]>) =>
+      reminderSessionConfig({ ...base, riderFix: null, ...o }).route.way;
+    expect(way({ occurrence: 2 })).toEqual(
+      stops.map((_, i) => ({ occurrence: i, lon: coordinates[i]![0], lat: coordinates[i]![1], name: 'ABCD'[i]! })),
+    );
+    // The route ends there: no bus goes on past it.
+    expect(way({ occurrence: 3 })).toBeUndefined();
+    // Services part ways somewhere: only as far as they all go.
+    const several = { ...detail, servicePathCount: 2 };
+    const verdict = (sharedThrough: number) => ({ sharedThrough }) as RideServiceVerdict;
+    expect(way({ occurrence: 1, detail: several })).toBeUndefined();
+    expect(way({ occurrence: 1, detail: several, verdict: verdict(1) })).toBeUndefined();
+    expect(way({ occurrence: 1, detail: several, verdict: verdict(2) })?.map(s => s.occurrence)).toEqual([0, 1, 2]);
+    // Numbered as the snapshot numbers its stops, and past its end.
+    const window = { ...route, journey: { firstOccurrence: 1, pathIds: [] } };
+    expect(way({ occurrence: 2, route: window })?.map(s => s.occurrence)).toEqual([-1, 0, 1, 2]);
+    // An Undo starts the same ride again.
+    const again = reminderSessionConfig({ ...base, occurrence: 2, riderFix: null }).route;
+    expect(way({ route: again, detail: undefined, direction: undefined })).toBe(again.way);
+  });
+
+  it('leaves out what is not sure of that way', () => {
+    const edit = (at: number, change: object) => {
+      const d = detail.directions[0];
+      return {
+        ...detail,
+        directions: [{ ...d, stops: d.stops.map((s, i) => (i === at ? { ...s, ...change } : s)) }, detail.directions[1]],
+      };
+    };
+    const way = (d: object) => reminderSessionConfig({ ...base, detail: d as typeof detail, occurrence: 2, riderFix: null }).route.way;
+    // A stop without a place ends it.
+    expect(way(edit(0, { location: null }))?.map(s => s.occurrence)).toEqual([1, 2, 3]);
+    expect(way(edit(3, { location: null }))).toBeUndefined();
+    // A point the bus only drives past is on the way, but is no stop to get off at.
+    expect(way(edit(3, { passBy: true }))?.at(-1)).toEqual({ occurrence: 3, lon: coordinates[3]![0], lat: coordinates[3]![1] });
   });
 });

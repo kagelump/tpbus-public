@@ -23,6 +23,13 @@ import type { Direction, RideServiceLabel } from './types';
 export const RIDE_REMINDER_VERSION = 1;
 export type RideCoordinate = readonly [longitude: number, latitude: number];
 
+export interface RideWayStop {
+  occurrence: number;
+  lon: number;
+  lat: number;
+  name?: string;
+}
+
 export interface RideRouteSnapshot {
   version: typeof RIDE_REMINDER_VERSION;
   /**
@@ -57,6 +64,11 @@ export interface RideRouteSnapshot {
     destinations?: number[];
   };
   coordinates: readonly RideCoordinate[];
+  /**
+   * The displayed stops before and after the get-off stop, by the same numbers as `stops` (it can reach past either end of them), for the
+   * second alert of a rider carried past (`ridePastWay`). Without a name: a point the bus only drives past. An older binary ignores it.
+   */
+  way?: readonly RideWayStop[];
   stops: readonly {
     occurrence: number;
     stopId: string;
@@ -141,6 +153,9 @@ export interface RideStatus {
   notificationSubmission: 'none' | 'pending' | 'submitted' | 'unknown' | 'failed';
   /** A GPS alert's early "Get ready" step has gone off. */
   getReady?: boolean;
+  /** With `alerted`: when a second alert said that the bus carried the rider past the stop, and that no stop is left after it. */
+  carriedPastAtMs?: number;
+  carriedPastLast?: boolean;
   /** With `alerted`: the alert said "get off next", or only that the stop may be near (stop-sequence tracking). */
   alert?: 'next' | 'qualified';
   /** With `alerted`, from binaries that report them: what the fix that raised the alert left to go (stops, metres by route, seconds). */
@@ -178,6 +193,8 @@ interface RideCapabilities {
   repeatedAlert?: boolean;
   /** A GPS alert can have an early "Get ready" step (`RideRouteSnapshot.getReadyWithinM`). Only with `repeatedAlert`. */
   getReady?: boolean;
+  /** A rider carried past the stop gets a second alert (`RideRouteSnapshot.way`). */
+  carriedPast?: boolean;
 }
 
 export interface RideReminderBridge {
@@ -516,6 +533,34 @@ export function buildProximityRideSnapshot(
       stops: stops.map(stop => ({ occurrence: stop.occurrence, ...rideStop(stop) })),
     },
   };
+}
+
+/**
+ * The stops a bus of this ride comes by for sure, for telling that it has passed the get-off stop: all of the direction's, or where its
+ * services part ways, those they all share. None when a stop lies after the get-off stop only where that is not sure, or the route ends there.
+ */
+export function ridePastWay(
+  detail: RouteDetail,
+  direction: Direction,
+  destination: number,
+  verdict: RideServiceResult | undefined,
+  first = 0,
+): RideWayStop[] | undefined {
+  const { stops, duplicateSeq } = detail.directions[direction];
+  if (duplicateSeq) return;
+  const end = needsRideServiceOrder(detail) ? (sharedThroughOf(verdict) ?? -1) : stops.length - 1;
+  const known = (i: number) => i >= 0 && usableStop(stops[i], i);
+  if (end <= destination || !known(destination)) return;
+  let [from, to] = [destination, destination];
+  while (known(from - 1)) from--;
+  while (to < end && known(to + 1)) to++;
+  if (from === destination || to === destination) return;
+  return stops.slice(from, to + 1).map(({ occurrence, location, name, passBy }) => ({
+    occurrence: occurrence - first,
+    lon: location!.lon,
+    lat: location!.lat,
+    ...(passBy ? {} : { name }),
+  }));
 }
 
 export function validRideDestination(route: RideRouteSnapshot, destination: number, boarding?: number): boolean {

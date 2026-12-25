@@ -11,6 +11,7 @@ import {
   needsRideServiceOrder,
   rideSnapshotForDestination,
   rideSnapshotIndex,
+  ridePastWay,
   rideStartsDirectly,
   validRideDestination,
   validRideDisplayedDestination,
@@ -143,6 +144,8 @@ export function reminderSessionConfig(o: {
   detail?: RouteDetail;
   direction?: Direction;
   context?: number | null;
+  /** Which stops all of the route's services share, when that was read. */
+  verdict?: RideServiceResult;
   riderFix: { lat: number; lon: number; at: number; accuracy?: number | null } | null;
   now: number;
   sessionId: string;
@@ -164,9 +167,13 @@ export function reminderSessionConfig(o: {
     o.now,
   );
   const boarding = boardingShown === undefined || route.mode === 'proximity' ? undefined : rideSnapshotIndex(route, boardingShown);
+  const way =
+    o.detail && o.direction !== undefined
+      ? ridePastWay(o.detail, o.direction, o.occurrence, o.verdict, route.journey?.firstOccurrence)
+      : route.way; // an Undo: the same ride again
   return {
     sessionId: o.sessionId,
-    route,
+    route: way ? { ...route, way } : route,
     destinationOccurrence: destination,
     expiresAtMs: o.now + REMINDER_SESSION_MS,
     language: o.language,
