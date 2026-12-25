@@ -61,7 +61,7 @@ const minuteOf = (clock: string | null | undefined): number | null => {
 
 /**
  * The ends of a city route's published hours around `now`, at its first stop. At weekends the holiday hours apply where the route publishes
- * them; which hours a weekday holiday keeps is not published, so then both are given. Null where the hours are missing or its branches
+ * them; a weekday holiday runs those too (core/holidays), but not on every route, so then both are given. Null where the hours are missing or its branches
  * disagree on them.
  */
 export function hoursAt(s: RouteService | undefined, now: number): Departure[] | null {

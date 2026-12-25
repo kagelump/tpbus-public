@@ -15,9 +15,11 @@ const MON = Date.UTC(2026, 11, 13, 16, 30);
 
 describe('taipeiServiceDay', () => {
   it('uses the Taipei date and numbers weekdays 1 = Sunday … 7 = Saturday', () => {
-    expect(taipeiServiceDay(MON)).toEqual({ date: '2026-12-14', compact: '20261214', weekday: 2 });
+    expect(taipeiServiceDay(MON)).toEqual({ date: '2026-12-14', compact: '20261214', weekday: 2, runsAs: 2 });
     expect(taipeiServiceDay(Date.UTC(2026, 11, 13, 15, 59))).toMatchObject({ date: '2026-12-13', weekday: 1 });
-    expect(taipeiServiceDay(Date.UTC(2026, 11, 19, 4))).toMatchObject({ weekday: 7 });
+    expect(taipeiServiceDay(Date.UTC(2026, 11, 19, 4))).toMatchObject({ weekday: 7, runsAs: 7 });
+    // A public holiday on a Friday.
+    expect(taipeiServiceDay(Date.UTC(2026, 11, 25, 4))).toMatchObject({ weekday: 6, runsAs: 7 });
     expect(taipeiMinutes(MON)).toBe(30);
   });
 });
@@ -34,6 +36,25 @@ describe('clockOf', () => {
 
 describe('parseCityDay', () => {
   const day = taipeiServiceDay(MON);
+  it("takes Saturday's weekly rows on a public holiday, and still a row for the date itself first", () => {
+    const row = (n: number, DateType: string, DateValue: string, DepartureTime: string) => ({
+      PathAttributeId: n,
+      DateType,
+      DateValue,
+      DepartureTime,
+    });
+    const rows = [row(1, '0', '6', '0600'), row(1, '0', '7', '0700'), row(1, '0', '1', '0800'), row(2, '0', '6', '0600')];
+    const of = (date: string, more: typeof rows = []) =>
+      Object.fromEntries(
+        [...parseCityDay([...rows, ...more], [], taipeiServiceDay(Date.parse(`${date}T09:00+08:00`)))].map(([n, d]) => [
+          n,
+          d.flatMap(b => b.items.map(i => (i.kind === 'departure' ? i.time : ''))).join(),
+        ]),
+      );
+    expect(of('2026-12-18')).toEqual({ 1: '06:00', 2: '06:00' });
+    expect(of('2026-12-25')).toEqual({ 1: '07:00' });
+    expect(of('2026-12-25', [row(1, '1', '20261225', '0900')])).toEqual({ 1: '09:00' });
+  });
   it("keeps today's weekly rows per branch, in time order, with windows merged in", () => {
     const city = parseCityDay(
       [
