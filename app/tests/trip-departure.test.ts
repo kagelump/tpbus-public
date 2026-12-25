@@ -9,6 +9,8 @@ import type { TripFix, TripState } from '../src/core/trip/trip';
 import type { ArrivalsResult, StaticIndex } from '../src/core/types';
 import type { PresenceEvent } from '../src/ports';
 import { TripController } from '../src/features/trip/controller';
+import { LeaveNotifier, type LeaveBridge } from '../src/features/trip/leave-notice';
+import type { LeaveNotice } from '../src/core/ride-reminder';
 import { tripAwayHtml, tripSheetHtml } from '../src/features/trip/view';
 
 const MIN = 60_000;
@@ -65,9 +67,22 @@ interface Way {
   lang?: 'en' | 'zh-Hant';
   /** The phone is locked between these minutes. */
   locked?: [number, number];
+  /** The phone's own notice. */
+  phone?: LeaveBridge;
 }
 /** What the trip says at the top, from which minute on. */
-async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, live = () => null, site, until, lang = 'en', locked }: Way) {
+async function trip({
+  leaves = [11, 41, 71],
+  other = [],
+  from,
+  accuracy = 10,
+  live = () => null,
+  site,
+  until,
+  lang = 'en',
+  locked,
+  phone,
+}: Way) {
   const index = network(leaves, other);
   const net = buildTransitNetwork(index);
   let now = T0,
@@ -108,6 +123,11 @@ async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, li
       return () => void (timers = timers.filter(y => y !== t));
     },
   });
+  if (phone)
+    c.leave = new LeaveNotifier(
+      () => phone,
+      () => c.alertChanged(),
+    );
   const to = at(45_000);
   const ways = plan(net, { from: at(-from(0)), to, departAt: now }).itineraries;
   c.start(
@@ -116,6 +136,7 @@ async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, li
   );
   const said: [number, string][] = [];
   const pills = new Map<string, string>();
+  const sheets: string[] = [];
   while (min() < until) {
     now += 10_000;
     const lock = !!locked && min() >= locked[0] && min() < locked[1];
@@ -130,6 +151,7 @@ async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, li
     for (let k = 0; k < 8; k++) await Promise.resolve();
     if (lock) continue;
     const v = c.view.get()!;
+    sheets.push(tripSheetHtml(v, lang));
     const text = ('depart' in v.now && v.now.depart?.text) || '';
     if (text) {
       expect(tripSheetHtml(v, lang).replace(/<[^>]+>/g, '')).toContain(text);
@@ -137,7 +159,7 @@ async function trip({ leaves = [11, 41, 71], other = [], from, accuracy = 10, li
     }
     if (text !== (said.at(-1)?.[1] ?? '')) said.push([Math.round(min() * 10) / 10, text]);
   }
-  return { said, pills, words: said.map(s => s[1]) };
+  return { said, pills, sheets, words: said.map(s => s[1]) };
 }
 
 describe('the trip’s own bus, before boarding', () => {
@@ -162,6 +184,68 @@ describe('the trip’s own bus, before boarding', () => {
     expect(pill('Leave by 21:27')).not.toContain('is-warn');
     expect(pill('The 21:30 should have left · next 22:00')).toMatch(/is-warn.*tp-msg">21:30 should have left/);
   });
+  describe('the phone says when it is time to go', () => {
+    const phone = (set = true) => {
+      const log: (LeaveNotice | null)[] = [];
+      const bridge: LeaveBridge = {
+        setLeaveNotice: async n => (log.push(n), { set }),
+        clearLeaveNotice: async () => void log.push(null),
+      };
+      return { log, bridge, now: () => log.at(-1) };
+    };
+    const clock = (h: number, m: number) => T0 + ((h - 21) * 60 + m - 19) * MIN;
+
+    it('at two minutes before the last moment, in words of its own; taken back when the trip says to go', async () => {
+      const p = phone();
+      await trip({ from: () => 150, until: 1, phone: p.bridge });
+      expect(p.now()).toEqual({
+        at: clock(21, 25),
+        until: clock(21, 28),
+        gone: clock(21, 30),
+        title: 'Leave now for the 21:30 1819',
+        early: 'Leave by 21:27 for the 21:30 1819',
+        body: 'About 3 min walk to S0.',
+      });
+      expect(p.log.filter(n => n)).toHaveLength(1); // not again at each position
+      await trip({ from: () => 150, until: 8, phone: p.bridge });
+      expect(p.now()).toBeNull();
+    });
+
+    it('in Chinese', async () => {
+      const p = phone();
+      await trip({ from: () => 150, until: 1, phone: p.bridge, lang: 'zh-Hant', leaves: [11] });
+      expect(p.now()).toMatchObject({
+        title: '現在出發，搭 21:30 的 1819',
+        early: '最晚 21:27 出發，搭 21:30 的 1819',
+        body: '走到「S0」約 3 分。這是末班車。',
+      });
+    });
+
+    it('also with the phone locked before that; back in the app, a notice shown goes', async () => {
+      const p = phone();
+      await trip({ from: () => 150, until: 9, locked: [2, 8], phone: p.bridge });
+      expect(p.log.filter(n => n)).toHaveLength(1);
+      expect(p.now()).toBeNull();
+    });
+
+    it('not at the stop', async () => {
+      const p = phone();
+      await trip({ from: () => 5, until: 5, phone: p.bridge });
+      expect(p.log.every(n => n === null)).toBe(true);
+    });
+
+    it('and the trip says that nobody will tell only where the phone cannot', async () => {
+      const small = async (bridge?: LeaveBridge) => {
+        const { sheets } = await trip({ from: () => 150, until: 1, ...(bridge ? { phone: bridge } : {}) });
+        return sheets.at(-1)!.includes('The app won’t tell you when to go');
+      };
+      expect(await small()).toBe(true);
+      expect(await small(phone(false).bridge)).toBe(true);
+      expect(await small({ setLeaveNotice: () => Promise.reject(new Error('not implemented')) })).toBe(true);
+      expect(await small(phone().bridge)).toBe(false);
+    });
+  });
+
   it('in Chinese', async () => {
     const { words } = await trip({ from: () => 150, until: 15, lang: 'zh-Hant' });
     expect(words).toEqual([

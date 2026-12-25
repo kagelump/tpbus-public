@@ -197,6 +197,18 @@ interface RideCapabilities {
   carriedPast?: boolean;
 }
 
+/** Times in epoch milliseconds. An iPhone gives it at `at`; Android up to 10 minutes before, with `early` for a title, or late. */
+export interface LeaveNotice {
+  at: number;
+  /** From here on it is of no use: too late for the bus. */
+  until: number;
+  /** The bus has gone: a shown one goes too. */
+  gone: number;
+  title: string;
+  early: string;
+  body: string;
+}
+
 export interface RideReminderBridge {
   getCapabilities(): Promise<RideCapabilities>;
   start(config: RideSessionConfig): Promise<RideOperationResult>;
@@ -214,6 +226,12 @@ export interface RideReminderBridge {
    * (0: none kept, and no sheet). Absent from a binary that predates traces.
    */
   shareTraces?(): Promise<{ count: number }>;
+  /**
+   * A started trip's "Leave now" notice while the app is off the screen, in place of the one before. Resolves with whether it will come:
+   * not where the rider has notifications off. Absent from, or rejected by, an older binary.
+   */
+  setLeaveNotice?(notice: LeaveNotice): Promise<{ set: boolean }>;
+  clearLeaveNotice?(): Promise<void>;
   /** Takes an ended session's notification (and the iPhone's final card) away. Absent from, or rejected by, an older binary. */
   clearEnded?(options: { sessionId: string }): Promise<void>;
 }

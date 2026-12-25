@@ -1140,6 +1140,8 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearEnded", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLeaveNotice", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearLeaveNotice", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shareTraces", returnType: CAPPluginReturnPromise)
     ]
 
@@ -1158,6 +1160,8 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func start(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.start(call) } }
     @objc func stop(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.stop(call) } }
     @objc func clearEnded(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.clearEnded(call) } }
+    @objc func setLeaveNotice(_ call: CAPPluginCall) { run { LeaveNotice.set(call) } }
+    @objc func clearLeaveNotice(_ call: CAPPluginCall) { run { LeaveNotice.clear(); call.resolve() } }
     @objc func updateDestination(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.change(call) } }
 
     @objc func openSettings(_ call: CAPPluginCall) {

@@ -42,7 +42,8 @@ import {
   type BusRow,
   type FeedWord,
 } from '../../core/trip/buses';
-import { DepartureWatch } from '../../core/trip/departure';
+import { DepartureWatch, type Departure } from '../../core/trip/departure';
+import type { LeaveNotifier } from './leave-notice';
 import { heldRows, HOLD, holdFix, holdRows, type Hold } from '../../core/trip/hold';
 import { PAST } from '../../core/trip/past';
 import { minutesOf, paceOf, rideLeft, type RideLeft } from '../../core/trip/ride-left';
@@ -71,7 +72,7 @@ import type { PlanStep } from '../plan/model';
 import type { ArrivalsResult, StaticIndex } from '../../core/types';
 import type { Presence } from '../../ports';
 import type { PlanDestination } from '../plan/model';
-import { SAME_BUS_MS, tripView, type TripAlertView, type TripView } from './model';
+import { endName, routeName, SAME_BUS_MS, tripView, type TripAlertView, type TripView } from './model';
 
 /** An armed start: where the plan starts, when it leaves (null: now). */
 export interface ArmOptions {
@@ -189,6 +190,8 @@ export class TripController {
     stops(s: TripState): number | null;
     left(s: TripState): number | null;
   };
+  /** "Leave now" from the phone itself, where it can (features/trip/leave-notice), when wired. */
+  leave?: LeaveNotifier;
   /** On board: the bus's pace for the plan's, as the alert last measured it. Kept while the alert has lost its place: no jump back. */
   private pace = 1;
 
@@ -274,6 +277,7 @@ export class TripController {
     if (!this.state) return;
     this.wokeAt = this.d.now();
     this.asked = 'waiting';
+    this.leave?.resumed();
     // Which of several buses the rider got on meanwhile, nobody saw.
     if (this.hold && this.detector?.candidates.length !== 1 && this.wokeAt - this.hold.at > HOLD.unseenMs) this.hold.alone = false;
     this.refreshRows();
@@ -502,6 +506,7 @@ export class TripController {
     const seen = !!this.hold || now - this.leftAt < HOLD.ms || !!this.noneServed();
     if (seen) this.departure.clear();
     const departure = shown && !seen ? this.departure.of(shown, currentBus(shown), this.rows, now, !this.d.presence?.hidden()) : null;
+    this.follow(shown, departure, lang);
     const ride = shown && (shown.stage === 'ride' || shown.stage === 'getOff') ? currentBus(shown) : null;
     const waitsFor = shown && (shown.stage === 'walk' || shown.stage === 'wait') ? currentBus(shown) : null;
     this.s.set(
@@ -519,6 +524,7 @@ export class TripController {
             busLeft: now - this.leftAt < HOLD.ms,
             checking: !!shown && this.unplaced(shown),
             departure,
+            leaveNotice: this.leave ? this.leave.on : false,
             missed: this.walkNow.missed,
             wasDue: this.wasDue,
             late: this.noBusAt !== null && this.endedLate,
@@ -529,6 +535,22 @@ export class TripController {
           })
         : null,
     );
+  }
+
+  /** The phone's "Leave now" follows what the trip says. */
+  private follow(shown: TripState | null, departure: Departure | null, lang: Lang): void {
+    const leg = shown?.stage === 'walk' ? currentBus(shown) : null;
+    const walk = leg && shown!.itinerary.legs[shown!.bus - 1];
+    const leaving =
+      departure && walk
+        ? {
+            departure,
+            route: routeName(this.d.index(), leg.routeId, lang),
+            stop: endName(this.d.index(), leg.from, lang),
+            walkMs: walk.arriveAt - walk.departAt,
+          }
+        : null;
+    this.leave?.follow(leaving, !!leg, !this.d.presence?.hidden(), lang);
   }
 
   /**

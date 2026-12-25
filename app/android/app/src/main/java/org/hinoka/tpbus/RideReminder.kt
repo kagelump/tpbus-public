@@ -555,6 +555,16 @@ class RideReminderPlugin : Plugin() {
         call.resolve()
     }
 
+    /** "Leave now" for a started trip (LeaveNotice.kt); `set`: whether it will come. */
+    @PluginMethod
+    fun setLeaveNotice(call: PluginCall) = ui { LeaveNotice.set(context, call) }
+
+    @PluginMethod
+    fun clearLeaveNotice(call: PluginCall) = ui {
+        LeaveNotice.clear(context)
+        call.resolve()
+    }
+
     /** The kept ride traces (RideTrace), newest first, offered to the system share sheet. */
     @PluginMethod
     fun shareTraces(call: PluginCall) = ui {
