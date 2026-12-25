@@ -15,7 +15,9 @@ import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteLoadingHtm
 import { nextBusText } from '../src/core/next-bus';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
-import type { Route, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
+import type { Lang } from '../src/core/i18n';
+import type { RouteArrivals } from '../src/core/route-arrivals';
+import type { Route, RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 import { labelNotInName } from './label-in-name';
 
 const loc = (id: string, name: string, lat = 25, lon = 121.5): StopLocation => ({ id, name, address: '', lat, lon, bearing: '' });
@@ -129,6 +131,61 @@ describe('route detail model (issue #5)', () => {
     expect(html).toContain('未提供');
     expect(html).not.toContain('05:00');
     expect(html).not.toContain('23:25');
+  });
+
+  it('gives the hours of the day it is, and both in Route info', () => {
+    const weekdays = { first: '05:00', last: '22:30', peakHeadway: '0508', offPeakHeadway: '1015', note: null };
+    const none = { holidayFirst: null, holidayLast: null, holidayPeakHeadway: null, holidayOffPeakHeadway: null };
+    const at = (s: string) => Date.parse(`2026-12-${s}:00+08:00`);
+    const [THU, HOLIDAY, SAT] = [at('24T10:00'), at('25T10:00'), at('26T10:00')];
+    const texts = (service: RouteService, now: number, lang: Lang = 'en') => {
+      const d = buildRouteDetail(index({ routes: { 'tpe:R1': lineRoute({ service: { 0: service } }) } }), 'tpe:R1', lang)!;
+      const arrivals = { byOccurrence: {}, sourceUpdatedAt: now, fetchedAt: now, now } as unknown as RouteArrivals;
+      const html = renderRouteSheetHtml(d, { direction: 0, contextOccurrence: null, selectedOccurrence: null }, arrivals, lang);
+      const info = [...html.matchAll(/<dd>(.*?)<\/dd>/g)].map(m => m[1]);
+      return { head: /class="rd-sub">(.*?)<\/p>/.exec(html)![1]!.replace(/^.*? · /, ''), hours: info[1], every: info[2] };
+    };
+    const own = { ...weekdays, ...none, holidayFirst: '06:00', holidayLast: '22:00', holidayOffPeakHeadway: '4040' };
+    expect(texts(own, THU).head).toBe('05:00–22:30');
+    for (const day of [HOLIDAY, at('26T02:00')]) expect(texts(own, day).head).toBe('Holiday 06:00–22:00');
+    expect(texts(own, SAT).head).toBe('Weekend 06:00–22:00');
+    expect(texts(own, at('25T02:00')).head).toBe('05:00–22:30'); // still Thursday's buses
+    expect(texts(own, HOLIDAY, 'zh-Hant')).toEqual({
+      head: '假日 06:00–22:00',
+      hours: '平日 05:00–22:30；假日 06:00–22:00',
+      every: '平日：尖峰 5–8 分・離峰 10–15 分；假日：約 40 分',
+    });
+    // Only a weekday frequency is published: it is named so.
+    expect(texts({ ...own, holidayOffPeakHeadway: null }, HOLIDAY).every).toBe('Weekdays: peak 5–8 min, off-peak 10–15 min');
+    // The same hours need no word.
+    expect(texts({ ...own, holidayFirst: '05:00', holidayLast: '22:30' }, SAT)).toMatchObject({
+      head: '05:00–22:30',
+      hours: '05:00–22:30',
+    });
+    // One end published: the weekdays' other end holds.
+    expect(texts({ ...own, holidayFirst: null }, SAT).head).toBe('Weekend 05:00–22:00');
+    const weekdayOnly = { ...weekdays, ...none };
+    expect(texts(weekdayOnly, HOLIDAY)).toMatchObject({
+      head: 'No holiday service',
+      hours: 'Weekdays 05:00–22:30; no weekend or holiday service',
+    });
+    expect(texts(weekdayOnly, HOLIDAY, 'zh-Hant')).toMatchObject({ head: '僅平日行駛', hours: '05:00–22:30，僅平日行駛' });
+    expect(texts(weekdayOnly, SAT).head).toBe('Weekdays only');
+    // Weekend frequencies without hours: it runs, and the source leaves its hours out.
+    const every = (peak: string, off: string) => ({ ...weekdayOnly, holidayPeakHeadway: peak, holidayOffPeakHeadway: off });
+    expect(texts(every('2020', '3030'), SAT)).toEqual({
+      head: '05:00–22:30',
+      hours: '05:00–22:30',
+      every: 'Weekdays: peak 5–8 min, off-peak 10–15 min; weekends and holidays: peak about 20 min, off-peak about 30 min',
+    });
+    expect(texts(every('1020', '1020'), SAT).every).toMatch(/holidays: 10–20 min$/);
+    expect(texts(weekdayOnly, THU).head).toBe('05:00–22:30');
+    const weekendOnly = { ...own, first: null, last: null, peakHeadway: null, offPeakHeadway: null };
+    expect(texts(weekendOnly, THU).head).toBe('Weekends only');
+    expect(texts(weekendOnly, SAT).hours).toBe('06:00–22:00. Weekends and holidays only');
+    // Branches that differ then, and an older index that does not say.
+    expect(texts({ ...weekdayOnly, varies: ['holidayLast'] }, SAT).head).toBe('Varies by branch; not shown');
+    expect(texts(weekdays, SAT)).toMatchObject({ head: '05:00–22:30', hours: '05:00–22:30' });
   });
 
   it('labels the raw Chinese service note in English instead of inventing a translation', () => {
@@ -844,6 +901,7 @@ describe('route detail renderer safety and semantics', () => {
   it('formats headway tokens and leaves unknown tokens as the source wrote them', () => {
     expect(formatHeadway('0508')).toBe('5–8 分');
     expect(formatHeadway('1520')).toBe('15–20 分');
+    expect(formatHeadway('20')).toBe('約 20 分');
     expect(formatHeadway('as needed')).toBe('as needed');
     expect(formatHeadway('')).toBeNull();
   });

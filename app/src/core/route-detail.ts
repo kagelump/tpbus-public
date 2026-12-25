@@ -43,16 +43,26 @@ export interface RouteStopVisit {
   /** A point the bus only drives past (core/pass-by): kept so occurrences match the source sequence, never listed or drawn. */
   passBy: boolean;
 }
-export interface RouteServiceInfo {
+export interface RouteHours {
   first: string | null;
   last: string | null;
+  /** Branches of this route id disagree on the service window, so none is shown. */
+  windowVaries: boolean;
+}
+/** A direction's published service: the weekdays', and at weekends and public holidays `rest`. */
+export interface RouteServiceInfo extends RouteHours {
   /** Human-readable frequency from source headways, e.g. "尖峰 5–8 分・離峰 10–15 分". */
   frequency: string | null;
   /** Source frequency note; never a direction-specific departure window. */
   note: string | null;
-  /** Branches of this route id disagree on the service window / frequency, so none is shown. */
-  windowVaries: boolean;
+  /** Branches of this route id disagree on the frequency, so none is shown. */
   frequencyVaries: boolean;
+  /** The weekend and holiday (假日) hours; 'none': it does not run then. Null: the source gives none, or did not say. */
+  rest: RouteHours | 'none' | null;
+  /** It runs at weekends and holidays only. */
+  restOnly: boolean;
+  /** The frequency then, where one is published. */
+  restFrequency: string | null;
 }
 export interface RouteDirectionDetail {
   direction: Direction;
@@ -130,11 +140,11 @@ const legacyWindow = (s: string | null | undefined): [string | null, string | nu
   const m = /^(.+?)\s*[–-]\s*(.+)$/.exec(v);
   return m ? [clock(m[1]), clock(m[2])] : [null, null];
 };
-/** "0508" = 5–8 minutes; anything unrecognised is shown as the source wrote it. */
+/** "0508" = 5–8 minutes, "20" = 20; anything unrecognised is shown as the source wrote it. */
 export function formatHeadway(raw: string | null | undefined, lang: Lang = DEFAULT_LANG): string | null {
   const s = text(raw);
   if (!s) return null;
-  const m = /^(\d{2})(\d{2})$/.exec(s);
+  const m = /^(\d{2})(\d{2})$/.exec(/^\d{2}$/.test(s) ? s + s : s);
   if (!m) return s;
   const a = Number(m[1]),
     b = Number(m[2]);
@@ -148,22 +158,38 @@ function serviceInfo(route: Route, direction: Direction, lang: Lang): RouteServi
   const [legacyFirst, legacyLast] = direction === 0 && legacyOk ? legacyWindow(route.firstLast) : [null, null];
   const first = svc ? svc.first : legacyFirst;
   const last = svc ? svc.last : legacyLast;
-  const peak = formatHeadway(svc ? svc.peakHeadway : legacyOk ? route.headway : null, lang);
-  const off = formatHeadway(svc?.offPeakHeadway, lang);
-  const frequency =
-    peak || off
-      ? [peak ? tr(lang, `尖峰 ${peak}`, `Peak ${peak}`) : null, off ? tr(lang, `離峰 ${off}`, `Off-peak ${off}`) : null]
-          .filter(Boolean)
-          .join(tr(lang, '・', ' · '))
-      : null;
+  const every = (rawPeak: string | null | undefined, rawOff: string | null | undefined) => {
+    const peak = formatHeadway(rawPeak, lang);
+    const off = formatHeadway(rawOff, lang);
+    const parts = [peak ? tr(lang, `尖峰 ${peak}`, `Peak ${peak}`) : null, off ? tr(lang, `離峰 ${off}`, `Off-peak ${off}`) : null];
+    return parts.filter(Boolean).join(tr(lang, '・', ' · ')) || null;
+  };
+  const frequency = every(svc ? svc.peakHeadway : legacyOk ? route.headway : null, svc?.offPeakHeadway);
   const v = svc?.varies ?? [];
+  const windowVaries = v.includes('first') || v.includes('last');
+  const restVaries = v.includes('holidayFirst') || v.includes('holidayLast');
+  const restRuns = !!(svc?.holidayFirst || svc?.holidayLast);
+  const read = svc?.holidayFirst !== undefined;
+  // Weekends have no rush hour: peak and off-peak are told apart only where they differ.
+  const [restPeak, restOff] = [formatHeadway(svc?.holidayPeakHeadway, lang), formatHeadway(svc?.holidayOffPeakHeadway, lang)];
+  const restFrequency =
+    restPeak && restOff && restPeak !== restOff ? every(svc?.holidayPeakHeadway, svc?.holidayOffPeakHeadway) : (restOff ?? restPeak);
   return {
     first,
     last,
     frequency,
     note: text(svc?.note),
-    windowVaries: v.includes('first') || v.includes('last'),
+    windowVaries,
     frequencyVaries: v.includes('peakHeadway') || v.includes('offPeakHeadway'),
+    // An end published only for weekdays bounds the weekend too, as in the planner (core/planner/timing dayTimetable).
+    rest:
+      restRuns || restVaries
+        ? { first: svc?.holidayFirst ?? first, last: svc?.holidayLast ?? last, windowVaries: restVaries }
+        : read && !windowVaries && (first || last) && !restFrequency // a frequency then says that it runs (綠2左 back)
+          ? 'none'
+          : null,
+    restOnly: restRuns && !restVaries && !windowVaries && !first && !last,
+    restFrequency,
   };
 }
 function directionDetail(index: StaticIndex, route: Route, direction: Direction, lang: Lang): RouteDirectionDetail {
