@@ -179,11 +179,13 @@ export function wirePlan(d: PlanDeps): LoadedPlan {
     presence: livePresence,
   });
   const phone = nativeRideReminder();
-  if (phone)
+  if (phone) {
     tripController.leave = new LeaveNotifier(
       () => phone,
       () => tripController.alertChanged(),
     );
+    void phone.addListener('leaveOpened', () => tripController.trip && planScreen.openTrip()).catch(() => {});
+  }
   // Where "Open in Maps" goes (the plan's and the trip detail's walks); asking for location, then `then` either way.
   const sheetUi = { maps: () => mapsTarget(Capacitor.getPlatform(), navigator.userAgent), now: () => Date.now() };
   const locate = (then: () => void) => d.nearby.locateThen(then);

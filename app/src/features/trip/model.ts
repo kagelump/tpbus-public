@@ -527,9 +527,7 @@ export function tripView(
     : { ...(alert ? { alert } : {}), place: s.destination.name, arrive, steps };
   // The last bus of the night has a warning of its own.
   const depart =
-    !late && ctx.departure && leg
-      ? { depart: departView(ctx.departure, routeName(index, leg.routeId, lang), lang, ctx.leaveNotice === false) }
-      : {};
+    !late && ctx.departure && leg ? { depart: departView(ctx.departure, routeName(index, leg.routeId, lang), lang, ctx.leaveNotice) } : {};
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -724,7 +722,7 @@ function nextOccurrence(index: Partial<Pick<StaticIndex, 'sequences'>>, leg: Rid
 }
 
 /** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */
-function departView(d: Departure, route: string, lang: Lang, silent: boolean): DepartView {
+function departView(d: Departure, route: string, lang: Lang, told: boolean | undefined): DepartView {
   const bus = taipeiClock(d.bus);
   const then = d.last
     ? tr(lang, '（末班）', ', the last bus')
@@ -736,8 +734,10 @@ function departView(d: Departure, route: string, lang: Lang, silent: boolean): D
   switch (d.kind) {
     case 'leaveBy': {
       const text = tr(lang, `最晚 ${taipeiClock(d.at!)} 出發`, `Leave by ${taipeiClock(d.at!)}`);
-      const small = silent ? { small: tr(lang, '該出發時不會通知您', 'The app won’t tell you when to go') } : {};
-      return { text, ...small, short: text, warn: false };
+      const small = told
+        ? tr(lang, '該出發時會通知您', 'We’ll notify you when it’s time to go')
+        : tr(lang, '該出發時不會通知您', 'The app won’t tell you when to go');
+      return { text, ...(told === undefined ? {} : { small }), short: text, warn: false };
     }
     case 'leaveNow':
       return {

@@ -479,7 +479,12 @@ class RideReminderPlugin : Plugin() {
             RideRuntime.listener = publish
             RideRuntime.openedListener = publishOpened
             RideRuntime.noteIntent(activity.intent)
+            LeaveNotice.clear(context) // a new page has no trip
         }
+    }
+
+    override fun handleOnNewIntent(intent: Intent) {
+        if (intent.action == LeaveNotice.ACTION_OPEN) notifyListeners("leaveOpened", JSObject())
     }
 
     // Status changes while paused are not published (`publish`), and the WebView may see no visibility change on return: hand it the

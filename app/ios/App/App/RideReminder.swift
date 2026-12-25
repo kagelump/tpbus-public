@@ -1093,6 +1093,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
 
     func didReceive(response: UNNotificationResponse) {
         let notification = response.notification.request.identifier
+        if notification == LeaveNotice.id {
+            DispatchQueue.main.async { self.plugin?.notifyListeners("leaveOpened", data: [:]) }
+            return
+        }
         guard let id = RideReminderPolicy.session(ofNotification: notification) else { return }
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         DispatchQueue.main.async {
@@ -1145,7 +1149,10 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "shareTraces", returnType: CAPPluginReturnPromise)
     ]
 
-    public override func load() { RideReminderRuntime.shared.plugin = self }
+    public override func load() {
+        RideReminderRuntime.shared.plugin = self
+        run { LeaveNotice.clear() } // a new page has no trip
+    }
     func publish(_ status: JSObject) {
         if UIApplication.shared.applicationState == .active { notifyListeners("statusChanged", data: status) }
     }

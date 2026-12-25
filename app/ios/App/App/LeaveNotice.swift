@@ -7,7 +7,7 @@ import UserNotifications
  time, also with the app suspended or ended. With the app on screen it is not shown (`RideReminderRuntime.willPresent`).
  */
 enum LeaveNotice {
-    private static let id = "org.hinoka.tpbus.leave"
+    static let id = "org.hinoka.tpbus.leave"
     /// Counts up at each change (on the main queue), so that one still being set gives way to a later one.
     private static var turn = 0
 

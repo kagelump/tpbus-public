@@ -307,6 +307,7 @@ export class TripController {
     this.unservedPolls = 0;
     this.arrivals = [];
     this.hold = null;
+    this.leave?.follow(null, false, true, this.d.lang());
     this.s.set(null);
     this.d.feedsChanged?.();
   }

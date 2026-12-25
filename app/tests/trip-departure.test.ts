@@ -159,7 +159,7 @@ async function trip({
     }
     if (text !== (said.at(-1)?.[1] ?? '')) said.push([Math.round(min() * 10) / 10, text]);
   }
-  return { said, pills, sheets, words: said.map(s => s[1]) };
+  return { c, said, pills, sheets, words: said.map(s => s[1]) };
 }
 
 describe('the trip’s own bus, before boarding', () => {
@@ -202,9 +202,10 @@ describe('the trip’s own bus, before boarding', () => {
         at: clock(21, 25),
         until: clock(21, 28),
         gone: clock(21, 30),
-        title: 'Leave now for the 21:30 1819',
-        early: 'Leave by 21:27 for the 21:30 1819',
-        body: 'About 3 min walk to S0.',
+        by: clock(21, 27),
+        title: 'Leave now for the 21:30 bus 1819',
+        early: 'Leave by 21:27 for the 21:30 bus 1819',
+        body: 'If you haven’t left yet: about 3 min walk to S0.',
       });
       expect(p.log.filter(n => n)).toHaveLength(1); // not again at each position
       await trip({ from: () => 150, until: 8, phone: p.bridge });
@@ -217,7 +218,7 @@ describe('the trip’s own bus, before boarding', () => {
       expect(p.now()).toMatchObject({
         title: '現在出發，搭 21:30 的 1819',
         early: '最晚 21:27 出發，搭 21:30 的 1819',
-        body: '走到「S0」約 3 分。這是末班車。',
+        body: '還沒出發的話，走到「S0」約 3 分。這是末班車。',
       });
     });
 
@@ -228,21 +229,31 @@ describe('the trip’s own bus, before boarding', () => {
       expect(p.now()).toBeNull();
     });
 
+    it('not once the rider has ended the trip', async () => {
+      const p = phone();
+      const { c } = await trip({ from: () => 150, until: 1, phone: p.bridge });
+      expect(p.now()).not.toBeNull();
+      c.end();
+      expect(p.now()).toBeNull();
+    });
+
     it('not at the stop', async () => {
       const p = phone();
       await trip({ from: () => 5, until: 5, phone: p.bridge });
       expect(p.log.every(n => n === null)).toBe(true);
     });
 
-    it('and the trip says that nobody will tell only where the phone cannot', async () => {
+    it('and the trip says whether it will', async () => {
       const small = async (bridge?: LeaveBridge) => {
         const { sheets } = await trip({ from: () => 150, until: 1, ...(bridge ? { phone: bridge } : {}) });
-        return sheets.at(-1)!.includes('The app won’t tell you when to go');
+        const says = (t: string) => sheets.at(-1)!.includes(t);
+        expect(says('The app won’t tell you when to go')).not.toBe(says('We’ll notify you when it’s time to go'));
+        return says('We’ll notify you when it’s time to go');
       };
-      expect(await small()).toBe(true);
-      expect(await small(phone(false).bridge)).toBe(true);
-      expect(await small({ setLeaveNotice: () => Promise.reject(new Error('not implemented')) })).toBe(true);
-      expect(await small(phone().bridge)).toBe(false);
+      expect(await small()).toBe(false);
+      expect(await small(phone(false).bridge)).toBe(false);
+      expect(await small({ setLeaveNotice: () => Promise.reject(new Error('not implemented')) })).toBe(false);
+      expect(await small(phone().bridge)).toBe(true);
     });
   });
 
