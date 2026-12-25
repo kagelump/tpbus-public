@@ -446,6 +446,25 @@ export function buildProximityRideSnapshot(
     }
     return clear;
   };
+  /**
+   * How far off the last gap in the road ends. The builder leaves one mostly where the way between two stops is a long detour, so on it
+   * the distance does not say how soon the bus is there. A gap is a straight line to the stop's own place; a road runs past it.
+   */
+  const sinceGap = () => {
+    if (road?.mode !== 'road-gaps') return Infinity;
+    for (let i = occurrence; i > 0; i--) {
+      const { vertex } = road.stops[i]!;
+      const { location } = stops[i]!;
+      const [lon, lat] = road.coordinates[vertex!]!;
+      if (
+        vertex! - road.stops[i - 1]!.vertex! === 1 &&
+        location &&
+        Math.hypot(frame.x(lon) - frame.x(location.lon), frame.y(lat) - frame.y(location.lat)) < 2
+      )
+        return distance(location);
+    }
+    return Infinity;
+  };
   /** The road as far as an earlier stop; none when the road does not have it. */
   const roadTo = (stop: number) => road?.coordinates.slice(0, (road.stops[stop]?.vertex ?? -1) + 1);
   // GPS alone cannot distinguish a second occurrence or a different platform at the same place.
@@ -468,12 +487,14 @@ export function buildProximityRideSnapshot(
   const nearest = Math.min(previous ? Infinity : 160, passing(before), passing(roadTo(occurrence - 1)));
   // "Get ready" may come before the bus is at the stop before, so it needs a way that comes this near only once, at its end.
   // Where that order is not sure the road helps: drawn through the stops as listed, it does not prove the order, but a wrong one
-  // nearly always shows as a detour, which cuts the distance (over a gap in the road, the straight line shows it too). Without it, all stops must be known, in an order that is sure.
+  // nearly always shows as a detour, which cuts the distance. Without it, all stops must be known, in an order that is sure.
   const lastRoad = roadTo(occurrence);
   const wayKnown =
     !detail.directions[direction].duplicateSeq && (!!lastRoad?.length || (before.length === occurrence && !needsRideServiceOrder(detail)));
   const ready =
-    previous && wayKnown ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30) : 0;
+    previous && wayKnown
+      ? Math.min(600, onlyApproach([...before, [point.lon, point.lat]]) - 30, onlyApproach(lastRoad) - 30, sinceGap() - 30)
+      : 0;
   return {
     snapshot: {
       version: RIDE_REMINDER_VERSION,
