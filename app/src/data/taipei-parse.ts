@@ -68,7 +68,7 @@ export interface RawRoute {
   goLastBusTime?: string;
   backFirstBusTime?: string;
   backLastBusTime?: string;
-  /** The 假日 (weekend; whether public holidays too is not published) window and headways. Blank when the route publishes none, e.g. a weekday-only route. */
+  /** The 假日 (weekend, and public holiday: core/holidays) window and headways. Blank when the route publishes none, e.g. a weekday-only route. */
   holidayGoFirstBusTime?: string;
   holidayGoLastBusTime?: string;
   holidayBackFirstBusTime?: string;
@@ -351,8 +351,11 @@ function visitKeysOf(idx: StaticIndex): Set<string> {
   }
   return s;
 }
-/** Feed statuses that show a route direction runs today (a -4 elsewhere on it is then that stop's alone). */
-const RUNNING: ReadonlySet<ArrivalStatus> = new Set<ArrivalStatus>(['eta', 'not_departed', 'skipped', 'last_bus_gone']);
+/**
+ * Feed statuses that show a route direction runs today (a -4 elsewhere on it is then that stop's alone). Not `skipped`: a stop buses pass
+ * by stays -2 on a day the route rests (31 of 237 resting directions on 2026-12-25, 950's return among them).
+ */
+const RUNNING: ReadonlySet<ArrivalStatus> = new Set<ArrivalStatus>(['eta', 'not_departed', 'last_bus_gone']);
 /** Strict integer parse: blank and garbage must not become 0 (arriving now). */
 export function parseEtaInteger(v: unknown): number | undefined {
   const n = typeof v === 'number' ? v : typeof v === 'string' && /^-?\d+$/.test(v.trim()) ? Number(v) : NaN;
@@ -403,7 +406,7 @@ export function parseArrivals(
   };
   /**
    * Whether the feed shows this visit's route direction in service today: some stop of the same sequence carries a running code (a time,
-   * not departed, skipped, last bus gone). A -4 at such a stop means only this stop has no service today (a branch stop, #285). With
+   * not departed, last bus gone). A -4 at such a stop means only this stop has no service today (a branch stop, #285). With
    * no such evidence (every stop -4, unconfirmed or missing) the answer is no, and the stop keeps the feed's verbatim "not operating".
    */
   const servedToday = new Map<string, boolean>();
