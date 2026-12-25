@@ -126,6 +126,7 @@ private final class RideSession {
         }
         if let matcher, route["mode"] as? String == "stop-sequence" { ride_matcher_use_stop_sequence(matcher) }
         if let matcher, route["mode"] as? String == "road-gaps" { ride_matcher_use_road_gaps(matcher) }
+        if let matcher, route["mode"] == nil { ride_matcher_use_legs(matcher) }
         return matcher
     }
 

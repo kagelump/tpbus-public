@@ -37,6 +37,7 @@ interface Ride {
   sequence?: boolean;
   /** The vertices are the road, but some stops are joined by a straight line only. Only the C matcher has this mode. */
   gaps?: boolean;
+  legs?: boolean;
   fixes: Row[];
 }
 /** What a result says, the same shape from both matchers. */
@@ -118,7 +119,7 @@ afterAll(() => {
 function runC(ride: Ride, after: string[] = []): Said[] {
   const metres = cumulative(ride.line);
   const lines = [
-    `route ${ride.line.vertices.length} ${ride.line.stops.length} ${ride.destination} ${ride.boarding ?? -1} ${ride.sequence ? 1 : ride.gaps ? 2 : 0}`,
+    `route ${ride.line.vertices.length} ${ride.line.stops.length} ${ride.destination} ${ride.boarding ?? -1} ${ride.sequence ? 1 : ride.gaps ? 2 : ride.legs ? 3 : 0}`,
     ...ride.line.vertices.map(([x, y]) => `${frame.lon(x)} ${frame.lat(y)}`),
     ...ride.line.stops.map(v => `${v} ${metres[v]}`),
     ...(ride.line.passBy ?? []).map(i => `passby ${i}`),
@@ -923,6 +924,103 @@ describe.skipIf(!hasCc)('the C get-off matcher and the TypeScript reference agre
       .toString()
       .trim();
     expect(out).toBe('refused');
+  });
+
+  describe('a complete road shape, as the shells follow it', () => {
+    const LINE = stopsAt([0, 0], [400, 0], [800, 0], [1_200, 0], [1_600, 0], [2_000, 0]);
+    const ride = (extra: Partial<Ride>): Ride => ({ name: 'legs', line: LINE, destination: 4, legs: true, fixes: [], ...extra });
+
+    it('alerts on the last leg though every position is 25 m beside the road', () => {
+      const r = ride({ fixes: follow([[30, 25], [2_000, 25]], 8) }); // prettier-ignore
+      expect(alertAt({ ...r, legs: false })).toBeUndefined();
+      const alert = alertAt(r)!;
+      expect(alert.x).toBeGreaterThan(1_200);
+      expect(alert.x).toBeLessThan(1_560);
+    });
+    it('finds the road again when the bus left the boarding stop before two fixes were on it', () => {
+      const r = ride({ boarding: 0, fixes: follow([[90, 60], [250, 60], [300, 4], [2_000, 4]], 8) }); // prettier-ignore
+      const at = (said: Said[]) => said[r.fixes.findIndex(f => f[1] >= 600)]!;
+      expect(at(runC({ ...r, legs: false }))).toMatchObject({ state: 'uncertain', reason: 'off-route' });
+      expect(at(runC(r))).toMatchObject({ lastPassed: 1, remaining: 3 });
+      expect(alertAt(r)!.x).toBeGreaterThan(1_200);
+    });
+    it('keeps to the boarding stop while the rider waits there', () => {
+      // The route comes back along the same street: a rider at the first stop is not placed on the way back.
+      const line = stopsAt([0, 0], [400, 0], [800, 0], [800, 300], [-200, 300], [-200, 8], [200, 8], [600, 8]);
+      const fixes: Row[] = Array.from({ length: 60 }, (_, t) => [t, 2 + (t % 3), 3]);
+      expect(runC(ride({ line, destination: 7, boarding: 0, fixes })).some(s => s.alert || (s.lastPassed ?? 0) > 0)).toBe(false);
+    });
+    it('gives the same alert as the road alone on a clean ride, early on a short last leg too', () => {
+      const short = stopsAt([0, 0], [400, 0], [800, 0], [900, 0], [1_300, 0]);
+      for (const r of [ride({ fixes: drive(30, 1_990, 9, 1, 3) }), ride({ line: short, destination: 3, fixes: drive(30, 895, 9, 1, 3) })])
+        expect(alertAt(r)).toEqual(alertAt({ ...r, legs: false }));
+    });
+    it('waits on a winding last leg by the way left along the road, not in a straight line', () => {
+      // 6.4 km by road, 600 m from the stop as the crow flies before it turns away.
+      const line: Line = { vertices: [[0, 0], [400, 0], [800, 0], [1_400, 0], [1_400, 2_600], [2_000, 2_600], [2_000, 0]], stops: [0, 1, 2, 6] }; // prettier-ignore
+      const fixes = follow([[30, 20], [1_420, 20], [1_420, 2_620], [2_020, 2_620], [2_020, 0]], 10); // prettier-ignore
+      const alert = alertAt(ride({ line, destination: 3, fixes }))!;
+      expect(alert.x).toBeGreaterThan(1_990); // on the last stretch
+      // GPS lost as it turns away: the alert waits as long as a bus needs to come near.
+      const upTo = fixes.slice(0, fixes.indexOf(fixes.find(([, x]) => x >= 1_390)!));
+      const last = upTo.at(-1)![0];
+      const ask = [30, 60, 120, 240].map(k => `silent ${EPOCH + (last + k) * 1000}`);
+      expect(runC(ride({ line, destination: 3, fixes: upTo }), ask).map(r => r.alert).slice(-ask.length)).toEqual([undefined, undefined, undefined, 'qualified']); // prettier-ignore
+    });
+    it('gives none to a rider who comes to the stop by another street, or against the route', () => {
+      expect(alertAt(ride({ fixes: follow([[30, 90], [1_600, 90]], 8) }))).toBeUndefined(); // prettier-ignore
+      expect(alertAt(ride({ fixes: follow([[1_990, 25], [1_230, 25]], 8) }))).toBeUndefined(); // prettier-ignore
+    });
+    it('gives none to a bus that drives a bend of the last leg the other way, nearing the stop', () => {
+      const line: Line = { vertices: [[0, 0], [400, 0], [800, 0], [1_400, 0], [1_400, 300], [1_800, 300], [1_800, 0]], stops: [0, 1, 2, 6] }; // prettier-ignore
+      expect(alertAt(ride({ line, destination: 3, fixes: follow([[1_425, 300], [1_425, 10]], 8) }))).toBeUndefined(); // prettier-ignore
+    });
+    it('keeps an alert once given, though the next position is off the road', () => {
+      const fixes = follow([[30, 25], [1_300, 25], [1_300, 90], [1_500, 90]], 8); // prettier-ignore
+      const said = runC(ride({ fixes }));
+      const first = said.findIndex(r => r.alert);
+      expect(first).toBeGreaterThan(0);
+      expect(said.slice(first).every(r => r.alert)).toBe(true);
+    });
+    it('does not take the way back along the same street, 40 m away, for the last leg', () => {
+      const line = stopsAt([0, 0], [400, 0], [800, 0], [1_200, 0], [1_200, 400], [-200, 400], [-200, 40], [200, 40], [600, 40], [1_000, 40]); // prettier-ignore
+      const fixes = follow([[30, 0], [90, 0], [100, 180], [390, 180], [400, 36], [780, 36]], 8); // prettier-ignore
+      for (const destination of [7, 8, 9]) {
+        const said = runC(ride({ line, destination, boarding: 0, fixes }));
+        expect(said.some(r => r.alert || r.state === 'missed')).toBe(false);
+      }
+    });
+    it.each([150, 600, 1_300])('alerts though the first position comes %d m past the boarding stop', x => {
+      const line = stopsAt(...Array.from({ length: 9 }, (_, k): [number, number] => [k * 400, 0]));
+      const alert = alertAt(ride({ line, destination: 7, boarding: 0, fixes: follow([[x, 20], [3_200, 20]], 8) }))!; // prettier-ignore
+      expect(alert.x).toBeGreaterThan(2_400);
+      expect(alert.x).toBeLessThan(2_760);
+    });
+    it('is not held back by a GPS spike far back along the road just before GPS is lost', () => {
+      const line = stopsAt([0, 0], [400, 0], [800, 0], [20_000, 0]);
+      const fixes = follow([[30, 4], [10_000, 4]], 25); // prettier-ignore
+      const last = fixes.at(-1)![0];
+      const lost = [...fixes, [last + 2, 1_000, 4, 10] as Row];
+      const ask = Array.from({ length: 60 }, (_, i) => `silent ${EPOCH + (last + 10 * (i + 1)) * 1000}`);
+      const at = runC(ride({ line, destination: 3, fixes: lost }), ask).slice(lost.length).findIndex(r => r.alert); // prettier-ignore
+      // The bus needs 400 s for the 10 km left.
+      expect(at).toBeGreaterThan(5);
+      expect(10 * (at + 1)).toBeLessThan(390);
+    });
+    it.each([-25, -15, 0, 25])('on a last leg that doubles back 20 m beside itself, alerts on the way back (%d m beside the road)', off => {
+      const line: Line = { vertices: [[0, 0], [400, 0], [800, 0], [5_000, 0], [5_000, 20], [2_000, 20], [1_000, 20]], stops: [0, 1, 2, 5, 6] }; // prettier-ignore
+      const fixes = follow([[30, off], [5_000, off], [5_000, 20 + off], [1_900, 20 + off]], 12); // prettier-ignore
+      const alert = alertAt(ride({ line, destination: 3, fixes }))!;
+      expect(alert.y).toBe(20 + off);
+      expect(alert.x).toBeGreaterThan(3_000);
+      expect(alert.x).toBeLessThan(4_300);
+    });
+    it('does not take a street driven earlier for the last leg while the road places the bus there', () => {
+      // The first leg runs along a street and then turns off; the last one runs along its other side, and fits a straight line better.
+      const line: Line = { vertices: [[0, 0], [900, 0], [900, 400], [-200, 400], [-200, 40], [0, 40], [850, 40], [1_300, 40]], stops: [0, 2, 4, 5, 6, 7] }; // prettier-ignore
+      const said = runC(ride({ line, fixes: follow([[30, 2], [880, 2]], 8) })); // prettier-ignore
+      expect(said.some(s => s.alert || s.state === 'missed')).toBe(false);
+    });
   });
 
   describe('a road shape with a gap', () => {
