@@ -317,6 +317,9 @@ const equipmentWords = (line: string, lang: Lang) =>
 
 /** Times are on their way: the grey placeholder stands in a row that has none to show. */
 const fetching = (phase: RouteArrivalPhase | undefined) => phase === 'loading' || phase === 'refreshing' || phase === 'retrying';
+/** The latest answer is what is shown. Offline, only a route whose timetable is on the phone was asked at all. */
+const answered = (phase: RouteArrivalPhase | undefined, arrivals: RouteSheetArrivals | null, routeId: string) =>
+  !!arrivals && !arrivals.pending && (!phase || (phase === 'offline' && isScheduledId(routeId)));
 const noDataText = (lang: Lang) => tr(lang, '無資料', 'No data');
 
 const stopRow = (
@@ -342,9 +345,7 @@ const stopRow = (
   const arrival = arrivals ? arrivalView(arrivals.byOccurrence?.[s.occurrence], arrivals, now, lang) : null;
   const eta = arrival?.kind === 'arriving' || arrival?.kind === 'minutes' ? arrival : null;
   // Nothing usable came for this stop. Not where nobody boards, nor where a notice above says why for all of them.
-  // Offline, only a route whose timetable is on the phone was asked at all.
-  const asked = !state.arrivalPhase || (state.arrivalPhase === 'offline' && isScheduledId(routeId));
-  const noData = !arrival && !!arrivals && !explained && !s.dropOffOnly && asked;
+  const noData = !arrival && !explained && !s.dropOffOnly && answered(state.arrivalPhase, arrivals, routeId);
   const repeat = s.repeated ? repeatVisitLabel(s.visitNumber, lang) : null;
   const nextBus = selected && state.nextBus ? tr(lang, `下一班公車：${state.nextBus}`, `Next bus: ${state.nextBus}`) : null;
   const hasLocation = !!(s.location && s.locationId);
@@ -450,6 +451,7 @@ const pinnedCard = (
   now: number,
   lang: Lang,
   explained: boolean,
+  routeId: string,
 ) => {
   const match = routeDirectionNotice(dir, state.directionMatch, lang);
   const occurrence = state.selectedOccurrence ?? state.contextOccurrence ?? state.nearestOccurrence ?? match?.stop.occurrence;
@@ -472,7 +474,7 @@ const pinnedCard = (
   const loading = fetching(state.arrivalPhase);
   const eta = arrival
     ? `<span class="rd-eta ${arrival.kind} ${arrival.kind === 'arriving' || arrival.kind === 'minutes' ? 'major' : ''}${arrival.aging ? ' aging' : ''}">${arrivalHtml(arrival)}</span>`
-    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : explained || state.arrivalPhase || !arrivals ? tr(lang, '暫無到站資訊', 'No times now') : noDataText(lang))}</span>`;
+    : `<span class="rd-pin-status">${esc(loading ? tr(lang, '載入中…', 'Loading…') : state.arrivalPhase === 'offline' && !answered(state.arrivalPhase, arrivals, routeId) ? tr(lang, '離線中', 'Offline') : arrivals?.noTimes ? tr(lang, '無到站資訊', 'No times') : explained || !answered(state.arrivalPhase, arrivals, routeId) ? tr(lang, '暫無到站資訊', 'No times now') : noDataText(lang))}</span>`;
   return `<div class="rd-pin" data-occurrence="${s.occurrence}">
     <div class="rd-pin-main"><b>${esc(s.name)}</b><div class="rd-pin-line"><span>${esc([nextBus || sub, s.repeated && repeatVisitLabel(s.visitNumber, lang)].filter(Boolean).join(' · '))}</span>${lastTag(arrival?.last, lang)}</div></div>
     ${eta}${arrival?.last ? `<span class="sr-only">${lastSpoken(true, lang)}</span>` : ''}
@@ -573,6 +575,15 @@ export function renderRouteLoadingHtml(badge: string | undefined, lang: Lang): s
 
 const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteSheetArrivals & { fetchedAt: number } =>
   !!arrivals && arrivals.fetchedAt !== undefined && Number.isFinite(arrivals.fetchedAt);
+/** Offline: whether the times are the timetable's, or why there are none. Times from before, live ones among them, say their own age. */
+const offlineText = (arrivals: RouteSheetArrivals | null, routeId: string, lang: Lang): string => {
+  const rows = Object.values(arrivals?.byOccurrence ?? {});
+  if (rows.length && rows.every(r => r.tier === 'scheduled'))
+    return tr(lang, '離線中 · 顯示時刻表時間', 'Offline · showing timetable times');
+  return arrivals || isScheduledId(routeId)
+    ? tr(lang, '離線中', 'Offline')
+    : tr(lang, '離線中，無法取得到站時間', 'Offline. Can’t get arrival times');
+};
 /**
  * The failure note, worded like the stop sheet: with kept rows it says how long ago they were fetched; otherwise that arrival
  * times could not be updated. Either way it counts down to the automatic retry, or says that one is running; the button stays, so the
@@ -585,8 +596,9 @@ const arrivalFallback = (
   retryAt: number | null | undefined,
   now: number,
   lang: Lang,
+  routeId: string,
 ): string => {
-  if (phase === 'offline') return `<p class="rd-note rd-fallback" role="status">${tr(lang, '離線中', 'Offline')}</p>`;
+  if (phase === 'offline') return `<p class="rd-note rd-fallback" role="status">${offlineText(arrivals, routeId, lang)}</p>`;
   if (phase !== 'error' && phase !== 'retrying') return '';
   // The live region holds only the fixed failure; the age beside it changes every tick and is read with the note, never announced.
   const [head, age] = hasFetchedAt(arrivals)
@@ -619,7 +631,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
       : `${tr(lang, `${listed.length} 站`, `${listed.length} stop${listed.length === 1 ? '' : 's'}`)} · ${windowText(dir, lang)}`;
   const now = Number.isFinite(arrivals?.now) ? arrivals!.now! : Date.now();
   const stale = dir.available && arrivals && !state.arrivalPhase ? arrivalNotice(arrivals, now, lang, state.deviceClock) : null;
-  const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang) : '';
+  const etaNotice = dir.available ? arrivalFallback(state.arrivalPhase, arrivals, state.retryAt, now, lang, detail.routeId) : '';
   const loopNotice = dir.available && !state.arrivalPhase ? loopFailureNotice(dir, arrivals, now, lang) : '';
   const hasGeometry = dir.stops.filter(s => s.location && Number.isFinite(s.location.lat) && Number.isFinite(s.location.lon)).length >= 2;
   const geometryNotice =
@@ -657,7 +669,7 @@ function render(detail: RouteDetail, state: ResolvedState, arrivals: RouteSheetA
     <div class="rd-actions"><div class="rd-dirs" role="group" aria-label="${esc(tr(lang, '選擇行駛方向', 'Choose travel direction'))}">${directionButton(other, lang)}</div></div>
   </header>
   ${notice}${alertsBlock}
-  ${dir.available ? pinnedCard(dir, state, arrivals, now, lang, !!stale) : noSequence(other, lang)}
+  ${dir.available ? pinnedCard(dir, state, arrivals, now, lang, !!stale, detail.routeId) : noSequence(other, lang)}
   <h3 class="rd-stops-head">${esc(dir.available ? tr(lang, `站序（${listed.length} 站）`, `Stop sequence (${listed.length} stop${listed.length === 1 ? '' : 's'})`) : tr(lang, '站序', 'Stop sequence'))}${arrivalsCaption}</h3>
   ${stops}
   <p class="rd-truth"><span class="rd-note approx scope compact-scope rd-truth-combined">${esc(tr(lang, '部分路段為示意；站序／跨市可能不完整。', 'Some segments are approximate; stop sequences may be incomplete.'))}</span><span class="rd-note approx rd-truth-approx">${esc(geometryCompactNote(lang))}</span><span class="rd-note scope rd-truth-scope">${esc(routeSequenceScopeNote(lang))}</span></p>

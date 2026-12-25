@@ -11,7 +11,14 @@ import {
 } from '../src/core/route-detail';
 import { routeMapFeatures } from '../src/core/route-map';
 import { buildSearchIndex, search } from '../src/core/search';
-import { fareText, nextBusLineHtml, renderRouteDetailHtml, renderRouteLoadingHtml, renderRouteSheetHtml } from '../src/ui/route-detail';
+import {
+  type RouteSheetArrivals,
+  fareText,
+  nextBusLineHtml,
+  renderRouteDetailHtml,
+  renderRouteLoadingHtml,
+  renderRouteSheetHtml,
+} from '../src/ui/route-detail';
 import { nextBusText } from '../src/core/next-bus';
 import { HomeStore } from '../src/core/home-store';
 import { groupPlaces } from '../src/core/group';
@@ -974,6 +981,26 @@ describe('route sheet failure note', () => {
     const at = (routeId: string) => renderRouteSheetHtml({ ...d(), routeId }, { direction: 0, arrivalPhase: 'offline' }, none, 'zh-Hant');
     expect(at('hsz:R1')).toContain('<span class="rd-eta status">無資料</span>');
     expect(at('tpe:R1')).not.toContain('無資料');
+    const page = (routeId: string, arrivals: RouteSheetArrivals) =>
+      renderRouteSheetHtml({ ...d(), routeId }, { direction: 0, contextOccurrence: 0, arrivalPhase: 'offline' }, arrivals, 'en');
+    // The bar over the map says the same of its stop.
+    expect(page('hsz:R1', none)).toContain('<span class="rd-pin-status">No data</span>');
+    // The timetable's own code is not here yet: nothing is known of it.
+    expect(page('hsz:R1', { ...none, pending: true })).not.toContain('No data');
+  });
+  it('offline, says when the times are the timetable’s, and why there are none', () => {
+    const said = (routeId: string, arrivals: RouteSheetArrivals | null) =>
+      /rd-fallback" role="status">([^<]*)</.exec(
+        renderRouteSheetHtml({ ...d(), routeId }, { direction: 0, arrivalPhase: 'offline' }, arrivals, 'en'),
+      )?.[1];
+    const row = (tier: 'mid' | 'scheduled') => ({ status: 'eta' as const, etaSeconds: 300, sourceUpdatedAt: t0, tier });
+    expect(said('hsz:R1', { ...kept, byOccurrence: { 0: row('scheduled'), 1: row('scheduled') } })).toBe(
+      'Offline · showing timetable times',
+    );
+    expect(said('hsz:R1', { ...kept, byOccurrence: { 0: row('scheduled'), 1: row('mid') } })).toBe('Offline');
+    expect(said('hsz:R1', null)).toBe('Offline');
+    expect(said('tpe:R1', kept)).toBe('Offline');
+    expect(said('tpe:R1', null)).toBe('Offline. Can’t get arrival times');
   });
 
   it('offline and healthy states carry no failure note', () => {

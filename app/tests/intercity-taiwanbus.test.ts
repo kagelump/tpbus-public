@@ -2,7 +2,7 @@
 // Taipei on 2026-12-15, trimmed to the fields read), its `ptime` texts read as countdowns, clock times and statuses, its wall clock dated
 // by the receipt, rows mapped onto a pattern by stop id, and a failing site named in the notice.
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { liveKey, withScheduled, type IntercityBundle, type IntercityLivePath } from '../src/core/intercity';
 import { parseTbDirection, tbCode, tbServerTime } from '../src/core/tb-eta';
 import { tbKey, tbPath } from '../src/core/live-feed-ids';
@@ -268,6 +268,36 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
     await svc.augment(empty(), index(many.slice(4, 5)), ['hua:L3']);
     await settle();
     expect(asked).toBe(5); // held once (60 s), not four times over
+  });
+
+  it('failures without a network hold nothing: back online it asks at once', async () => {
+    let now = T0,
+      asked = 0,
+      online = false;
+    const transport: KlTransport = {
+      fetchPath: async () => ({ body: {}, receivedAt: now }),
+      fetchFeed: async () => {
+        asked++;
+        if (!online) throw new TypeError('Failed to fetch');
+        return { body: hualien301, receivedAt: now };
+      },
+    };
+    const svc = new IntercityService({ transport, clock: { now: () => now }, mode: () => 'auto', online: () => online });
+    const down = vi.fn();
+    svc.onFeedDown = down;
+    for (let i = 0; i < 20; i++) {
+      await svc.augment(empty(), index(many.slice(0, 1)), ['hua:L3']);
+      await settle();
+      now += 30_000;
+    }
+    expect(asked).toBeGreaterThan(5);
+    online = true;
+    asked = 0;
+    svc.retry();
+    await svc.augment(empty(), index(many.slice(0, 1)), ['hua:L3']);
+    await settle();
+    expect(asked).toBe(1);
+    expect(down).not.toHaveBeenCalled();
   });
 
   it('holds every direction after the site turns the phone away, but not after one empty direction', async () => {

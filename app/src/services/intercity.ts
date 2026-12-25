@@ -58,6 +58,8 @@ export interface IntercityDeps {
   /** Which sources to use (a dev build's switch; `auto` otherwise). Read at each request. */
   mode: () => IntercityMode;
   log?: Log;
+  /** Whether the device says that it has a network (default: yes): a try that fails without one says nothing about the site. */
+  online?: () => boolean;
   /** Loads the code that builds the rows (default: its own chunk). */
   rows?: () => Promise<RowsCode>;
 }
@@ -217,6 +219,14 @@ export class IntercityService {
         if (feed) feed.fails = 0;
       })
       .catch(e => {
+        if (this.d.online?.() === false) {
+          // Not the site's failure: no hold, no backoff that grows, and its request is not of this minute's. Still asked now and then, for
+          // some devices say so wrongly.
+          if (feed) feed.sent = feed.sent.filter(at => at !== sentAt);
+          s.failed = true;
+          s.retryAt = this.d.clock.now() + FAIL_BACKOFF_MS;
+          return;
+        }
         // A thrown transport error (HTTP status, network) or a page that is no answer: the site's, so the whole feed waits.
         // Requests sent before the hold began (in flight together) count once, so one block does not double the hold for each.
         if (feed && !(e instanceof DirectionError) && sentAt >= feed.holdUntil) {

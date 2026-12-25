@@ -304,6 +304,7 @@ export function bootstrap(env: AppEnv): void {
     transport: klTransport,
     clock: liveClock,
     mode: intercityMode,
+    online: () => navigator.onLine,
     log: liveLog,
   });
   /**
