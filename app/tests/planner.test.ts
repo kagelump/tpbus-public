@@ -7,7 +7,7 @@ import { distM } from '../src/core/geo';
 import { accessLocations, liveArrivals, liveWait, type LiveArrival } from '../src/core/planner/live';
 import { buildTransitNetwork, stopsNear, walkSeconds, withWalkTransfers } from '../src/core/planner/network';
 import { candidateKey, plan, unsure, type BusLeg, type PlannerWalks, type WalkLeg } from '../src/core/planner/router';
-import { headwayWait, parseHeadway, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
+import { headwayWait, parseHeadway, publishesWindow, taipeiLocal, type WaitProvider } from '../src/core/planner/timing';
 import type { RouteService, RouteVisit, StaticIndex, StopLocation } from '../src/core/types';
 
 const LAT0 = 25,
@@ -240,6 +240,12 @@ describe('a direct bus of unknown times beside a long wait', () => {
   });
   it('is not listed when nothing says that it runs at that hour', () => {
     expect(got(43, {}, network({ ...hours, first: null, last: null }))).toEqual([['tpe:coach', false]]);
+  });
+  it('goes by the hours of the day: a public holiday has the weekend ones', () => {
+    const route = { ...hours, holidayFirst: null, holidayLast: null };
+    const [p] = network(route).patterns.filter(x => x.routeId === 'tpe:city');
+    expect(publishesWindow(p!, WED_10)).toBe(true);
+    expect(publishesWindow(p!, Date.parse('2026-12-25T10:00:00+08:00'))).toBe(false); // a Friday
   });
   it('is not listed beside a coach that comes soon, nor for a time to be there by', () => {
     expect(got(12)).toEqual([['tpe:coach', false]]);

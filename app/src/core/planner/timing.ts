@@ -532,8 +532,7 @@ export const publishesHours = (p: Pattern): boolean =>
 
 /** Whether a bus pattern publishes its first and last bus for the day of `at`. */
 export function publishesWindow(p: Pattern, at: number): boolean {
-  const { weekday } = taipeiLocal(at);
-  const t = busTimetable(p, weekday === 0 || weekday === 6);
+  const t = busTimetable(p, restDay(taipeiDayNumber(at)));
   return !p.rail && !t.off && t.first !== null && t.last !== null;
 }
 
