@@ -463,7 +463,9 @@ describe('headwayWait', () => {
   });
   it('plans a weekend with a frequency but no hours of its own by the weekday hours', () => {
     const service = { ...ALL_DAY, holidayFirst: null, holidayLast: null, holidayPeakHeadway: '2020', holidayOffPeakHeadway: '3030' };
-    expect(headwayWait({ ...pattern, service }, 0, Date.UTC(2026, 11, 12, 2, 0))?.headwayS).toBe(1800);
+    const sat = (s: typeof service) => headwayWait({ ...pattern, service: s }, 0, Date.UTC(2026, 11, 12, 2, 0));
+    expect(sat(service)?.headwayS).toBe(1800);
+    expect(sat({ ...service, holidayPeakHeadway: '20', holidayOffPeakHeadway: '30' })).not.toBeNull(); // as 綠2左 publishes them
   });
   it('bounds a weekend with only one published holiday end by the weekday one', () => {
     const half = { ...pattern, service: { ...ALL_DAY, first: '06:00', last: '22:00', holidayFirst: '06:30', holidayLast: null } };

@@ -333,8 +333,9 @@ html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
     font-size: calc(12px * var(--grow-title));
   }
   /* Cut off, it would lose the last bus. */
-  html[data-text='xl'] #sheet.is-route:not(.is-peek) #route-sheet .rd-sub {
+  html[data-text] #sheet.is-route #route-sheet .rd-sub {
     white-space: normal;
+    text-wrap: balance;
   }
   html[data-text='xl'] #sheet.is-route.is-peek #route-sheet .rd-sub {
     font-size: calc(10px * var(--grow-title));
@@ -365,6 +366,7 @@ html[data-text] :is(#plan-sheet, #trip-sheet) .pl-rwhen .tier {
   html[data-text='xl'] #sheet.is-route #route-sheet .rd-truth .rd-note {
     font-size: calc(10px * var(--grow-title));
   }
+  html[data-text] #sheet.is-route.is-peek #route-sheet .rd-truth .rd-truth-combined,
   html[data-text='xl'] #sheet.is-route:not(.is-full) #route-sheet .rd-truth .rd-truth-combined {
     overflow: hidden;
     text-overflow: ellipsis;
