@@ -13,6 +13,7 @@
 // view (the default) or, with `?stopbuses`, only those approaching the open stop. A city is polled only when it has a feed and serves
 // what is shown; a city whose index has no branch-id map yet (`routeIdByPath`) waits for the data refresh (`pending`).
 
+import { isScheduledId } from './intercity';
 import type { NextBusResult } from './prediction/contract';
 import { missingPathSources, sourcesServing } from './routepaths';
 import { wantsStopEvents } from './stop-events';
@@ -104,10 +105,13 @@ export function stopEtaNeed(s: { stopOpen: boolean; mounted: string; sheetProgre
   return s.sheetProgress > STOP_PEEK_PAUSE && s.mounted !== 'stop' ? 'paused' : 'live';
 }
 
-/** The open route's arrivals: paused while offline (the connection's return polls at once). */
-export function routeEtaNeed(s: { routeOpen: boolean; online: boolean }): EtaNeed {
-  if (!s.routeOpen) return 'off';
-  return s.online ? 'live' : 'paused';
+/**
+ * The open route's arrivals: paused while offline (the connection's return polls at once), except where the timetable is on the phone
+ * (outside Taipei and New Taipei): its times need no network.
+ */
+export function routeEtaNeed(s: { routeId: string | null; online: boolean }): EtaNeed {
+  if (s.routeId === null) return 'off';
+  return s.online || isScheduledId(s.routeId) ? 'live' : 'paused';
 }
 
 /** A city's GPS, polled for one purpose. */
@@ -176,7 +180,7 @@ export function liveDemand(s: LiveState): LiveDemand {
   return {
     eta: {
       stop: stopEtaNeed({ stopOpen: !!s.place, mounted: s.mounted, sheetProgress: s.sheetProgress }),
-      route: routeEtaNeed({ routeOpen: !!s.route, online: s.online }),
+      route: routeEtaNeed({ routeId: s.route?.routeId ?? null, online: s.online }),
     },
     fleet: fleetDemand(s),
     journey: journeyGps(s),

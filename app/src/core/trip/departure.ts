@@ -215,6 +215,6 @@ const MINUTE = 60_000;
 function comesNear(r: BusRow, now: number, at: number): boolean {
   if (r.time.kind === 'every') return r.time.min * MINUTE <= DEPARTURE.soonMs;
   const by = Math.max(now, at);
-  const t = r.time.kind === 'old' ? now + (r.time.min - r.time.ageMin) * MINUTE : busAt(r.time, now);
+  const t = r.time.kind === 'old' ? now + r.time.min * MINUTE : busAt(r.time, now);
   return t !== null && !r.overdue && t >= Math.max(now, by - DEPARTURE.soonMs) && t <= by + DEPARTURE.soonMs;
 }

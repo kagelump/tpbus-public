@@ -408,8 +408,16 @@ html[data-text='xl'] #trip-sheet .tp-note.is-past {
   color: #2b3238;
   font-weight: 700;
 }
+#trip-sheet .tp-age::before,
 #trip-sheet .tp-then::before {
   content: '· ';
+}
+html[data-text='xl'] #trip-sheet .tp-age {
+  flex-basis: 100%;
+  text-align: right;
+}
+html[data-text='xl'] #trip-sheet .tp-age::before {
+  content: none;
 }
 #trip-sheet .tp-live {
   width: 12px;

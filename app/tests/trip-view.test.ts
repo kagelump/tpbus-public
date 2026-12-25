@@ -183,10 +183,11 @@ describe('tripView', () => {
         .replace(/&nbsp;|›/g, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ');
-    expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 15 min · 5 min ago 20 Updating…');
-    expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 15 分 · 5 分鐘前 20 更新中…');
+    expect(text(html('en'))).toContain('Eastbound · next stop B That bus has left 信義幹線 ~15 min updated 5 min ago 20 Updating…');
+    expect(text(html('zh-Hant'))).toContain('上一班已離站 信義幹線 約 15 分 5 分鐘前更新 20 更新中…');
     expect(html('en')).not.toContain('tp-live');
-    expect(html('en')).toContain('aria-label="信義幹線, in 15 min as of 5 min ago"');
+    expect(html('en')).toContain('aria-label="信義幹線, in about 15 min, updated 5 min ago"');
+    expect(html('zh-Hant')).toContain('aria-label="信義幹線，約 15 分鐘後到站，5 分鐘前更新"');
   });
 
   it('get off: the title says so', () => {
@@ -199,6 +200,26 @@ describe('tripView', () => {
     if (v.now.kind !== 'getOff') throw new Error(v.now.kind);
     expect(v.now.title).toBe('下一站下車');
     expect(v.now.strip.at(-1)).toBe('getOff');
+  });
+  it('get off: "here" once at the stop, not before it nor once it is behind', () => {
+    const onBus = { routeId: 'tpe:R1', direction: 0, boarding: 2, alighting: 8, vehicle: null } as const;
+    const title = (o: Partial<TripState>, lat: number, lang: 'en' | 'zh-Hant' = 'en') => {
+      const last = { lat, lon: 121.5, at: T };
+      const v = tripView({ ...base, stage: 'getOff', onBus, reached: 7, last, ...o }, [], INDEX, lang).now;
+      return v.kind === 'getOff' && v.title;
+    };
+    expect(title({}, 25.0294)).toBe('Get off next stop'); // 67 m short, at a light perhaps
+    expect(title({ atPole: true }, 25.0302)).toBe('Get off here');
+    expect(title({ reached: 8 }, 25.0302, 'zh-Hant')).toBe('在這站下車');
+    expect(title({ atPole: true }, 25.0309)).toBe('Get off here'); // 100 m on: the end of a long stop, or a position that jumps
+    expect(title({ atPole: true }, 25.032)).toBe('Get off next stop'); // a loop route came by it first
+    // Came by it as the ride's end, and nothing places the bus on the route since (the route's last stop, a road off the straight line).
+    expect(title({ atPole: true, by: { now: false, end: true } }, 25.034)).toBe('Get off here');
+    // A train: its station's exits can be further off than that.
+    const train = { ...IT.legs[1]!, kind: 'rail', line: 'R', colour: '#e3002c', toward: { zh: '淡水', en: 'Tamsui' }, path: [] };
+    const itinerary = { ...IT, legs: [IT.legs[0]!, train, IT.legs[2]!] } as Itinerary;
+    expect(title({ atPole: true, itinerary, onBus: null }, 25.032)).toBe('Get off here');
+    expect(title({ atPole: true, past: { sure: false } }, 25.0302)).toBe('You’re past your stop');
   });
 
   describe('past the get-off stop', () => {

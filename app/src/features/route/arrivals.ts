@@ -161,13 +161,14 @@ export class RouteArrivalsController {
       },
     );
     this.poll = { index: this.d.index(), routeId: frame.routeId, direction: frame.direction, poller, arrivals: null, phase: 'loading' };
-    poller.setPaused(routeEtaNeed({ routeOpen: true, online: this.d.online() }) === 'paused');
+    poller.setPaused(routeEtaNeed({ routeId: frame.routeId, online: this.d.online() }) === 'paused');
     poller.start(); // the shared Poller owns visibility, backoff and stopped-request invalidation
   }
   /** The connection changed (bootstrap.ts connectionChanged, which repaints after the stop poller's retry). */
   connection(online: boolean) {
-    this.poll?.poller.setPaused(routeEtaNeed({ routeOpen: true, online }) === 'paused');
-    if (online) this.poll?.poller.retryNow();
+    if (!this.poll) return;
+    this.poll.poller.setPaused(routeEtaNeed({ routeId: this.poll.routeId, online }) === 'paused');
+    if (online) this.poll.poller.retryNow();
   }
   /** The sheet's retry button: asks now; the poller's state callback paints it. Pressed again within a moment, the note simply stays. */
   retry() {

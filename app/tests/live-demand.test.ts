@@ -114,9 +114,11 @@ describe('the ETA watches', () => {
   });
 
   it('pauses the open route offline', () => {
-    expect(routeEtaNeed({ routeOpen: true, online: true })).toBe('live');
-    expect(routeEtaNeed({ routeOpen: true, online: false })).toBe('paused');
-    expect(routeEtaNeed({ routeOpen: false, online: true })).toBe('off');
+    expect(routeEtaNeed({ routeId: 'tpe:1', online: true })).toBe('live');
+    expect(routeEtaNeed({ routeId: 'tpe:1', online: false })).toBe('paused');
+    expect(routeEtaNeed({ routeId: null, online: true })).toBe('off');
+    // Its timetable is on the phone.
+    expect(routeEtaNeed({ routeId: 'hsz:1', online: false })).toBe('live');
   });
 });
 

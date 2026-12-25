@@ -85,7 +85,7 @@ function rowHtml(r: RowView, first: boolean, lang: Lang): string {
     t.kind === 'live'
       ? `<b>${t.min}</b><small>${unit()}</small>`
       : t.kind === 'old'
-        ? `<span class="tp-num"><b>${t.min}</b> <small>${unit()} ·</small></span><small class="tp-age">${esc(ageText(t, lang))}</small>`
+        ? `<span class="tp-num">${lang === 'en' ? `<b>~${t.min}</b> <small>min</small>` : `<small>約</small> <b>${t.min}</b> <small>分</small>`}</span><small class="tp-age">${esc(ageText(t, lang))}</small>`
         : `${t.kind === 'every' ? ICON.every : ''}<b>${esc(r.timeText)}${t.kind === 'listed' && !was ? tierMark('scheduled') : ''}</b>`;
   return `<li class="tp-row${first ? ' is-first' : ''}${t.kind === 'old' ? ' is-old' : ''}" aria-label="${esc(r.label)}">${badge(r.badge, first ? 'big' : '')}<span class="tp-when">${lastTag(r.last, lang)}<span class="tp-time${
     live ? '' : ' is-muted'
