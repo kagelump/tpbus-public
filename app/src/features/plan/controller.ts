@@ -25,7 +25,8 @@ import {
   type RideToAsk,
 } from '../../core/planner/live';
 import { lastStart, mayBeLast } from '../../core/planner/last-way';
-import { holidayUnsure } from '../../core/planner/holiday';
+import { holidayNote, type HolidayNote } from '../../core/planner/holiday';
+import { boardsToday, learnOff, markOff, ridesOff, type OffToday } from '../../core/planner/off-today';
 import { cityAt, planGaps, type PlanGaps } from '../../core/city-gaps';
 import { buildTransitNetwork, TRANSFER_MAX_M, walkSeconds, withWalkTransfers, type TransitNetwork } from '../../core/planner/network';
 import {
@@ -158,8 +159,8 @@ export interface PlanView {
   withMetro: boolean;
   /** What the plan leaves out where it starts or ends (core/city-gaps). */
   gaps: PlanGaps;
-  /** It is for a public holiday, and one of its buses may not keep the times it goes by (core/planner/holiday). */
-  holidayUnsure: boolean;
+  /** It is for a public holiday: what that means for its buses (core/planner/holiday). */
+  holiday: HolidayNote;
   /** The options are the night's last ways there: the latest start that still makes it. `now`: that time has come. Null while not known. */
   lastStart: { at: number; now: boolean } | null;
 }
@@ -227,6 +228,17 @@ const METRO_WAIT_MS = 1500;
  * changes its numbers, and maybe its order, seconds later.
  */
 const WALK_WAIT_MS = 2500;
+/**
+ * And this long for the feed to say which of a plan's buses do not run today (a later answer plans the trip shown again), for this many
+ * plans: without a bus that does not run, the next best may be another.
+ */
+const OFF_WAIT_MS = 2500;
+const OFF_ROUNDS = 5;
+/** A feed still on its way (New Taipei's, past its short grace) is asked again after this long, this many times. */
+const OFF_AGAIN_MS = 1000;
+const OFF_ASKS = 6;
+/** What the feed said of that is asked for again after this long. */
+const OFF_MAX_AGE_MS = 15 * 60_000;
 
 /** The walking graph's transfers over a network's stops (core/walking buildTransfers). */
 type WalkTransfers = Parameters<typeof withWalkTransfers>[1];
@@ -270,7 +282,7 @@ const IDLE: PlanView = {
   fareSummary: null,
   withMetro: false,
   gaps: { metro: null, busOnly: false },
-  holidayUnsure: false,
+  holiday: null,
   lastStart: null,
 };
 
@@ -338,6 +350,14 @@ export class PlanController {
   /** The network the shown plan was made on: its rides are positions in that network's stop lists, which a later index may change. */
   private plannedOn: TransitNetwork | null = null;
 
+  /** The city buses the live feed says do not run today, and the network with them marked. */
+  private off: OffToday | null = null;
+  /** Since when `off` was put together. */
+  private offAt = 0;
+  private marked: { from: TransitNetwork; off: OffToday | null; net: TransitNetwork } | null = null;
+  /** The route directions this run asked the feed about, each with its answer's arrival. */
+  private offAsked: { run: number; keys: Map<string, Promise<void>> } = { run: 0, keys: new Map() };
+
   constructor(private readonly d: PlanControllerDeps) {}
 
   /** The network for the current index, with the walking map's transfers once they are ready, timed for now. */
@@ -382,7 +402,85 @@ export class PlanController {
    */
   private planning(at: number): Planning {
     const { net, walks } = this.untimed();
-    return { net: this.timedFor(net, at), ...(walks ? { walks } : {}) };
+    const timed = this.timedFor(net, at);
+    if (this.marked?.from !== timed || this.marked.off !== this.off)
+      this.marked = { from: timed, off: this.off, net: markOff(timed, this.off) };
+    return { net: this.marked.net, ...(walks ? { walks } : {}) };
+  }
+
+  /** Whether the feed says of the plan's buses, those not asked about yet, that one does not run today, which the plan did not know. */
+  private async someOff(p: Plan): Promise<boolean> {
+    const had = this.off;
+    if (this.offAsked.run !== this.run) this.offAsked = { run: this.run, keys: new Map() };
+    const { keys } = this.offAsked;
+    const boards = this.d.online() ? boardsToday(p.itineraries, this.d.now()) : new Map<string, string>();
+    const unasked = [...boards].filter(([key]) => !keys.has(key));
+    if (unasked.length) {
+      const answer = this.askOff(this.run, [...new Set(unasked.map(([, id]) => id))]);
+      for (const [key] of unasked) keys.set(key, answer);
+    }
+    // One asked about for another plan of this run may still be on its way.
+    await Promise.all([...boards.keys()].map(key => keys.get(key)));
+    return this.off !== had && ridesOff(p.itineraries, this.off);
+  }
+
+  private async askOff(run: number, stops: string[]): Promise<void> {
+    for (let i = 0; i < OFF_ASKS && run === this.run; i++) {
+      if (i) await new Promise<void>(r => setTimeout(r, OFF_AGAIN_MS));
+      try {
+        const res = await this.d.arrivals(stops);
+        this.learn(res);
+        if (!res.sourcePending) return;
+      } catch {
+        return; // as without it: by what is published
+      }
+    }
+  }
+
+  private learn(res: ArrivalsResult): void {
+    if (!this.off) this.offAt = this.d.now();
+    this.off = learnOff(this.off, res, this.d.now());
+  }
+
+  /** `someOff` for a plan on screen: planned again without the buses that do not run. */
+  private dropOff(p: Plan): void {
+    const { run } = this;
+    void this.someOff(p).then(off => off && run === this.run && this.replanWithWalks());
+  }
+
+  /**
+   * `p`, or while the feed says in time that one of its buses does not run today, the plan made without it by `again`. `changed`: more of the
+   * data came in since the plan was made, so it is made again too. Null: another trip or plan took over.
+   */
+  private async withoutOff(p: Plan, again: () => Promise<Plan | null> | Plan | null, changed = () => false): Promise<Plan | null> {
+    const { run } = this;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<null>(r => (timer = setTimeout(() => r(null), OFF_WAIT_MS)));
+    try {
+      for (let round = 0; round < OFF_ROUNDS; round++) {
+        const asked = this.someOff(p);
+        const off = await Promise.race([asked, limit]);
+        if (run !== this.run) return null;
+        if (off === null) void asked.then(late => late && run === this.run && this.replanWithWalks());
+        if (!off && !changed()) return p;
+        const next = await again();
+        if (!next || run !== this.run) return null;
+        p = next;
+        if (off === null) return p;
+      }
+      return p;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The same for a plan by `planOn` for `at`. */
+  private settled(p: Plan, at: number, req: PlanRequest, wait?: WaitProvider): Promise<Plan | null> {
+    return this.withoutOff(
+      p,
+      () => this.planOn(this.planning(at), req, wait),
+      () => this.planning(at).net !== this.plannedOn,
+    );
   }
 
   /** Plan on this network, and remember it for pricing the plan. */
@@ -549,7 +647,8 @@ export class PlanController {
     const p = this.planOn(this.planning(last.req.departAt), last.req, last.wait);
     if (!mayWait(p, last.req.departAt)) {
       this.search++; // one still running looked for a trip that had no way to go
-      return this.apply(p, v.status, v.liveNote);
+      this.apply(p, v.status, v.liveNote);
+      return this.dropOff(p);
     }
     void this.findFirst(p, last.req, last.run).then(found => {
       if (!found || this.last !== last) return;
@@ -594,9 +693,9 @@ export class PlanController {
     const mine = ++this.search;
     const over = () => run !== this.run || mine !== this.search;
     const pause = this.d.pause ?? (() => new Promise<void>(r => setTimeout(r, 0)));
-    const stamp = () => [this.untimed().net, this.rideTimes, this.departures.get(taipeiServiceDay(req.departAt).date)?.city];
+    const stamp = () => [this.untimed().net, this.off, this.rideTimes, this.departures.get(taipeiServiceDay(req.departAt).date)?.city];
     for (let round = 0; round < 3; round++) {
-      const had = stamp();
+      let had = stamp();
       let net: TransitNetwork | null = null;
       const on = async (at: number) => {
         await pause();
@@ -608,6 +707,12 @@ export class PlanController {
       let p: Plan | null;
       try {
         p = await planArriveBy(req, req.departAt, this.d.now(), on);
+        if (!p || over()) return;
+        p = await this.withoutOff(p, () => {
+          net = null;
+          had = stamp();
+          return planArriveBy(req, req.departAt, this.d.now(), on);
+        });
       } catch (err) {
         // With the walking map it failed: straight-line walks from here on, as in prepareWalks.
         if (over() || !this.net?.walked) throw err;
@@ -618,6 +723,7 @@ export class PlanController {
       if (!p || over()) return;
       this.plannedOn = net ?? this.plannedOn;
       this.apply(p, 'ready', null);
+      this.dropOff(p);
       if (stamp().every((x, i) => x === had[i])) return;
     }
   }
@@ -651,6 +757,7 @@ export class PlanController {
    */
   async start(trip: PlanTrip, selectedKey: string | null = null, notice: PlanNotice | null = null): Promise<void> {
     this.rideTimesMissed = false;
+    if (this.d.now() - this.offAt > OFF_MAX_AGE_MS) this.off = null;
     for (const day of this.departures.values()) if (!day.load) day.ask = !day.city?.tpe || !day.city.ntpc;
     const run = ++this.run;
     this.wanted = null;
@@ -743,12 +850,20 @@ export class PlanController {
       if (run !== this.run) return;
       p = this.planOn(this.planning(planAt), req, later); // the walking map may have come in meanwhile
     }
-    this.apply(p, 'ready', leaveAt || !online ? (leaveAt ? null : 'offline') : 'updating');
-    if (leaveAt || !online) return;
+    if (leaveAt) {
+      const checked = await this.settled(p, planAt, req, later);
+      if (!checked) return;
+      this.apply(checked, 'ready', null);
+      return this.dropOff(checked);
+    }
+    this.apply(p, 'ready', online ? 'updating' : 'offline');
+    if (!online) return;
     const near = accessLocations(net, req.from, ACCESS_MAX_M);
     let city: LiveArrival[] | null = null;
     try {
-      city = liveArrivals(await d.arrivals(near));
+      const res = await d.arrivals(near);
+      if (run === this.run) this.learn(res);
+      city = liveArrivals(res);
     } catch {
       // Below: the other sites may still answer.
     }
@@ -810,6 +925,12 @@ export class PlanController {
     // The walking map may have come in while the arrivals were on their way.
     let refined = this.planOn(this.planning(at), liveReq, wait);
     this.tonight = tonightWait(rows, at);
+    if (note !== 'updating') {
+      // The buses further on too: the rows are those of the stops near the start.
+      const checked = await this.settled(refined, at, liveReq, wait);
+      if (!checked) return false;
+      refined = checked;
+    }
     // The first departure found before the live times may be one they rule out, and there may be none only for a way they took away.
     for (let found = false; !found && mayWait(refined, at) && !this.firstHolds(run);) {
       found = await this.findFirst(refined, liveReq, run);
@@ -817,6 +938,7 @@ export class PlanController {
       refined = this.planOn(this.planning(at), liveReq, wait);
     }
     this.apply(refined, 'live', note);
+    if (note !== 'updating') this.dropOff(refined); // no more than a look, unless it changed after the check
     return true;
   }
 
@@ -886,9 +1008,7 @@ export class PlanController {
       withMetro: !!this.net?.metro,
       gaps: planGaps(this.cityOf(v.from), this.cityOf(v.to)),
       // The first ride of the morning was found on its own day's departures.
-      holidayUnsure: first
-        ? holidayUnsure([first.itinerary], this.planning(first.leaveAt).net)
-        : holidayUnsure(itineraries, this.plannedOn),
+      holiday: first ? holidayNote([first.itinerary], this.planning(first.leaveAt).net) : holidayNote(itineraries, this.plannedOn),
       // The one found for the plan before stays until this one's is in.
       lastStart: mayBeLast(p.itineraries) ? v.lastStart : null,
     });

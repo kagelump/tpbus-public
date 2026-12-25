@@ -170,7 +170,11 @@ function bodyHtml(city: City, branches: readonly TimetableBranch[], hosts: Reado
     return `<p class="rd-note">${tr(lang, '時刻表暫時無法載入。', 'The timetable could not be loaded.')}</p><button type="button" class="rd-tt-retry" data-tt-retry data-focus-key="rd:timetable:retry">${tr(lang, '重試', 'Retry')}</button>`;
   const today = routeTimetable(branches, entry.day);
   if (!today.length)
-    return `<p class="rd-note">${tr(lang, '來源今天沒有提供這條路線的時刻表。', 'The source has no timetable for this route today.')}</p>`;
+    return `<p class="rd-note">${
+      isPublicHoliday(taipeiDayNumber(clock(d)))
+        ? tr(lang, '今天是國定假日，這條路線沒有週六時刻表。', 'Today is a public holiday, and this route has no Saturday timetable.')
+        : tr(lang, '來源今天沒有提供這條路線的時刻表。', 'The source has no timetable for this route today.')
+    }</p>`;
   const now = clock(d);
   return timetableHtml(today, lang, now, new Date(now).getTimezoneOffset() !== -480);
 }
@@ -195,10 +199,10 @@ export function timetableHtml(branches: readonly BranchTimetable[], lang: Lang, 
     '公車從起點站出發的預定時間，不是各站的到站時間；公車何時到站請看上方即時資訊。',
     'Scheduled departures from the first stop, not arrivals at your stop. For when a bus will reach you, check the live times above.',
   )}</p>`;
-  // The weekly tables go by the weekday and do not say what a holiday runs; the operators' plan and one-date rows are for the date itself.
-  const unsure = isPublicHoliday(taipeiDayNumber(now)) && branches.some(b => b.days.some(d => d.source === 'weekly'));
-  const holiday = unsure
-    ? `<p class="rd-tt-holiday">${tr(lang, '今天是國定假日，可能減班或停駛。', 'Today is a public holiday: buses may run less often or not at all.')}</p>`
+  // The weekly rows of a holiday are Saturday's (core/holidays), which nearly every route runs then; the operators' plan and one-date rows are for the date itself.
+  const asSaturday = isPublicHoliday(taipeiDayNumber(now)) && branches.some(b => b.days.some(d => d.source === 'weekly'));
+  const holiday = asSaturday
+    ? `<p class="rd-tt-holiday">${tr(lang, '今天是國定假日，以下為週六時刻，實際班次可能不同。', 'Today is a public holiday: these are Saturday times and may differ.')}</p>`
     : '';
   const nowMin = taipeiMinutes(now);
   const groups = branches

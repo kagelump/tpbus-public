@@ -21,7 +21,7 @@ export const RIDE_BUCKETS = RIDE_BANDS.length * 2;
 /** Ratios are stored as bytes: value ÷ RATIO_SCALE (1 … 255 → 0.016 … 3.98; 0: not measured). */
 export const RATIO_SCALE = 64;
 
-/** The bucket of a time (epoch ms): weekday bands 0…5, weekend 6…11. Public holidays are not known: they count as weekdays. */
+/** The bucket of a time (epoch ms): weekday bands 0…5, weekend 6…11. Public holidays count as weekdays: how fast buses run then is not measured. */
 export function rideBucket(ms: number): number {
   // Taipei local time (UTC+8 all year), as timing.ts taipeiLocal; not imported from there, so this module (lazy, with the planner's
   // ride-time pack) does not pull timing.ts into its chunk and that chunk into the launch.
