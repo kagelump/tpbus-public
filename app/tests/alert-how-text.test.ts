@@ -11,7 +11,7 @@ it('says once, repeatedly, or a minute before', () => {
   expect(zh(true, 'once')).toBe('到站前約 20 秒通知一次，依手機的聲音設定響鈴或震動');
   expect(zh(true, 'once', true)).toBe('到站前不到 20 秒通知一次，依手機的聲音設定響鈴或震動');
   expect(zh(true, 'repeated')).toBe('到站前約 20 秒起連續提醒，依手機的聲音設定響鈴或震動');
-  expect(zh(true, 'ready-first')).toBe('到站前約 1 分鐘先通知，快到站時再連續提醒');
+  expect(zh(true, 'ready-first')).toBe('到站前約 1～2 分鐘先通知，快到站時再連續提醒');
   // The early step is a GPS alert's only, and how near the GPS alert comes is no matter to one that counts stops.
   expect(zh(false, 'ready-first', true)).toBe(zh(false, 'repeated'));
   const sound = ' Sound and vibration follow your phone’s settings.';
