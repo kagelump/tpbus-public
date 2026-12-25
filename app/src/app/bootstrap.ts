@@ -4704,6 +4704,8 @@ export function bootstrap(env: AppEnv): void {
   // `?replay=…&ridesim` (dev builds): the session's device track rides the simulated reminder.
   if (rideFixture && devData) devData.then(d => playRideTrack(rideFixture, d.session())).catch(() => {});
   const rideReminderBridge = rideFixture ?? nativeRideReminder();
+  // A page that starts has no trip: a "Leave now" its trip before set (features/trip/leave-notice) goes.
+  void rideReminderBridge?.clearLeaveNotice?.().catch(() => {});
   if (rideReminderBridge) {
     const serviceOrders = new RideServiceOrders({
       clock: liveClock,

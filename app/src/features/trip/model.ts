@@ -223,6 +223,8 @@ export interface TripViewContext {
   alert?: TripAlertView | null;
   /** The trip's own bus: when to set out for it, or that it may be missed or gone (core/trip/departure). */
   departure?: Departure | null;
+  /** The phone will say when it is time to go (features/trip/leave-notice); undefined: not known yet. */
+  leaveNotice?: boolean;
   /** The first ride whose last service of the day the rider misses (core/trip/walk-now). */
   missed?: Missed | null;
   /** On board: what is left of the ride (core/trip/ride-left). */
@@ -243,7 +245,7 @@ export interface TripViewContext {
   notServed?: boolean;
 }
 
-const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
+export const routeName = (index: Pick<StaticIndex, 'routes'>, id: string, lang: Lang) => {
   const r = index.routes[id];
   return r ? routeNameText(lang, r.name, r.nameEn) : id;
 };
@@ -252,7 +254,7 @@ const stopName = (index: Pick<StaticIndex, 'locations'>, id: string, lang: Lang)
   return l ? nameFor(lang, l.name, l.nameEn) : '';
 };
 /** A ride end's name: a station's own, else the bus stop's. */
-const endName = (index: Pick<StaticIndex, 'locations'>, e: RideLeg['from'], lang: Lang) =>
+export const endName = (index: Pick<StaticIndex, 'locations'>, e: RideLeg['from'], lang: Lang) =>
   e.station ? withBuilding(nameFor(lang, e.station.zh, e.station.en), e.locationId, lang) : stopName(index, e.locationId, lang);
 /** A ride's name: a train's line code, a bus's route name. */
 const rideName = (index: Pick<StaticIndex, 'routes'>, l: RideLeg, lang: Lang) =>
@@ -526,7 +528,8 @@ export function tripView(
       }
     : { ...(alert ? { alert } : {}), place: s.destination.name, arrive, steps };
   // The last bus of the night has a warning of its own.
-  const depart = !late && ctx.departure && leg ? { depart: departView(ctx.departure, routeName(index, leg.routeId, lang), lang) } : {};
+  const depart =
+    !late && ctx.departure && leg ? { depart: departView(ctx.departure, routeName(index, leg.routeId, lang), lang, ctx.leaveNotice) } : {};
   switch (s.stage) {
     case 'armed': {
       const train = leg && trainView(leg, lang);
@@ -735,7 +738,7 @@ function nextOccurrence(index: Partial<Pick<StaticIndex, 'sequences'>>, leg: Rid
 }
 
 /** "最晚 02:48 出發", "可能趕不上 02:51 · 下一班 03:11": a time by a timetable alone never says that the bus has left. */
-function departView(d: Departure, route: string, lang: Lang): DepartView {
+function departView(d: Departure, route: string, lang: Lang, told: boolean | undefined): DepartView {
   const bus = taipeiClock(d.bus);
   const then = d.last
     ? tr(lang, '（末班）', ', the last bus')
@@ -747,7 +750,10 @@ function departView(d: Departure, route: string, lang: Lang): DepartView {
   switch (d.kind) {
     case 'leaveBy': {
       const text = tr(lang, `最晚 ${taipeiClock(d.at!)} 出發`, `Leave by ${taipeiClock(d.at!)}`);
-      return { text, small: tr(lang, '該出發時不會通知您', 'The app won’t tell you when to go'), short: text, warn: false };
+      const small = told
+        ? tr(lang, '該出發時會通知您', 'We’ll notify you when it’s time to go')
+        : tr(lang, '該出發時不會通知您', 'The app won’t tell you when to go');
+      return { text, ...(told === undefined ? {} : { small }), short: text, warn: false };
     }
     case 'leaveNow':
       return {

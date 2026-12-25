@@ -42,6 +42,11 @@
             android:name=".RideSeen"
             android:exported="false" />
 
+        <!-- The alarm of a started trip's "Leave now" notice (LeaveNotice.kt). -->
+        <receiver
+            android:name=".LeaveNoticeReceiver"
+            android:exported="false" />
+
         <!-- Sentry starts only from NativeDiagnostics, behind the sharing switch; never from its own provider. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 

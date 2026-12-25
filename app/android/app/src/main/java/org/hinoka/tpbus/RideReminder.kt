@@ -482,7 +482,12 @@ class RideReminderPlugin : Plugin() {
             RideRuntime.listener = publish
             RideRuntime.openedListener = publishOpened
             RideRuntime.noteIntent(activity.intent)
+            LeaveNotice.clear(context) // a new page has no trip
         }
+    }
+
+    override fun handleOnNewIntent(intent: Intent) {
+        if (intent.action == LeaveNotice.ACTION_OPEN) notifyListeners("leaveOpened", JSObject())
     }
 
     // Status changes while paused are not published (`publish`), and the WebView may see no visibility change on return: hand it the
@@ -555,6 +560,16 @@ class RideReminderPlugin : Plugin() {
             // Not while the rider may still be carried past the stop: a page off the screen does not know whether they are awake.
             ?.takeIf { RideRuntime.inForeground() || !(it.status.has("carriedPastAtMs") || RideRuntime.service?.follows(it.id) == true) }
             ?.let { ride -> RideRuntime.seen(ride.id) }
+        call.resolve()
+    }
+
+    /** "Leave now" for a started trip (LeaveNotice.kt); `set`: whether it will come. */
+    @PluginMethod
+    fun setLeaveNotice(call: PluginCall) = ui { LeaveNotice.set(context, call) }
+
+    @PluginMethod
+    fun clearLeaveNotice(call: PluginCall) = ui {
+        LeaveNotice.clear(context)
         call.resolve()
     }
 

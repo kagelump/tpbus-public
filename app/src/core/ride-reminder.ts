@@ -197,6 +197,20 @@ interface RideCapabilities {
   carriedPast?: boolean;
 }
 
+/** Times in epoch milliseconds. An iPhone gives it at `at`; Android up to 10 minutes before, with `early` for a title, or late. */
+export interface LeaveNotice {
+  at: number;
+  /** From here on it is of no use: too late for the bus. */
+  until: number;
+  /** The bus has gone: Android takes a shown one away. */
+  gone: number;
+  /** When to leave by, for the time left beside `early`. */
+  by: number;
+  title: string;
+  early: string;
+  body: string;
+}
+
 export interface RideReminderBridge {
   getCapabilities(): Promise<RideCapabilities>;
   start(config: RideSessionConfig): Promise<RideOperationResult>;
@@ -206,6 +220,8 @@ export interface RideReminderBridge {
   updateDestination(options: { sessionId: string; destinationRevision: number; occurrence: number }): Promise<RideOperationResult>;
   addListener(event: 'statusChanged', callback: (status: RideStatus) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: 'sessionOpened', callback: (opened: { sessionId: string }) => void): Promise<{ remove(): Promise<void> }>;
+  /** The rider tapped the "Leave now" notice. */
+  addListener(event: 'leaveOpened', callback: () => void): Promise<{ remove(): Promise<void> }>;
   /** Rejects with a `RideBridgeRejection` as the error message when the platform cannot open its settings. */
   openSettings(options: { reason: RideReason }): Promise<void>;
   getOpenedSession(): Promise<{ sessionId: string } | null>;
@@ -214,6 +230,12 @@ export interface RideReminderBridge {
    * (0: none kept, and no sheet). Absent from a binary that predates traces.
    */
   shareTraces?(): Promise<{ count: number }>;
+  /**
+   * A started trip's "Leave now" notice while the app is off the screen, in place of the one before. Resolves with whether it will come:
+   * not where the rider has notifications off. Absent from, or rejected by, an older binary.
+   */
+  setLeaveNotice?(notice: LeaveNotice): Promise<{ set: boolean }>;
+  clearLeaveNotice?(): Promise<void>;
   /** Takes an ended session's notification (and the iPhone's final card) away. Absent from, or rejected by, an older binary. */
   clearEnded?(options: { sessionId: string }): Promise<void>;
 }

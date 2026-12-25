@@ -2,4 +2,5 @@
     <string name="ride_tracking_channel">乘車追蹤</string>
     <string name="ride_alert_channel">到站通知</string>
     <string name="ride_ready_channel">準備下車提醒</string>
+    <string name="ride_leave_channel">出發提醒</string>
 </resources>

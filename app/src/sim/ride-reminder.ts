@@ -121,6 +121,7 @@ export class SimulatedRideReminder implements RideReminderBridge {
 
   addListener(event: 'statusChanged', callback: (status: RideStatus) => void): Promise<{ remove(): Promise<void> }>;
   addListener(event: 'sessionOpened', callback: (opened: { sessionId: string }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'leaveOpened', callback: () => void): Promise<{ remove(): Promise<void> }>;
   async addListener(event: string, callback: Listener) {
     const set = this.listeners.get(event) ?? new Set();
     this.listeners.set(event, set.add(callback));

@@ -1094,6 +1094,10 @@ final class RideReminderRuntime: NSObject, NotificationHandlerProtocol {
 
     func didReceive(response: UNNotificationResponse) {
         let notification = response.notification.request.identifier
+        if notification == LeaveNotice.id {
+            DispatchQueue.main.async { self.plugin?.notifyListeners("leaveOpened", data: [:]) }
+            return
+        }
         guard let id = RideReminderPolicy.session(ofNotification: notification) else { return }
         let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
         DispatchQueue.main.async {
@@ -1141,10 +1145,15 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateDestination", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "clearEnded", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLeaveNotice", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "clearLeaveNotice", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "shareTraces", returnType: CAPPluginReturnPromise)
     ]
 
-    public override func load() { RideReminderRuntime.shared.plugin = self }
+    public override func load() {
+        RideReminderRuntime.shared.plugin = self
+        run { LeaveNotice.clear() } // a new page has no trip
+    }
     func publish(_ status: JSObject) {
         if UIApplication.shared.applicationState == .active { notifyListeners("statusChanged", data: status) }
     }
@@ -1159,6 +1168,8 @@ public final class RideReminderPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func start(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.start(call) } }
     @objc func stop(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.stop(call) } }
     @objc func clearEnded(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.clearEnded(call) } }
+    @objc func setLeaveNotice(_ call: CAPPluginCall) { run { LeaveNotice.set(call) } }
+    @objc func clearLeaveNotice(_ call: CAPPluginCall) { run { LeaveNotice.clear(); call.resolve() } }
     @objc func updateDestination(_ call: CAPPluginCall) { run { RideReminderRuntime.shared.change(call) } }
 
     @objc func openSettings(_ call: CAPPluginCall) {
