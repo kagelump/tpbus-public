@@ -36,8 +36,8 @@ export interface RouteService {
   /** Source frequency note (headwayDesc); usually not direction-specific. */
   note: string | null;
   /**
-   * The 假日 (weekend; whether public holidays too is not published) window and headways, the same forms as the weekday ones. Null: not published; a route that
-   * publishes a weekday window and no holiday one does not run at weekends. Absent on indexes cached before these were read.
+   * The 假日 (weekend, and public holiday: core/holidays) window and headways, the same forms as the weekday ones. Null: not published; a
+   * route that publishes a weekday window and no holiday one does not run on those days. Absent on indexes cached before these were read.
    */
   holidayFirst?: string | null;
   holidayLast?: string | null;
@@ -193,7 +193,10 @@ export interface Arrival {
   predictionExpiresAt?: number;
   /** The time's tier (EtaTier). Absent: `high`, a city ETA feed's row. */
   tier?: EtaTier;
-  /** `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. */
+  /**
+   * `scheduled` rows: when the timetable puts the bus at this stop (ms epoch). Absent on a headway-only row. An `inferred` row's: when
+   * the last bus was due here, where that is published for this very stop.
+   */
   scheduledAt?: number;
   /** `scheduledAt` is the live site's own word for this bus, not the app's timetable. */
   siteListed?: true;

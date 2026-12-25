@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHoliday } from '../src/core/holidays';
+import { isPublicHoliday, restDay } from '../src/core/holidays';
 
 const day = (d: string) => Date.parse(d) / 86_400_000;
 
@@ -14,5 +14,9 @@ describe('public holidays', () => {
       expect([0, 6], String(d)).not.toContain(new Date(d * 86_400_000).getUTCDay());
     }
     expect(n).toBe(17); // of the 2027 calendar's 121 days off, the ones on a weekday
+  });
+  it('counts them with Saturdays and Sundays as the days of the weekend timetable', () => {
+    const week = ['20', '21', '22', '23', '24', '25', '26', '27', '28'].filter(d => restDay(day(`2026-12-${d}`)));
+    expect(week).toEqual(['20', '25', '26', '27']);
   });
 });

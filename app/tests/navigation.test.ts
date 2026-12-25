@@ -357,4 +357,15 @@ describe('a started trip in the history', () => {
     expect(dropTrip(state, 1).stack.map(frameKey)).toEqual(['map', 'stop:pA:lA']);
     expect(dropTrip(state, 2).stack).toHaveLength(3);
   });
+  it('replaced between two visits of one screen, leaves one of them', () => {
+    const seen = (listScrollTop: number, origin: RouteFrame['origin']): RouteFrame => ({ ...route('R1', origin), listScrollTop });
+    let state = pushFrame(pushFrame(initialNavigation(map()), seen(1, map())), plan(1));
+    state = pushFrame(pushFrame(state, seen(2, plan(1))), plan());
+    const { stack } = dropTrip(state, 1);
+    expect(stack.map(f => f.kind)).toEqual(['map', 'route']);
+    expect(stack[1]).toMatchObject({ listScrollTop: 2, origin: { kind: 'map' } });
+    // The plan the next trip starts from, seen before the one it replaces.
+    state = pushFrame(pushFrame(pushFrame(initialNavigation(map()), plan()), plan(1)), plan());
+    expect(dropTrip(state, 1).stack.map(f => f.kind)).toEqual(['map']);
+  });
 });

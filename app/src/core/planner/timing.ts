@@ -3,7 +3,8 @@
 // timing source (the citywide ETA feeds the app already downloads) plugs in through `WaitProvider` and wins where it has a row;
 // every wait says where it came from, so a headway guess is never shown as a live time.
 import { departuresAt, scheduledAt } from '../intercity-schedule';
-import { lastListedAt, NIGHT_GAP_MS } from '../last-bus';
+import { restDay } from '../holidays';
+import { LAST_LATE_MS, lastListedAt, NIGHT_GAP_MS, taipeiDayNumber } from '../last-bus';
 import { runsLate } from '../late-routes';
 import { NIGHT_END_MIN, type Departures } from './departures';
 import type { Pattern } from './network';
@@ -14,6 +15,12 @@ import { railWait } from './rail';
  * the stop), or nothing (the planner assumed UNKNOWN_HEADWAY_MIN).
  */
 export type WaitSource = 'live' | 'headway' | 'timetable' | 'unknown';
+
+/** A route's last bus by its published hours alone: when it leaves its first stop (epoch ms). `gone`: by then it has, so it may have passed. */
+export interface Closing {
+  at: number;
+  gone: boolean;
+}
 
 export interface WaitEstimate {
   /** Expected seconds from reaching the stop to the bus leaving it. */
@@ -26,8 +33,13 @@ export interface WaitEstimate {
   lastInS?: number;
   /** A live bus the rider reaches with under CATCH_MARGIN_S to spare, or a listed one about to leave: they may miss it. */
   tight?: boolean;
-  /** A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). */
+  /**
+   * A train: when the last one the rider can take leaves this station today (epoch ms, the start of its timetable minute). A bus: when the
+   * day's last is due at this stop by the published hours, near the end of them.
+   */
   lastAt?: number;
+  /** A live bus that may be the last by the published hours (`lastBeside`); `last` when that is sure. */
+  maybeLast?: true;
   /** A scheduled coach: the minutes of the published trip waited for, at each index of its timetable (`Pattern.timetable.seq`). */
   tripAt?: readonly (number | null)[];
   /** By the departures the city lists for the day (core/planner/departures.ts): the bus missed is already left out. */
@@ -36,6 +48,10 @@ export interface WaitEstimate {
   guess?: true;
   /** The bus waited for is the day's last one here (core/last-bus). Only when that is sure. */
   last?: true;
+  /**
+   * With no timetable to go by: by its published hours the route's last bus is due here within CLOSING_S.
+   */
+  closing?: Closing;
   source: WaitSource;
 }
 
@@ -86,8 +102,15 @@ const SAME_BUS_MIN = 30;
 export const MAX_LISTED_WAIT_S = 3 * 3600;
 /** A bus seen at the stop is the listed one due up to this much later: it came early. */
 export const EARLY_AT_STOP_MS = 3 * 60_000;
+/**
+ * By the published hours alone, a last bus due at the stop this soon after the rider gets there may have passed already, once it has left
+ * its first stop: when it comes is an estimate along the route, and buses run early as well as late.
+ */
+export const CLOSING_S = 15 * 60;
 /** A listed bus overdue by no more than this may still be coming. */
 const LATE_MAX_MIN = 10;
+/** By the published hours, the day's last bus is named from this long before it passes a stop, or from one headway before. */
+const LAST_BUS_NEAR_S = 30 * 60;
 /** The planner does not plan around a first bus further off than this. */
 export const MAX_FIRST_BUS_WAIT_S = 45 * 60;
 
@@ -118,6 +141,9 @@ export function taipeiLocal(ms: number): { minute: number; weekday: number } {
   return { minute: Math.floor((local - days * 86400) / 60), weekday: (days + 4) % 7 }; // 1970-01-01 was a Thursday
 }
 
+/** The service day of a bus leaving at `at`, in whole Taipei days since 1970: before 04:00 it is still the day before's. */
+export const serviceDay = (at: number): number => taipeiDayNumber(at - NIGHT_END_MIN * 60_000);
+
 /** "0715" → [7, 15] minutes. Null when unparseable or implausible (the formats core/route-detail.ts formatHeadway accepts). */
 export function parseHeadway(raw: string | null | undefined): [number, number] | null {
   const m = /^(\d{2})(\d{2})$/.exec((raw ?? '').trim());
@@ -129,11 +155,10 @@ export function parseHeadway(raw: string | null | undefined): [number, number] |
 
 /**
  * Routes that publish no window but say in their note that they do not run on weekdays (平常日停駛, the Taipei weekend routes) or at
- * weekends (假日停駛). Whether 假日 takes in public holidays is not published, so one plans as its weekday.
+ * weekends (假日停駛).
  */
-function notRunning(note: string | null | undefined, weekday: number): boolean {
+function notRunning(note: string | null | undefined, weekend: boolean): boolean {
   if (!note) return false;
-  const weekend = weekday === 0 || weekday === 6;
   return weekend ? /(假日|週末|周末)停駛/.test(note) : /(平常日|平日|週一至週五)停駛/.test(note);
 }
 
@@ -153,29 +178,30 @@ function clockMinute(hhmm: string | null | undefined): number | null {
 export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
   // A train: its own timetable (core/planner/rail.ts), never a bus's service window.
   if (pattern.rail) return railWait(pattern.rail, pos, readyAt);
+  if (pattern.offDay !== undefined && pattern.offDay === serviceDay(readyAt)) return null;
   // A scheduled coach: its published timetable at this stop, where it gives one.
   if (pattern.timetable) {
     const w = timetableWait(pattern.timetable, pos, readyAt);
     if (w !== undefined) return w;
   }
-  const { minute, weekday } = taipeiLocal(readyAt);
-  const isWeekend = (d: number) => d === 0 || d === 6;
+  const { minute } = taipeiLocal(readyAt);
+  const today = taipeiDayNumber(readyAt);
   // When the bus now at `pos` left its first stop.
   const fromStartMin = pattern.at[pos]! / 60;
   let terminal = minute - fromStartMin;
   // After midnight, a bus still on yesterday's late service runs by yesterday's timetable (Saturday 00:15: Friday's weekday window).
-  const yesterday = busTimetable(pattern, isWeekend((weekday + 6) % 7));
+  const yesterday = busTimetable(pattern, restDay(today - 1));
   // So does one that left its first stop before midnight and gets here after it.
   const late =
     !yesterday.off &&
     yesterday.first !== null &&
     yesterday.last !== null &&
     (yesterday.last < yesterday.first ? terminal <= yesterday.last : terminal < 0 && terminal + 24 * 60 <= yesterday.last);
-  const t = late ? yesterday : busTimetable(pattern, isWeekend(weekday));
+  const t = late ? yesterday : busTimetable(pattern, restDay(today));
   if (t.off) return null;
-  // No published headway, but the day's departures: the next one.
   const noHeadway = !t.peak && !t.offPeak;
-  if (noHeadway && pattern.departures) {
+  // No published headway for the day, but its departures: the next one.
+  if (t.byList && pattern.departures) {
     const w = departuresWait(pattern.departures, pattern.at[pos]!, readyAt, ctx);
     // Its listed last bus is not the last where buses are known to run on after it.
     if (w?.last && runsLate(`${pattern.routeId}:${pattern.direction}`)) delete w.last;
@@ -200,11 +226,25 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       firstWaitS = Math.max(1, (first - terminal) * 60 - intoMinuteS);
     }
   }
-  const weekdayPeak = weekday >= 1 && weekday <= 5 && PEAKS.some(([a, b]) => minute >= a && minute < b);
+  const weekdayPeak = !restDay(today) && PEAKS.some(([a, b]) => minute >= a && minute < b);
   const h = weekdayPeak ? t.peak : t.offPeak;
   // By the published hours, the last bus passes here in this long: no wait runs past it, and the rider is not planned onto one that may
   // have passed already.
   const leftS = first !== null && last !== null && !firstWaitS ? (last - terminal) * 60 : Infinity;
+  // Named near the end of service, like a last train: not on a route that runs all night by its hours (00:01 to 23:59), nor where buses are
+  // known to run on after the published last one.
+  const lastAt =
+    leftS <= Math.max(LAST_BUS_NEAR_S, h ? ((h[0] + h[1]) / 2) * 60 : 0) &&
+    first! + 24 * 60 - last! >= NIGHT_GAP_MS / 60_000 &&
+    !runsLate(`${pattern.routeId}:${pattern.direction}`)
+      ? { lastAt: Math.floor(readyAt / 60_000) * 60_000 + Math.round(leftS / 60) * 60_000 }
+      : {};
+  // Not on a route that runs all night by its hours (00:01 to 23:59), nor where buses are known to run on after the published last one.
+  const closingAt = Math.floor(readyAt / 60_000) * 60_000 + Math.round(leftS / 60 - fromStartMin) * 60_000;
+  const closing =
+    leftS <= CLOSING_S && first! + 24 * 60 - last! >= NIGHT_GAP_MS / 60_000 && !runsLate(`${pattern.routeId}:${pattern.direction}`)
+      ? { closing: { at: closingAt, gone: readyAt >= closingAt } }
+      : {};
   if (leftS < (fromStartMin * EARLY_SHARE + EARLY_MIN) * 60 && !ctx.anyLeft) {
     if (!ctx.lastChance || ctx.rides) return null;
     return {
@@ -213,6 +253,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       tight: true,
       source: h ? 'headway' : 'unknown',
       ...(h ? { headwayS: ((h[0] + h[1]) / 2) * 60, lastInS: leftS } : { guess: true }),
+      ...closing,
+      ...lastAt,
     };
   }
   // Waiting for a first bus already includes its arrival; a random arrival only applies once the route runs.
@@ -227,7 +269,14 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
       !timedUpstream(pattern, pos, readyAt)
     )
       return null;
-    return { waitS: Math.min(guess * 60 * GUESS_SHARE, leftS), maxS: Math.min(guess * 60, leftS), guess: true, source: 'unknown' };
+    return {
+      waitS: Math.min(guess * 60 * GUESS_SHARE, leftS),
+      maxS: Math.min(guess * 60, leftS),
+      guess: true,
+      source: 'unknown',
+      ...closing,
+      ...lastAt,
+    };
   }
   const headwayS = ((h[0] + h[1]) / 2) * 60;
   return {
@@ -236,6 +285,8 @@ export const headwayWait: WaitProvider = (pattern, pos, readyAt, ctx = {}) => {
     headwayS,
     source: 'headway',
     ...(leftS < headwayS ? { lastInS: leftS } : {}),
+    ...closing,
+    ...lastAt,
   };
 };
 
@@ -317,9 +368,8 @@ export function listedNext(
   const d = pattern.departures;
   const timetabled = pattern.timetable && timetabledNext(pattern.timetable, pos, at, cameAt);
   if (timetabled !== undefined) return timetabled;
-  const weekday = taipeiLocal(at).weekday;
-  const t = busTimetable(pattern, weekday === 0 || weekday === 6);
-  if (!d || t.peak || t.offPeak) return undefined;
+  const t = busTimetable(pattern, restDay(taipeiDayNumber(at)));
+  if (!d || !t.byList) return undefined;
   const left = leftFirstStop(d, pattern.at[pos]!, at);
   if (left === undefined) return undefined;
   const gone = left - (at - cameAt - EARLY_AT_STOP_MS) / 60_000;
@@ -398,13 +448,13 @@ export function lastDue(pattern: Pattern, pos: number, at: number): { at: number
   }
   const rideMs = pattern.at[pos]! * 1000;
   const last = runsLate(`${pattern.routeId}:${pattern.direction}`) ? {} : { last: true as const };
-  const { minute, weekday } = taipeiLocal(at);
+  const { minute } = taipeiLocal(at);
   const midnight = Math.floor(at / 60_000) * 60_000 - minute * 60_000;
   const hours = [0, 1].map(ago => ({
-    t: busTimetable(pattern, [0, 6].includes((weekday + 7 - ago) % 7)),
+    t: busTimetable(pattern, restDay(taipeiDayNumber(at) - ago)),
     from: midnight - ago * 86_400_000,
   }));
-  if (d && !hours[0]!.t.peak && !hours[0]!.t.offPeak && leftFirstStop(d, 0, at) !== undefined) {
+  if (d && hours[0]!.t.byList && leftFirstStop(d, 0, at) !== undefined) {
     const k = d.leave.length - 1;
     const due = k < 0 ? Infinity : d.dayAt + d.leave[k]! * 60_000 + rideMs;
     return due <= at && lastListed(d, k).last ? { at: due, ...last } : null;
@@ -415,6 +465,20 @@ export function lastDue(pattern: Pattern, pos: number, at: number): { at: number
     if (due <= at) return { at: due, ...last };
   }
   return null;
+}
+
+/**
+ * What a live bus due at `busAt` is to the day's last by a route's published hours, near the end of them and up to LAST_LATE_MS after:
+ * `lastAt`, when that one is due at the stop (epoch ms), and `maybeLast` when the live one may be it: due within a headway before it, or
+ * later. Nothing further off, where departures are listed (their waits say which is the last), and where buses are known to run on.
+ */
+export function lastBeside(pattern: Pattern, pos: number, at: number, busAt: number): Pick<WaitEstimate, 'lastAt' | 'maybeLast'> {
+  if (pattern.rail) return {};
+  const w = headwayWait(pattern, pos, at, { anyLeft: true });
+  const due = w ? null : lastDue(pattern, pos, at);
+  const lastAt = w ? w.lastAt : due?.last && at - due.at <= LAST_LATE_MS ? due.at : undefined;
+  if (lastAt === undefined) return {};
+  return { lastAt, ...(busAt >= lastAt - (w?.headwayS ?? LAST_BUS_NEAR_S) * 1000 ? { maybeLast: true as const } : {}) };
 }
 
 /**
@@ -474,6 +538,8 @@ interface BusTimetable {
   offPeak: [number, number] | null;
   /** The route does not run on this kind of day. */
   off: boolean;
+  /** The day's listed departures say more than the headway: none is published, or only the weekdays' for a weekend. */
+  byList: boolean;
 }
 const timetables = new WeakMap<Pattern, [weekday: BusTimetable, weekend: BusTimetable]>();
 function busTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
@@ -483,7 +549,7 @@ function busTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
 }
 
 /**
- * Weekdays use the published window and headways; weekends (假日) the holiday ones, where the route publishes them. A route with a
+ * Weekdays use the published window and headways; weekends and public holidays (假日; `restDay`) the holiday ones, where the route publishes them. A route with a
  * weekday window and no holiday one is a weekday-only route, and the reverse a weekend-only one (a window field the branches disagreed
  * on says nothing). Indexes cached before the holiday fields were read keep the weekday window every day.
  */
@@ -497,20 +563,26 @@ function dayTimetable(pattern: Pattern, weekend: boolean): BusTimetable {
   if (svc && weekend && read && holidayWindow) {
     // Holiday headways where published, else the weekday off-peak (weekends have no peak). A window end published only for weekdays
     // bounds the weekend too.
-    const h = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null) ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
+    // Those are often too short: 208 runs every 20 to 30 minutes by them, and every 40 by its Saturday departures.
+    const own = pick(svc.holidayOffPeakHeadway, svc.holidayPeakHeadway, null);
+    const h = own ?? pick(svc.offPeakHeadway, svc.peakHeadway, null);
     return {
       first: clockMinute(svc.holidayFirst) ?? clockMinute(svc.first),
       last: clockMinute(svc.holidayLast) ?? clockMinute(svc.last),
       peak: pick(svc.holidayPeakHeadway, svc.holidayOffPeakHeadway, null) ?? h,
       offPeak: h,
-      off: notRunning(svc.note, 0),
+      off: notRunning(svc.note, true),
+      byList: !own,
     };
   }
+  const peak = svc ? pick(svc.peakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway);
+  const offPeak = svc ? pick(svc.offPeakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway);
   return {
     first: clockMinute(svc?.first),
     last: clockMinute(svc?.last),
-    peak: svc ? pick(svc.peakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
-    offPeak: svc ? pick(svc.offPeakHeadway, svc.offPeakHeadway, svc.peakHeadway) : parseHeadway(pattern.legacyHeadway),
-    off: notRunning(svc?.note, weekend ? 0 : 1) || (read && (weekend ? weekdayWindow && !holidayWindow : holidayWindow && !weekdayWindow)),
+    peak,
+    offPeak,
+    byList: !peak && !offPeak,
+    off: notRunning(svc?.note, weekend) || (read && (weekend ? weekdayWindow && !holidayWindow : holidayWindow && !weekdayWindow)),
   };
 }

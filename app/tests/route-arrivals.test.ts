@@ -109,6 +109,16 @@ describe('route ETA presentation', () => {
   const view = (arrivals: RouteSheetArrivals | null, lang: 'en' | 'zh-Hant' = 'en') =>
     renderRouteSheetHtml(detail, { direction: 0, contextOccurrence: 0, selectedOccurrence: 1, selectedExpanded: true }, arrivals, lang);
 
+  it('says how long ago a last bus was due, on the opened row and in the names', () => {
+    const late = { status: 'last_bus_gone', etaSeconds: null, inferred: true, scheduledAt: t0 - 15 * 60_000 } as const;
+    const byOccurrence = { 1: late, 2: { ...late, tier: 'scheduled' } as const, 3: { ...late, scheduledAt: undefined } };
+    const html = view({ now: t0, sourceUpdatedAt: t0, byOccurrence });
+    expect(html.match(/<p class="rd-expand-meta rd-overdue">[^<]*/g)).toEqual([
+      '<p class="rd-expand-meta rd-overdue">Due 15 min ago by the timetable',
+    ]);
+    expect(html.match(/Last bus late\/gone, due 15 min ago by the timetable/g)).toHaveLength(2);
+    expect(view({ now: t0, sourceUpdatedAt: t0, byOccurrence }, 'zh-Hant')).toContain('末班誤點或已過，表定 15 分前到站');
+  });
   it('renders every status in both languages and uses prominence only for context or selected ETAs', () => {
     const arrivals: RouteSheetArrivals = {
       now: t0,
@@ -343,12 +353,13 @@ describe('-4 at a stop the route does not serve today (#285)', () => {
     for (const codes of [
       [-4, -4, -4, -4],
       [-4, -4, null, -4], // a missing row is not evidence of service
+      [-4, -4, -2, -4], // nor is a stop that buses always pass by
     ]) {
       const res = tpe(codes, 300); // the other direction runs: not this direction's evidence
       const ours = res.arrivals.filter(a => a.direction === 0 && a.status === 'not_in_service');
       expect(ours.length).toBeGreaterThan(0);
       expect(ours.every(a => a.routeServedToday === undefined)).toBe(true);
-      expect(labels(res, 'en').filter(t => t !== 'No data')).toEqual(ours.map(() => 'Not operating today'));
+      expect(labels(res, 'en').filter(t => t === 'Not operating today')).toEqual(ours.map(() => 'Not operating today'));
     }
   });
 

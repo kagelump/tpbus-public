@@ -465,10 +465,18 @@ function leadFits(ix: PlaceIndex, street: number, lead: string): boolean {
   return false;
 }
 
+/** A name that says the place is closed for good or for now: 「美麗華戲院 (廢)」, 「(停業中)」. */
+const CLOSED = /[(（][^()（）]*(廢|歇業|停業)[^()（）]*[)）]$/u;
+/** The categories (cats.tsv) of a place whose parts are named after it: a mall's cinema and Ferris wheel, a hospital's post office. */
+const WHOLE = /^(shop=(mall|department_store)|amenity=(hospital|university))$/;
+/** How near its parts are: 400 m, in degrees × 100,000 squared (dist2). */
+const PART_D2 = 360 ** 2;
+
 /**
  * Searches POIs and streets by name, and house numbers when the query ends in one. Ranking: address hits first (the query asked for
  * a door), then by match quality (whole name, prefix, anywhere in the name), then a POI's own name before an alias, then distance to
- * `near`, then shorter names.
+ * `near`, then shorter names. A mall, hospital or university stands before the places beside it that match no better, and a closed place
+ * after all others.
  */
 export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOptions = {}): PlaceHit[] {
   const limit = opts.limit ?? 20;
@@ -478,7 +486,7 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
   // a common street name (中正路100號) is in many districts: addresses take at most half the list while places match, so they still show
   const addresses = searchAddress(ix, query, limit, opts.streets ?? false, opts);
 
-  type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; d: number; len: number; order: number };
+  type Ranked = { hit: PoiHit | StreetHit; match: Match; alias: boolean; closed?: boolean; d: number; len: number; order: number };
   const ranked: Ranked[] = [];
   const near = opts.near;
   for (const [poi, { match, key }] of scanPois(ix, q, max)) {
@@ -492,6 +500,7 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
       hit: { kind: 'poi', poi, id: poiId(t, poi), matched, match, alias, lat, lon },
       match,
       alias,
+      closed: CLOSED.test(names[0]!),
       d: near ? dist2(lat, lon, near.lat, near.lon) : 0,
       len: matched.length,
       order: poi,
@@ -521,7 +530,24 @@ export function searchPlaces(ix: PlaceIndex, query: string, opts: PlaceSearchOpt
     if (at === undefined) seen.set(key, ranked.push(row) - 1);
     else ranked[at] = { ...row, order: ranked[at]!.order };
   }
-  ranked.sort((a, b) => a.match - b.match || Number(a.alias) - Number(b.alias) || a.d - b.d || a.len - b.len || a.order - b.order);
+  ranked.sort(
+    (a, b) =>
+      Number(!!a.closed) - Number(!!b.closed) ||
+      a.match - b.match ||
+      Number(a.alias) - Number(b.alias) ||
+      a.d - b.d ||
+      a.len - b.len ||
+      a.order - b.order,
+  );
+  // Only those that may be shown are looked at: a short query matches thousands.
+  const whole = (r: Ranked) => r.hit.kind === 'poi' && WHOLE.test(ix.pois.categories[ix.pois.category[r.hit.poi]!]!);
+  for (let i = 1; i < Math.min(ranked.length, limit * 2); i++) {
+    const r = ranked[i]!;
+    if (r.closed || !whole(r)) continue;
+    const beside = (o: Ranked) => dist2(o.hit.lat, o.hit.lon, r.hit.lat, r.hit.lon) <= PART_D2;
+    const part = ranked.findIndex((o, j) => j < i && o.match === r.match && o.alias === r.alias && !whole(o) && beside(o));
+    if (part >= 0) ranked.splice(part, 0, ...ranked.splice(i, 1));
+  }
   // a door that is (or will be) where asked comes first; a stand-in (closest number, or a street) only after every place that matches
   // (a closest number shown while the county's own data loads is a stand-in too)
   const standIn = (h: AddressHit) => h.location.precision === 'street' && (!h.pending || !!h.nearest);

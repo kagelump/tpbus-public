@@ -127,11 +127,30 @@ try {
     await page.waitForFunction(() => window.__tpbus.tripState?.stage === 'wait', null, { timeout: 15000 });
   };
   const min = zh ? '分' : 'min';
+  // A route's number opens the route at a stop, and the way back is the trip, still going.
+  const opensRouteAt = async (number, stop, back) => {
+    await number.tap();
+    await page.waitForFunction(() => window.__tpbus.screen === 'route', null, { timeout: 10000 });
+    const at = await page.evaluate(() => {
+      const { index, navigation } = window.__tpbus;
+      const f = navigation.current;
+      return index.locations[index.sequences[`${f.routeId}:${f.direction}`][f.selectedOccurrence].locationId].name;
+    });
+    assert.equal(at, stop.name, 'the stop it opens at');
+    await page.locator('#trip-pill.is-away .tp-dest').waitFor();
+    await back();
+    await page.locator('#trip-sheet .tp-panel').waitFor();
+    assert.ok(await page.evaluate(() => window.__tpbus.tripState), 'the trip goes on');
+  };
+  const browserBack = () => page.evaluate(() => history.back());
+  const pill = () => page.locator('#trip-pill.is-away .tp-dest').tap();
 
   // ---- The phone locked for five minutes.
   await start();
   await says(new RegExp(`14 ?${min}`));
   await shot('1-waiting');
+  await opensRouteAt(page.locator('#trip-sheet .tp-row .tp-badge.is-main'), board, browserBack);
+  await opensRouteAt(page.locator('#trip-sheet button.pl-ride').first(), board, pill);
   await page.evaluate(() => window.__hide(true));
   await page.waitForTimeout(500);
   const asked = await page.evaluate(() => window.__feed.asked);
@@ -188,6 +207,42 @@ try {
   assert.equal(await page.evaluate(() => window.__tpbus.tripState.itinerary.arriveAt), due, 'its times are kept');
   assert.equal(await page.locator('#trip-sheet .tp-ridehead .tp-badge.is-main').count(), 1, 'its route is named');
   await shot('4-on-board');
+  await opensRouteAt(page.locator('#trip-sheet .tp-ridehead .tp-badge.is-main'), next, browserBack);
+
+  // ---- Locked, the bus drives past the get-off stop. Unlocked beyond it, the trip says so, for sure once the bus is seen to drive on.
+  const beyond = await page.evaluate(() => {
+    const { index, tripState } = window.__tpbus;
+    const l = tripState.itinerary.legs.find(l => l.kind === 'bus');
+    return index.sequences[`${l.routeId}:${l.direction}`].slice(l.alighting, l.alighting + 4).map(v => index.locations[v.locationId]);
+  });
+  // The first two stops after it that are far enough apart to drive between.
+  const far = (a, b) => Math.hypot((b.lat - a.lat) * 111195, (b.lon - a.lon) * 100800);
+  const from = beyond.findIndex((p, i) => i > 0 && beyond[i + 1] && far(p, beyond[i + 1]) > 200 && far(p, beyond[0]) > 200);
+  assert.ok(from > 0, 'a stretch of the route after the get-off stop');
+  const between = t => ({
+    lat: beyond[from].lat + t * (beyond[from + 1].lat - beyond[from].lat),
+    lon: beyond[from].lon + t * (beyond[from + 1].lon - beyond[from].lon),
+  });
+  await page.evaluate(() => window.__hide(true));
+  await later(20 * 60000);
+  await page.evaluate(() => window.__hide(false));
+  await stand(between(0.1), 1);
+  await says(zh ? /正在確認位置/ : /Checking where you are/);
+  await later(6000);
+  await stand(between(0.1), 2);
+  await says(zh ? /已過下車站.*請在下一站下車.*走回/ : /You’re past your stop.*Get off at the next stop.*back to/);
+  await shot('5-past');
+  await later(12000);
+  await stand(between(0.8), 2);
+  await says(zh ? /已過站：.*請在下一站「.+」下車/ : /You’ve passed .*Get off at the next stop, /);
+  await shot('6-passed');
+  await page.locator('#trip-sheet [data-act="again"]').tap();
+  await page.locator('#plan-sheet .pl-option').first().waitFor({ timeout: 60000 });
+  await page.locator('#trip-pill.is-away .is-warn').waitFor();
+  assert.match(await page.locator('#trip-pill .tp-msg').innerText(), zh ? /已過站/ : /passed your stop/i);
+  await shot('7-way-back');
+  await page.locator('#trip-pill.is-away .tp-dest').tap();
+  await page.locator('#trip-sheet .tp-panel').waitFor();
   await page.locator('#trip-pill .tp-end').click();
   assert.deepEqual(errors, []);
   console.log(`trip-current: ok, ${way.key}`);
