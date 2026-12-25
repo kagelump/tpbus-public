@@ -10,6 +10,7 @@ struct RideReminderPolicyTests {
     requests()
     fixes()
     alerts()
+    repeats()
     ending()
     telemetry()
     shared()
@@ -172,6 +173,15 @@ struct RideReminderPolicyTests {
     precondition(P.alertText(.next, proximity: true, chinese: false, destination: "Home").title == "Your stop may be approaching. Check the stop name.")
   }
 
+  static func repeats() {
+    // One notification for the alert and one for each repeat, all of them the session's.
+    let ids = P.notificationIds(session: "0b7c-1")
+    precondition(ids == ["tpbus.ride.0b7c-1", "tpbus.ride.0b7c-1.2", "tpbus.ride.0b7c-1.3"])
+    precondition(ids.count == P.alertRepeatsMs.count + 1)
+    for id in ids { precondition(P.session(ofNotification: id) == "0b7c-1") }
+    precondition(P.session(ofNotification: "someone.else") == nil)
+  }
+
   static func ending() {
     // What an ending records: the given submission, else an alert in flight becomes unknown (never sent twice after a relaunch).
     precondition(P.submissionAtEnd(given: "submitted", current: "pending") == "submitted")
@@ -230,6 +240,15 @@ struct RideReminderPolicyTests {
       let m = match(c["result"])
       let kind = P.alertKind(alert: m.alert, fixAtMs: 0, now: 0)
       check((kind == .next ? "next" : kind == .qualified ? "qualified" : nil) == str(c["expect"]), c)
+    }
+    precondition((fixture["alertRepeatsMs"] as! [NSNumber]).map(\.doubleValue) == P.alertRepeatsMs)
+    for c in cases("repeats") {
+      let since = (c["sinceTouchMs"] as? NSNumber)?.doubleValue
+      check(P.repeats(appOnScreen: c["appOnScreen"] as! Bool, sinceTouchMs: since) == c["expect"] as! Bool, c)
+    }
+    for c in cases("passedStop") {
+      let nearest = (c["nearest"] as? NSNumber)?.doubleValue ?? .infinity
+      check(P.passedStop(nearestM: nearest, awayM: (c["away"] as! NSNumber).doubleValue) == c["expect"] as! Bool, c)
     }
     for c in cases("setAside") { check(match(c["result"]).setAside == c["expect"] as! Bool, c) }
     for c in cases("keepsAlert") { check(P.keepsAlert(match(c["result"])) == c["expect"] as! Bool, c) }

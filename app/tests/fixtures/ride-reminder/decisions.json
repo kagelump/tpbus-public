@@ -1,5 +1,5 @@
 {
-  "_comment": "The get-off reminder's decisions, shared by RideReminderPolicy.swift (tests/native/RideReminderPolicyTests.swift), RideReminderPolicy.kt (RideReminderDecisionsTest.kt) and the TypeScript simulator (src/sim/ride-reminder-policy.ts, tests/ride-reminder-decisions.test.ts). A matcher result is RideMatchResult (native/ride-reminder/matcher.h) as an array: [state, reason, alert, lastPassed, next, remaining, highConfidence (0/1), distance, estimatedSeconds]; -1 is unknown. state: 0 acquiring, 1 uncertain, 2 tracking, 3 approaching, 4 missed. reason: 0 valid, 1 stale, 2 inaccurate, 3 off-route, 4 ambiguous, 5 implausible motion. alert: 0 none, 1 next stop, 2 qualified. Change a decision here and in all three. Not shared: iOS also refuses a start while the active session's alert is on its way to the system (submission pending; RideReminderPolicyTests.swift), which Android never has.",
+  "_comment": "The get-off reminder's decisions, shared by RideReminderPolicy.swift (tests/native/RideReminderPolicyTests.swift), RideReminderPolicy.kt (RideReminderDecisionsTest.kt) and the TypeScript simulator (src/sim/ride-reminder-policy.ts, tests/ride-reminder-decisions.test.ts). A matcher result is RideMatchResult (native/ride-reminder/matcher.h) as an array: [state, reason, alert, lastPassed, next, remaining, highConfidence (0/1), distance, estimatedSeconds]; -1 is unknown. state: 0 acquiring, 1 uncertain, 2 tracking, 3 approaching, 4 missed. reason: 0 valid, 1 stale, 2 inaccurate, 3 off-route, 4 ambiguous, 5 implausible motion. alert: 0 none, 1 next stop, 2 qualified. Change a decision here and in all three. alertRepeatsMs, repeats (whether the alert comes again) and passedStop (whether the bus has passed the stop, metres at the nearest before and now) are the two phones' only: the simulator's alert comes once. Not shared: iOS also refuses a start while the active session's alert is on its way to the system (submission pending; RideReminderPolicyTests.swift), which Android never has.",
   "outcome": [
     {
       "name": "acquiring, nothing known",
@@ -375,6 +375,23 @@
       "destination": "家",
       "expect": { "title": "目的地可能快到了，請留意站名", "body": "家 — 如果下一站就是這裡，請按下車鈴。" }
     }
+  ],
+  "alertRepeatsMs": [8000, 16000],
+  "repeats": [
+    { "name": "phone locked or another app open", "appOnScreen": false, "sinceTouchMs": 5000, "expect": true },
+    { "name": "app open, touched a moment ago", "appOnScreen": true, "sinceTouchMs": 0, "expect": false },
+    { "name": "app open, touched half a minute ago", "appOnScreen": true, "sinceTouchMs": 30000, "expect": false },
+    { "name": "app open, but perhaps asleep", "appOnScreen": true, "sinceTouchMs": 30001, "expect": true },
+    { "name": "app open, never touched", "appOnScreen": true, "sinceTouchMs": null, "expect": true }
+  ],
+  "passedStop": [
+    { "name": "no earlier fix", "nearest": null, "away": 20, "expect": false },
+    { "name": "coming nearer", "nearest": 90, "away": 50, "expect": false },
+    { "name": "standing at the stop", "nearest": 8, "away": 20, "expect": false },
+    { "name": "a little past it, or a poor fix", "nearest": 8, "away": 47, "expect": false },
+    { "name": "past it", "nearest": 8, "away": 48, "expect": true },
+    { "name": "past a stop across a wide road", "nearest": 60, "away": 100, "expect": true },
+    { "name": "going away without having been there", "nearest": 61, "away": 300, "expect": false }
   ],
   "endText": [
     { "missed": true, "zh": false, "destination": "Taipei 101", "expect": { "title": "Destination passed", "body": "Taipei 101" } },

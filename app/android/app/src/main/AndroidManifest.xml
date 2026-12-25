@@ -37,6 +37,11 @@
             android:name=".RideWatch"
             android:exported="false" />
 
+        <!-- The get-off alert's "Got it" button, and the alert swiped away (RideReminder.kt). -->
+        <receiver
+            android:name=".RideSeen"
+            android:exported="false" />
+
         <!-- Sentry starts only from NativeDiagnostics, behind the sharing switch; never from its own provider. -->
         <meta-data android:name="io.sentry.auto-init" android:value="false" />
 

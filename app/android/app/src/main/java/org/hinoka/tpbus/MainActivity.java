@@ -45,7 +45,15 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        // The map's own touches do not reach onUserInteraction.
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) RideReminderService.noteTouch();
         return (rendererTouchRouter != null && rendererTouchRouter.test(event)) || super.dispatchTouchEvent(event);
+    }
+
+    /** Any touch or key: the rider is awake, so the get-off alert need not come again. */
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        RideReminderService.noteTouch();
     }
 
     @Override public void onCreate(Bundle state) {

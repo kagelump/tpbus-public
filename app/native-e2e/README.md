@@ -162,7 +162,7 @@ the `reminder` flow rides route 22's own shape (`ROUTE_22_TO_HSNU` in `flows.mjs
 `simctl location start` on iOS (the Simulator's route playback: a fix a second with speed, course and accuracy) and one `adb emu geo fix`
 a second on Android. Maestro's own `travel` command does not work here: on iOS its fixes leave the matcher at "Position uncertain".
 The alert is checked in the app (the bar's alerted state: "Get off next", or "Nearly there? Check the stop name" when qualified) and,
-on Android, in the notifications the app posted (`dumpsys notification`): there with the alert, gone after Dismiss. iOS has no command-line view of delivered notifications.
+on Android, in the notifications the app posted (`dumpsys notification`): there with the alert, gone after Dismiss. Android's event log also says how often the alert sounded or vibrated: three times. iOS has no command-line view of delivered notifications.
 
 **Map tap.** Stop symbols are not in the accessibility tree on any renderer, so `map-tap` taps a screen point: where the launch camera,
 at the simulated position, puts the Daan Junior High School stop (its northbound side). The point is calibrated per renderer on the gate's devices (iPhone 16,

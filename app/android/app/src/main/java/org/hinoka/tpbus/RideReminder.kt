@@ -8,6 +8,7 @@ import android.app.ApplicationExitInfo
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -83,10 +84,21 @@ internal object RideMatcher {
  */
 private const val TRACKING = "ride_reminder_progress"
 private const val OLD_TRACKING = "ride_reminder_tracking"
-private const val ALERT = "ride_reminder_alert"
+/**
+ * The get-off alert, and the notice of a ride that ended without it. A new id again: a channel's vibration is fixed when it is created,
+ * and the earlier channel had the phone's one short buzz.
+ */
+private const val ALERT = "ride_reminder_get_off"
+/**
+ * The alert's own group. Android 16 puts an app's ungrouped notifications together once there are two, and mutes the one just posted: the
+ * alert, with the ride's card up, came without a sound. One that names a group is left out of that until 3 s later.
+ */
+private const val ALERT_GROUP = "ride_reminder_alert"
+private const val OLD_ALERT = "ride_reminder_alert"
 private const val EXTRA_SESSION = "org.hinoka.tpbus.RIDE_SESSION"
 private const val ACTION_STOP = "org.hinoka.tpbus.RIDE_STOP"
 private const val ACTION_WATCH = "org.hinoka.tpbus.RIDE_WATCH"
+private const val ACTION_SEEN = "org.hinoka.tpbus.RIDE_SEEN"
 private const val ACTION_OPEN = "org.hinoka.tpbus.RIDE_OPEN"
 private const val FOREGROUND_ID = 1421
 private const val ALERT_ID = 1422
@@ -134,6 +146,12 @@ private class Ride(val config: JSONObject, val status: JSONObject, var handle: L
     val zh: Boolean get() = config.optString("language") == "zh-Hant"
     /** Which stops the bus only drives past, as the page marked them (none from an older page). The route never changes in a session. */
     val passBy: List<Boolean> by lazy { route.getJSONArray("stops").let { stops -> List(stops.length()) { stops.getJSONObject(it).optBoolean("passBy") } } }
+    /** Where the get-off stop is, as [longitude, latitude]. */
+    fun destinationPoint(): DoubleArray? = runCatching {
+        val vertex = if (route.optString("mode") == "proximity") 0
+        else route.getJSONArray("stops").getJSONObject(status.getInt("destinationOccurrence")).getInt("vertex")
+        route.getJSONArray("coordinates").getJSONArray(vertex).let { doubleArrayOf(it.getDouble(0), it.getDouble(1)) }
+    }.getOrNull()
     fun stopName(occurrence: Int) = route.getJSONArray("stops").getJSONObject(occurrence).getString("name")
     fun free() {
         if (handle != 0L) RideMatcher.destroy(handle)
@@ -322,13 +340,20 @@ private object RideRuntime {
         )
         val open = Intent(app, MainActivity::class.java).setAction(ACTION_OPEN)
             .setData(Uri.parse("tpbus-ride:/open/${ride.id}")).putExtra(EXTRA_SESSION, ride.id)
-        val n = NotificationCompat.Builder(app, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+        val n = NotificationCompat.Builder(app, ALERT).setGroup(ALERT_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(ride.route.optString("routeName")).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(app, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE).build()
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND).setVibrate(RideReminderPolicy.ALERT_VIBRATION).build() // before Android 8
         runCatching { notificationManager(app).notify(ride.id, ALERT_ID, n) }
+    }
+
+    /** The rider has seen the alert of ride `id` (its button, or swiped away): it goes, and does not come again. */
+    fun seen(id: String?) {
+        id ?: return
+        runCatching { notificationManager(app).cancel(id, ALERT_ID) }
+        service?.endRepeats(id)
     }
 
     fun checkExpiry() {
@@ -342,6 +367,7 @@ private object RideRuntime {
 
     fun noteIntent(intent: Intent?) {
         if (intent?.action == ACTION_OPEN) {
+            service?.endRepeats()
             opened = intent.getStringExtra(EXTRA_SESSION)?.takeIf { it == current?.id }
             intent.removeExtra(EXTRA_SESSION)
             opened?.let { openedListener?.invoke(it) }
@@ -352,18 +378,31 @@ private object RideRuntime {
 private fun notificationManager(context: Context) = context.getSystemService(NotificationManager::class.java)
 private fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT >= 26) {
-        notificationManager(context).deleteNotificationChannel(OLD_TRACKING)
-        notificationManager(context).createNotificationChannels(listOf(
+        val manager = notificationManager(context)
+        manager.deleteNotificationChannel(OLD_TRACKING)
+        // What the rider chose for the earlier alert channel (off, quieter, another sound, no vibration) goes for the new one too.
+        val chosen = manager.getNotificationChannel(OLD_ALERT)
+        manager.createNotificationChannels(listOf(
             NotificationChannel(TRACKING, context.getString(R.string.ride_tracking_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
-            NotificationChannel(ALERT, context.getString(R.string.ride_alert_channel), NotificationManager.IMPORTANCE_HIGH).apply {
-                enableVibration(true)
-            },
         ))
+        fun alerts(sound: Boolean) = manager.createNotificationChannel(NotificationChannel(
+            ALERT, context.getString(R.string.ride_alert_channel), chosen?.importance ?: NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            vibrationPattern = RideReminderPolicy.ALERT_VIBRATION // also turns vibration on
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            if (chosen != null) {
+                enableVibration(chosen.shouldVibrate())
+                if (sound) setSound(chosen.sound, chosen.audioAttributes)
+            }
+        })
+        // Newer Android refuses a sound file this app may not read, such as one of the rider's own: then the phone's usual sound.
+        runCatching { alerts(sound = true) }.onFailure { alerts(sound = false) }
+        manager.deleteNotificationChannel(OLD_ALERT)
     }
 }
 
@@ -413,6 +452,8 @@ class RideReminderPlugin : Plugin() {
     // current status, so a ride that ended in the background never still reads as running in the journey bar.
     override fun handleOnResume() {
         RideRuntime.init(context)
+        // Not when the app only comes up behind the lock screen: nobody has seen the alert yet.
+        if (!context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) RideReminderService.noteTouch()
         RideRuntime.current?.let { notifyListeners("statusChanged", json(it.status)) }
     }
 
@@ -425,7 +466,7 @@ class RideReminderPlugin : Plugin() {
 
     @PluginMethod
     fun getCapabilities(call: PluginCall) = call.resolve(JSObject().put("version", 1).put("backgroundTracking", true)
-        .put("stopSequence", true).put("roadGaps", true).put("proximity", true))
+        .put("stopSequence", true).put("roadGaps", true).put("proximity", true).put("repeatedAlert", true))
 
     @PluginMethod
     fun getStatus(call: PluginCall) = ui {
@@ -474,7 +515,7 @@ class RideReminderPlugin : Plugin() {
     @PluginMethod
     fun clearEnded(call: PluginCall) = ui {
         RideRuntime.current?.takeIf { !it.active && it.id == call.getString("sessionId") }
-            ?.let { ride -> runCatching { notificationManager(context).cancel(ride.id, ALERT_ID) } }
+            ?.let { ride -> RideRuntime.seen(ride.id) }
         call.resolve()
     }
 
@@ -604,6 +645,14 @@ class RideWatch : BroadcastReceiver() {
     }
 }
 
+/** The alert's "Got it" button, and the alert swiped away: the rider is awake. */
+class RideSeen : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        RideRuntime.init(context)
+        RideRuntime.seen(intent.getStringExtra(EXTRA_SESSION))
+    }
+}
+
 class RideReminderService : Service() {
     private val locations get() = LocationService.get(this)
     private val locationLease = Any()
@@ -630,6 +679,22 @@ class RideReminderService : Service() {
         override fun onReceive(context: Context, intent: Intent) = showProgress()
     }
 
+    /** The get-off alert while it may still come again. The service stays in the foreground for that long, or Android would freeze the app. */
+    private class Repeat(val ride: Ride, val alert: () -> Notification) {
+        val since = SystemClock.elapsedRealtime()
+        var sent = 0
+        val stop = ride.destinationPoint()
+        /** How near the stop the bus has come, in metres. */
+        var nearest = Float.POSITIVE_INFINITY
+    }
+    private var repeat: Repeat? = null
+    private val repeatLease = Any()
+    private val again = Runnable { alertAgain() }
+    private val againAlarm = AlarmManager.OnAlarmListener { alertAgain() }
+    private val unlocked = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = endRepeats()
+    }
+
     override fun onCreate() {
         super.onCreate()
         // The process is new only when the system restarts the service after the ride's process ended (START_STICKY).
@@ -637,6 +702,7 @@ class RideReminderService : Service() {
         RideRuntime.service = this
         ensureChannels(this)
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -655,6 +721,7 @@ class RideReminderService : Service() {
             return keep()
         }
         RideRuntime.pending = null
+        clearRepeats() // a new ride: the rider is awake
         val (candidate, call) = pending
         val previous = RideRuntime.current?.takeIf { it.active }
         val preflight = readiness(this)
@@ -1013,20 +1080,111 @@ class RideReminderService : Service() {
         for ((key, value) in RideReminderPolicy.alertValues(r, stopNumber(ride.status.opt("destinationOccurrence")), ride.passBy)) ride.status.put(key, value)
         ride.status.put("notificationSubmission", "pending")
         if (!RideRuntime.persist(ride)) { RideRuntime.terminal(ride, "failed", "notification-failed", "failed"); return }
+        val zh = ride.zh
         val (title, body) = RideReminderPolicy.alertText(next, ride.route.optString("mode") == "proximity", ride.zh, ride.status.optString("destinationName"))
-        val n = NotificationCompat.Builder(this, ALERT).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
-            .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
-            .setTimeoutAfter(RideReminderPolicy.alertNoticeMs(ride.status.optDouble("alertDistanceM"), ride.status.optDouble("alertSeconds"))).build()
+        val seen = seenIntent(ride)
+        val at = nowMs()
+        val timeout = RideReminderPolicy.alertNoticeMs(ride.status.optDouble("alertDistanceM"), ride.status.optDouble("alertSeconds"))
+        val repeat = Repeat(ride) {
+            NotificationCompat.Builder(this, ALERT).setGroup(ALERT_GROUP).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+                .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setSubText(ride.route.optString("routeName")).setContentIntent(tap(ride)).setAutoCancel(true)
+                .addAction(0, if (zh) "知道了" else "Got it", seen).setDeleteIntent(seen).setWhen(at)
+                // Public, as the service's card is: it names only the stop, and a rider who wakes must see why, and the button.
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_SOUND).setVibrate(RideReminderPolicy.ALERT_VIBRATION) // before Android 8
+                .setCategory(if (doNotDisturb()) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_ALARM)
+                .setTimeoutAfter(timeout).build()
+        }
         ride.status.put("alert", RideReminderPolicy.alertKind(next))
-        val sent = runCatching { notificationManager(this).notify(ride.id, ALERT_ID, n) }.isSuccess
+        val sent = post(repeat)
         ride.trace?.write(JSONObject().put("k", "alert").put("at", nowMs()).put("kind", RideReminderPolicy.alertKind(next))
             .put("via", "notification").put("posted", sent)
             .put("channelEnabled", NotificationManagerCompat.from(this).areNotificationsEnabled()))
-        if (sent) RideRuntime.terminal(ride, "alerted", submission = "submitted")
-        else RideRuntime.terminal(ride, "failed", "notification-failed", "failed")
+        if (sent) {
+            val sinceTouch = touchedAt?.let { SystemClock.elapsedRealtime() - it }
+            if (RideReminderPolicy.repeats(RideRuntime.inForeground(), sinceTouch)) repeatAlert(repeat, title, seen)
+            RideRuntime.terminal(ride, "alerted", submission = "submitted")
+        } else RideRuntime.terminal(ride, "failed", "notification-failed", "failed")
+    }
+
+    /**
+     * Posts the alert, for the first time or again: the same notification, which sounds and vibrates each time. Android 15 and later turn
+     * an app's alerts down when they follow one another (the second to 30%, a third within 10 s off) unless they are alarms.
+     */
+    private fun post(repeat: Repeat) = runCatching { notificationManager(this).notify(repeat.ride.id, ALERT_ID, repeat.alert()) }.isSuccess
+        .also { if (it) repeat.sent++ }
+
+    /** Do Not Disturb is on, in any form. It lets alarms through as a rule, and the alert is not to break it. */
+    private fun doNotDisturb() = notificationManager(this).currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+
+    private fun seenIntent(ride: Ride) = PendingIntent.getBroadcast(
+        this, 0, Intent(this, RideSeen::class.java).setAction(ACTION_SEEN).setData(Uri.parse("tpbus-ride:/seen/${ride.id}"))
+            .putExtra(EXTRA_SESSION, ride.id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    /**
+     * The alert comes again (RideReminderPolicy.ALERT_REPEATS_MS) until the rider has seen it (a touch on it or in the app, the phone
+     * unlocked, the app opened) or the bus has passed the stop. The service's own card says the same meanwhile, without a sound.
+     */
+    private fun repeatAlert(repeat: Repeat, title: String, seen: PendingIntent) {
+        if (!foreground) return
+        this.repeat = repeat
+        val ride = repeat.ride
+        val card = NotificationCompat.Builder(this, TRACKING).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
+            .setContentTitle(title).setContentText(ride.status.optString("destinationName")).setSubText(ride.route.optString("routeName"))
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC).setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+            // Answered like the alert: Android 14 and later let the rider swipe this card away too.
+            .setContentIntent(tap(ride)).addAction(0, if (ride.zh) "知道了" else "Got it", seen).setDeleteIntent(seen).build()
+        runCatching { notificationManager(this).notify(FOREGROUND_ID, card) }
+        runCatching { locations.listen(repeatLease, LocationService.Client(1500, gpsOnly = true, fix = ::checkPassed)) }
+        scheduleRepeat(repeat)
+    }
+
+    private fun scheduleRepeat(repeat: Repeat) {
+        val due = RideReminderPolicy.ALERT_REPEATS_MS.getOrNull(repeat.sent - 1) ?: return endRepeats()
+        val at = repeat.since + due
+        RideRuntime.main.removeCallbacks(again)
+        RideRuntime.main.postDelayed(again, (at - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        // As for the silent alert: the alarm wakes a sleeping device, and one with a listener needs no permission.
+        runCatching {
+            getSystemService(AlarmManager::class.java)
+                .setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, "tpbus:ride-repeat", againAlarm, RideRuntime.main)
+        }
+    }
+
+    private fun alertAgain() {
+        val repeat = repeat ?: return
+        // The alarm and the timer both come here: whichever is second finds the next time still ahead.
+        val due = RideReminderPolicy.ALERT_REPEATS_MS.getOrNull(repeat.sent - 1) ?: return endRepeats()
+        if (SystemClock.elapsedRealtime() < repeat.since + due) return
+        if (post(repeat)) scheduleRepeat(repeat) else endRepeats()
+    }
+
+    private fun checkPassed(fixes: List<Location>) {
+        val repeat = repeat ?: return
+        val stop = repeat.stop ?: return
+        for (fix in fixes) {
+            if (!fix.hasAccuracy() || fix.accuracy > RideReminderPolicy.PASSED_ACCURACY_M) continue
+            val away = FloatArray(1).also { Location.distanceBetween(fix.latitude, fix.longitude, stop[1], stop[0], it) }[0]
+            if (RideReminderPolicy.passedStop(repeat.nearest.toDouble(), away.toDouble())) return endRepeats()
+            repeat.nearest = minOf(repeat.nearest, away)
+        }
+    }
+
+    /** The alert does not come again (of ride `id`, when given). The notification itself stays. */
+    internal fun endRepeats(id: String? = null) {
+        if (repeat == null || (id != null && repeat?.ride?.id != id)) return
+        clearRepeats()
+        if (owner == null) leave()
+    }
+
+    private fun clearRepeats() {
+        repeat = null
+        RideRuntime.main.removeCallbacks(again)
+        runCatching { getSystemService(AlarmManager::class.java).cancel(againAlarm) }
+        locations.release(repeatLease)
     }
 
     internal fun endTracking() {
@@ -1039,6 +1197,10 @@ class RideReminderService : Service() {
         RideRuntime.main.removeCallbacks(expireProgress)
         shown = null
         locations.release(locationLease)
+        if (repeat == null) leave() // else once the alert has come for the last time
+    }
+
+    private fun leave() {
         if (foreground) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         foreground = false
         stopSelf()
@@ -1049,9 +1211,11 @@ class RideReminderService : Service() {
         if (RideRuntime.service === this) RideRuntime.service = null
         locations.release(locationLease)
         disarmSilentAlert()
+        clearRepeats()
         RideRuntime.main.removeCallbacks(expire)
         RideRuntime.main.removeCallbacks(expireProgress)
         runCatching { unregisterReceiver(screenOn) }
+        runCatching { unregisterReceiver(unlocked) }
         super.onDestroy()
     }
 
@@ -1060,6 +1224,16 @@ class RideReminderService : Service() {
         fun noteOpened(context: Context, intent: Intent?) {
             RideRuntime.init(context)
             RideRuntime.noteIntent(intent)
+        }
+
+        /** When the rider last touched or opened the app (elapsed realtime). */
+        private var touchedAt: Long? = null
+
+        /** The rider touched or opened the app. */
+        @JvmStatic
+        fun noteTouch() {
+            touchedAt = SystemClock.elapsedRealtime()
+            RideRuntime.service?.endRepeats()
         }
     }
 }
