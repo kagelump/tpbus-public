@@ -291,7 +291,10 @@ describe('IntercityService keeps a phone under the TaiwanBus block', () => {
       now += 30_000;
     }
     expect(asked).toBeGreaterThan(5);
+    // Sent without a network, it fails only once there is one: not the site's failure either.
+    await svc.augment(empty(), index(many.slice(0, 1)), ['hua:L3']);
     online = true;
+    await settle();
     asked = 0;
     svc.retry();
     await svc.augment(empty(), index(many.slice(0, 1)), ['hua:L3']);

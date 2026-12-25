@@ -578,8 +578,8 @@ const hasFetchedAt = (arrivals: RouteSheetArrivals | null): arrivals is RouteShe
 /** Offline: whether the times are the timetable's, or why there are none. Times from before, live ones among them, say their own age. */
 const offlineText = (arrivals: RouteSheetArrivals | null, routeId: string, lang: Lang): string => {
   const rows = Object.values(arrivals?.byOccurrence ?? {});
-  if (rows.length && rows.every(r => r.tier === 'scheduled'))
-    return tr(lang, '離線中 · 顯示時刻表時間', 'Offline · showing timetable times');
+  const timed = rows.some(r => r.status === 'eta');
+  if (timed && rows.every(r => r.tier === 'scheduled')) return tr(lang, '離線中 · 顯示時刻表時間', 'Offline · showing timetable times');
   return arrivals || isScheduledId(routeId)
     ? tr(lang, '離線中', 'Offline')
     : tr(lang, '離線中，無法取得到站時間', 'Offline. Can’t get arrival times');

@@ -998,6 +998,10 @@ describe('route sheet failure note', () => {
       'Offline · showing timetable times',
     );
     expect(said('hsz:R1', { ...kept, byOccurrence: { 0: row('scheduled'), 1: row('mid') } })).toBe('Offline');
+    // Not running today: no time shows.
+    expect(said('hsz:R1', { ...kept, byOccurrence: { 0: { ...row('scheduled'), status: 'not_in_service', etaSeconds: null } } })).toBe(
+      'Offline',
+    );
     expect(said('hsz:R1', null)).toBe('Offline');
     expect(said('tpe:R1', kept)).toBe('Offline');
     expect(said('tpe:R1', null)).toBe('Offline. Can’t get arrival times');

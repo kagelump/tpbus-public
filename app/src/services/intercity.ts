@@ -196,7 +196,8 @@ export class IntercityService {
       feed.sent.push(now);
     }
     s.capped = false;
-    const sentAt = now;
+    const sentAt = now,
+      sentOffline = this.d.online?.() === false;
     const ask = p.feed ? t.fetchFeed!(p.feed, path, p.goback ?? 0) : t.fetchPath(path);
     const loaded = loadLiveFeedParser().catch(e => {
       throw new DirectionError(`parser: ${String(e)}`); // ours, not the site's: its feed is neither held nor reported down
@@ -219,7 +220,7 @@ export class IntercityService {
         if (feed) feed.fails = 0;
       })
       .catch(e => {
-        if (this.d.online?.() === false) {
+        if (sentOffline || this.d.online?.() === false) {
           // Not the site's failure: no hold, no backoff that grows, and its request is not of this minute's. Still asked now and then, for
           // some devices say so wrongly.
           if (feed) feed.sent = feed.sent.filter(at => at !== sentAt);

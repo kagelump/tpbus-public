@@ -357,7 +357,7 @@ export function bootstrap(env: AppEnv): void {
             .augment(r, staticCatalog.current?.index, locationIds, scope)
             .catch(e => {
               liveLog.line('intercity arrivals failed', undefined, { err: String(e).slice(0, 120) });
-              return r;
+              return scope ? { ...r, intercityPending: true } : r; // a route page must not say that its timetable has nothing
             })
             .then(a => {
               observeClocks(a);
