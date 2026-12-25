@@ -1,6 +1,6 @@
 // The page's response to the connection changing, shared by bootstrap.ts and the L3 kernel (step 4.8). Back online: clear the data
 // worker's ETA backoff first, then the open route's, the open stop's and the home sheet's watches poll now instead of waiting out a backoff earned while
-// offline. Offline: the route's watch pauses (core/live-demand `routeEtaNeed`). The route sheet repaints either way.
+// offline. Offline: the route's watch pauses unless its timetable is on the phone (core/live-demand `routeEtaNeed`). The route sheet repaints either way.
 
 export interface ConnectivityDeps {
   arrivals: { connectionRestored(): void };

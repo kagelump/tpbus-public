@@ -35,7 +35,7 @@ The pollers own their mechanics: backoff, single-flight, abort, source-clock cad
 | What | Where |
 | --- | --- |
 | stop poller | `features/stop/screen` since step 6.1 (`apply` starts the session's watch, `release` ends it), paused at sheet progress > 0.72 |
-| route poller | paused offline |
+| route poller | paused offline, unless the timetable is on the phone |
 | zero-state poller | `HomePanel` (`features/home/view`), a `home` watch since step 6.2: started when the sheet shows a new set of sides, stopped when it hides |
 | bus pollers | `startBuses` reads `screen`, `route`, `settings`, `cardRouteMotionEpoch`; the period comes from the purpose (`GPS_POLL_MS`, step 4.6) |
 | A2 | `StopEventFeed.want`, re-judged on each predictor change |

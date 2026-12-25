@@ -349,6 +349,9 @@ describe('the trip’s own bus, before boarding', () => {
     watch.clear();
     expect(say(1, [rows[0]!, { ...rows[1]!, time: { kind: 'live', min: 12 } }])).toBeUndefined();
     expect(say(2)).toBeUndefined();
+    // An old time is what is left of it by now, whatever its age.
+    watch.clear();
+    expect(say(8, [rows[0]!, { ...rows[1]!, time: { kind: 'old', min: 3, ageMin: 5 } }])).toBeUndefined();
   });
   it('steps about near the stop: one word, not two by turns', async () => {
     const { words } = await trip({ from: m => (m < 12.5 ? 0 : Math.round(m * 6) % 2 ? 70 : 95), until: 20 });

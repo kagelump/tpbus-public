@@ -50,7 +50,7 @@ export function tripCandidates(net: TransitNetwork, from: Id, to: Id): TripCandi
 }
 
 /**
- * A row's time: at the stop, a live number of minutes, the last live number with its age (no newer answer yet), one on its way (`updating`), the next departure
+ * A row's time: at the stop, a live number of minutes, the last live number less its age (no newer answer yet), one on its way (`updating`), the next departure
  * the city lists (due here about `at`; `was`: a time that has passed, or a live one no longer read), a frequency, or nothing.
  */
 export type BusTime =
@@ -239,7 +239,8 @@ export function busRows(
       const s = a.etaSeconds! - age / 1000;
       if (Math.abs(age) > FRESHNESS.planEtaMs) {
         if (age > 0 && age <= OLD_MAX_MS && s >= -GONE_S) {
-          const time: BusTime = { kind: 'old', min: Math.max(1, Math.round(a.etaSeconds! / 60)), ageMin: Math.round(age / 60_000) };
+          // Counted down: the number is what people read, and by the old one they would think there is time.
+          const time: BusTime = { kind: 'old', min: Math.max(1, Math.round(s / 60)), ageMin: Math.round(age / 60_000) };
           rows.push({ row: { ...base, time }, sort: s });
           continue;
         }
