@@ -704,6 +704,8 @@ class RideReminderService : Service() {
         val since = SystemClock.elapsedRealtime()
         var sent = 0
         val stop = ride.destinationPoint()
+        /** The phone was locked when the alert first came. */
+        var locked = false
         /** How near the stop the bus has come, in metres. */
         var nearest = Float.POSITIVE_INFINITY
     }
@@ -722,7 +724,8 @@ class RideReminderService : Service() {
         RideRuntime.service = this
         ensureChannels(this)
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
-        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // Exported: this one comes from System UI, which is an app of its own to Android. No other app may send it.
+        ContextCompat.registerReceiver(this, unlocked, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_EXPORTED)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -1170,6 +1173,7 @@ class RideReminderService : Service() {
     private fun repeatAlert(repeat: Repeat, title: String, seen: PendingIntent) {
         if (!foreground) return
         this.repeat = repeat
+        repeat.locked = locked()
         val ride = repeat.ride
         val card = NotificationCompat.Builder(this, TRACKING).setSmallIcon(R.drawable.ic_ride_bus).setColor(RIDE_COLOR)
             .setContentTitle(title).setContentText(ride.status.optString("destinationName")).setSubText(ride.route.optString("routeName"))
@@ -1198,8 +1202,12 @@ class RideReminderService : Service() {
         // The alarm and the timer both come here: whichever is second finds the next time still ahead.
         val due = RideReminderPolicy.ALERT_REPEATS_MS.getOrNull(repeat.sent - 1) ?: return endRepeats()
         if (SystemClock.elapsedRealtime() < repeat.since + due) return
+        // Unlocked since, should the system not have said so.
+        if (repeat.locked && !locked()) return endRepeats()
         if (post(repeat)) scheduleRepeat(repeat) else endRepeats()
     }
+
+    private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun checkPassed(fixes: List<Location>) {
         val repeat = repeat ?: return
