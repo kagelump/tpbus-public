@@ -387,7 +387,7 @@ html[data-text='xl'] #plan-sheet .pl-end-name small {
 html[data-text] #plan-sheet .pl-end {
   padding-block: 4px;
 }
-html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-fare, .pl-wk, .pl-rchip) {
+html[data-text='xl'] #plan-sheet :is(.pl-end-word, .pl-time-chip, .pl-label, .pl-arrive, .pl-unknown, .pl-fare, .pl-wk, .pl-rchip) {
   font-size: calc(13px * var(--grow-title));
 }
 html[data-text='xl']

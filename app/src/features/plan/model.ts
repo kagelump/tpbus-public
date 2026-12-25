@@ -110,6 +110,8 @@ export interface OptionRow {
   durationText: string;
   /** "18:16 到" / "Arrive 18:16"; empty with such a wait. */
   arriveText: string;
+  /** In place of the arrival: nobody publishes how often one of its buses comes. */
+  unknownText?: string;
   /** The fare slot: "$30", "$15–30"; null unless every ride's fare is known (the row then shows nothing). */
   fareText: string | null;
   /** The trip as the row shows it: walks and rides, the first ride with its WHEN. */
@@ -713,6 +715,7 @@ export function optionRow(
     minutes,
     durationText,
     arriveText,
+    ...(open ? { unknownText: tr(lang, '班距未公布', 'Frequency not published') } : {}),
     fareText: fareRowText(fare, lang),
     seq,
     ...(closingText ? { closingText } : {}),

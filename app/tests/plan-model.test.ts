@@ -130,7 +130,7 @@ describe('optionRow', () => {
     it.legs = it.legs.map((l, i) => (i === 0 ? l : l.kind === 'bus' ? { ...late(l), maxWaitS: 3600, guess: true as const } : late(l)));
     it.arriveAt += 43 * 60_000;
     const zh = optionRow(it, INDEX, 'zh-Hant');
-    expect(zh).toMatchObject({ minutes: 22, durationText: '約 22 分＋候車', arriveText: '' });
+    expect(zh).toMatchObject({ minutes: 22, durationText: '約 22 分＋候車', arriveText: '', unknownText: '班距未公布' });
     expect(zh.aria).toMatch(/^約 22 分，另加候車時間，抵達時間不明。/);
     expect(zh.aria).not.toMatch(/\d:\d\d/);
     const en = optionRow(it, INDEX, 'en');

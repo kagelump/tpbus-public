@@ -14,7 +14,7 @@ import { isSecondBuilding } from '../metro';
 import type { Direction, Id } from '../types';
 import { WALK_DETOUR } from '../walk';
 import { SAME_STATION_M, stopsNear, walkSeconds, type Pattern, type TransitNetwork } from './network';
-import { headwayWait, type Closing, type WaitEstimate, type WaitProvider, type WaitSource } from './timing';
+import { headwayWait, publishesWindow, type Closing, type WaitEstimate, type WaitProvider, type WaitSource } from './timing';
 import { allRail, RAIL_KEEP_S, railPath } from './rail';
 
 type RailExitPoint = { label: string; lat: number; lon: number; station?: string };
@@ -73,6 +73,8 @@ export interface PlanOptions {
   walks?: PlannerWalks;
   /** Only the way that arrives soonest is wanted (core/planner/first.ts): no search for a bus about to leave or a shorter walk. */
   soonest?: boolean;
+  /** Leave out the direct bus of unknown times that stands beside a long wait (GUESS_BESIDE_S): one to be on time with is not guessed. */
+  noGuessBeside?: boolean;
   /**
    * Only the way with these rides, by their stops, however much sooner another or the walk would be (a trip under way: the one its rider
    * picked). `elsewhere`: its first route may also be boarded at another of its stops.
@@ -638,7 +640,19 @@ export function plan(net: TransitNetwork, req: PlanRequest, opts: PlanOptions = 
     };
     rides.push(...raptor(net, req, open, accessM, itineraries.length ? t0 + walkOnly : INF, opts.walks).itineraries);
   }
-  itineraries.push(...paretoFront(rides));
+  const front = paretoFront(rides);
+  // A bus nobody can say the time of counts as a long wait, so a coach in 43 minutes hides one that may come any minute. They are searched
+  // alone when it would save much if it came at once: only those published to run at that hour, for others may not come at all.
+  const surely = Math.min(...[...itineraries, ...front].map(it => (unsure(it) ? Infinity : it.arriveAt)));
+  if (!opts.noGuessBeside && front.length && !front.some(unsure) && surely - req.departAt > GUESS_BESIDE_S * 1000) {
+    const guessed: WaitProvider = (p, pos, readyAt, ctx) => {
+      const w = wait(p, pos, readyAt, ctx);
+      return w?.guess && publishesWindow(p, readyAt) ? w : null;
+    };
+    const direct = raptor(net, { ...req, maxTransfers: 0 }, guessed, accessM, INF, opts.walks).itineraries[0];
+    if (direct && !closes(direct) && surely - atOnce(direct) >= GUESS_BESIDE_S * 1000) front.push(direct);
+  }
+  itineraries.push(...front);
   itineraries.sort((a, b) => a.arriveAt - b.arriveAt || a.transfers - b.transfers || a.walkS - b.walkS);
   return { itineraries, ...beside };
 }
@@ -659,6 +673,12 @@ export const CLOSING_GAIN_S = 30 * 60;
 /** When an itinerary arrives if each guessed wait is as long as it is taken to get (`maxWaitS`). */
 export const latest = (it: Itinerary): number =>
   it.arriveAt + it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? (l.maxWaitS ?? 0) * 1000 - (l.departAt - l.readyAt) : 0), 0);
+
+/** When it arrives if every bus of unknown times came at once. */
+const atOnce = (it: Itinerary): number =>
+  it.arriveAt - it.legs.reduce((ms, l) => ms + (l.kind === 'bus' && l.guess ? l.departAt - l.readyAt : 0), 0);
+/** A direct bus of unknown times is listed beside the ways whose times are known when it would arrive this much sooner if it came at once. */
+export const GUESS_BESIDE_S = 20 * 60;
 
 /** With this much in hand even at its longest wait, a trip with a guessed one leads the plan sheet (features/plan/model presentPlan). */
 export const GUESS_GAIN_S = 5 * 60;
@@ -806,6 +826,8 @@ function raptor(
         }
         const r = prevReady[s]!;
         if (r === INF || !p.boardable[pos] || (k && farOut(s))) continue;
+        // Still on foot from the origin: the first round boarded here, or a stop before for the same bus. A later one would only undo that.
+        if (k && readyFrom[k]![s]!.round < 0) continue;
         if (as && net.ids[s] !== as.from.locationId && !(way.elsewhere && !k && p.routeId === as.routeId)) continue;
         const w = wait(p, pos, r * 1000, { rides: k });
         if (!w) continue;
