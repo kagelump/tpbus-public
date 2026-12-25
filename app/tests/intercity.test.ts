@@ -324,17 +324,23 @@ describe('intercity arrivals: live where it is usable, else the timetable, label
       ];
       return { ...idx, intercity: { ...idx.intercity!, timetable: { [key]: { ...tt, trips, headways: [], noService: [] } } } };
     };
-    const first = (index: typeof idx, code: number, info: string, feed?: string) =>
+    const first = (index: typeof idx, code: number, info: string, feed?: string, now = holiday) =>
       intercityArrivals(
         index,
         ['tpe:L1'],
-        () => ({ state: 'ok', rows: [[{ code, info, plate: null, clock: holiday - 30_000, ...(feed ? { feed } : {}) }]] }),
-        holiday,
+        () => ({ state: 'ok', rows: [[{ code, info, plate: null, clock: now - 30_000, ...(feed ? { feed } : {}) }]] }),
+        now,
       )[0]!;
     const clock = (time: string) => Date.parse(`2026-12-25T${time}:00+08:00`);
     expect(first(marked(1), -1, '08:25')).toMatchObject({ tier: 'scheduled', scheduledAt: clock('08:40') });
     expect(first(marked(1), -1, '08:25', 'tb')).toMatchObject({ scheduledAt: clock('08:25') });
     expect(first(marked(1), 300, '5分鐘')).toMatchObject({ tier: 'mid', etaSeconds: 300 - KL_ETA_LEAD_S });
+    // by the day of the departure: the evening before lists the holiday's, and the night after still belongs to it
+    const eve = Date.parse('2026-12-24T23:50:00+08:00'),
+      after = Date.parse('2026-12-26T00:05:00+08:00');
+    expect(first(marked(1), -1, '08:25', undefined, eve)).toMatchObject({ status: 'last_bus_gone' }); // tonight's
+    expect(first(marked(1), -1, '23:55', undefined, eve)).toMatchObject({ scheduledAt: Date.parse('2026-12-24T23:55:00+08:00') });
+    expect(first(marked(1), -1, '00:20', undefined, after).scheduledAt).not.toBe(Date.parse('2026-12-26T00:20:00+08:00'));
     expect(first(marked(), -1, '08:25')).toMatchObject({ scheduledAt: clock('08:25') });
   });
 

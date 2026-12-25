@@ -100,8 +100,10 @@ function liveClockAt(r: IntercityLiveRow, now: number): number | null {
  * left, by the weekend timetable. So where the timetable says what a holiday runs, a row's own time is dropped and the timetable's next
  * trip stands in; countdowns are of real buses and stay.
  */
-const withoutListed = (rows: (IntercityLiveRow | undefined)[][]): (IntercityLiveRow | undefined)[][] =>
-  rows.map(at => at?.map(r => (r?.code === -1 && !r.feed ? { ...r, info: '' } : r)));
+const withoutListed = (rows: (IntercityLiveRow | undefined)[][], now: number): (IntercityLiveRow | undefined)[][] =>
+  rows.map(at => at?.map(r => (r?.code === -1 && !r.feed && ofHoliday(clockTimeNear(r.info, now)) ? { ...r, info: '' } : r)));
+/** Before 04:00 it is still the service of the day before. */
+const ofHoliday = (at: number | null): boolean => at !== null && taipeiDay(at - 4 * 3600_000).holiday;
 
 /**
  * The best live row at one stop among the paths serving it: the soonest countdown, else a scheduled time still to come, else a status;
@@ -161,8 +163,7 @@ export function intercityArrivals(
   o: { mode?: IntercityMode; provider?: string; scope?: ArrivalScope } = {},
 ): Arrival[] {
   const mode = o.mode ?? 'auto',
-    provider = o.provider ?? 'kl',
-    holiday = taipeiDay(now).holiday;
+    provider = o.provider ?? 'kl';
   const out: Arrival[] = [];
   // The live last bus of each pattern, once its published departures from the first stop, and its published hours, are over: with neither
   // published there is no telling.
@@ -249,8 +250,8 @@ export function intercityArrivals(
       return own.some(d => d.at === at) ? { scheduledAt: at } : {};
     };
     let state = mode === 'schedule' ? ({ state: 'none' } as const) : live(key);
-    if (state.state === 'ok' && holiday && tt && [...tt.trips, ...tt.headways].some(t => t.hol !== undefined))
-      state = { state: 'ok', rows: withoutListed(state.rows) };
+    if (state.state === 'ok' && tt && [...tt.trips, ...tt.headways].some(t => t.hol !== undefined))
+      state = { state: 'ok', rows: withoutListed(state.rows, now) };
     let fallback: ScheduleFallback = state.state === 'ok' ? 'none' : state.state;
     if (state.state === 'ok') {
       const row = bestRow(state.rows[v.seq] ?? [], now);
