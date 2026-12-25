@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.getcapacitor.JSObject
@@ -28,12 +29,15 @@ internal object LeaveNotice {
     private const val GROUP = "ride_reminder_leave"
     private const val ID = 1424
     private const val WINDOW_MS = 10 * 60_000L
-    /** With less than that to go: this near the time... */
-    private const val NEAR_MS = 2 * 60_000L
+    /** With less than that to go: this near the time, as it may come some minutes late and must not miss the last use of it... */
+    private const val NEAR_MS = 5 * 60_000L
     /** ...and not at once, for a rider who has just put the phone away. */
     private const val SOON_MS = 60_000L
     /** A tap on the notice, for the page to open the trip. */
     const val ACTION_OPEN = "org.hinoka.tpbus.LEAVE_OPEN"
+    /** Both alarms may go off at once: the second within this is the same one. */
+    private const val SAME_MS = 2_000L
+    private var shownAt = Long.MIN_VALUE / 2
     private const val AT = "at"
     private const val UNTIL = "until"
     private const val GONE = "gone"
@@ -88,6 +92,9 @@ internal object LeaveNotice {
     }
 
     fun show(context: Context, intent: Intent) {
+        val clock = SystemClock.elapsedRealtime()
+        if (clock - shownAt < SAME_MS) return
+        shownAt = clock
         cancelAlarms(context) // the other one
         val now = System.currentTimeMillis()
         val at = intent.getLongExtra(AT, 0)

@@ -17,7 +17,7 @@ class LeaveNoticeTest {
     @Test
     fun `may come from ten minutes before, but not at once`() {
         assertEquals(20 * min, LeaveNotice.from(0, at = 30 * min))
-        assertEquals(3 * min, LeaveNotice.from(0, at = 5 * min))
+        assertEquals(4 * min, LeaveNotice.from(0, at = 9 * min))
         assertEquals(min, LeaveNotice.from(0, at = 2 * min))
     }
 
